@@ -16,17 +16,30 @@
 #include "../runtime.h"
 
 /* 前置声明 */
+#ifndef _VIOLA_FWD_T_viola$threads$Listener
+#define _VIOLA_FWD_T_viola$threads$Listener
 typedef struct viola$threads$Listener viola$threads$Listener;
+#endif
 
 /* 请求类型编码 */
 typedef uint32_t viola$lang$global_resource_manager$RequestType;
 
 /* 请求结构体，其中的第一个成员是请求类型编码，类型为RequestType。
-   0.1起包含引用计数（提交方持有初始引用，处理完成后释放）。 */
+   0.1起包含引用计数（提交方持有初始引用，处理完成后释放）。
+
+   $parent与$$vtable（偏移16）为开发疑问记录216的"每个对象类型在同一位置都有
+   $$vtable"而设：_Request在语言层面是对象类型（wrapper类），语言代码可以把它
+   赋给object再对object做动态转换，此时运行期要读偏移16处的类型信息。请求对象
+   一律用viola$calloc分配（见各请求的创建点与viola$malloc的约定），故两个字段
+   自动为0；本运行库不为请求类型生成类型信息常量（其结构体由C侧定义），故
+   $$vtable保持NULL＝"类型不可在运行期表示"——对它的动态转换在运行期判为不符并
+   抛出可捕获的异常，而不是按垃圾指针解引用（见runtime.h的约定）。 */
 typedef struct viola$lang$global_resource_manager$Request viola$lang$global_resource_manager$Request;
 struct viola$lang$global_resource_manager$Request {
     viola$lang$global_resource_manager$RequestType type;
     viola$lang$atomic_uint32 $refCount;
+    viola$lang$ptr $parent;
+    viola$lang$ptr $$vtable;
 };
 
 /* 请求向量表 */
@@ -64,7 +77,9 @@ void viola$lang$global_resource_manager$enqueueRequest(viola$lang$global_resourc
 void viola$lang$global_resource_manager$drainRequests(void);
 /* 0.1新增：以Viola函数（Function结构体）注册请求处理器。
    声明文件见viola/lang/global_resource_manager.vla：
-   sq register_request_handler(uint32 request_id, (_Request) -> () handler) -> (); */
+   sq register_request_handler(uint32 request_id, (_Request) -> () handler) -> ();
+   可从任意线程调用（登记与派发侧的读取由实现内部的violaHandlerLock串行化，
+   见实现文件的说明与开发疑问记录210二.7）；处理器本身始终在主线程上执行。 */
 void viola$lang$global_resource_manager$register_request_handler(
     viola$lang$uint32 request_id, viola$lang$function$Function *handler,
     viola$threads$Listener *listener);

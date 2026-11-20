@@ -1,6 +1,9 @@
 // Viola函数式编程原语。
 //
 // 命名空间：viola.util.functools
+//
+// 异常族类名须显式导入（见开发疑问记录231二.1）：本模块抛出Exception。
+import viola.lang.exception;
 
 // 对数组的每个元素应用mapper并收集结果。
 // useAsync为true时，每个元素的mapper调用作为独立任务放入任务队列，
@@ -14,31 +17,82 @@ sq map::<T, U>(T[] iterable, (T) -> (U) mapper, bool useAsync) -> (U[] result) {
     }
 }
 
-// map同步实现（尾递归）
+// map同步实现（尾递归）。**同样分批**（见开发疑问记录236五的D5）：数组按值语义，
+// 逐元素`acc.append(mapped)`每步都复制整个累积数组，总代价随元素数平方增长——
+// 实测20万元素的同步map超过600秒未结束，而异步路径（本就分批，见mapAsyncChunks）
+// 同规模29秒完成。现在每批asyncChunkSize个元素在批内累积（批的规模固定，代价
+// 有界），批与批之间用一次`concat`续接，整体回到线性量级。
+// 结果顺序、mapper的调用顺序与调用次数都与原先一致。
 sq mapInner::<T, U>(T[] iterable, size_t index, (T) -> (U) mapper, U[] acc) -> (U[] result) {
-    if (index >= iterable.length()) {
+    size_t total = iterable.length();
+    if (index >= total) {
+        result = acc;
+    } else {
+        U[] chunk = mapChunk::<T, U>(iterable, index, chunkEnd(index, total), mapper, []);
+        result = mapInner::<T, U>(iterable, chunkEnd(index, total), mapper, acc.concat(chunk));
+    }
+}
+
+// 本批的结束下标（index + asyncChunkSize，不超过total）。局部变量只允许赋值
+// 一次（分支之外不能"先赋初值、再条件改写"），故写成两个分支各赋一次。
+fn chunkEnd(size_t index, size_t total) -> (size_t end) {
+    if (index + asyncChunkSize >= total) {
+        end = total;
+    } else {
+        end = index + asyncChunkSize;
+    }
+}
+
+// 一批内的顺序求值（尾递归；批的大小即asyncChunkSize，批内代价有界）
+sq mapChunk::<T, U>(T[] iterable, size_t index, size_t end, (T) -> (U) mapper, U[] acc) -> (U[] result) {
+    if (index >= end) {
         result = acc;
     } else {
         U mapped = mapper(iterable[index]);
-        result = mapInner::<T, U>(iterable, index + 1, mapper, acc.append(mapped));
+        result = mapChunk::<T, U>(iterable, index + 1, end, mapper, acc.append(mapped));
     }
 }
 
 // map异步实现：为每个元素产生一个异步的函数调用并放入任务队列。
+// **分批提交**（每批MAP_ASYNC_CHUNK个，见asyncChunkSize的说明）：批内"先提交
+// 全部、再回溯读取"，批与批之间尾递归续接。
 sq mapAsync::<T, U>(T[] iterable, (T) -> (U) mapper) -> (U[] result) {
-    result = mapAsyncInner::<T, U>(iterable, 0, mapper, []);
+    result = mapAsyncChunks::<T, U>(iterable, 0, mapper, []);
 }
 
-// 先递进到数组末尾、把全部异步调用提交到任务队列，
+// 异步任务的分批大小（见开发疑问记录218五.4）：逐元素递归提交的做法在C栈上
+// 每元素留一层帧，"提交—回溯读取"的深度等于元素个数——实测约9.6万元素时线程
+// 栈耗尽、进程以0xC00000FD终止（不可捕获），更早的规模还会因簿记被破坏而报
+// 假的"out of memory"。分批后深度上限即本值，批内并发、批间顺序执行的语义不变
+// （结果顺序本就不保证，见map的说明）。
+size_t asyncChunkSize = 1024;
+
+// 按批推进：每批[batch, batch+asyncChunkSize)交给下面的批内实现，
+// 批与批之间用尾递归续接（尾递归不增长C栈）。
+sq mapAsyncChunks::<T, U>(T[] iterable, size_t index, (T) -> (U) mapper, U[] acc) -> (U[] result) {
+    size_t total = iterable.length();
+    if (index >= total) {
+        result = acc;
+    } else {
+        if (index + asyncChunkSize >= total) {
+            result = acc.concat(mapAsyncInner::<T, U>(iterable, index, total, mapper, []));
+        } else {
+            U[] chunk = mapAsyncInner::<T, U>(iterable, index, index + asyncChunkSize, mapper, []);
+            result = mapAsyncChunks::<T, U>(iterable, index + asyncChunkSize, mapper, acc.concat(chunk));
+        }
+    }
+}
+
+// 一批内：先递进到该批末尾、把本批的异步调用全部提交到任务队列，
 // 再在回溯时依次读取结果（读取异步变量会等待该任务完成）。
 // 由于任务的完成顺序不保证，结果顺序也不保证（与map的异步语义一致）。
-sq mapAsyncInner::<T, U>(T[] iterable, size_t index, (T) -> (U) mapper, U[] acc) -> (U[] result) {
-    if (index >= iterable.length()) {
+sq mapAsyncInner::<T, U>(T[] iterable, size_t index, size_t end, (T) -> (U) mapper, U[] acc) -> (U[] result) {
+    if (index >= end) {
         result = acc;
     } else {
         T item = iterable[index];
         async U mapped = mapper(item);
-        U[] tail = mapAsyncInner::<T, U>(iterable, index + 1, mapper, acc);
+        U[] tail = mapAsyncInner::<T, U>(iterable, index + 1, end, mapper, acc);
         result = tail.append(mapped);
     }
 }
@@ -53,34 +107,62 @@ sq filter::<T>(T[] iterable, (T) -> (bool) predicate, bool useAsync) -> (T[] res
     }
 }
 
-// filter同步实现（尾递归）
+// filter同步实现（尾递归）。同样分批（理由见mapInner与开发疑问记录236五的D5）：
+// 逐元素append每步复制整个累积数组，总代价平方增长。
 sq filterInner::<T>(T[] iterable, size_t index, (T) -> (bool) predicate, T[] acc) -> (T[] result) {
-    if (index >= iterable.length()) {
+    size_t total = iterable.length();
+    if (index >= total) {
+        result = acc;
+    } else {
+        T[] chunk = filterChunk::<T>(iterable, index, chunkEnd(index, total), predicate, []);
+        result = filterInner::<T>(iterable, chunkEnd(index, total), predicate, acc.concat(chunk));
+    }
+}
+
+// 一批内的顺序求值（尾递归）
+sq filterChunk::<T>(T[] iterable, size_t index, size_t end, (T) -> (bool) predicate, T[] acc) -> (T[] result) {
+    if (index >= end) {
         result = acc;
     } else {
         T item = iterable[index];
         if (predicate(item)) {
-            result = filterInner::<T>(iterable, index + 1, predicate, acc.append(item));
+            result = filterChunk::<T>(iterable, index + 1, end, predicate, acc.append(item));
         } else {
-            result = filterInner::<T>(iterable, index + 1, predicate, acc);
+            result = filterChunk::<T>(iterable, index + 1, end, predicate, acc);
         }
     }
 }
 
 // filter异步实现：predicate的求值放入任务队列，结果按原顺序收集。
+// **分批提交**（每批asyncChunkSize个，理由见mapAsyncChunks的说明）。
 sq filterAsync::<T>(T[] iterable, (T) -> (bool) predicate) -> (T[] result) {
-    result = filterAsyncInner::<T>(iterable, 0, predicate, []);
+    result = filterAsyncChunks::<T>(iterable, 0, predicate, []);
 }
 
-// 与mapAsyncInner同构：先提交全部异步调用，再在回溯时读取并原地收集，
+// 按批推进，批间尾递归续接（见mapAsyncChunks）。
+sq filterAsyncChunks::<T>(T[] iterable, size_t index, (T) -> (bool) predicate, T[] acc) -> (T[] result) {
+    size_t total = iterable.length();
+    if (index >= total) {
+        result = acc;
+    } else {
+        if (index + asyncChunkSize >= total) {
+            result = acc.concat(filterAsyncInner::<T>(iterable, index, total, predicate, []));
+        } else {
+            T[] chunk = filterAsyncInner::<T>(iterable, index, index + asyncChunkSize, predicate, []);
+            result = filterAsyncChunks::<T>(iterable, index + asyncChunkSize, predicate, acc.concat(chunk));
+        }
+    }
+}
+
+// 与mapAsyncInner同构：先提交本批的全部异步调用，再在回溯时读取并原地收集，
 // 以保持与原数组一致的相对顺序。
-sq filterAsyncInner::<T>(T[] iterable, size_t index, (T) -> (bool) predicate, T[] acc) -> (T[] result) {
-    if (index >= iterable.length()) {
+sq filterAsyncInner::<T>(T[] iterable, size_t index, size_t end, (T) -> (bool) predicate, T[] acc) -> (T[] result) {
+    if (index >= end) {
         result = acc;
     } else {
         T item = iterable[index];
         async bool keep = predicate(item);
-        T[] tail = filterAsyncInner::<T>(iterable, index + 1, predicate, acc);
+        T[] tail = filterAsyncInner::<T>(iterable, index + 1, end, predicate, acc);
         if (keep) {
             result = tail.insert(0, item);
         } else {
@@ -90,7 +172,18 @@ sq filterAsyncInner::<T>(T[] iterable, size_t index, (T) -> (bool) predicate, T[
 }
 
 // 将数组按reduceSize分组，每组交给reducer归并，最终得到单个结果。
-fn reduce::<T>(T[] iterable, (T[]) -> (T) reducer, uint32 reduceSize) -> (T result) {
+// reduceSize必须不小于2：每轮归并后数组长度必须严格变短，否则reduceInner与
+// reduceChunk（两者都是fn、不做尾递归优化）无限递归、耗尽线程栈后进程直接以
+// 0xC00000FD终止（不可捕获，见开发疑问记录208）。空数组同样没有归并结果，
+// 原状是越界读报出与reduce无关的IndexError。
+// 本函数因此改为sq：fn函数体内不允许throw（见手册"函数"一节）。
+sq reduce::<T>(T[] iterable, (T[]) -> (T) reducer, uint32 reduceSize) -> (T result) {
+    if (reduceSize < 2) {
+        throw Exception("reduceSize must be at least 2: " + reduceSize.toString());
+    }
+    if (iterable.length() == 0) {
+        throw Exception("reduce of an empty array is not defined");
+    }
     result = reduceInner::<T>(iterable, reducer, reduceSize);
 }
 
@@ -121,13 +214,21 @@ fn expand::<T>(T[] inputs, (T[]) -> (T[]) expander, uint32 targetSize) -> (T[] r
 }
 
 // expand内部实现（尾递归）
-fn expandInner::<T>(T[] inputs, T[] result, (T[]) -> (T[]) expander, uint32 targetSize) -> (T[] result) {
-    if (result.length() >= targetSize) {
-        result = result;
+// 累积量的形参名不能与返回值同名（`result`）：两者在生成的C函数里都是形参，
+// 同名会使声明重定义（见开发疑问记录200）
+// expander必须至少产出一个元素：产出空数组时累积量不再增长，循环永不终止，
+// reduceInner/expandInner都是fn、不做尾递归优化，会耗尽线程栈后以0xC00000FD
+// 终止（不可捕获，见开发疑问记录208）。故此处改为sq并显式报出可捕获异常。
+sq expandInner::<T>(T[] inputs, T[] accumulated, (T[]) -> (T[]) expander, uint32 targetSize) -> (T[] result) {
+    if (accumulated.length() >= targetSize) {
+        result = accumulated;
     } else {
-        T[] tail = result[result.length() - inputs.length():];
+        T[] tail = accumulated[accumulated.length() - inputs.length():];
         T[] newItems = expander(tail);
-        result = expandInner::<T>(inputs, result.concat(newItems), expander, targetSize);
+        if (newItems.length() == 0) {
+            throw Exception("expand: the expander produced no new element (the loop would not terminate)");
+        }
+        result = expandInner::<T>(inputs, accumulated.concat(newItems), expander, targetSize);
     }
 }
 
@@ -137,12 +238,17 @@ fn expandWithCut::<T>(T[] inputs, (T[]) -> (T[]) expander, uint32 targetSize) ->
 }
 
 // expandWithCut内部实现（尾递归）
-fn expandWithCutInner::<T>(T[] inputs, T[] result, (T[]) -> (T[]) expander, uint32 targetSize) -> (T[] result) {
-    if (result.length() >= targetSize) {
-        result = result[:targetSize];
+// 与expandInner同理：累积量的形参名不与返回值同名；expander产出空数组时
+// 同样以可捕获异常上报（理由见expandInner）
+sq expandWithCutInner::<T>(T[] inputs, T[] accumulated, (T[]) -> (T[]) expander, uint32 targetSize) -> (T[] result) {
+    if (accumulated.length() >= targetSize) {
+        result = accumulated[:targetSize];
     } else {
-        T[] tail = result[result.length() - inputs.length():];
+        T[] tail = accumulated[accumulated.length() - inputs.length():];
         T[] newItems = expander(tail);
-        result = expandWithCutInner::<T>(inputs, result.concat(newItems), expander, targetSize);
+        if (newItems.length() == 0) {
+            throw Exception("expandWithCut: the expander produced no new element (the loop would not terminate)");
+        }
+        result = expandWithCutInner::<T>(inputs, accumulated.concat(newItems), expander, targetSize);
     }
 }

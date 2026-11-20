@@ -67,6 +67,10 @@ def generate(project_id: str) -> None:
     content = content.replace("${FLOAT64_VALUE}", str(round(random.uniform(-10000.0, 10000.0), 10)))
     content = content.replace("${DOUBLE_VAR}", f"d_{project_id}")
     content = content.replace("${DOUBLE_VALUE}", str(round(random.uniform(-100000.0, 100000.0), 12)))
+    # long_double与float128是同C类型的两份写法（见开发疑问记录242二.3）：
+    # 值取double那一份（double→long double是精确转换，断言可逐位比较）
+    content = content.replace("${LD_VAR}", f"ld_{project_id}")
+    content = content.replace("${LD_VALUE}", str(round(random.uniform(-100000.0, 100000.0), 12)))
 
     content = content.replace("${PRINT_MESSAGE}", f"Basic types test #{project_id} completed")
 

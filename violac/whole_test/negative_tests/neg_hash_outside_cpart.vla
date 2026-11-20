@@ -1,0 +1,11 @@
+// 与 neg_dollar_outside_cpart 同源（见开发疑问记录222二.5）：`#` 在cpart体外
+// 报字符错误。唯一的例外是行首的 `#include <...>`/`#include "..."` 形状——它仍
+// 交给解析器报"C风格包含不支持，请改用 import cpart ...;"（见
+// neg_c_include_directive，两种文案不同是有意保留的）。
+// 期望报错：Unexpected character #
+from viola.io import *;
+
+sq main() -> () {
+    int32 x# = 1;
+    print(x.toString() + "\n");
+}

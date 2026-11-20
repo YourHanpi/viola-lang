@@ -1,0 +1,24 @@
+// 用关键字传接收者（见开发疑问记录46二.9的答复"可以"）：未绑定方法值的类型是
+// `(C, int32) -> (int32)`，接收者没有源码名、只能作第一个**位置**实参；
+// `s(c = c, x = 5)` 原先在运行期才报 `s() got an unexpected keyword argument 'c'`，
+// 现在在编译期拒绝并给出可操作文案（关键字只能写方法自身的形参名）。
+// 期望报错：has no argument named c ... the receiver of an unbound method value has no source name ... can only be passed as the first positional argument
+import viola.io;
+
+class C {
+    public int32 v;
+
+    public sq __new__(int32 x) -> (this) {
+        this.v = x;
+    }
+
+    public fn sm(int32 x) -> (int32 r) {
+        r = this.v + x;
+    }
+}
+
+sq main() -> () {
+    C c(10);
+    auto s = C.sm;
+    print("kw1=" + s(c = c, x = 5).toString() + "\n");
+}

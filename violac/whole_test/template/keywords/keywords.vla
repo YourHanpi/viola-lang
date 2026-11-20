@@ -33,7 +33,9 @@ final class FinalBox {
     }
 }
 
-// wrapper类：包装非安全资源，需要用户实现__del__并调用del(super)
+// wrapper类：包装非安全资源。非unsafe成员的释放与对象回收由编译器在用户__del__体之后
+// 生成的尾部完成（见开发疑问记录216二.11），源头不再书写del(super)；wrapper的__del__
+// 仍会在对象被回收时被调用（这里写一条日志以便断言）。
 wrapper class RawHolder {
     unsafe uint32 rawValue;
     public uint32 size;
@@ -44,7 +46,41 @@ wrapper class RawHolder {
     }
 
     public sq __del__() -> () {
-        del(super);
+        file log = open("keywords_wrap216.log", "a", "utf-8");
+        write(log, "R");
+    }
+}
+
+// 216轮口径（见开发疑问记录216二.11）：用户体写"x"，其对象成员的析构写"y"；日志恰好是
+// "xy"才说明"用户体跑完 + 编译器尾部释放了对象成员"（顺序同样成立：体在前、释放在后）。
+// 内层对象先声明（外层类的成员类型须引用已声明的类）
+wrapper class DtorInner216 {
+    unsafe uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = 2;
+    }
+
+    public sq __del__() -> () {
+        file log = open("keywords_dtor216.log", "a", "utf-8");
+        write(log, "y");
+    }
+}
+
+wrapper class DtorWatch216 {
+    unsafe uint32 marker;
+    string payload;
+    DtorInner216 inner;
+
+    public sq __new__(string n) -> (this) {
+        this.marker = 1;
+        this.payload = n;
+        this.inner = DtorInner216();
+    }
+
+    public sq __del__() -> () {
+        file log = open("keywords_dtor216.log", "a", "utf-8");
+        write(log, "x");
     }
 }
 
@@ -101,7 +137,7 @@ sq main() -> () {
         viola.os.exit(1);
     }
 
-    // wrapper + unsafe + del(super)
+    // wrapper + unsafe（析构不再书写del(super)：尾部由编译器生成，见开发疑问记录216二.11）
     RawHolder holder(16);
     if (holder.size != 16) {
         perror("wrapper/unsafe check failed");
@@ -135,6 +171,41 @@ sq main() -> () {
 
     // Pointer::<T>（C层为void *，用于C互操作）
     Pointer::<uint8> rawPtr;
+
+    // 析构（开发疑问记录216二.11）：wrapper对象在作用域退出时被回收，其__del__被调用
+    // （日志"R"），析构体内无需书写del(super)
+    file wrapTruncate216 = open("keywords_wrap216.log", "w", "utf-8");
+    write(wrapTruncate216, "");
+    {
+        RawHolder scoped216(32);
+        if (scoped216.size != 32) {
+            perror("wrapper/unsafe scoped check failed");
+            viola.os.exit(1);
+        }
+    }
+    file wrapRead216 = open("keywords_wrap216.log", "r", "utf-8");
+    string wrapLog216 = read(wrapRead216);
+    if (wrapLog216 != "R") {
+        perror("wrapper destructor check failed");
+        viola.os.exit(1);
+    }
+
+    // 非unsafe成员（含对象成员）由编译器生成的尾部释放：用户体写"x"、内层对象析构写"y"
+    file dtorTruncate216 = open("keywords_dtor216.log", "w", "utf-8");
+    write(dtorTruncate216, "");
+    {
+        DtorWatch216 watch216 = DtorWatch216("w");
+        if (watch216.payload != "w" || watch216.inner.marker != 2) {
+            perror("wrapper object member check failed");
+            viola.os.exit(1);
+        }
+    }
+    file dtorRead216 = open("keywords_dtor216.log", "r", "utf-8");
+    string dtorLog216 = read(dtorRead216);
+    if (dtorLog216 != "xy") {
+        perror("generated destructor tail check failed");
+        viola.os.exit(1);
+    }
 
     print("0.1 keywords test completed");
 }

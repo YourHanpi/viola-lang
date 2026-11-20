@@ -1,0 +1,9 @@
+// string的下标结果是string，不能赋给整数类型（见开发疑问记录205）：
+// 期望报错：cannot be assigned to int32
+from viola.io import *;
+
+sq main() -> () {
+    string t = "abc";
+    int x = t[-1];
+    print(x.toString() + "\n");
+}

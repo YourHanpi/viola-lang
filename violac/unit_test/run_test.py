@@ -123,11 +123,19 @@ def _get_process_rss_posix(pid: int) -> "int | None":
 
 def main() -> None:
     root: str = os.path.join(os.path.dirname(str(__file__)), "src")
-    tests: list[str] = os.listdir(root)
+    # 只运行test_*.py：原先按目录列表逐个启动，__pycache__之类的目录会被当作
+    # 脚本执行（以"can't find '__main__' module"失败），__init__.py也会被无谓地跑一遍
+    tests: list[str] = sorted(
+        name for name in os.listdir(root)
+        if name.startswith("test_") and name.endswith(".py")
+        and os.path.isfile(os.path.join(root, name))
+    )
     if os.name == "nt":
         subprocess.run(["chcp", "65001"], text=True, shell=True)
+    failed: list[str] = []
     for test in tests:
         process: "subprocess.Popen | None" = None
+        killed: bool = False
         try:
             process = subprocess.Popen(
                 [sys.executable, os.path.join(root, test)]
@@ -142,12 +150,22 @@ def main() -> None:
                     process.kill()
                     print(f"{test} exceeded memory limit", file=sys.stderr)
                     time.sleep(1)
+                    killed = True
                     break
                 time.sleep(0.05)
         except subprocess.TimeoutExpired:
             print(f"{test} timed out", file=sys.stderr)
+            failed.append(test)
+            continue
         except Exception:
             print(f"{test} failed: \n{traceback.format_exc()}", file=sys.stderr)
+            failed.append(test)
+            continue
+        # 汇总各测试脚本的退出码：原先只看脚本自身打印的"OK"，某个脚本整体
+        # 崩溃（未产出unittest输出）时汇总里不会体现
+        if killed or process.returncode != 0:
+            failed.append(test)
+    print(f"\nTOTAL: {len(tests)} PASS: {len(tests) - len(failed)} FAIL: {failed}")
 
 
 if __name__ == "__main__":

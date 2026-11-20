@@ -1,0 +1,10 @@
+// 元组下标必须是非负常量：负数下标不是"从末尾计数"（与数组/字符串不同，
+// 见开发疑问记录205与manual_zh.md的"元组"一节）：
+// 期望报错：Tuple index -1 is out of range
+from viola.io import *;
+
+sq main() -> () {
+    (int, int) t = (1, 2);
+    int x = t[-1];
+    print(x.toString() + "\n");
+}

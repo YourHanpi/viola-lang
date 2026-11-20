@@ -1,4 +1,5 @@
 from viola.io import *;
+import viola.lang.exception;
 // Viola 0.1 运行库综合测试
 // 测试：viola.lang.string、viola.io（print/文件读写）、viola.math、
 //       viola.os、viola.threads、viola.util.control_flow、viola.util.functools

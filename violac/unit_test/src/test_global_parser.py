@@ -20,6 +20,10 @@ from utils.source_info import SourceInfo, VIOLA_INIT
 from utils.task import TaskResult, TaskResultState
 from utils.compiler_params import COMPILER_PARAMS
 from frontend.global_parser import GlobalParser
+# 表达式解析器复用全局解析器的记号处理与位置信息（见TestUpdateBlockExpression），
+# 词法分析器用于把这些用例的源文本切成真实记号。
+from frontend.expression_parser import ExprParser
+from frontend.lexer import Lexer
 from frontend.utils import ParsingResult, ParserGenericTable
 
 
@@ -354,6 +358,108 @@ class TestGlobalParserIdListParsing(unittest.TestCase):
         self.assertEqual(result, ["x", "y", "z"])
 
 
+class TestGlobalParserAssignTargetDetection(unittest.TestCase):
+    """Tests for __starts_with_assign_target/__top_level_assign_pos (开发疑问记录206).
+
+    语句分派只把"名称列表之后紧跟`=`"的this开头的语句当作成员赋值（this.成员 = 值;），
+    其余（语句形态的成员方法调用this.方法(...);、this.成员.方法(...)等）交给操作语句
+    按表达式处理——原先只看[THIS, DOT]就全部送进赋值语句解析，导致这些语句失败。
+    """
+
+    def setUp(self):
+        self.parser = GlobalParser("/test/workspace")
+
+    def _starts_with_assign_target(self, tokens: list[Token]) -> bool:
+        return GlobalParser._GlobalParser__starts_with_assign_target(tokens)
+
+    def _top_level_assign_pos(self, tokens: list[Token]) -> int:
+        return GlobalParser._GlobalParser__top_level_assign_pos(tokens)
+
+    def _this_member(self, name: str = "member", col: int = 6) -> list[Token]:
+        return [
+            _make_kw_token("this", 1),
+            _make_punct_token(".", "DOT", 5),
+            _make_id_token(name, col),
+        ]
+
+    def test_member_assign_is_target(self):
+        """this.成员 = ...; 是赋值语句。"""
+        tokens = self._this_member() + [
+            _make_punct_token("=", "ASSIGN", 13),
+            _make_id_token("v", 15),
+            _make_punct_token(";", "SEMICOLON", 16),
+        ]
+        self.assertTrue(self._starts_with_assign_target(tokens))
+
+    def test_member_call_is_not_target(self):
+        """this.方法(...); 不是赋值语句（本题缺陷的原形）。"""
+        tokens = self._this_member("method") + [
+            _make_punct_token("(", "L_BRACKET", 13),
+            _make_punct_token(")", "R_BRACKET", 14),
+            _make_punct_token(";", "SEMICOLON", 15),
+        ]
+        self.assertFalse(self._starts_with_assign_target(tokens))
+
+    def test_member_of_member_is_not_target(self):
+        """this.成员.方法(...); 与this.成员.成员 = ...; 都不是直接成员赋值。"""
+        call_tokens = self._this_member() + [
+            _make_punct_token(".", "DOT", 13),
+            _make_id_token("method", 14),
+            _make_punct_token("(", "L_BRACKET", 20),
+            _make_punct_token(")", "R_BRACKET", 21),
+        ]
+        self.assertFalse(self._starts_with_assign_target(call_tokens))
+        assign_tokens = self._this_member() + [
+            _make_punct_token(".", "DOT", 13),
+            _make_id_token("inner", 14),
+            _make_punct_token("=", "ASSIGN", 20),
+        ]
+        self.assertFalse(self._starts_with_assign_target(assign_tokens))
+        self.assertEqual(self._top_level_assign_pos(assign_tokens), 5)
+
+    def test_update_expr_is_not_target(self):
+        """this.成员 => { ... }; 是更新表达式，不是赋值语句。"""
+        tokens = self._this_member() + [
+            _make_punct_token("=>", "UPDATE", 13),
+            _make_punct_token("{", "L_CURLY_BRACKET", 16),
+            _make_punct_token("}", "R_CURLY_BRACKET", 17),
+        ]
+        self.assertFalse(self._starts_with_assign_target(tokens))
+        self.assertEqual(self._top_level_assign_pos(tokens), -1)
+
+    def test_plain_names(self):
+        """普通名称列表：x = ... 与 x, y = ... 是赋值语句，f(...) 不是。"""
+        self.assertTrue(self._starts_with_assign_target([
+            _make_id_token("x", 1), _make_punct_token("=", "ASSIGN", 3)]))
+        self.assertTrue(self._starts_with_assign_target([
+            _make_id_token("x", 1), _make_punct_token(",", "COMMA", 2),
+            _make_id_token("y", 4), _make_punct_token("=", "ASSIGN", 6)]))
+        self.assertFalse(self._starts_with_assign_target([
+            _make_id_token("f", 1), _make_punct_token("(", "L_BRACKET", 2),
+            _make_punct_token(")", "R_BRACKET", 3)]))
+
+    def test_mixed_member_and_local_names(self):
+        """this.成员, 名称 = ...; 是赋值语句（成员与局部变量混写）。"""
+        tokens = self._this_member() + [
+            _make_punct_token(",", "COMMA", 13),
+            _make_id_token("y", 15),
+            _make_punct_token("=", "ASSIGN", 17),
+        ]
+        self.assertTrue(self._starts_with_assign_target(tokens))
+
+    def test_incomplete_member_is_not_target(self):
+        """this.（后面不是成员名）不是赋值语句。"""
+        self.assertFalse(self._starts_with_assign_target([
+            _make_kw_token("this", 1), _make_punct_token(".", "DOT", 5)]))
+
+    def test_assign_inside_brackets_is_not_top_level(self):
+        """括号内的`=`不计入最外层（f(x = 1); 与更新表达式体内）。"""
+        self.assertEqual(self._top_level_assign_pos([
+            _make_id_token("f", 1), _make_punct_token("(", "L_BRACKET", 2),
+            _make_id_token("x", 3), _make_punct_token("=", "ASSIGN", 4),
+            _make_id_token("1", 5), _make_punct_token(")", "R_BRACKET", 6)]), -1)
+
+
 class TestGlobalParserAddParsingSlice(unittest.TestCase):
     """Tests for _add_parsing_slice method."""
 
@@ -403,17 +509,44 @@ class TestGlobalParserGetImportPrefix(unittest.TestCase):
         self.assertEqual(result, ["foo", "bar"])
 
     def test_match_replaces_prefix(self):
-        """Should replace matching prefix with full import path."""
+        """Should replace matching prefix with full import path (marked, 252)."""
+        from utils.name_marks import split_rewritten_name
         self.parser._imports["foo"] = "pkg.foo"
         result = self.parser._get_import_prefix(["foo", "bar"])
-        self.assertEqual(result, ["pkg.foo", "bar"])
+        self.assertEqual(len(result), 2)
+        source, qualified = split_rewritten_name(result[0])
+        # 改写名带原裸名标记：后端只对改写名做内层遮蔽（见开发疑问记录252二.4）
+        self.assertNotEqual(result[0], qualified)
+        self.assertEqual(source, "foo")
+        self.assertEqual(qualified, "pkg.foo")
+        self.assertEqual(result[1], "bar")
 
     def test_longest_match_wins(self):
-        """Should use the longest matching prefix."""
+        """Should use the longest matching prefix.
+
+        匹配到前两段（`foo.bar`）说明用户写的是多段限定名：不是"裸名改写"，
+        不加标记（内层绑定不得劫持显式限定名，见开发疑问记录252二.4）。
+        """
         self.parser._imports["foo"] = "pkg.foo"
         self.parser._imports["foo.bar"] = "pkg.foo.bar"
         result = self.parser._get_import_prefix(["foo", "bar", "baz"])
         self.assertEqual(result, ["pkg.foo.bar", "baz"])
+
+    def test_first_segment_match_is_marked(self):
+        """Only a first-segment (bare-name) match is marked as a rewrite."""
+        from utils.name_marks import split_rewritten_name
+        self.parser._imports["foo"] = "pkg.foo"
+        result = self.parser._get_import_prefix(["foo", "baz"])
+        source, qualified = split_rewritten_name(result[0])
+        self.assertEqual(source, "foo")
+        self.assertEqual(qualified, "pkg.foo")
+
+    def test_self_mapped_prefix_is_not_marked(self):
+        """A name registered as pointing to itself is explicit, not a rewrite."""
+        self.parser._imports["foo.bar"] = "foo.bar"
+        result = self.parser._get_import_prefix(["foo", "bar"])
+        # 显式限定名：不加改写标记（开发疑问记录252二.4）
+        self.assertEqual(result, ["foo.bar"])
 
 
 class TestGlobalParserCondExpr(unittest.TestCase):
@@ -569,12 +702,22 @@ class TestGlobalParserParseFromFile(unittest.TestCase):
     @patch("os.path.exists")
     @patch("frontend.global_parser.GlobalParser._set_file_lock")
     @patch("frontend.global_parser.GlobalParser._remove_file_lock")
-    @patch("frontend.utils.TokenStreamIO.read")
-    def test_parse_from_file_with_tokens(self, mock_read, mock_remove, mock_set, mock_exists, mock_getmtime):
+    # 记号缓存的读取改走TokenStreamIO.try_read（读不到/内容不完整按缓存未命中，
+    # 见开发疑问记录211五.16）：补丁点随之改名，mock_read.return_value = []不变
+    @patch("frontend.utils.TokenStreamIO.try_read")
+    # 与test_parse_to_file_success同理：os.path.exists被置真时隐式导入
+    # （viola.lang.exception）会去读该模块的符号类型表（其判据还要一对getmtime
+    # 返回值）并真的去拿解析锁（绕过本测试对文件系统的mock）。本测试只验证
+    # "记号缓存命中时按缓存解析"，故按"环境里没有该模块"关闭隐式导入
+    @patch("frontend.global_parser.GlobalParser._module_source_exists", return_value=False)
+    def test_parse_from_file_with_tokens(self, mock_module_exists, mock_read, mock_remove, mock_set, mock_exists,
+                                         mock_getmtime):
         """When token file exists, should parse it."""
         mock_exists.return_value = True
-        # 源文件比符号表更新，重新解析
-        mock_getmtime.side_effect = [200, 100]
+        # 缓存判据（见开发疑问记录210二.1/三）：先查记号缓存是否比源文件新
+        # （200 >= 150：记号新鲜、不重词法），再查符号表是否比源文件新
+        # （100 < 150：重新解析）。顺序与调用顺序一致。
+        mock_getmtime.side_effect = [200, 150, 100, 150]
         mock_read.return_value = []  # empty tokens
 
         result = self.parser.parse_from_file("./test/cache/file")
@@ -596,22 +739,277 @@ class TestGlobalParserParseToFile(unittest.TestCase):
     # 流程中由_set_file_lock（os.makedirs）创建——本测试把它连同os.makedirs一并
     # mock掉了，目录因此不存在，写出报FileNotFoundError（见开发疑问记录143）。
     # 与ParsingResult.write同理，此处不需要真正写文件，故一并mock。
-    @patch("frontend.global_parser.write_text_atomic")
+    # 缓存文件的原子写出改走write_text_atomic_resilient（对"缓存目录刚被并发清空"
+    # 容错，见开发疑问记录211五.16）：补丁点随之改名，mock语义不变
+    @patch("frontend.global_parser.write_text_atomic_resilient")
     @patch("os.path.exists")
     @patch("os.makedirs")
     @patch("frontend.global_parser.GlobalParser._set_file_lock")
     @patch("frontend.global_parser.GlobalParser._remove_file_lock")
-    @patch("frontend.utils.TokenStreamIO.read")
-    def test_parse_to_file_success(self, mock_read, mock_remove, mock_set, mock_makedirs, mock_exists,
-                                   mock_write_atomic, mock_write, mock_getmtime):
+    # 与test_parse_from_file_with_tokens同理：记号缓存的读取改走TokenStreamIO.try_read
+    # （读不到/内容不完整按缓存未命中，见开发疑问记录211五.16）
+    @patch("frontend.utils.TokenStreamIO.try_read")
+    # 隐式导入（viola.lang.exception，见开发疑问记录205一.3(b)）会读写该模块的
+    # 缓存文件，绕过本测试对文件系统的mock（它mock的是GlobalParser的加锁方法，
+    # 而_cache_read_lock用的是utils.file_marks.set_file_lock）：os.path.exists被
+    # 置真时这些"存在"的缓存文件其实没有内容可读。本测试只验证parse_to_file的
+    # 成功路径，故按"环境里没有该模块"关闭隐式导入（此时行为与引入隐式导入前一致）。
+    @patch("frontend.global_parser.GlobalParser._module_source_exists", return_value=False)
+    def test_parse_to_file_success(self, mock_module_exists, mock_read, mock_remove, mock_set, mock_makedirs,
+                                   mock_exists, mock_write_atomic, mock_write, mock_getmtime):
         """Should return SUCCESS when parsing succeeds."""
         mock_exists.return_value = True
-        # 源文件比符号表更新，重新解析
-        mock_getmtime.side_effect = [200, 100]
+        # 缓存判据（见开发疑问记录210二.1/三）：先查记号缓存是否比源文件新
+        # （200 >= 150：记号新鲜、不重词法），再查符号表是否比源文件新
+        # （100 < 150：重新解析）。顺序与调用顺序一致。
+        mock_getmtime.side_effect = [200, 150, 100, 150]
         mock_read.return_value = []
 
         result = self.parser.parse_to_file("./test/src/file.vla", thread_index=1)
         self.assertEqual(result.state, TaskResultState.SUCCESS)
+
+
+class TestGlobalParserCollectUntilNesting(unittest.TestCase):
+    """_collect_until的track_nesting参数（见开发疑问记录205、207五.6）。
+
+    语句一级收集记号（如声明的初始化表达式）原先不跟踪括号嵌套，块内出现的
+    分号（对象更新块`a => { [1] = 10; }`）与逗号（默认实参`f(a(1, 2))`）会让
+    收集提前结束，初始化表达式被截断，后续记号另成一条语句。
+    """
+
+    def setUp(self):
+        self.parser = GlobalParser("/test/workspace")
+
+    def _update_block_tokens(self) -> list:
+        """`a => { [1] = 10; [2] = 40; } ;`的记号序列。"""
+        return [
+            _make_id_token("a", 1),
+            _make_punct_token("=>", "UPDATE", 3),
+            _make_punct_token("{", "L_CURLY_BRACKET", 6),
+            _make_punct_token("[", "L_SQUARE_BRACKET", 8),
+            _make_id_token("1", 9),
+            _make_punct_token("]", "R_SQUARE_BRACKET", 10),
+            _make_punct_token("=", "ASSIGN", 12),
+            _make_id_token("10", 14),
+            _make_punct_token(";", "SEMICOLON", 16),
+            _make_punct_token("[", "L_SQUARE_BRACKET", 18),
+            _make_id_token("2", 19),
+            _make_punct_token("]", "R_SQUARE_BRACKET", 20),
+            _make_punct_token("=", "ASSIGN", 22),
+            _make_id_token("40", 24),
+            _make_punct_token(";", "SEMICOLON", 26),
+            _make_punct_token("}", "R_CURLY_BRACKET", 28),
+            _make_punct_token(";", "SEMICOLON", 29),
+        ]
+
+    def test_without_nesting_stops_at_inner_semicolon(self):
+        """不跟踪嵌套时，块内的分号会提前终止收集（原缺陷的表现）。"""
+        self.parser._load_tokens(self._update_block_tokens())
+        self.parser._move_to_first_token()
+        collected = self.parser._collect_until(["SEMICOLON"])
+        self.assertIsNotNone(collected)
+        self.assertEqual(len(collected), 8)  # a => { [ 1 ] = 10
+
+    def test_track_nesting_skips_inner_semicolon(self):
+        """跟踪嵌套时，只有深度为0的分号才终止收集（整个更新块被收集）。"""
+        self.parser._load_tokens(self._update_block_tokens())
+        self.parser._move_to_first_token()
+        collected = self.parser._collect_until(["SEMICOLON"], track_nesting=True)
+        self.assertIsNotNone(collected)
+        self.assertEqual(len(collected), 16)  # 直至块的`}`，语句末尾的`;`不收集
+        self.assertEqual(collected[-1].text, "}")
+
+    def test_track_nesting_skips_inner_comma(self):
+        """跟踪嵌套时，括号内的逗号不终止收集（默认实参，见开发疑问记录205）。"""
+        tokens = [
+            _make_id_token("Marker", 1),
+            _make_id_token("m", 8),
+            _make_punct_token("=", "ASSIGN", 10),
+            _make_id_token("Marker", 12),
+            _make_punct_token("(", "L_BRACKET", 18),
+            _make_id_token("1", 19),
+            _make_punct_token(",", "COMMA", 20),
+            _make_id_token("2", 22),
+            _make_punct_token(")", "R_BRACKET", 23),
+            _make_punct_token(",", "COMMA", 24),
+        ]
+        self.parser._load_tokens(tokens)
+        self.parser._move_to_first_token()
+        collected = self.parser._collect_until(["COMMA"], track_nesting=True)
+        self.assertIsNotNone(collected)
+        self.assertEqual(len(collected), 9)
+        self.assertEqual(collected[-1].text, ")")
+
+    def test_eof_reports_expected_end_token(self):
+        """记号耗尽时报出期望的结束记号，而非只报"Unexpected EOF"。"""
+        self.parser._load_tokens([
+            _make_id_token("a", 1),
+            _make_punct_token("=", "ASSIGN", 3),
+            _make_id_token("1", 5),
+        ])
+        self.parser._move_to_first_token()
+        self.parser._logger = MagicMock()
+        collected = self.parser._collect_until(["SEMICOLON"])
+        self.assertIsNone(collected)
+        self.assertEqual(self.parser._error_count, 1)
+        message = self.parser._logger.error.call_args[0][0]
+        self.assertIn("Unexpected EOF: expected ';'", message)
+        # 位置应指向收集起点（该语句的第一个记号），而不是记号流末尾（文件末尾）
+        self.assertIn("line 1 col 1", message)
+        self.assertNotIn("line 1 col 5", message)
+
+
+class TestUpdateBlockExpression(unittest.TestCase):
+    """对象更新块`src => { ... }`的表达式解析（见开发疑问记录207五.6）。
+
+    手册"数组"一节的示范用分号作条目分隔符（`[1] = 10;`），"对象更新操作符"
+    一节的示范用逗号（`.prop1 = val1,`），故两者等价；并允许尾随/连续分隔符、
+    空块与只有分隔符的块。
+    """
+
+    def setUp(self):
+        self.parser = ExprParser("/test/workspace")
+        self.parser._error_count = 0
+
+    def _tokens(self, text: str) -> list:
+        """用真实词法分析器切分文本，去掉空白与注释记号。"""
+        lexer = Lexer("/test/workspace")
+        with patch("builtins.open", mock_open(read_data=text)):
+            tokens = lexer.lex("/test/update.vla")
+        return [t for t in tokens if "_BLANK" not in t.type and "_COMMENT" not in t.type]
+
+    def _parse(self, text: str) -> "list[str] | None":
+        self.parser._error_count = 0
+        self.parser._logger = MagicMock()
+        return self.parser.parse_single_expr(self._tokens(text))
+
+    def _parse_tokens(self, tokens: list) -> "list[str] | None":
+        self.parser._error_count = 0
+        self.parser._logger = MagicMock()
+        return self.parser.parse_single_expr(tokens)
+
+    def _commands(self, command: list) -> list:
+        """去掉位置命令SET_INFO，只留语义命令。"""
+        return [c for c in command if not c.startswith("SET_INFO")]
+
+    def _error_message(self) -> str:
+        return self.parser._logger.error.call_args[0][0]
+
+    def test_semicolon_separated_items(self):
+        """手册的示范：分号分隔的多条更新项。"""
+        command = self._parse("a => { [1] = 10; [2] = 40; }")
+        self.assertIsNotNone(command)
+        self.assertEqual(self.parser._error_count, 0)
+        commands = self._commands(command)
+        self.assertEqual(commands[0], "MAKE EXPR UPDATE")
+        self.assertEqual(commands.count("CALL ADD_ITEM 1"), 2)
+        self.assertEqual(commands[-1], "CALL FINISH")
+        self.assertEqual(commands.count("CALL SET_SRC_EXPR"), 1)
+
+    def test_comma_separated_items(self):
+        """逗号分隔的多条更新项（手册对象更新一节的写法）。"""
+        command = self._parse("a => { [1] = 10, [2] = 40 }")
+        self.assertIsNotNone(command)
+        commands = self._commands(command)
+        self.assertEqual(commands.count("CALL ADD_ITEM 1"), 2)
+        self.assertEqual(commands[-1], "CALL FINISH")
+
+    def test_single_item_without_separator(self):
+        """单条更新项可以不带分隔符。"""
+        command = self._parse("a => { [0] = 7 }")
+        self.assertIsNotNone(command)
+        commands = self._commands(command)
+        self.assertEqual(commands.count("CALL ADD_ITEM 1"), 1)
+        self.assertEqual(commands[-1], "CALL FINISH")
+
+    def test_trailing_separators(self):
+        """尾随分隔符（分号或逗号）与连续分隔符都允许。"""
+        for text in ("a => { [0] = 7; }", "a => { [0] = 7, }",
+                     "a => { [0] = 7;; , }"):
+            with self.subTest(text=text):
+                command = self._parse(text)
+                self.assertIsNotNone(command)
+                self.assertEqual(self._commands(command).count("CALL ADD_ITEM 1"), 1)
+
+    def test_empty_block(self):
+        """空块合法：只有源表达式与收尾命令。"""
+        command = self._parse("a => {}")
+        self.assertIsNotNone(command)
+        commands = self._commands(command)
+        self.assertEqual(commands, ["MAKE EXPR UPDATE", "MAKE EXPR VARIABLE_REF auto a",
+                                    "CALL SET_SRC_EXPR", "CALL FINISH"])
+
+    def test_block_with_only_separators(self):
+        """只有分隔符的块等价于空块。"""
+        command = self._parse("a => { ; , ; }")
+        self.assertIsNotNone(command)
+        commands = self._commands(command)
+        self.assertNotIn("CALL ADD_ITEM 1", commands)
+        self.assertEqual(commands[-1], "CALL FINISH")
+
+    def test_nested_update_block_as_item_value(self):
+        """更新项的值本身可以是对象更新表达式（嵌套块）。"""
+        command = self._parse("a => { [0] = b => { [1] = 2 }; [2] = 3; }")
+        self.assertIsNotNone(command)
+        commands = self._commands(command)
+        # 外层一个块、嵌套一个块：两个MAKE EXPR UPDATE、两个CALL FINISH
+        self.assertEqual(commands.count("MAKE EXPR UPDATE"), 2)
+        self.assertEqual(commands.count("CALL FINISH"), 2)
+        self.assertEqual(commands.count("CALL ADD_ITEM 1"), 3)
+
+    def test_comma_inside_item_value_is_not_a_separator(self):
+        """条目值里的逗号（函数调用的实参）不是条目分隔符。"""
+        command = self._parse("a => { [0] = f(1, 2); }")
+        self.assertIsNotNone(command)
+        commands = self._commands(command)
+        self.assertEqual(commands.count("CALL ADD_ARG"), 2)
+        self.assertEqual(commands.count("CALL ADD_ITEM 1"), 1)
+
+    def test_slice_item_and_property_item_mixed(self):
+        """切片项与属性项可以混用，分隔符可用分号或逗号。"""
+        command = self._parse("a => { [0:2] = [7, 8], .p = q.x }")
+        self.assertIsNotNone(command)
+        commands = self._commands(command)
+        self.assertIn("MAKE EXPR SLICE_REF", commands)
+        self.assertIn("CALL ADD_ITEM 1", commands)
+        self.assertIn("CALL ADD_PROP p", commands)
+        self.assertEqual(commands[-1], "CALL FINISH")
+
+    def test_property_items(self):
+        """属性更新项（`.name = value`）。"""
+        command = self._parse("a => { .x = 5; .y = 6 }")
+        self.assertIsNotNone(command)
+        commands = self._commands(command)
+        self.assertIn("CALL ADD_PROP x", commands)
+        self.assertIn("CALL ADD_PROP y", commands)
+        self.assertEqual(commands[-1], "CALL FINISH")
+
+    def test_comments_and_newlines_inside_block(self):
+        """块内的注释与换行不影响解析。"""
+        command = self._parse("a => {\n    // 第一条\n    [1] = 10;\n"
+                              "    /* 第二条 */\n    [2] = 40;\n}")
+        self.assertIsNotNone(command)
+        self.assertEqual(self.parser._error_count, 0)
+        self.assertEqual(self._commands(command).count("CALL ADD_ITEM 1"), 2)
+
+    def test_unclosed_block_reports_block_start(self):
+        """块没有配对的`}`时，报出块起始位置（而非记号流末尾/文件末尾）。"""
+        tokens = self._tokens("a => { [1] = 10; [2] = 40; ")
+        command = self._parse_tokens(tokens)
+        self.assertIsNone(command)
+        self.assertEqual(self.parser._error_count, 1)
+        message = self._error_message()
+        self.assertIn("no matching '}'", message)
+        # 报出的位置应是块起始的`{`，而不是记号流末尾
+        start = [t for t in tokens if "L_CURLY_BRACKET" in t.type][0].src_info.location_tuple
+        self.assertIn(f"line {start[0]} col {start[1]}", message)
+
+    def test_unclosed_block_multiline_reports_block_start(self):
+        """跨行的未闭合块同样报出块起始行。"""
+        command = self._parse("a => {\n    [1] = 10;\n")
+        self.assertIsNone(command)
+        self.assertIn("line 1", self._error_message())
+        self.assertIn("no matching '}'", self._error_message())
 
 
 if __name__ == "__main__":

@@ -1,0 +1,11 @@
+// 类名 + **实例**成员（见开发疑问记录225二.3）：前端按类成员表区分静态性，
+// 实例成员经类名赋值报"请用this.成员或经对象"，与静态成员的"只读"文案分开。
+// 期望报错：is an instance member
+class Counter {
+    static uint32 total = 7;
+    uint32 value;
+}
+
+sq main() -> () {
+    Counter.value = 9;
+}

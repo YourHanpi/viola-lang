@@ -1,0 +1,12 @@
+from viola.io import *;
+
+fn f1() -> (int32 r) { r = ${B_F1}; }
+fn sharedFn() -> (int32 r) { r = ${B_SHARED}; }
+fn onlyB() -> (int32 r) { r = ${B_ONLY}; }
+
+class Thing {
+    public sq __new__() -> (this) {}
+    public fn tag() -> (int32 r) { r = ${B_TAG}; }
+}
+
+int32 VALUE = ${B_VALUE};

@@ -56,6 +56,8 @@ def generate(project_id: str) -> None:
     content = content.replace("${BIN_FILE}", f"test_binary_{pid}.bin")
     content = content.replace("${BIN_MODE}", "wb")
     content = content.replace("${BIN_READ_MODE}", "rb")
+    content = content.replace("${RAW_FILE}", f"test_raw_{pid}.bin")
+    content = content.replace("${RAW_BACK_FILE}", f"test_raw_back_{pid}.bin")
 
     content = content.replace("${PRINT_MESSAGE}", f"I/O test #{pid} completed")
 

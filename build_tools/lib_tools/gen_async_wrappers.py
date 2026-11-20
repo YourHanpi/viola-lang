@@ -5,11 +5,22 @@
 （定义处生成`<C名>$async`），声明式（以";"结尾）的原生函数没有异步包装。
 本脚本按编译器的异步调用约定为这些函数生成$async实现，供运行库链接。
 
-涉及wrapper类（viola.io.file、viola.os.Stat/StatVFS）的原生函数同样支持：
-这些类的结构体定义由运行库头文件runtime.h提供，本文件直接包含该头文件即可
-（见开发疑问记录113）。用法见下方“用法”，生成的 native_async.c 覆盖
-viola.math / viola.stat / viola.threads / viola.lang / viola.io / viola.os /
-viola.os.path。
+覆盖两类声明（见开发疑问记录218二.4）：
+
+  1. 模块级函数声明（`sq f(...) -> (...);`）；
+  2. `wrapper class <名> { ... }`类体**内**的方法声明（如viola.lang.vla的
+     `wrapper class string`、viola.io.vla的`wrapper class file`、viola.os.vla的
+     `wrapper class Stat/StatVFS`）。这些方法的C名形如
+     `<命名空间>$<类名>$<方法名>$_<重载序号>`，首个重载的序号是0
+     （如viola$lang$string$__getitem__$_0/`$_1`）；实例方法带接收者形参`_this`，
+     静态方法不带——规则与编译器一致（见symbol.py的ClassName.add_method、
+     MethodName.set_cls与MethodName.__init__）。
+
+涉及wrapper类（viola.lang.string、viola.io.file、viola.os.Stat/StatVFS）的
+原生函数同样支持：这些类的结构体定义由运行库头文件runtime.h提供，本文件直接
+包含该头文件即可（见开发疑问记录113）。用法见下方“用法”，生成的
+native_async.c 覆盖 viola.math / viola.stat / viola.threads / viola.lang /
+viola.io / viola.os / viola.os.path / viola.lang.exception。
 
 native_async.c 由本脚本整体重写，因此每次修改运行库声明文件（.vla）后都应
 重新生成（生成前会自动校验wrapper类的结构体与runtime.h一致，见开发疑问记录118）。
@@ -17,7 +28,7 @@ native_async.c 由本脚本整体重写，因此每次修改运行库声明文�
 
     python ../build_tools/lib_tools/gen_async_wrappers.py \
         viola/math.vla viola/stat.vla viola/threads.vla viola/lang.vla \
-        viola/io.vla viola/os.vla viola/os/path.vla \
+        viola/io.vla viola/os.vla viola/os/path.vla viola/lang/exception.vla \
         --root . -o viola/native_async.c
 
 异步包装的C签名（与编译器生成的完全一致）：
@@ -35,15 +46,17 @@ native_async.c 由本脚本整体重写，因此每次修改运行库声明文�
 生成内容：
     1. 各函数参数元组/返回元组的typedef（带与编译器一致的include guard，
        与编译器生成的同名结构体互不冲突）；
-    2. 各函数的$async实现（解包参数 → 调用同步函数 → 写回返回值；
-       捕获异常时经what()上报并交回调用线程）。
+    2. 各函数的$async实现（解包参数 → 调用同步函数 → 写回返回值；捕获异常时
+       **不**在包装体里向stderr上报、也不释放它，只把异常重新发布到listener
+       供等待方取回——与编译器为有函数体的函数生成的包装体同一口径，见
+       definition.py的SqDef._get_async_body与开发疑问记录197一.4）。
 """
 from __future__ import annotations
 
 import argparse
 import os
 import sys
-from typing import Optional
+from typing import Iterator, Optional
 
 # Viola类型名 -> C类型名（覆盖运行库声明文件中所用的类型）
 # 值类型（基本数据类型）的C形式即为类型名本身
@@ -66,12 +79,20 @@ TYPE_MAP: dict[str, str] = {
     "double": "viola$lang$double",
     "float128": "viola$lang$float128",
     "byte": "viola$lang$uint8",
+    # ptr是编译器的基础类型（symbol.py的VOID_PTR，C层是
+    # `typedef void *viola$lang$ptr`）：形参即viola$lang$ptr本身、输出形参为
+    # viola$lang$ptr *，与其它基础类型同一规则。原先登记在OBJECT_TYPE_MAP里会
+    # 多出一级指针（形参写成viola$lang$ptr *），与运行库的实现不符——只是此前
+    # 没有任何声明用到ptr，故一直未暴露（viola$lang$string$__new__$_0是第一条，
+    # 见开发疑问记录218二.4）
+    "ptr": "viola$lang$ptr",
 }
 # 对象类型（C层为结构体指针）：形参用一级指针、输出形参用二级指针
 OBJECT_TYPE_MAP: dict[str, str] = {
     "string": "viola$lang$string",
-    "ptr": "viola$lang$ptr",
     "object": "viola$lang$object",
+    # slice（viola.lang.slice）是编译器的内置类型，C结构体定义在runtime.h
+    "slice": "viola$lang$slice",
     "file": "viola$io$file",
     # 运行库中的包装类（wrapper class）：C名称为<命名空间>$<类名>
     "Stat": "viola$os$Stat",
@@ -82,9 +103,13 @@ POINTER_SUFFIX: str = " *"
 TUPLE_PREFIX: str = "viola$collections$Tuple"
 LISTENER_T: str = "viola$threads$Listener"
 EXCEPTION_T: str = "viola$lang$exception$Exception"
-PERROR_NAME: str = "viola$io$print$perror"
-WHAT_NAME: str = "viola$lang$exception$Exception$what$_0"
 EXCEPTION_DEL_NAME: str = "viola$lang$exception$Exception$__del__$_0"
+# 重新发布异常到listener槽位时先记的这一次持有（写法与编译器definition.py的
+# retain_text一致，见gen_async_wrapper的$$_async_err分支）
+RETAIN_EXC_TEXT: str = "if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }"
+# 调用点取回被调方重写进listener的异常时经它合并（"后抛优先 + 上下文链"，
+# 与编译器调用点一致，见开发疑问记录217二.3）
+RAISE_EXC_NAME: str = "viola$lang$exception$raise"
 
 def is_c_identifier_start(c: str) -> bool:
     """判断字符能否作为C标识符的首字符（等价于正则的[A-Za-z_]）。"""
@@ -113,7 +138,7 @@ def parse_decl_text(line: str) -> Optional[tuple[str, str, str, Optional[str]]]:
 
     对应原DECL_PATTERN：
         ^\\s*(?:sq|fn)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*
-        \\((.*?)\\)\\s*->\\s*\\((.*?)\\)\\s*(?:cname\\s+"([^"]+)")?\\s*;\\s*$
+        \\((.*?)\\)\\s*->\\s*\\((.*?)\\)(?:\\s*=\\s*cpart\\s+sq\\s+(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*)))?\\s*;\\s*$
     返回(函数名, 参数列表文本, 返回值列表文本, 显式C名)，非声明行返回None。
     """
     # 行尾的分号之后允许有空白（含换行）
@@ -154,15 +179,24 @@ def parse_decl_text(line: str) -> Optional[tuple[str, str, str, Optional[str]]]:
         rets_text: str = rest[1:rets_end]
         rest = rest[rets_end + 1:].strip()
         explicit_c_name: Optional[str] = None
-        if rest.startswith("cname"):
-            rest = rest[len("cname"):].lstrip()
-            if not rest.startswith('"'):
-                return None
-            quote_end: int = rest.find('"', 1)
-            if quote_end < 0:
-                return None
-            explicit_c_name = rest[1:quote_end]
-            rest = rest[quote_end + 1:].strip()
+        # 显式C名（见开发疑问记录213二.4）：`= cpart sq <C名>;`，取代原先的
+        # `cname "..."`关键字。C名可以写成字符串（带`$`的C名）或裸标识符。
+        if rest.startswith("= cpart sq"):
+            rest = rest[len("= cpart sq"):].lstrip()
+            if rest.startswith('"'):
+                quote_end: int = rest.find('"', 1)
+                if quote_end < 0:
+                    return None
+                explicit_c_name = rest[1:quote_end]
+                rest = rest[quote_end + 1:].strip()
+            else:
+                name_end: int = 0
+                while name_end < len(rest) and is_c_identifier_char(rest[name_end]):
+                    name_end += 1
+                if name_end == 0:
+                    return None
+                explicit_c_name = rest[:name_end]
+                rest = rest[name_end:].strip()
         if rest != "":
             return None
         return name, args_text, rets_text, explicit_c_name
@@ -173,12 +207,19 @@ class FuncDecl:
     """一条原生函数声明。args/rets的元素为(名称, CType)。"""
 
     def __init__(self, name: str, args: list[tuple[str, "CType"]],
-                 rets: list[tuple[str, "CType"]], c_name: str, src: str) -> None:
+                 rets: list[tuple[str, "CType"]], c_name: str, src: str,
+                 is_static: bool = False, is_method: bool = False) -> None:
         self.name: str = name
         self.args: list[tuple[str, CType]] = args
         self.rets: list[tuple[str, CType]] = rets
         self.c_name: str = c_name
         self.src: str = src
+        # 是否为类体内的静态方法（没有接收者形参；见parse_class_method_line）
+        self.is_static: bool = is_static
+        # 是否为wrapper类类体内的方法声明（而非模块级函数声明）：按"模块级名字"
+        # 与CPython的属性表对照的调用方（check_platform_conformance.py）要排除
+        # 它们——方法名（如__del__）不是模块级名字
+        self.is_method: bool = is_method
 
     @property
     def async_name(self) -> str:
@@ -195,9 +236,18 @@ def c_safe_type_name(c_type: str) -> str:
 
 
 def tuple_c_name(types: list[str]) -> str:
-    """获取类型元组的C名称（与编译器生成的元组结构体名一致）。"""
-    return TUPLE_PREFIX + "$" + "$".join(c_safe_type_name(t) for t in types) \
-        if types else TUPLE_PREFIX + "$"
+    """获取类型元组的C名称（与编译器生成的元组结构体名一致）。
+
+    成员写作"长度$成员C名"（长度按sanitize之后的C名算），与编译器的
+    TupleTypeName.c_name_of_names逐字一致（见开发疑问记录219）：不加长度前缀
+    时"一元组的数组"与"以数组为唯一成员的元组"会拼出同一个C名，同一程序里
+    同时出现即C层的typedef重定义。成员为空时仍是TUPLE_PREFIX + "$"。
+    """
+    names: list[str] = [c_safe_type_name(t) for t in types]
+    parts: list[str] = []
+    for name in names:
+        parts.append(f"{len(name)}${name}")
+    return TUPLE_PREFIX + "$" + "$".join(parts)
 
 
 class CType:
@@ -219,12 +269,24 @@ class CType:
         return self.calling.endswith("*")
 
 
-def parse_type(text: str, where: str) -> CType:
-    """将Viola类型名转换为C类型。"""
+def parse_type(text: str, where: str, class_names: Optional[dict[str, str]] = None,
+               this_c_name: Optional[str] = None) -> CType:
+    """将Viola类型名转换为C类型。
+
+    class_names：类名 -> C名（声明文件中wrapper类的裸名映射，见
+    collect_class_c_names）；缺省时只认TYPE_MAP/OBJECT_TYPE_MAP中的类型名。
+    this_c_name：`this`的C名（即所在类自己的C名）；只在一行声明属于某个
+    类体时给出（见parse_class_method_line与开发疑问记录218二.4）。
+    """
     text = text.strip()
+    if text == "this":
+        # 构造函数返回值（`-> (this)`）：C层是该类自己的结构体指针
+        if this_c_name is None:
+            raise ValueError(f"{where}: this 只能出现在类体内的方法声明中")
+        return CType(this_c_name, this_c_name + " *", this_c_name + " **")
     if text.endswith("[]"):
         # 数组类型：C名为<元素C名>$$array，形参为指针，输出形参为二级指针
-        element: CType = parse_type(text[:-2], where)
+        element: CType = parse_type(text[:-2], where, class_names, this_c_name)
         array_name: str = element.name + "$$array"
         return CType(array_name, array_name + " *", array_name + " **", element)
     if text in TYPE_MAP:
@@ -233,18 +295,61 @@ def parse_type(text: str, where: str) -> CType:
     if text in OBJECT_TYPE_MAP:
         name = OBJECT_TYPE_MAP[text]
         return CType(name, name + " *", name + " **")
+    if class_names is not None and text in class_names:
+        # 声明文件里声明过的类（wrapper类）：C名为<命名空间>$<类名>
+        name = class_names[text]
+        return CType(name, name + " *", name + " **")
     raise ValueError(f"{where}: 未知类型 {text!r}（请在TYPE_MAP/OBJECT_TYPE_MAP中补充）")
 
 
-# 元素为对象（结构体指针）的类型：数组的data字段为二级指针
-OBJECT_TYPES: set[str] = {"viola$lang$string", "viola$io$file", "viola$lang$object"}
+def parse_arg_list(text: str, where: str, class_names: Optional[dict[str, str]] = None,
+                   this_c_name: Optional[str] = None) -> list[tuple[str, CType]]:
+    """解析"<类型> <名字>, ..."形式的形参表（可带默认值）。"""
+    result: list[tuple[str, CType]] = []
+    for item in filter(lambda x: x.strip() != "", text.split(",")):
+        parts = strip_default_value(item.strip()).rsplit(" ", 1)
+        if len(parts) != 2:
+            raise ValueError(f"{where}: 参数写法无法识别：{item!r}")
+        result.append((parts[1].strip(), parse_type(parts[0], where, class_names, this_c_name)))
+    return result
+
+
+def parse_ret_list(text: str, where: str, class_names: Optional[dict[str, str]] = None,
+                   this_c_name: Optional[str] = None) -> list[tuple[str, CType]]:
+    """解析"<类型> <名字>, ..."形式的返回值表。
+
+    构造函数的返回值写成`-> (this)`（不带名字）：编译器把它记为"<类名>%_this"
+    （见global_parser的`rets = [f"{cls_name}%_this"]`），故这里同样取`_this`，
+    使生成的同步原型与运行库实现逐字一致（见开发疑问记录218二.4）。
+    """
+    result: list[tuple[str, CType]] = []
+    for item in filter(lambda x: x.strip() != "", text.split(",")):
+        item = item.strip()
+        if item == "this":
+            result.append(("_this", parse_type(item, where, class_names, this_c_name)))
+            continue
+        parts = item.rsplit(" ", 1)
+        if len(parts) != 2:
+            raise ValueError(f"{where}: 返回值写法无法识别：{item!r}")
+        result.append((parts[1].strip(), parse_type(parts[0], where, class_names, this_c_name)))
+    return result
 
 
 def gen_array_def(array_type: CType) -> str:
-    """生成数组结构体的typedef（带与编译器一致的include guard）。"""
+    """生成数组结构体的typedef（带与编译器一致的include guard）。
+
+    data字段的类型是元素的"输出形参"写法，即元素类型再加一级指针：基本类型
+    得到`viola$lang$uint16 *data`、对象类型（元素本身已是指针）得到
+    `viola$lang$string **data`（与编译器的ArrayTypeName.c_typedef_text用
+    `elem.c_assigning_name`、runtime.h/lang/string.h的运行库数组结构体三处
+    一致）。原先只给对象类型多加一级指针，基本类型（uint8/float64等）的data
+    写成非指针，与另外两处不一致——只是这些结构体在runtime.h/string.h里有
+    同名include guard（形如_VIOLA_ARRAY_T_...），实际编译到时用的是那里的
+    定义，故一直未暴露（见开发疑问记录218二.4）。
+    """
     assert array_type.element is not None
     element: CType = array_type.element
-    data_type: str = element.calling + ("*" if element.name in OBJECT_TYPES else "")
+    data_type: str = element.calling + "*"
     guard = "_VIOLA_ARRAY_T_" + c_safe_type_name(array_type.name)
     return "\n".join([
         f"#ifndef {guard}",
@@ -252,6 +357,9 @@ def gen_array_def(array_type: CType) -> str:
         f"typedef struct {array_type.name} {{",
         "\tviola$lang$atomic_uint32 $refCount;",
         "\tviola$lang$ptr $parent;",
+        # 运行期类型信息（偏移16），与编译器symbol.py的_array_type_decl_text、
+        # runtime.h的运行库数组结构体三处必须一致（见开发疑问记录216）
+        "\tviola$lang$ptr $$vtable;",
         f"\t{data_type} data;",
         "\tviola$lang$uint64 size;",
         f"}} {array_type.name};",
@@ -259,24 +367,15 @@ def gen_array_def(array_type: CType) -> str:
     ])
 
 
-def parse_decl_line(line: str, namespace: str, overload_counts: dict[str, int]) -> Optional[FuncDecl]:
-    """解析一行原生函数声明，非声明行返回None。"""
+def parse_decl_line(line: str, namespace: str, overload_counts: dict[str, int],
+                    class_names: Optional[dict[str, str]] = None) -> Optional[FuncDecl]:
+    """解析一行模块级原生函数声明，非声明行返回None。"""
     match = parse_decl_text(line)
     if match is None:
         return None
     name, args_text, rets_text, explicit_c_name = match
-    args: list[tuple[str, CType]] = []
-    for item in filter(lambda x: x.strip() != "", args_text.split(",")):
-        parts = strip_default_value(item.strip()).rsplit(" ", 1)
-        if len(parts) != 2:
-            raise ValueError(f"{line.strip()}: 参数写法无法识别：{item!r}")
-        args.append((parts[1].strip(), parse_type(parts[0], name)))
-    rets: list[tuple[str, CType]] = []
-    for item in filter(lambda x: x.strip() != "", rets_text.split(",")):
-        parts = item.strip().rsplit(" ", 1)
-        if len(parts) != 2:
-            raise ValueError(f"{line.strip()}: 返回值写法无法识别：{item!r}")
-        rets.append((parts[1].strip(), parse_type(parts[0], name)))
+    args: list[tuple[str, CType]] = parse_arg_list(args_text, line.strip(), class_names)
+    rets: list[tuple[str, CType]] = parse_ret_list(rets_text, line.strip(), class_names)
     if explicit_c_name is not None:
         c_name = explicit_c_name
     else:
@@ -296,15 +395,47 @@ def namespace_of(path: str, root: str) -> str:
     return "$".join(parts)
 
 
+def collect_class_c_names(paths: list[str], root: str) -> dict[str, str]:
+    """收集声明文件里各wrapper类的 裸类名 -> C名 映射。
+
+    供两种解析使用：类体内声明的方法名里要带类的C名；方法/函数的形参、
+    返回值写成裸类名时（如`-> (Stat result)`）也要换成C名。同一裸类名若在
+    多个声明文件里出现，先出现的优先（本表只用于解析裸名引用，方法名的
+    命名空间取自所在文件，不受影响）。
+    """
+    result: dict[str, str] = {}
+    for path in paths:
+        namespace = namespace_of(path, root)
+        for cls_name, _parent, _body in iter_wrapper_class_bodies(path):
+            if cls_name not in result:
+                result[cls_name] = f"{namespace}${cls_name}"
+    return result
+
+
 def collect_decls(paths: list[str], root: str) -> list[FuncDecl]:
-    """收集所有声明文件中的原生函数声明。"""
+    """收集所有声明文件中的原生函数声明（模块级函数与wrapper类类体内的方法）。
+
+    类体内的方法声明同样是原生（声明式）函数：编译器只为有函数体的定义生成
+    $async包装，故这些方法的$async实现也由本脚本生成（见开发疑问记录218二.4）。
+    """
+    class_names: dict[str, str] = collect_class_c_names(paths, root)
     result: list[FuncDecl] = []
     for path in paths:
         namespace = namespace_of(path, root)
         overload_counts: dict[str, int] = {}
-        with open(path, encoding="utf-8") as f:
+        # newline=""：按原样读入（生成端只写LF；避免Windows上文本模式把CRLF
+        # 归一化，破坏"逐字节比对提交产物"的检查，见开发疑问记录228一.35）
+        with open(path, encoding="utf-8", newline="") as f:
             for line in f:
-                decl = parse_decl_line(line, namespace, overload_counts)
+                decl = parse_decl_line(line, namespace, overload_counts, class_names)
+                if decl is not None:
+                    result.append(decl)
+        for cls_name, _parent, body in iter_wrapper_class_bodies(path):
+            cls_c_name: str = f"{namespace}${cls_name}"
+            method_overload_counts: dict[str, int] = {}
+            for line in body:
+                decl = parse_class_method_line(line, cls_c_name, class_names,
+                                               method_overload_counts)
                 if decl is not None:
                     result.append(decl)
     return result
@@ -321,20 +452,40 @@ WRAPPER_STRUCT_PREFIX: list[tuple[str, str]] = [
 # 允许出现在声明字段之后的运行库内部字段（wrapper类的C实现自用，
 # 不在.vla中声明）。运行时新增此类字段需同步更新此表。
 RUNTIME_INTERNAL_FIELDS: dict[str, list[str]] = {
-    "viola$io$file": ["fp", "isPopen"],
+    "viola$io$file": ["fp", "isPopen", "readable", "writable", "modeChar"],
+    # Exception的message与"被抑制的异常"链表由运行库维护（见开发疑问记录214五：
+    # 这几个字段自196/213轮加入后未在本表登记，于是校验一直报"内部字段不一致"，
+    # 使用者只能以--skip-struct-check绕过——校验因而形同失效）
+    # $file/$line为抛出点位置（见开发疑问记录216：what()据此追加"\tat <文件> line <行>"）
+    "viola$lang$exception$Exception": ["message", "$suppressed", "$suppressedNext", "$file", "$line"],
 }
 # 布局不由.vla声明决定的wrapper类：其C结构体由编译器内置类型或运行库
 # 自行定义（.vla声明仅列出方法），无法据声明推导字段，故跳过校验。
 LAYOUT_NOT_FROM_VLA: dict[str, str] = {
     "viola$lang$string": "编译器内置类型StringTypeName，布局由编译器与运行库维护",
+    # 下面四个同理（见开发疑问记录214五）：function.vla里的这三个类只有空声明
+    # 与服务方法，成员表在注释里说明"以内置注册为准"；SyncPtr/AsyncPtr本身是
+    # 函数指针typedef、不是结构体；_Request的布局定义在global_resource_manager.h。
+    "viola$lang$function$Function": "编译器内置类型的封装，布局以内置注册为准",
+    "viola$lang$function$SyncPtr": "同步函数指针的类型别名，不是结构体",
+    "viola$lang$function$AsyncPtr": "异步函数指针的类型别名，不是结构体",
+    "viola$lang$global_resource_manager$_Request": "运行库内部请求结构体，布局定义在global_resource_manager.h",
 }
 
-def parse_wrapper_class_line(line: str) -> Optional[str]:
-    """识别wrapper类声明的起始行，返回类名。
+def parse_wrapper_class_line(line: str) -> Optional[tuple[str, Optional[str]]]:
+    """识别wrapper类声明的起始行，返回(类名, 父类名或None)。
 
-    对应原WRAPPER_CLASS_PATTERN：
+    对应的原WRAPPER_CLASS_PATTERN：
         ^\\s*wrapper\\s+class\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\{
-    （名称之后只需出现左花括号，其后的内容不参与匹配）。
+    原先要求名称之后**直接**是左花括号，于是
+    `wrapper class LookupError extends Exception {`整段被跳过——类体里声明的
+    原生方法没有$async包装，`async`调用会在链接期报undefined symbol
+    （见开发疑问记录228一.36）。现在名称与`{`之间接受可选的`extends <父类名>`
+    子句（父类名可写成带"."的限定名），例如：
+        wrapper class Exception {
+        wrapper class LookupError extends Exception {
+        wrapper class IndexError extends viola.lang.exception.LookupError {
+    `{`之后的内容仍不参与匹配。
     """
     text: str = line.strip()
     for keyword in ("wrapper", "class"):
@@ -348,9 +499,32 @@ def parse_wrapper_class_line(line: str) -> Optional[str]:
     while name_end < len(text) and is_c_identifier_char(text[name_end]):
         name_end += 1
     name: str = text[:name_end]
-    if name == "" or not is_c_identifier_start(name[0]):
+    if name == "" or not is_c_identifier_start(name[0]) or name == "extends":
+        # `extends`是词法关键字（lexer.py），不能作类名：`wrapper class extends {`
+        # 不是合法声明（原先会被当成名为"extends"的类，整段后续内容被吞掉）
         return None
-    return name if text[name_end:].lstrip().startswith("{") else None
+    rest: str = text[name_end:]
+    brace_pos: int = rest.find("{")
+    if brace_pos < 0:
+        return None
+    # 名称与`{`之间只允许`extends <限定名>`与空白；其它词法一律不认，避免把
+    # 方法声明一类的行误认成类声明
+    tail: str = rest[:brace_pos].strip()
+    parent: Optional[str] = None
+    if tail != "":
+        if not tail.startswith("extends") or not tail[len("extends"):len("extends") + 1].isspace():
+            return None
+        parent_text: str = tail[len("extends"):].strip()
+        if parent_text == "":
+            return None
+        for part in parent_text.split("."):
+            if part == "" or not is_c_identifier_start(part[0]):
+                return None
+            for c in part[1:]:
+                if not is_c_identifier_char(c):
+                    return None
+        parent = parent_text
+    return name, parent
 
 
 def is_class_end_line(line: str) -> bool:
@@ -402,36 +576,130 @@ def parse_wrapper_property_line(line: str) -> Optional[tuple[str, str, str]]:
     return " ".join(modifiers), type_text, name
 
 
+def iter_wrapper_class_bodies(path: str) -> Iterator[tuple[str, Optional[str], list[str]]]:
+    """按出现顺序给出一个声明文件里各wrapper类的(类名, 父类名或None, 类体行表)。
+
+    类体从`wrapper class <名> ... {`的下一行起、到首个"单独的右花括号"行为止
+    （与编译器读.vla的口径一致；类体里不写方法体，故不需要配对花括号）。
+    父类名来自可选的`extends <父类名>`子句（见parse_wrapper_class_line）。
+    本函数供结构体校验（parse_wrapper_classes）与方法声明解析（collect_decls）
+    共用，使"哪些行属于类体"只有一处定义。
+    """
+    with open(path, encoding="utf-8", newline="") as f:
+        lines = f.readlines()
+    i = 0
+    while i < len(lines):
+        matched = parse_wrapper_class_line(lines[i])
+        if matched is None:
+            i += 1
+            continue
+        cls_name, parent = matched
+        body: list[str] = []
+        i += 1
+        while i < len(lines) and not is_class_end_line(lines[i]):
+            body.append(lines[i])
+            i += 1
+        yield cls_name, parent, body
+
+
+# 类体内方法声明之前可以出现的修饰符（与parse_wrapper_property_line同一集合）
+CLASS_METHOD_MODIFIERS: tuple[str, ...] = ("public", "private", "protected", "static")
+
+
+def strip_class_method_modifiers(text: str) -> tuple[list[str], str]:
+    """去掉类体内方法声明行首的修饰符，返回(修饰符表, 剩余文本)。"""
+    modifiers: list[str] = []
+    while True:
+        matched: str = ""
+        for keyword in CLASS_METHOD_MODIFIERS:
+            if text.startswith(keyword) and text[len(keyword):len(keyword) + 1].isspace():
+                matched = keyword
+                break
+        if matched == "":
+            return modifiers, text
+        modifiers.append(matched)
+        text = text[len(matched):].lstrip()
+
+
+def parse_class_method_line(line: str, cls_c_name: str, class_names: dict[str, str],
+                            overload_counts: dict[str, int]) -> Optional[FuncDecl]:
+    """解析wrapper类类体内的一行原生方法声明，非声明行返回None（见开发疑问记录218二.4）。
+
+    类体里的方法声明（以";"结尾）是原生方法，实现由运行库提供，编译器不会为
+    它们生成实现，故其$async包装必须由本脚本生成。C名规则与编译器一致
+    （见symbol.py的ClassName.add_method与MethodName.set_cls）：
+
+        <命名空间>$<类名>$<方法名>$_<序号>
+
+    序号按"本类内同名方法出现的次序"从0起编号（第一个重载是$_0）；源文件里的
+    书写次序即编译器登记的次序（如viola$lang$string$__getitem__$_0是int64、
+    $_1是slice）。实例方法的接收者是首个形参（名`_this`，类型为本类的C结构体
+    指针），静态方法没有接收者（见MethodName.__init__的
+    `arg_types = [cls] + t.args`与`arg_names = ["_this"] + arg_names`）。
+
+    只处理以";"结尾的声明：编译器为带函数体的方法自己生成实现与$async包装，
+    本脚本再生成一份会与它重名（运行库的声明文件里只有以";"结尾的原生声明，
+    故按"同一类里不混写带体的同名方法"处理——若混写，序号会与编译器错位，
+    链接期报未定义符号）。
+    """
+    modifiers, rest = strip_class_method_modifiers(line.strip())
+    match = parse_decl_text(rest)
+    if match is None:
+        return None
+    name, args_text, rets_text, _explicit_c_name = match
+    # 显式C名（`= cpart sq <C名>`）对方法不生效：编译器只在模块级函数上读它
+    # （symbol.py的_read_function_decl读item[5]，_read_method_decl不读），
+    # 方法名一律按上面的规则拼出，故此处同样忽略
+    #
+    # 构造函数按名字判定为静态方法（没有接收者形参）：声明处不必写static
+    # （见MethodName.__init__的`is_static or name == "__new__" or
+    # name.startswith("__new__$")`与_read_method_decl）
+    is_static: bool = "static" in modifiers or name == "__new__" or name.startswith("__new__$")
+    this_type: CType = CType(cls_c_name, cls_c_name + " *", cls_c_name + " **")
+    args: list[tuple[str, CType]] = parse_arg_list(args_text, line.strip(), class_names, cls_c_name)
+    if not is_static:
+        args.insert(0, ("_this", this_type))
+    rets: list[tuple[str, CType]] = parse_ret_list(rets_text, line.strip(), class_names, cls_c_name)
+    times: int = overload_counts.get(name, 0)
+    overload_counts[name] = times + 1
+    return FuncDecl(name, args, rets, f"{cls_c_name}${name}$_{times}", line.strip(),
+                    is_static, is_method=True)
+
+
 def parse_wrapper_classes(paths: list[str], root: str) -> dict[str, list[tuple[str, str]]]:
     """解析.vla文件中的wrapper类声明。
 
     返回：C结构体名 -> [(字段名, C类型), ...]（不含固定前缀字段）。
     字段顺序与编译器的结构体布局一致（即声明顺序，static属性不进入结构体）。
     """
+    class_names: dict[str, str] = collect_class_c_names(paths, root)
     result: dict[str, list[tuple[str, str]]] = {}
     for path in paths:
         namespace = namespace_of(path, root)
-        with open(path, encoding="utf-8") as f:
-            lines = f.readlines()
-        i = 0
-        while i < len(lines):
-            cls_name = parse_wrapper_class_line(lines[i])
-            if cls_name is None:
-                i += 1
-                continue
+        for cls_name, parent, body in iter_wrapper_class_bodies(path):
             c_name = f"{namespace}${cls_name}"
             fields: list[tuple[str, str]] = []
-            i += 1
-            while i < len(lines) and not is_class_end_line(lines[i]):
-                body = lines[i].strip()
-                if body != "" and not body.startswith("//") and "(" not in body:
-                    prop = parse_wrapper_property_line(lines[i])
+            for line in body:
+                text = line.strip()
+                if text != "" and not text.startswith("//") and "(" not in text:
+                    prop = parse_wrapper_property_line(line)
                     if prop is not None:
                         modifiers, type_name, field_name = prop
                         if "static" not in modifiers:
-                            c_type = parse_type(type_name, f"{path}:{cls_name}")
+                            c_type = parse_type(type_name, f"{path}:{cls_name}", class_names)
                             fields.append((field_name, c_type.calling))
-                i += 1
+            if parent is not None:
+                # 带`extends`的wrapper类（当前全部是异常子类，见开发疑问记录
+                # 227二.1/228一.36）：C结构体由运行库按父类的布局提供
+                # （runtime.h的VIOLA_EXCEPTION_SUBCLASS_STRUCT与Exception逐字段
+                # 相同），.vla的子类体只声明方法、不声明字段；字段布局的校验由
+                # 父类那一条覆盖，故派生类不入表。若哪天派生类声明了字段，
+                # 运行库的结构体里不会有它，这里直接报错而不是静默通过。
+                if len(fields) > 0:
+                    raise ValueError(
+                        f"{path}: 派生wrapper类 {cls_name}（extends {parent}）声明了字段"
+                        f" {fields[0][0]}：派生类不增加字段，字段应声明在父类")
+                continue
             if c_name in result:
                 raise ValueError(f"{path}: wrapper类 {cls_name} 重复声明（C名 {c_name}）")
             result[c_name] = fields
@@ -502,12 +770,98 @@ def parse_struct_field(field_text: str) -> tuple[str, str]:
     return name, (type_text + " " + stars).strip()
 
 
+def parse_struct_body(path: str, struct_name: str, body: str) -> list[tuple[str, str]]:
+    """把结构体体的文本解析为字段表（顺序与定义一致）。"""
+    fields: list[tuple[str, str]] = []
+    for field_text in body.split(";"):
+        field_text = " ".join(field_text.split())
+        if field_text == "":
+            continue
+        try:
+            fields.append(parse_struct_field(field_text))
+        except ValueError:
+            raise ValueError(f"{path}: 无法解析结构体 {struct_name} 的字段：{field_text!r}") from None
+    return fields
+
+
+def find_forward_declared_structs(text: str) -> set[str]:
+    """取出"两步式"结构体声明的前半：`typedef struct X X;`（见开发疑问记录214五）。
+
+    runtime.h里wrapper类（viola$io$file、viola$os$Stat等）的结构体用两步式写：
+    先`typedef struct X X;`前置声明、后面另写`struct X { ... };`定义。原先的解析
+    只认"一体式"`typedef struct X {...} X;`，于是这些结构体一律找不到，校验
+    报"缺少该wrapper类的结构体定义"（HEAD上同样复现，属既有缺陷）。本函数把
+    前置声明过的名字收集起来，供查找后面的裸定义使用。
+    """
+    declared: set[str] = set()
+    index: int = 0
+    while True:
+        start: int = text.find("typedef", index)
+        if start < 0:
+            break
+        pos: int = skip_whitespace(text, start + len("typedef"))
+        if not text.startswith("struct", pos):
+            index = pos
+            continue
+        pos = skip_whitespace(text, pos + len("struct"))
+        name_start: int = pos
+        while pos < len(text) and (is_c_identifier_char(text[pos]) or text[pos] == "$"):
+            pos += 1
+        struct_name: str = text[name_start:pos]
+        if struct_name == "":
+            index = pos
+            continue
+        pos = skip_whitespace(text, pos)
+        if text.startswith("{", pos):
+            # 一体式：由parse_runtime_structs的主循环处理
+            index = pos
+            continue
+        alias_start: int = pos
+        while pos < len(text) and (is_c_identifier_char(text[pos]) or text[pos] == "$"):
+            pos += 1
+        alias: str = text[alias_start:pos]
+        pos = skip_whitespace(text, pos)
+        if alias != "" and text.startswith(";", pos):
+            declared.add(struct_name)
+        index = pos if pos > index else index + 1
+    return declared
+
+
+def find_bare_struct_definitions(text: str, names: set[str]) -> dict[str, str]:
+    """取出`struct X { ... };`形式的定义体（仅限names里的名字）。
+
+    返回：结构体名 -> 定义体文本。这些定义是"两步式"声明的前半（见
+    find_forward_declared_structs），一体式的定义仍由主循环处理。
+    """
+    result: dict[str, str] = {}
+    index: int = 0
+    while True:
+        start: int = text.find("struct", index)
+        if start < 0:
+            break
+        pos: int = skip_whitespace(text, start + len("struct"))
+        name_start: int = pos
+        while pos < len(text) and (is_c_identifier_char(text[pos]) or text[pos] == "$"):
+            pos += 1
+        struct_name: str = text[name_start:pos]
+        pos = skip_whitespace(text, pos)
+        if struct_name not in names or not text.startswith("{", pos):
+            index = start + len("struct")
+            continue
+        body_end: int = text.find("}", pos + 1)
+        if body_end < 0:
+            break
+        result[struct_name] = text[pos + 1:body_end]
+        index = body_end + 1
+    return result
+
+
 def parse_runtime_structs(path: str) -> dict[str, list[tuple[str, str]]]:
     """解析runtime.h中的结构体定义。
 
     返回：结构体名 -> [(字段名, C类型), ...]（按定义顺序）。
     """
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8", newline="") as f:
         # 先去掉注释，避免结构体外的说明文字干扰匹配
         text = strip_c_comments(f.read())
     result: dict[str, list[tuple[str, str]]] = {}
@@ -550,16 +904,13 @@ def parse_runtime_structs(path: str) -> dict[str, list[tuple[str, str]]]:
         if struct_name != alias:
             # typedef struct X {...} Y;形式（如匿名结构体）不作为wrapper类定义
             continue
-        fields: list[tuple[str, str]] = []
-        for field_text in body.split(";"):
-            field_text = " ".join(field_text.split())
-            if field_text == "":
-                continue
-            try:
-                fields.append(parse_struct_field(field_text))
-            except ValueError:
-                raise ValueError(f"{path}: 无法解析结构体 {struct_name} 的字段：{field_text!r}") from None
-        result[struct_name] = fields
+        result[struct_name] = parse_struct_body(path, struct_name, body)
+    # 两步式定义（`typedef struct X X;`之后另写`struct X { ... };`，见
+    # find_forward_declared_structs）：主循环找不到它们，此处补上
+    forward_declared: set[str] = find_forward_declared_structs(text)
+    for struct_name, body in find_bare_struct_definitions(text, forward_declared).items():
+        if struct_name not in result:
+            result[struct_name] = parse_struct_body(path, struct_name, body)
     return result
 
 
@@ -612,6 +963,9 @@ def gen_tuple_def(types: list[CType]) -> str:
         "typedef struct {",
         "\tviola$lang$atomic_uint32 $refCount;",
         "\tviola$lang$ptr $parent;",
+        # 运行期类型信息（偏移16），与编译器symbol.py的TupleTypeName.c_typedef_text、
+        # runtime.h的viola$collections$Tuple三处必须一致（见开发疑问记录216）
+        "\tviola$lang$ptr $$vtable;",
         "\tviola$lang$uint64 size;",
         # 析构函数指针：由编译器在元组的分配处写入该元组具体类型的析构函数，
         # 释放元组的代码只调用运行库的固定名字转发（见开发疑问记录192）
@@ -653,8 +1007,23 @@ def gen_async_wrapper(decl: FuncDecl) -> str:
     call_args += [f"&{name}" for name, _ in decl.rets]
     call_args.append("listener")
     lines.append(f"{indent}{decl.c_name}({', '.join(call_args)});")
-    # 同步调用可能通过listener上报异常
-    lines.append(f"{indent}if ($$exc == NULL) {{ $$exc = listener->exception; }}")
+    # 同步调用可能通过listener上报异常：取回口径与编译器生成的调用点一致，
+    # 即"后抛优先 + 上下文链"（见vilac/src/backend/symbol.py的sync_exc_text，
+    # 以及开发疑问记录217二.3）：本包装体的缓存$$exc为空时采纳槽位上的异常；
+    # 缓存与槽位都非空且不是同一对象时，把槽位上那条作为主异常、缓存里那条
+    # 挂到它的被抑制链上作为上下文。原先此处只在缓存为空时才采纳，于是被调方
+    # 在本次调用期间重写进槽位的新异常被静默忽略、随后被catch子句清槽抹掉
+    # （异常对象与其message无人释放）。合并经运行库的raise上报，不自行释放
+    # 任何一份引用（理由见sync_exc_text的说明）。
+    lines.extend([
+        f"{indent}if ($$exc == NULL) {{ $$exc = listener->exception; }}",
+        f"{indent}else if (listener->exception != NULL && listener->exception != $$exc) {{",
+        f"{indent}\t{EXCEPTION_T} *$$_syncExc = listener->exception;",
+        f"{indent}\tlistener->exception = $$exc;",
+        f"{indent}\t{RAISE_EXC_NAME}(listener, $$_syncExc);",
+        f"{indent}\t$$exc = listener->exception;",
+        f"{indent}}}",
+    ])
     for i, (ret_name, _) in enumerate(decl.rets):
         lines.append(f"{indent}returns->${i} = {ret_name};")
     lines.append(f"{indent}if ($$exc) goto $$_async_err;")
@@ -666,18 +1035,34 @@ def gen_async_wrapper(decl: FuncDecl) -> str:
         f"\t\t{EXCEPTION_T} *exc = $$exc;",
         "\t\t$$exc = NULL;",
         "\t\tlistener->exception = NULL;",
-        "\t\tviola$lang$string *$$_msg = NULL;",
-        f"\t\t{WHAT_NAME}(exc, &$$_msg, listener);",
-        "\t\tif ($$exc == NULL) { $$exc = listener->exception; }",
-        f"\t\t{PERROR_NAME}($$_msg, listener);",
-        "\t\tif ($$exc == NULL) { $$exc = listener->exception; }",
+        # 与编译器为**有函数体**的函数生成的包装体同一口径
+        # （definition.py的SqDef._get_async_body，见开发疑问记录197一.4、215）：
+        # 此处**不**向stderr预打印、也**不**在这里释放异常，只把它重新发布到
+        # listener->exception供等待方取回。原先的"what()→perror→释放→重装"是
+        # 声明式原生函数独有的另一套实现，有两处毛病（实测见开发疑问记录222）：
+        #   · 已被catch的异常也污染stderr（300轮"异步抛+捕获"写了302条消息）；
+        #   · 未捕获时与等待方/程序入口的报错重复（同一条消息出现两次）。
+        # 异常是否"被处理"由catch块决定，报错职责因此交给等待方/程序入口。
+        # 发布时先retain：那是**另一次**持有（收尾要归还的是$$exc原来那一次），
+        # 否则收尾会把仍在槽位上的对象析构掉，等待方取回悬垂指针（见206一）。
+        f"\t\t{RETAIN_EXC_TEXT}",
         "\t\tlistener->exception = exc;",
-        f"\t\t{EXCEPTION_DEL_NAME}(exc, listener);",
+        # 收尾：归还$$exc原来持有的那一次（它已转给exc；等待方拿到的是上面
+        # retain出来的那一次）
+        "\t\tif (exc) {",
+        "\t\t\tif (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {",
+        f"\t\t\t\t{EXCEPTION_DEL_NAME}(exc, listener);",
+        "\t\t\t}",
+        "\t\t}",
         "\t\texc = NULL;",
         "\t}",
         "$$_async_done:",
-        "$$_async_cleanup: ;",
+        # 条件跳转必须在标签**之前**（标签就在下一行，故这是一次空跳，与编译器
+        # 生成的包装体同一顺序）。原先写作"标签在前、条件跳转在后"，异常在报告
+        # 分支之后仍非空时会原地死循环（编译器侧因实测挂住runtime_test_project
+        # 删掉了同一写法，见开发疑问记录222二）
         "\tif ($$exc) { goto $$_async_cleanup; }",
+        "$$_async_cleanup: ;",
         "\tviola$threads$popStackB(listener->currentThreadId);",
         "}",
     ])
@@ -686,6 +1071,72 @@ def gen_async_wrapper(decl: FuncDecl) -> str:
 
 EXCEPTION_T_REPORT_COND: str = (
     f"viola$lang$convertibleTo($$exc->$$vtable, &{EXCEPTION_T}$$vtable)")
+
+
+def render_output(decls: list[FuncDecl]) -> str:
+    """把声明表渲染成native_async.c的完整文本（生成与陈旧性检查共用）。
+
+    输出与main的-o路径逐字节相同；check_runtime_decls.py用它对提交的
+    native_async.c做"是否为最新"的比对（见开发疑问记录228一.35、二.2），
+    复用调用方已收集的声明表以免重复解析。
+    """
+    # 先收集所有需要的元组/数组结构体定义（按C名去重：每次解析生成的CType是
+    # 新对象，按对象身份去重会输出重复的typedef）。输出按C名排序（用户答复：
+    # 可以按名字排序输出，见开发疑问记录228一.37）：排序后与声明出现的先后
+    # 顺序、输入文件的顺序以及dict/set的遍历顺序都无关，重新生成的diff只
+    # 反映真正的变化。
+    tuples: list[list[CType]] = []
+    tuple_names: set[str] = set()
+    arrays: list[CType] = []
+    array_names: set[str] = set()
+    for decl in decls:
+        for types in ([t for _, t in decl.args], [t for _, t in decl.rets]):
+            tuple_name: str = tuple_c_name([t.name for t in types])
+            if tuple_name not in tuple_names:
+                tuple_names.add(tuple_name)
+                tuples.append(types)
+            for c_type in types:
+                if c_type.element is not None and c_type.name not in array_names:
+                    array_names.add(c_type.name)
+                    arrays.append(c_type)
+    tuples.sort(key=lambda types: tuple_c_name([t.name for t in types]))
+    arrays.sort(key=lambda array_type: array_type.name)
+
+    blocks: list[str] = [
+        "/* 本文件由build_tools/lib_tools/gen_async_wrappers.py生成，请勿手工修改。",
+        " * 为原生（声明式）函数提供$async实现与相关的元组/数组结构体",
+        " * （见开发疑问记录106）。含模块级函数与wrapper类类体内的方法",
+        " * （viola.lang.string / viola.io.file / viola.os.Stat / viola.os.StatVFS，",
+        " * 见开发疑问记录218二.4）。 */",
+        '#include "runtime.h"',
+        "",
+    ]
+    for array_type in arrays:
+        blocks.append(gen_array_def(array_type))
+        blocks.append("")
+    for types in tuples:
+        blocks.append(gen_tuple_def(types))
+        blocks.append("")
+    # 同步函数的原型声明（原生函数的实现位于运行库的其他.c文件，
+    # 此处显式声明以便本文件独立编译）
+    blocks.append("/* 同步函数原型 */")
+    for decl in decls:
+        params: list[str] = [f"{t.calling} {n}" for n, t in decl.args]
+        params += [f"{t.assigning} {n}" for n, t in decl.rets]
+        params.append(f"{LISTENER_T} *listener")
+        blocks.append(f"void {decl.c_name}({', '.join(params)});")
+    blocks.append("")
+    for decl in decls:
+        blocks.append(gen_async_wrapper(decl))
+        blocks.append("")
+
+    return "\n".join(blocks)
+
+
+def generate_text(paths: list[str], root: str) -> tuple[str, int]:
+    """生成native_async.c的完整文本，返回(文本, $async实现个数)。"""
+    decls: list[FuncDecl] = collect_decls(paths, root)
+    return render_output(decls), len(decls)
 
 
 def main() -> int:
@@ -722,56 +1173,11 @@ def main() -> int:
                   file=sys.stderr)
             return 1
 
-    decls = collect_decls(args.files, args.root)
-
-    # 先收集所有需要的元组/数组结构体定义（按C名去重，保持确定顺序：
-    # 每次解析生成的CType是新对象，按对象身份去重会输出重复的typedef）
-    tuples: list[list[CType]] = []
-    tuple_names: set[str] = set()
-    arrays: list[CType] = []
-    array_names: set[str] = set()
-    for decl in decls:
-        for types in ([t for _, t in decl.args], [t for _, t in decl.rets]):
-            tuple_name: str = tuple_c_name([t.name for t in types])
-            if tuple_name not in tuple_names:
-                tuple_names.add(tuple_name)
-                tuples.append(types)
-            for c_type in types:
-                if c_type.element is not None and c_type.name not in array_names:
-                    array_names.add(c_type.name)
-                    arrays.append(c_type)
-
-    blocks: list[str] = [
-        "/* 本文件由build_tools/lib_tools/gen_async_wrappers.py生成，请勿手工修改。",
-        " * 为原生（声明式）函数提供$async实现与相关的元组/数组结构体",
-        " * （见开发疑问记录106）。 */",
-        '#include "runtime.h"',
-        "",
-    ]
-    for array_type in arrays:
-        blocks.append(gen_array_def(array_type))
-        blocks.append("")
-    for types in tuples:
-        blocks.append(gen_tuple_def(types))
-        blocks.append("")
-    # 同步函数的原型声明（原生函数的实现位于运行库的其他.c文件，
-    # 此处显式声明以便本文件独立编译）
-    blocks.append("/* 同步函数原型 */")
-    for decl in decls:
-        params: list[str] = [f"{t.calling} {n}" for n, t in decl.args]
-        params += [f"{t.assigning} {n}" for n, t in decl.rets]
-        params.append(f"{LISTENER_T} *listener")
-        blocks.append(f"void {decl.c_name}({', '.join(params)});")
-    blocks.append("")
-    for decl in decls:
-        blocks.append(gen_async_wrapper(decl))
-        blocks.append("")
-
-    text = "\n".join(blocks)
+    text, decl_count = generate_text(args.files, args.root)
     if args.output:
         with open(args.output, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
-        print(f"已生成 {args.output}（{len(decls)}个$async实现）")
+        print(f"已生成 {args.output}（{decl_count}个$async实现）")
     else:
         print(text)
     return 0

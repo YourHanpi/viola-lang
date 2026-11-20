@@ -1,0 +1,25 @@
+// 242五：静态成员的类型提到自嵌套泛型族**超过自动展开上限**的更深层时
+// （`static public Box::<Box::<Box::<Box::<Box::<T>>>>>[] deeps = [];`），
+// 该更深层实例只是"未展开的壳"：数组类型与静态存储都不会生成。读取这样的
+// 静态成员按壳报出定向错误（与成员查找落在壳上同一口径），而不是把引用写进C、
+// 让C编译器报一串use of undeclared identifier。
+// 显式写出该类型（声明一个它的变量）即可展开、读取随之可用（见generics模板）。
+// 期望报错：is not instantiated: it is a deeper level of a self-nesting generic family
+import viola.io;
+
+class Box::<T> {
+    public T value;
+    static public Box::<Box::<Box::<Box::<Box::<T>>>>>[] deeps = [];
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+    public fn get() -> (T r) {
+        r = this.value;
+    }
+}
+
+sq main() -> () {
+    Box::<int32> b(1);
+    print("v=" + b.get().toString() + "\n");
+    print("n=" + Box::<int32>.deeps.length().toString() + "\n");
+}

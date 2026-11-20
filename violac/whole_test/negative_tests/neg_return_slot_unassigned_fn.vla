@@ -1,0 +1,16 @@
+// fn函数（按需执行体）的**隐式返回**同样要求返回值槽位已赋值：fn的语句在
+// FnBlockStmt.finish里才按依赖排序物化，故这份检查在体完成之后运行
+// （见definition.py的_check_fn_return_stmt）。槽位未赋值时调用方读到槽位里的0。
+// 期望报错：Return value r is not assigned when returning
+from viola.io import *;
+
+fn neverAssign(int x) -> (int r) {
+    int tmp = x + 1;
+}
+
+sq consume(int v) -> (int r) { r = v; }
+
+sq main() -> () {
+    print(neverAssign(1).toString());
+    print("\n");
+}

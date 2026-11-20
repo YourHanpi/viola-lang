@@ -1,0 +1,15 @@
+// 不同枚举类型之间的算术/位运算/移位（见开发疑问记录245二.5的答复"可以拒绝"）：
+// 基于类型相同的两个枚举改前按基于类型静默编过、结果可观察，与"两个枚举不能互相
+// 赋值"的既有口径不一致（244轮已拒绝比较）。同枚举的运算与枚举-整数的运算不受影响。
+// 期望报错：can not be used together with '+': they are different enum types
+import viola.io;
+
+enum Color { Red = 1 }
+enum Mood { Happy = 1 }
+
+sq main() -> () {
+    Color c = Color.Red;
+    Mood m = Mood.Happy;
+    int32 v = c + m;
+    print(v.toString() + "\n");
+}

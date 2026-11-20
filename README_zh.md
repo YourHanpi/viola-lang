@@ -25,8 +25,23 @@ Viola是一个以内存安全、高并发简化和高性能为设计目标的编
 `viola.util.control_flow`、`viola.util.functools`、
 `viola.util.array`等运行库模块（详见[参考手册](manual_zh.md)）。
 测试方式见`violac/whole_test/run_full_test.py`
-（编译全部模板工程、用gcc链接运行库并运行，检查退出码）
-与`violac/unit_test`（编译器单元测试）。
+（编译全部模板工程、用gcc链接运行库并运行，检查退出码）、
+`violac/whole_test/run_negative_test.py`（编译`violac/whole_test/negative_tests`
+下的每个用例，断言其以预期的方式被编译器拒绝——用例开头以
+`// 期望报错：`给出期望的报错文本）、
+`violac/whole_test/run_incremental_test.py`（增量编译回归测试：对
+`violac/whole_test/incremental_test_project`连续编译两次，第二次不带
+`--clear-cache`，断言被跳过的模块仍恢复其登记项、产物仍能链接运行且
+输出与前一次相同，见开发疑问记录200二.7）与`violac/unit_test/run_test.py`
+（编译器单元测试；`VIOLA_INVARIANT_SWEEP=1`时另对`template_projects`下的
+代表工程做一遍语句树/表达式树的不变量检查，见
+`violac/unit_test/src/test_debug_invariants.py`）。
+
+测试运行库的模板族里，`stdlib_hunt`的期望值按**宿主平台**生成（Windows按
+ntpath、POSIX按posixpath；两平台合法不同的期望值清单见
+`violac/whole_test/template_runner/stdlib_hunt.py`的docstring），因此它**必须在
+同一平台上生成并运行**——在Windows生成、拿到WSL里跑（或反之）会按另一套期望
+比对。该族进WSL跑板前，请在WSL内重新执行生成器（见开发疑问记录47二.8的答复）。
 
 本项目欢迎任何人提出善意的建议和意见，并允许贡献代码。
 
@@ -62,7 +77,7 @@ Viola是一个以内存安全、高并发简化和高性能为设计目标的编
 
 标准库位于`viola_libs`目录下，使用C语言和Viola语言混合编写。
 0.1版本已完成以下模块（详细接口见[参考手册](manual_zh.md)与各模块的
-Viola声明文件`viola_libs/viola/*.vla`）：
+Viola声明文件`viola_libs`）：
 
 - `viola.io`：标准输入输出（print/perror/input）与文件读写
   （open/read/readBytes/write/writeBytes，经全局资源管理器串行执行）。
@@ -87,8 +102,15 @@ Viola声明文件`viola_libs/viola/*.vla`）：
   expand/expandWithCut）。
 - `viola.util.array`：泛型数组类Array::&lt;T&gt;。
 
-运行库与编译器生成的C代码一起由gcc编译链接（构建脚本
-`viola_libs/build.py`，测试入口`violac/whole_test/run_full_test.py`）。
+运行库与编译器生成的C代码由C编译器一起编译链接。命令入口是
+`violac/src/main.py`：`compile`只把项目编译成C；`build`/`run`再用C编译器把
+生成的C与运行库链接为可执行文件（`run`随后运行它；入口未指定时取项目目录下的
+`main.vla`）。未设置`VIOLA_HOME`时它会自动指向仓库自带的`viola_libs`；
+C编译器可用环境变量`VIOLA_CC`或`--cc=`指定（如`--cc="zig cc"`）。
+`viola_libs/build.py`现在只负责把运行库**提前编译**成对象文件并缓存
+（缓存键=源文件内容哈希+C编译器命令+编译选项，源或编译器变化才重建；缓存目录
+`viola_libs/build/`），供`build`/`run`直接链接；`--print-link-args`可打印
+可直接用于链接的对象与库参数。测试入口见`violac/whole_test`。
 
 ## 线程调度的内部实现（viola.threads）
 

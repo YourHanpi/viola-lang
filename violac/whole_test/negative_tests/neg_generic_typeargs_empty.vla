@@ -1,0 +1,13 @@
+// `::<...>`不能是空列表（见开发疑问记录203一.10）：
+// 空表在语法上即可判定，原先报出的是与真实原因无关的"Unexpected token: >"。
+// 期望报错：Type arguments should not be empty
+from viola.io import *;
+
+fn twoType::<A, B>(A a, B b) -> (A r) {
+    r = a;
+}
+
+sq main() -> () {
+    int x = twoType::<>(1, "s");
+    print("done\n");
+}

@@ -1,0 +1,13 @@
+// 泛型函数的类型实参个数必须与声明一致（见开发疑问记录203一.10）：
+// 报错要指明是哪个函数、声明处有几个类型参数、调用点给了几个。
+// 期望报错：Function ... expects 2 type arguments, but 1 type argument given.
+from viola.io import *;
+
+fn twoType::<A, B>(A a, B b) -> (A r) {
+    r = a;
+}
+
+sq main() -> () {
+    int x = twoType::<int>(1, "s");
+    print("done\n");
+}

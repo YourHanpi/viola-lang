@@ -1,0 +1,241 @@
+from viola.io import *;
+// Viola cpart 作用域名字映射测试模板
+// 覆盖：模块级cpart块（文件作用域）、函数体与嵌套块内的cpart块按源码名读写局部变量、
+//       兄弟块与嵌套块中的同名局部变量（最内层绑定优先）、cpart函数的返回值
+import cpart <stdio.h>;
+import cpart <stdlib.h>;
+
+// 外部C按C名访问实例字段（开发疑问记录254二.1的答复(a)）：编译器生成布局的类，
+// 实例字段C名是`<源码名>$f`（撞C关键字时`名$c$f`）。模块级cpart sq的函数体就是
+// "外部C"（函数体整段按C编译），这里直接写`字段名$f`；写成源码名（`b->value`）
+// 会因C里没有该成员而编不过。`free`字段同时覆盖"与C库函数同名的字段"——字段
+// 只加`$f`、不加`$c`（`free$f`）；`double`字段覆盖"与C关键字同名的字段"
+// （`double$c$f`）。
+class CpScopeBox {
+    public int32 value;
+    public int32 free;
+    public int32 double;
+    // 与标准宏NULL同名的字段：旧的全量字段映射会对每个cpart块发
+    // `#define NULL NULL$f`并在块末`#undef NULL`，导致其后整份生成C编不过
+    // （见开发疑问记录254五·255.1）。字段名与库函数free同名的情形同理
+    // （见255.2）。
+    public int32 NULL;
+
+    public sq __new__(int32 v, int32 f, int32 d, int32 n) -> (this) {
+        this.value = v;
+        this.free = f;
+        this.double = d;
+        this.NULL = n;
+    }
+}
+
+export cpart sq cp_scope_ext_field(CpScopeBox b) -> (int32 r) {
+    *r = b->value$f * 1000000 + b->free$f * 1000 + b->double$c$f;
+}
+
+export cpart sq cp_scope_ext_null(CpScopeBox b) -> (int32 r) {
+    *r = b->NULL$f;
+}
+
+// 空更新经接口静态类型、源对象实际是cpart类：cloneObject返回NULL时按接口
+// 大小静态复制会丢掉cpart字段并越界读（见开发疑问记录254五·255.5）。修复后
+// 空更新沿用源对象并另持一次计数。
+interface CpScopeIface {
+    fn cp_scope_get() -> (int32 r);
+}
+
+cpart class CpScopeImpl impl CpScopeIface {
+    public int32 x;
+    public int32 y;
+
+    public cpart sq cp_scope_get() -> (int32 r) {
+        *r = _this->x;
+    }
+}
+
+// 本模板的文件名固定为cpart_scope.vla，模块名因此是cpart_scope
+export cpart sq cp_scope_make_impl(int32 v) -> (CpScopeImpl r) {
+    cpart_scope$CpScopeImpl *p = (cpart_scope$CpScopeImpl *)malloc(sizeof(cpart_scope$CpScopeImpl));
+    p->$refCount = 1;
+    p->$parent = NULL;
+    p->$$vtable = (viola$lang$ptr)&cpart_scope$CpScopeImpl$$vtable;
+    p->x = v;
+    p->y = v + 1;
+    *r = p;
+}
+
+export cpart sq cp_scope_ext_set(CpScopeBox b, int32 v) -> () {
+    b->value$f = v;
+}
+
+// 模块级cpart块：其中的C代码插入到生成文件的**文件作用域**，
+// 故可以定义供本模块其它cpart块使用的C函数与C变量。
+// cpart块以未转义的`}`结束，块内C代码的花括号须转义为`\{`与`\}`
+cpart {
+    static int cp_scope_helper(int x) \{
+        return x + ${HELPER_OFFSET};
+    \}
+    static int cp_scope_base = ${BASE_VALUE};
+}
+
+// cpart函数的函数体是C代码：返回值写在返回槽（与返回槽同名的指针形参）上
+cpart sq cp_scope_seed(int x) -> (int result) {
+    *result = x;
+}
+
+// export cpart sq（见开发疑问记录225二.4）：模块级export使符号在生成的头文件里
+// **不带导入守卫**（可被外部C与未导入本符号的翻译单元链接）；组合前缀在这一份
+// 白名单里（可见性+static+export），其余（final/abstract/unsafe/wrapper）仍拒。
+export cpart sq ${EXPORT_NAME}(int x) -> (int result) {
+    *result = x * ${EXPORT_FACTOR};
+}
+
+sq main() -> () {
+    // 初值取自C函数：常量初值的局部变量会被常量折叠（声明语句被删除），
+    // cpart块中按源码名引用就会失配
+    int body_local = cp_scope_seed(${SEED_A});
+    // 函数体层的cpart块：body_local的C名与源码名相同，直接书写即可
+    cpart {
+        body_local = cp_scope_helper(body_local) * ${BODY_FACTOR};
+    }
+    {
+        int nested_local = cp_scope_seed(${SEED_B});
+        // 嵌套块内的cpart块：nested_local的C名是唯一名，由编译器给出`#define`映射
+        cpart {
+            nested_local = nested_local + body_local;
+        }
+        // 同一块中的第二个cpart块：映射仍然有效（每个cpart块各自登记）
+        cpart {
+            printf("[cpart] nested block: nested_local=%d body_local=%d\n", nested_local, body_local);
+            if (nested_local != ${EXPECT_NESTED} || body_local != ${EXPECT_BODY}) exit(1);
+        }
+    }
+    // 兄弟块中重名的局部变量：各自映射到自己的C名（最内层绑定优先）
+    {
+        int shared = cp_scope_seed(${SEED_C});
+        cpart {
+            shared = shared * 2 + 1;
+            printf("[cpart] sibling block 1: shared=%d\n", shared);
+            if (shared != ${EXPECT_SHARED_1}) exit(1);
+        }
+    }
+    {
+        int shared = cp_scope_seed(${SEED_D});
+        cpart {
+            shared = shared * 3 + 2;
+            printf("[cpart] sibling block 2: shared=%d\n", shared);
+            if (shared != ${EXPECT_SHARED_2}) exit(1);
+        }
+    }
+    // 嵌套块中同名的局部变量：内层声明遮蔽外层声明，映射取最内层
+    {
+        int shadowed = cp_scope_seed(${SEED_E});
+        {
+            int shadowed = cp_scope_seed(${SEED_F});
+            cpart {
+                shadowed = shadowed + ${SHADOW_ADD};
+                printf("[cpart] inner block: shadowed=%d\n", shadowed);
+                if (shadowed != ${EXPECT_SHADOWED_INNER}) exit(1);
+            }
+        }
+        cpart {
+            printf("[cpart] outer block: shadowed=%d\n", shadowed);
+            if (shadowed != ${EXPECT_SHADOWED_OUTER}) exit(1);
+        }
+    }
+    // 分支体内声明的局部变量同样是嵌套块变量（其C名是唯一名）
+    if (body_local > 0) {
+        int branch_local = cp_scope_seed(${SEED_G});
+        cpart {
+            branch_local = branch_local - ${BRANCH_SUB};
+            printf("[cpart] branch body: branch_local=%d\n", branch_local);
+            if (branch_local != ${EXPECT_BRANCH}) exit(1);
+        }
+    }
+    // 丢弃变量（`_`）不参与映射：它在C层的名字是$_discard$<序号>，值无人读取
+    {
+        _ = cp_scope_seed(${SEED_H});
+    // export cpart sq：与普通cpart函数同口径调用（export只影响头文件的导入守卫）
+    int exported = ${EXPORT_NAME}(${SEED_H});
+    cpart {
+        if (exported != ${SEED_H} * ${EXPORT_FACTOR}) exit(1);
+        printf("[cpart] export cpart sq: exported=%d\n", exported);
+    }
+    }
+    // 与C库函数同名的局部变量（`free`）：C名是`free$c`（见开发疑问记录224五.11），
+    // cpart里按**源码名**书写——编译器给出`#define free free$c...`映射。没有映射时
+    // 这里的`free`会被C解析成库函数free、把函数指针当整数打印（静默错值，
+    // 见开发疑问记录224五的agHunt224实证）
+    {
+        int32 free = 42;
+        cpart {
+            printf("[cpart] libc-name local: free=%d\n", free);
+            if (free != 42) exit(1);
+        }
+    }
+    // 函数体层的cpart块：按源码名引用函数体层的局部变量与模块级cpart块中的C变量
+    cpart {
+        int total = body_local + cp_scope_base;
+        printf("[cpart] function body: body_local=%d cp_scope_base=%d total=%d\n",
+               body_local, cp_scope_base, total);
+        if (total != ${EXPECT_TOTAL}) exit(1);
+    }
+    // 嵌套块内与C库函数/C关键字同名的局部量：书写名分别是 `free` 与
+    // `register$c`，编译器映射到带块序号后缀的唯一C名（见手册"在cpart块中按
+    // 源码名引用Viola局部变量"）
+    {
+        int32 free = ${NESTED_FREE};
+        int32 register = ${NESTED_REGISTER};
+        cpart {
+            printf("[cpart] nested libc/keyword names: free=%d register=%d\n", free, register$c);
+            if (free != ${NESTED_FREE} || register$c != ${NESTED_REGISTER}) exit(1);
+        }
+    }
+    // 外部C按C名（`value$f`/`free$f`/`double$c$f`/`NULL$f`）读取实例字段
+    CpScopeBox box = CpScopeBox(${EXT_VALUE}, ${EXT_FREE}, ${EXT_DOUBLE}, ${EXT_NULL});
+    int ext_field = cp_scope_ext_field(box);
+    cpart {
+        printf("[cpart] external field access: ext_field=%d\n", ext_field);
+        if (ext_field != ${EXPECT_EXT_FIELD}) exit(1);
+    }
+    int ext_null = cp_scope_ext_null(box);
+    cpart {
+        printf("[cpart] external NULL field access: ext_null=%d\n", ext_null);
+        if (ext_null != ${EXT_NULL}) exit(1);
+    }
+    // 与类字段同名的标准宏/库函数在**其它**cpart块里不受字段映射影响：
+    // 字段表是整张符号表的并集，旧的全量映射会在这里发`#define NULL NULL$f`
+    // 与`#define free free$f`（见开发疑问记录254五·255.1/255.2）
+    {
+        int32 null_seed = 7;
+        cpart {
+            void *np = NULL;
+            if (np != NULL || null_seed != 7) exit(1);
+            printf("[cpart] NULL literal unaffected by field name\n");
+        }
+    }
+    {
+        cpart {
+            void *p = malloc(8);
+            free(p);
+            printf("[cpart] libc free unaffected by field name\n");
+        }
+    }
+    // 外部C按C名写入实例字段，再由Viola读回
+    cp_scope_ext_set(box, ${EXT_SET_VALUE});
+    int ext_set_read = box.value;
+    cpart {
+        printf("[cpart] external field write: ext_set_read=%d\n", ext_set_read);
+        if (ext_set_read != ${EXT_SET_VALUE}) exit(1);
+    }
+    // cpart类实现接口后经接口静态类型空更新（见开发疑问记录254五·255.5）
+    CpScopeImpl impl_obj = cp_scope_make_impl(41);
+    CpScopeIface iface1 = impl_obj;
+    CpScopeIface iface2 = iface1 => {};
+    int iface_v = iface2.cp_scope_get();
+    cpart {
+        printf("[cpart] empty update of cpart object via interface: iface_v=%d\n", iface_v);
+        if (iface_v != 41) exit(1);
+    }
+    print("${PRINT_MESSAGE}");
+}

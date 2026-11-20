@@ -45,6 +45,19 @@ def generate(project_id: str) -> None:
     content = content.replace("${SCALAR_VAL}", str(round(random.uniform(0.5, 5.0), 2)))
     content = content.replace("${PRINT_MESSAGE}", f"Overloading test #{pid} completed")
 
+    # 数值提升（见开发疑问记录227二.3）：名字与常量按project_id随机化
+    content = content.replace("${PROMO_FUNC}", f"promo_{pid}")
+    content = content.replace("${PROMO_A}", f"promoA_{pid}")
+    content = content.replace("${PROMO_B}", f"promoB_{pid}")
+    content = content.replace("${PROMO_U}", f"promoU_{pid}")
+    content = content.replace("${PROMO_F}", f"promoF_{pid}")
+    content = content.replace("${PROMO_D}", f"promoD_{pid}")
+    content = content.replace("${PROMO_A_VAL}", str(random.randint(-50, 50)))
+    content = content.replace("${PROMO_B_VAL}", str(random.randint(3000000000, 4000000000)))
+    content = content.replace("${PROMO_U_VAL}", str(random.randint(1, 50)))
+    content = content.replace("${PROMO_F_VAL}", f"{round(random.uniform(-20.0, 20.0), 2)}f")
+    content = content.replace("${PROMO_D_VAL}", str(round(random.uniform(-20.0, 20.0), 2)))
+
     output_path = os.path.join(output_dir, "overloading.vla")
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(content)

@@ -1,0 +1,209 @@
+from viola.io import *;
+import viola.threads;
+import viola.lang.exception;
+import viola.os;
+import viola.os.path;
+from viola.os import exit;
+import viola.util.control_flow;
+import viola.util.array;
+import viola.util.functools;
+import viola.math;
+// Viola 0.1 标准库综合测试模板（开发疑问记录199）
+// 覆盖：函数值的类型信息与运行期检查、多catch子句、嵌套try的异常传播、
+//       默认参数、尾递归中的异步等待、泛型包装类（Array::<T>）的虚分派、
+//       string/array/math/os.path/control_flow/functools的常用接口
+
+// 断言：条件不成立时打印并以致非零退出码结束（供测试脚本判定）
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// ===== 异常类型 =====
+class First${PID} extends Exception {
+    public sq __new__() -> (this) {
+        super = Exception("first${PID}");
+    }
+}
+
+class Second${PID} extends Exception {
+    public sq __new__() -> (this) {
+        super = Exception("second${PID}");
+    }
+}
+
+sq raiseFirst${PID}() -> () {
+    throw First${PID}();
+}
+
+sq raiseSecond${PID}() -> () {
+    throw Second${PID}();
+}
+
+// ===== 带默认值的形参（含方法） =====
+class Scale${PID} {
+    public sq scale(int value, int factor = ${FACTOR}) -> (int result) {
+        result = value * factor;
+    }
+}
+
+// ===== 形参为数组与函数值的函数（其形参类型有运行期类型信息） =====
+fn sumArray${PID}(int32[] data, int count) -> (int32 result) {
+    if (count <= 0) {
+        result = 0;
+    } else {
+        int32 rest = sumArray${PID}(data, count - 1);
+        result = data[count - 1] + rest;
+    }
+}
+
+fn twice${PID}(int value) -> (int result) {
+    result = value * 2;
+}
+
+fn applyTwice${PID}((int32) -> (int32) callback, int value) -> (int32 result) {
+    result = callback(callback(value));
+}
+
+fn small${PID}(int value) -> (bool result) {
+    result = value < 3;
+}
+
+// ===== 尾递归中的异步调用（循环回跳清理需要等待监听器） =====
+sq failOnce${PID}() -> () {
+    throw First${PID}();
+}
+
+sq tailFail${PID}(int n) -> () {
+    if (n <= 0) {
+        return;
+    }
+    async failOnce${PID}();
+    tailFail${PID}(n - 1);
+    return;
+}
+
+// 控制流库的回调
+sq increment${PID}(int value) -> (int result) {
+    result = value + 1;
+}
+
+fn lessThanThree${PID}(int value) -> (bool result) {
+    result = value < 3;
+}
+
+sq main() -> () {
+    // 1. 函数值的类型信息：位置/关键字实参的正常调用
+    (int32[], int32) -> (int32) sumFn = sumArray${PID};
+    int32[] numbers = [1, 2, 3, 4];
+    check(sumFn(numbers, 4) == 10, "positional call of a function value");
+    check(sumFn(data = numbers, count = 4) == 10, "keyword call of a function value");
+
+    // 2. 数组形参的运行期类型检查（运行库的argumentTypeError按TypeError上报，
+    //    见开发疑问记录228二.1）
+    try {
+        string[] wrong = ["a"];
+        int32 bad = sumFn(data = wrong, count = 1);
+        check(bad == -1, "a mismatched array argument must be rejected");
+    } catch (TypeError e) {
+        check(e.what().length() > 0, "array argument type mismatch is a TypeError");
+    } catch (Exception e2) {
+        check(false, "array argument type mismatch must raise TypeError");
+    }
+
+    // 3. 函数值形参的运行期类型检查
+    ((int32) -> (int32), int32) -> (int32) applyFn = applyTwice${PID};
+    check(applyFn(callback = twice${PID}, value = 3) == 12, "function argument is callable");
+    try {
+        int32 badApply = applyFn(callback = numbers, value = 3);
+        check(badApply == -1, "a non-function argument must be rejected");
+    } catch (TypeError e) {
+        check(e.what().length() > 0, "function argument type mismatch is a TypeError");
+    } catch (Exception e2) {
+        check(false, "function argument type mismatch must raise TypeError");
+    }
+
+    // 4. 多个catch子句按顺序尝试
+    // （变量只允许赋值一次，故catch块内不写外层变量，只用check报告）
+    try {
+        raiseSecond${PID}();
+        check(false, "the call must raise an exception");
+    } catch First${PID} a {
+        check(false, "the first catch clause must not match Second");
+    } catch Second${PID} b {
+        check(b.what().length() > 0, "the second catch clause is matched");
+    } catch Exception e {
+        check(false, "the base catch clause must not be reached");
+    }
+
+    // 5. catch内抛出、未匹配的异常经finally交给外层catch
+    try {
+        try {
+            raiseFirst${PID}();
+        } catch First${PID} a {
+            check(a.what().length() > 0, "inner catch clause is matched");
+            throw Second${PID}();
+        } catch Second${PID} b {
+            check(false, "a sibling catch clause must not catch the rethrow");
+        } finally {
+            check(true, "inner finally runs on the rethrow");
+        }
+    } catch Second${PID} outer {
+        check(outer.what().length() > 0, "rethrow in a catch clause reaches the outer catch");
+    }
+
+    // 6. 方法的默认参数
+    Scale${PID} scale = Scale${PID}();
+    check(scale.scale(3) == 3 * ${FACTOR}, "method default parameter");
+    check(scale.scale(3, 2) == 6, "explicit method argument overrides the default");
+
+    // 7. 泛型包装类的虚分派
+    Array::<int32> wrapped = Array::<int32>(numbers);
+    check(wrapped.length() == 4, "generic wrapper length");
+    check(wrapped.__getitem__(0) == 1, "generic wrapper element access");
+    check(wrapped.append(5).length() == 5, "generic wrapper append");
+
+    // 8. string的常用接口
+    string text = "viola stdlib check";
+    check(text.length() == 18, "string.length");
+    check(text.upper() == "VIOLA STDLIB CHECK", "string.upper");
+    check(text.split(" ").length() == 3, "string.split");
+    check(text.find("stdlib") == 6, "string.find");
+    check(text[0:5] == "viola", "string slice");
+    check("42".int() == 42, "string.int");
+    check("abc".isalpha(), "string.isalpha");
+
+    // 9. 数组的常用接口
+    check(numbers.length() == 4, "array.length");
+    check(numbers.append(9).length() == 5, "array.append");
+    check(numbers.insert(0, 9)[0] == 9, "array.insert");
+    check(numbers.concat([5, 6]).length() == 6, "array.concat");
+    check(numbers[1:].length() == 3, "array slice");
+
+    // 10. math与os.path
+    check(viola.math.fabs(-5.0) == 5, "math.fabs");
+    check(viola.os.path.basename("/a/b.txt") == "b.txt", "os.path.basename");
+    check(viola.os.path.join(["a", "b"]).length() >= 3, "os.path.join");
+
+    // 11. functools与控制流库
+    int32[] doubled = viola.util.functools.map::<int32, int32>(numbers, twice${PID}, false);
+    check(doubled.length() == 4 && doubled[0] == 2, "functools.map");
+    int32[] kept = viola.util.functools.filter::<int32>(numbers, small${PID}, false);
+    check(kept.length() == 2, "functools.filter");
+    int loops = viola.util.control_flow.while::<int>(0, increment${PID}, lessThanThree${PID});
+    check(loops == 3, "control_flow.while");
+
+    // 12. 尾递归中的异步任务：循环回跳清理等待监听器，任务异常在此被取回
+    try {
+        tailFail${PID}(3);
+        check(false, "the task exception must be taken back by the loop-back cleanup");
+    } catch First${PID} e {
+        check(e.what().length() > 0, "task exception from a tail recursive loop is catchable");
+    }
+
+    print("stdlib full check #${PID} completed\n");
+}

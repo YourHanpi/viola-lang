@@ -1,0 +1,17 @@
+// C风格的const声明（`const int C = 3;`）必须报错，且报错要指出Viola没有`const`
+// 关键字、模块级变量定义就是常量。Viola没有`const`（`final`只用于类与方法，
+// 见手册"final"一节）：模块级变量只赋值一次（手册第178行），故`int C = 3;`就是
+// 常量。C用户写出的`const int C = 3;`原先被当成"类型`const`、变量名`int`"的声明，
+// 在变量名`C`处报出与真实原因无关的`Expected comma. Unexpected token: C`
+// （见开发疑问记录209五.22）。
+//
+// 诊断只替换报错文本、不改变判定：只认"语句起始处的C关键字 + 标识符"这一形状
+// （见_C_STYLE_DECL_HINTS的关键字表），关键字是用户自己定义/导入的符号时不提示。
+// 期望报错：C style declaration keyword 'const' is not supported ... Viola has no 'const' keyword
+from viola.io import *;
+
+const int C = 3;
+
+sq main() -> () {
+    print(C.toString() + "\n");
+}

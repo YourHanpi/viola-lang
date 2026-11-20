@@ -1,0 +1,31 @@
+// 重写父类虚方法的返回类型必须与父类一致（见开发疑问记录35五.8的扩展）：
+// 父类声明`fn f() -> (string r)`，子类同名同形参的重写却返回int32，占的是
+// 父类的虚方法槽位，按父类类型书写的调用点却按string读结果，
+// 实测运行期0xC0000005。
+// 期望报错：Class B overrides A.f...with a different return type
+from viola.io import *;
+
+class A {
+    public sq __new__() -> (this) {
+    }
+
+    public fn f() -> (string r) {
+        r = "a";
+    }
+}
+
+class B extends A {
+    public sq __new__() -> (this) {
+        super = A();
+    }
+
+    public fn f() -> (int32 r) {
+        r = 1;
+    }
+}
+
+sq main() -> () {
+    B b = B();
+    A a = b;
+    print(a.f() + "\n");
+}

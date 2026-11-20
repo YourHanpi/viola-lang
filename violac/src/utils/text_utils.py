@@ -7,6 +7,9 @@
 """
 
 
+_KEEP_SETS: dict[str, frozenset[str]] = {}
+
+
 def sanitize_c_identifier(text: str, keep: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
                                              "abcdefghijklmnopqrstuvwxyz0123456789_$",
                           replacement: str = "$") -> str:
@@ -15,8 +18,17 @@ def sanitize_c_identifier(text: str, keep: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     等价于原先的re.sub(r"[^A-Za-z0-9_$]", "$", text)：逐个字符判断，
     非ASCII字符一律视为需要替换（Python的str.isalnum对非ASCII字符也返回True，
     故不能直接使用isalnum）。
+
+    单字符对字符串keep的`in`是O(len(keep))的线性扫描；本函数在深嵌套类型的
+    类型名生成里被调用上亿次（深度200的嵌套数组实测9千2百万次字符判断，见
+    开发疑问记录247五·2），故把keep预先转成frozenset缓存（成员的判据与
+    `c in keep`逐字等价，keep按原字符串作键）。
     """
-    return "".join(c if c in keep else replacement for c in text)
+    member_set: frozenset[str] | None = _KEEP_SETS.get(keep)
+    if member_set is None:
+        member_set = frozenset(keep)
+        _KEEP_SETS[keep] = member_set
+    return "".join(c if c in member_set else replacement for c in text)
 
 
 def strip_trailing_overload_suffix(name: str) -> str:

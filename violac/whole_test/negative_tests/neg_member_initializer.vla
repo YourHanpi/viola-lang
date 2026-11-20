@@ -1,0 +1,7 @@
+// 类体里把成员声明写成了带初值的变量声明（`int32 x = 1;`）：221二.12(c) 起报出
+// "动态成员不能有初值"并给出两种正确写法，位置取成员声明起点；原先报
+// `Unexpected token: =`（插入符只覆盖`=`，用户看不出是"成员声明写了一半"）。
+// 期望报错：Unexpected token: = (a dynamic member 'x' can not have an initial value
+class Holder {
+    public int32 x = 1;
+}

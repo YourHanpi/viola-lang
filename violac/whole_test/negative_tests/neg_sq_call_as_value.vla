@@ -1,0 +1,10 @@
+// `sq`函数没有返回值（返回值列表为空），不能出现在需要值的位置：`viola.os.makedirs`
+// 等副作用函数声明为`sq ... -> ()`，用单个变量接收它的"返回值"是把空返回列表当
+// 一个值来解包。手册：函数返回几个值就要写几个目标变量（manual_zh.md第753行），
+// 0个返回值就只能写成语句调用。
+// 期望报错：Too many variables for unpacking
+import viola.os;
+
+sq main() -> () {
+    int r = viola.os.makedirs("neg_sq_call_as_value_dir", 0o777);
+}

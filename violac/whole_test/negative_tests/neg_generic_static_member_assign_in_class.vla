@@ -1,0 +1,21 @@
+// 242二.7(c)：类体内写`Box::<T>.sibs = ...;`（接收者是本类模板的伪实例类型名）
+// 同样按"静态成员只读"给出定向诊断。此前该语句的接收者带类型实参组，前端语句
+// 分类不识别，落到声明语句分支后在点号/等号处报"Unexpected token"。
+// 期望报错：Static members are read-only: 'Box::<T>.sibs'
+import viola.io;
+
+class Box::<T> {
+    public T value;
+    static public T[] sibs = [];
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+    public static sq reset() -> () {
+        Box::<T>.sibs = [];
+    }
+}
+
+sq main() -> () {
+    Box::<int32> a(1);
+    print("ok\n");
+}

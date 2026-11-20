@@ -1,0 +1,4 @@
+// 行首 `#` 的唯一例外是 `#include <...>`/`#include "..."`（仍给解析器的C风格提示）：
+// `#define` 在体外行首照常报字符错误（见开发疑问记录222二.5）。
+// 期望报错：line 4 col 1 ... Unexpected character #
+#define X 1

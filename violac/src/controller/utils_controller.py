@@ -45,6 +45,16 @@ Commands:
             -i          [REQUIRED]  Specify an entry of the program.
             -j                      Specify a number of threads for compiling.
             -o                      Specify an output dir for the compiler.
+            --clear-cache           Clear the workspace cache (<workspace>/__viola_cache__) before compiling,
+                                    so that every module is lexed and parsed again. Products are kept: the
+                                    output dir is not touched (use --clear-output for that).
+            --clear-output          Clear the output dir (-o) before compiling, so that no stale product
+                                    (or any other file left in it) survives. The workspace cache is kept
+                                    (use --clear-cache for that).
+            --clear-log             Clear the workspace log dir (<workspace>/__log__) before compiling.
+            --debug-marks           Debug build: fill in each statement debug mark's source line in the
+                                    generated C (off by default; products are not byte-identical to a
+                                    normal build). See 开发疑问记录223 二.5(b).
     help                            Show this help message.
     license                         Show the license of violac.
     version                         Show the version of violac.

@@ -1,0 +1,1235 @@
+// Viola 并发/异步/资源管理矩阵测试模板（concurrency_hunt，见开发疑问记录209）
+//
+// 覆盖四类（每类都以断言收束，不只有打印；断言失败即打印 FAILED 并以非零码结束）：
+//   1. 线程增删的序列与边界：分批 churn（每批${BATCH}对、共${PAIRS}对，≥1000对）——每轮断言
+//      "加入后实际数收敛到1+batch""删除后收敛回1""期望数=实际数""线程号0..threadsNum-1
+//      都解析到活动对象""越界线程号的A栈深度为0"；严格交替的"删1加1"循环；以及
+//      addThread(0)/delThread(0)、delThread 越过下限、setThreadsNum(0) 按1处理、
+//      setThreadsNum 上下钳制等边界；工作线程发出的请求由主线程在兑现点兑现
+//      （任务内轮询观察到计数变化）；工作线程上的 delThread(UINT32_MAX) 观察"减法
+//      停在下限1、不回绕成约43亿"，随后由主线程主动收敛回1。
+//   2. 异步调度：任务的执行者是工作线程（非主线程）；"声明处不等待、首次使用处等待"
+//      用**功能性判据**断言——若声明处就等待，A任务轮询B任务置的标志会一直等不到，
+//      断言必然失败（不依赖绝对时间）；单工作线程下的嵌套 async（work-stealing，
+//      内层任务只能被外层等待它的线程偷走）；内层异常被外层任务捕获；同一变量多次
+//      使用得到同一个值；三个任务同时抛异常、各自取回自己的异常（消息长度互不相同）；
+//      返回值类型覆盖整数/字符串/数组。
+//   3. 句柄与监听器：请求处理器的注册/重复注册覆盖/未注册类型静默丢弃；同步派发的
+//      FIFO 顺序与执行线程；请求析构的引用计数配对（计数>0不释放、归零释放）；
+//      处理器抛异常后**紧跟其后的正常处理器仍完整执行**（209修复的判据：修复前陈旧
+//      异常让下一个处理器在第一条检查点提前退出）；工作线程入队请求 -> 主线程在等待
+//      期间 drain 派发（处理器在主线程执行）；工作线程经资源管理器请求操作系统信息
+//      （预注册的处理器）。
+//   4. 内存：在册堆字节（_heapwalk 累加 _USEDENTRY）与进程句柄数在 churn 上的净增
+//      上界（0.1 接受的语义：退役线程对象不释放 ≈1.6KB/对，只断言上界、不断言0）、
+//      工作集(RSS)净增上界、句柄数上界（每线程的句柄在退役时释放：阶梯抬到50线程时
+//      ≈2/活线程、收束后回到基线+固定残差，实测残差≤5且不随线程数与增删对数增长）、
+//      异步各返回值路径与异常路径的在册堆净增**恰好为0**（零容差；窗口前先把运行库的
+//      一次性惰性分配预热掉，见下的度量法说明）；
+//      另有一段"已知编译器侧缺陷"的每轮净增**上界**断言（内联表达式实参，见下）。
+//
+// "只剩主线程时无人执行排队任务"这一接受语义（见开发疑问记录13.txt一.2(e)与203
+// 一.1(f)）的**确切边界**：工作线程是队列的唯一消费者——主线程等待时只做管理类
+// 请求（drainRequests）、补足欠下的添加（convergeUp）与顺手兑现增删请求，**不代做
+// 队列里的任务**；因此当线程数为1（只有主线程）时，队列里的异步任务只要没人来领取
+// 就永远不执行，直到**新的工作线程出现**（本模板断言：观察窗口内队列长度不变、队列
+// 头监听器始终未完成；加入一个工作线程后任务立即被领取、值到达等待方）。
+//
+// 确定性说明：所有"等待"都带兜底上限并以**状态**判定（标志位/计数/返回值），时间
+// 只用于打印与宽上界（收敛上界），不作等式断言。三个已知的编译器侧行为决定了本模板
+// 的写法（详见报告）：
+//   - await 的异常可被"包住声明"或"包住**使用**"的 try 捕获（237起等待点=首次使用
+//     处，等待语句放在首次使用所在的 try 体内，见开发疑问记录237；237前只包住声明
+//     的 try 才捕得到）。本模板一律用"声明放try内"或"经辅助函数外抛给调用者"两种
+//     写法，两种写法在新旧口径下都成立。
+//   - 主线程返回时若还有从未使用过的 async 变量，生成的退出清理会等待一个无人执行
+//     的任务 -> 进程挂死。故本模板使用每一个 async 变量。
+//   - async 调用的**内联表达式实参**会被求值两次（生成的C里同一个 fromStaticData
+//     调用出现两遍、第二次覆盖第一次的指针），第一次的对象不释放：每次调用漏一个
+//     字符串对象（实测 40B/次，块内容=该字面量的对象）。故字符串 async 轮次先把
+//     实参落成局部量（该形状每轮净增为0，实测），并另设一段以**上界**断言固定该
+//     缺陷的规模（修好后上界仍成立）。
+// 度量法说明（开发疑问记录222二.3："↑可以这一轮做"——把窗口前的预热做大到足以
+// 触发全部一次性惰性分配，恢复零容差）：所有严格判据都连续跑**两个同形状同规模的
+// 窗口**，断言**两个窗口的在册堆净增都恰好为0**。
+// 运行库的一次性惰性分配（222轮定标：只有"新建工作线程的启动分配"会落进窗口——
+// 一颗1936B的块，随线程创建而出现、随线程退出而释放，实测恒有"块数==活线程数"，
+// 连同伴随的小块共2160~2184B/线程）发生在**新线程自己的启动过程**里，与创建方异步：
+// setThreadsNum(4) 返回时新线程可能还没被调度到（222轮实测60次运行里有2次这颗块
+// 落在预热段或两个窗口里；221轮那1/99的假失败也是它，见开发疑问记录221一.34）。
+// 因此每个严格窗口取起点之前先跑一次**屏障预热**（warmStrictCheck：提交 K=线程数-1
+// 个自旋任务，K个任务同时在跑 = K个不同工作线程都已启动 = 它们的一次性分配都已落下），
+// 之后各段再做自己的同形状预热（10轮/5轮/2轮），然后才取窗口起点。
+// 221轮曾把判据放宽成"两窗口合计 ≤6份×2240B"，代价是灵敏度下降（30轮那段要
+// ≥224B/轮才抓得住；历史真泄漏是88B/次、96~104B/轮，见开发疑问记录221一.34）；
+// 现在一次性分配已在预热里落定，判据回到零容差：每轮真泄漏按轮数线性累积，
+// 1字节也放过不去。两个窗口的实测值都打印（note）。
+//
+// 未覆盖项（有意）：addThread(UINT32_MAX) 的期望数饱和需要"主线程在请求方复位之前
+// 绝不兑现"，而兑现由主线程的任何一次接口调用（含纯查询）触发、且收敛循环一次调用
+// 内会创建到期望数（无单次上限），无法做成无竞态的确定性断言 —— 故按 209 的补记，
+// 该段随 t1thr_boundary 一并作废；减法一侧（停在下限1）如上所述仍有覆盖。
+// 资源管理器没有反注册接口（只有 register_request_handler），"反注册"没有可断言的
+// 行为，重复注册的覆盖语义已断言（见报告"疑点"）。
+//
+// 本文件的期望值由 template_runner/concurrency_hunt.py 按 project_id 生成（含用
+// CPython 算术算出的消息长度、字符串长度、累加和），断言检查的是具体数值。
+
+from viola.io import *;
+import viola.os;
+from viola.os import exit, sleep;
+from viola.threads import *;
+import viola.lang.exception;
+import viola.lang.global_resource_manager as grm;
+
+import cpart <malloc.h>;
+import cpart <threads.h>;
+import cpart <lang/global_resource_manager.h>;
+
+cpart {
+    typedef unsigned long long ch_size;
+    typedef unsigned long ch_dword;
+
+    __declspec(dllimport) void *__stdcall GetCurrentProcess(void);
+    __declspec(dllimport) int __stdcall GetProcessHandleCount(void *process, ch_dword *count);
+
+    /* 工作集(RSS)计数器：字段顺序与 PROCESS_MEMORY_COUNTERS 一致，不引入
+       <windows.h>（其宏可能与生成的C代码冲突） */
+    typedef struct \{
+        ch_dword cb;
+        ch_dword PageFaultCount;
+        ch_size PeakWorkingSetSize;
+        ch_size WorkingSetSize;
+        ch_size QuotaPeakPagedPoolUsage;
+        ch_size QuotaPagedPoolUsage;
+        ch_size QuotaPeakNonPagedPoolUsage;
+        ch_size QuotaNonPagedPoolUsage;
+        ch_size PagefileUsage;
+        ch_size PeakPagefileUsage;
+    \} ch_pmc;
+    __declspec(dllimport) int __stdcall K32GetProcessMemoryInfo(void *process, ch_pmc *counters,
+                                                              ch_dword size);
+
+    /* 在册（已分配未释放）的CRT堆字节数：_heapwalk 累加 _USEDENTRY 的块大小。
+       工作集只反映驻留页，CRT堆不完全归还时它会单调上涨，故判定泄漏用这个直接判据
+       （见开发疑问记录209的度量方法） */
+    static ch_size ch_liveHeapBytes(void) \{
+        _HEAPINFO info;
+        ch_size total = 0;
+        info._pentry = NULL;
+        while (_heapwalk(&info) == _HEAPOK) \{
+            if (info._useflag == _USEDENTRY) \{
+                total += (ch_size)info._size;
+            \}
+        \}
+        return total;
+    \}
+
+    /* 当前进程的工作集大小（字节）；查询失败返回0 */
+    static ch_size ch_workingSet(void) \{
+        ch_pmc counters;
+        if (K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, (ch_dword)sizeof(counters))) \{
+            return (ch_size)counters.WorkingSetSize;
+        \}
+        return 0;
+    \}
+
+    static ch_dword ch_handleCount(void) \{
+        ch_dword n = 0;
+        if (GetProcessHandleCount(GetCurrentProcess(), &n)) \{
+            return n;
+        \}
+        return 0;
+    \}
+
+    /* 一次性惰性分配预热用的"到达计数"（见 main 里 warmStrict 的说明）：
+       由多个工作线程并发递增，故用原子读改写（与运行库同一套写法）。 */
+    static long ch_warmArrived = 0;
+
+    static void ch_warmReset(void) \{
+        __atomic_store_n(&ch_warmArrived, 0, __ATOMIC_SEQ_CST);
+    \}
+
+    static long ch_warmArrive(void) \{
+        return __atomic_add_fetch(&ch_warmArrived, 1, __ATOMIC_SEQ_CST);
+    \}
+
+    /* 任务队列里待领取的任务数 */
+    static ch_dword ch_queueSize(void) \{
+        return (ch_dword)viola$threads$queue->size;
+    \}
+
+    /* 队列头部任务的监听器是否已完成（队列空时返回-1） */
+    static int ch_headDone(void) \{
+        if (viola$threads$queue->size == 0) \{
+            return -1;
+        \}
+        return viola$threads$queue->queue[viola$threads$queue->head]->listener->done ? 1 : 0;
+    \}
+
+    /* 线程号id的槽位是否为非空对象（id >= 线程数时为0） */
+    static ch_dword ch_slotAlive(ch_dword id) \{
+        if (id >= viola$threads$threadsNum || viola$threads$threads == NULL) \{
+            return 0;
+        \}
+        return viola$threads$threads[id] != NULL ? 1 : 0;
+    \}
+
+    /* 线程号id的A栈深度（经运行库接口 lookupThread，越界返回0） */
+    static ch_dword ch_stackASize(ch_dword id) \{
+        return (ch_dword)viola$threads$stackASize((viola$lang$uint32)id);
+    \}
+
+    /* 当前执行者是主线程还是工作线程：1=主线程，2=工作线程 */
+    static ch_dword ch_isMainKind(void) \{
+        return viola$threads$isMainThread() ? 1u : 2u;
+    \}
+
+    /* 自定义请求：base 必须是第一个成员（handleRequest 按 base->type 派发） */
+    typedef struct ch_Req \{
+        viola$lang$global_resource_manager$Request base;
+        viola$lang$uint32 payload;
+    \} ch_Req;
+
+    static ch_Req *ch_reqNew(viola$lang$uint32 type, viola$lang$uint32 payload) \{
+        ch_Req *r = (ch_Req *)viola$calloc(1, sizeof(ch_Req));
+        r->base.type = (viola$lang$global_resource_manager$RequestType)type;
+        r->payload = payload;
+        return r;
+    \}
+    static void ch_reqHandleSync(ch_Req *r) \{
+        viola$lang$global_resource_manager$handleRequest(&r->base);
+    \}
+    static void ch_reqEnqueue(ch_Req *r) \{
+        viola$lang$global_resource_manager$enqueueRequest(&r->base);
+    \}
+    static void ch_reqFree(ch_Req *r) \{
+        free(r);
+    \}
+    static viola$lang$uint32 ch_reqRefGet(ch_Req *r) \{
+        return viola$lang$refcount_get(&r->base.$refCount);
+    \}
+    static viola$lang$uint32 ch_reqRefSet(ch_Req *r, viola$lang$uint32 v) \{
+        viola$lang$refcount_set(&r->base.$refCount, v);
+        return viola$lang$refcount_get(&r->base.$refCount);
+    \}
+    static void ch_reqDel(ch_Req *r) \{
+        viola$lang$global_resource_manager$Request$__del__$_0(&r->base, NULL);
+    \}
+}
+
+// 异常文本自开发疑问记录216起在末尾带一行"\tat <源文件> line <行号>"（抛出点位置）。
+// 本族多处按"纯消息的长度"校验取回的异常（消息长度互不相同是断言判据之一），
+// 故先截掉位置行再取长度——它把该行的起始位置（`find`给出的下标）当作纯消息长度。
+fn chMsgLen(string text) -> (uint32 r) {
+    uint32 cut = text.find("\n\tat ");
+    if (cut == 0xFFFFFFFF) {
+        r = text.length();
+    } else {
+        r = cut;
+    }
+}
+
+// ---- 观察用全局（每个只在固定处赋值；读取一律经函数，避免被寄存器缓存） ----
+uint32 gWhoKind;      // 任务的执行者类别（1主/2工作）
+uint32 gFlagB;        // 重叠测试：B任务置的标志
+uint32 gSawB;         // 重叠测试：A任务看到标志
+uint32 gRedeemed;     // 工作线程的增删请求已被兑现（任务内轮询观察到）
+uint32 gSeq;          // GRM 同步派发顺序（FIFO：先1后2 -> 12）
+uint32 gRegWho;       // 第一个处理器的执行者类别
+uint32 gDupA;         // 重复注册：先注册的处理器被执行次数
+uint32 gDupB;         // 重复注册：后注册的处理器被执行次数
+uint32 gBoomCount;    // 抛异常的处理器被执行次数
+uint32 gAfterCount;   // 抛异常之后被派发的正常处理器：执行次数
+uint32 gAfterWho;     // 该处理器**最后一条语句**处观察到的执行者类别
+uint32 gDrainCount;   // 工作线程入队 -> 主线程 drain 派发的处理器执行次数
+uint32 gDrainWho;     // 该处理器的执行者类别
+
+fn whoKindValue() -> (uint32 result) {
+    result = gWhoKind;
+}
+
+fn flagBValue() -> (uint32 result) {
+    result = gFlagB;
+}
+
+fn sawBValue() -> (uint32 result) {
+    result = gSawB;
+}
+
+fn redeemedValue() -> (uint32 result) {
+    result = gRedeemed;
+}
+
+fn seqValue() -> (uint32 result) {
+    result = gSeq;
+}
+
+fn regWhoValue() -> (uint32 result) {
+    result = gRegWho;
+}
+
+fn dupAValue() -> (uint32 result) {
+    result = gDupA;
+}
+
+fn dupBValue() -> (uint32 result) {
+    result = gDupB;
+}
+
+fn boomCountValue() -> (uint32 result) {
+    result = gBoomCount;
+}
+
+fn afterCountValue() -> (uint32 result) {
+    result = gAfterCount;
+}
+
+fn afterWhoValue() -> (uint32 result) {
+    result = gAfterWho;
+}
+
+fn drainCountValue() -> (uint32 result) {
+    result = gDrainCount;
+}
+
+fn drainWhoValue() -> (uint32 result) {
+    result = gDrainWho;
+}
+
+// ---- 断言与打印 ----
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 逐轮断言用：成功时静默（1000+轮的输出量必须压住），失败仍打印并以非零码结束
+sq checkQuiet(bool condition, string label) -> () {
+    if (!condition) {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+sq note(string label) -> () {
+    print(".. " + label + "\n");
+}
+
+// ---- cpart 度量的Viola侧包装 ----
+sq liveHeap() -> (uint64 result) {
+    uint64 v;
+    cpart {
+        v = (viola$lang$uint64)ch_liveHeapBytes();
+    }
+    result = v;
+}
+
+sq handles() -> (uint64 result) {
+    uint64 v;
+    cpart {
+        v = (viola$lang$uint64)ch_handleCount();
+    }
+    result = v;
+}
+
+sq rssBytes() -> (uint64 result) {
+    uint64 v;
+    cpart {
+        v = (viola$lang$uint64)ch_workingSet();
+    }
+    result = v;
+}
+
+sq queueSize() -> (uint64 result) {
+    uint64 v;
+    cpart {
+        v = (viola$lang$uint64)ch_queueSize();
+    }
+    result = v;
+}
+
+sq headDone() -> (int64 result) {
+    int64 v;
+    cpart {
+        v = (viola$lang$int64)ch_headDone();
+    }
+    result = v;
+}
+
+sq slotAlive(uint64 id) -> (uint64 result) {
+    uint64 v;
+    cpart {
+        v = (viola$lang$uint64)ch_slotAlive((ch_dword)id);
+    }
+    result = v;
+}
+
+sq stackASizeOf(uint64 id) -> (uint64 result) {
+    uint64 v;
+    cpart {
+        v = (viola$lang$uint64)ch_stackASize((ch_dword)id);
+    }
+    result = v;
+}
+
+sq whoKindNow() -> (uint32 result) {
+    uint32 kind;
+    cpart {
+        kind = (viola$lang$uint32)ch_isMainKind();
+    }
+    result = kind;
+}
+
+sq reqNew(uint64 type, uint64 payload) -> (uint64 result) {
+    uint64 v;
+    cpart {
+        v = (viola$lang$uint64)ch_reqNew((viola$lang$uint32)type, (viola$lang$uint32)payload);
+    }
+    result = v;
+}
+
+sq reqHandleSync(uint64 h) -> () {
+    cpart {
+        ch_reqHandleSync((ch_Req *)h);
+    }
+}
+
+sq reqEnqueue(uint64 h) -> () {
+    cpart {
+        ch_reqEnqueue((ch_Req *)h);
+    }
+}
+
+sq reqFree(uint64 h) -> () {
+    cpart {
+        ch_reqFree((ch_Req *)h);
+    }
+}
+
+sq reqRefGet(uint64 h) -> (uint64 result) {
+    uint64 v;
+    cpart {
+        v = (viola$lang$uint64)ch_reqRefGet((ch_Req *)h);
+    }
+    result = v;
+}
+
+sq reqRefSet(uint64 h, uint64 n) -> (uint64 result) {
+    uint64 v;
+    cpart {
+        v = (viola$lang$uint64)ch_reqRefSet((ch_Req *)h, (viola$lang$uint32)n);
+    }
+    result = v;
+}
+
+sq reqDel(uint64 h) -> () {
+    cpart {
+        ch_reqDel((ch_Req *)h);
+    }
+}
+
+// ================= 1. 线程增删的序列与边界 =================
+
+sq addN(uint32 num, uint32 i) -> (uint32 result) {
+    if (i >= num) {
+        result = i;
+    } else {
+        addThread(1);
+        result = addN(num, i + 1);
+    }
+}
+
+sq delN(uint32 num, uint32 i) -> (uint32 result) {
+    if (i >= num) {
+        result = i;
+    } else {
+        delThread(1);
+        result = delN(num, i + 1);
+    }
+}
+
+// [0, limit) 里槽位为空（线程号解析不到对象）的个数
+sq badSlots(uint32 limit, uint32 i, uint32 bad) -> (uint32 result) {
+    if (i >= limit) {
+        result = bad;
+    } else {
+        if (slotAlive(i) == 0) {
+            result = badSlots(limit, i + 1, bad + 1);
+        } else {
+            result = badSlots(limit, i + 1, bad);
+        }
+    }
+}
+
+// 一轮：加 batch -> 断言收敛到 1+batch（无空槽、越界号解析为空）-> 删 batch -> 断言收敛回 1
+sq churnRound(uint32 rounds, uint32 i, uint32 batch) -> (uint32 result) {
+    if (i >= rounds) {
+        result = i;
+    } else {
+        addN(batch, 0);
+        checkQuiet(getThreadsNum() == 1 + batch, "churn 第" + (i + 1).toString()
+                   + "轮：加入后实际数收敛到1+batch");
+        checkQuiet(getExpectedThreadsNum() == 1 + batch, "churn 第" + (i + 1).toString()
+                   + "轮：加入后期望数=1+batch");
+        checkQuiet(badSlots(getThreadsNum(), 0, 0) == 0, "churn 第" + (i + 1).toString()
+                   + "轮：线程号0..threadsNum-1都解析到活动对象（无空槽）");
+        checkQuiet(stackASizeOf(getThreadsNum()) == 0, "churn 第" + (i + 1).toString()
+                   + "轮：越界线程号的A栈深度为0");
+        delN(batch, 0);
+        checkQuiet(getThreadsNum() == 1, "churn 第" + (i + 1).toString()
+                   + "轮：删除后实际数收敛回1");
+        checkQuiet(getExpectedThreadsNum() == 1, "churn 第" + (i + 1).toString()
+                   + "轮：删除后期望数回到1");
+        result = churnRound(rounds, i + 1, batch);
+    }
+}
+
+// 严格交替：删1（收敛到1）再设置回2；每轮都以断言收束
+sq interleave(uint32 pairs, uint32 i) -> (uint32 result) {
+    if (i >= pairs) {
+        result = i;
+    } else {
+        delThread(1);
+        checkQuiet(getThreadsNum() == 1, "交替第" + (i + 1).toString()
+                   + "轮：删除后收敛到1（主线程不可删）");
+        setThreadsNum(2);
+        checkQuiet(getThreadsNum() == 2, "交替第" + (i + 1).toString()
+                   + "轮：设置回2后收敛");
+        result = interleave(pairs, i + 1);
+    }
+}
+
+// 工作线程任务：登记 addThread(1)，轮询实际数直到看到它被兑现（有界）
+sq pollRedeemed(uint32 base, uint32 waitedMs) -> (uint32 result) {
+    uint32 now = getThreadsNum();
+    if (now > base) {
+        gRedeemed = 1;
+        result = now;
+    } else {
+        if (waitedMs >= ${POLL_LIMIT_MS}) {
+            result = now;
+        } else {
+            sleep(20);
+            result = pollRedeemed(base, waitedMs + 20);
+        }
+    }
+}
+
+sq workerAddOne(uint32 base) -> (uint32 result) {
+    addThread(1);
+    result = pollRedeemed(base, 0);
+}
+
+// 工作线程任务：越界删除（减法应在下限1处饱和，不回绕），返回观察到的期望数
+sq workerOverDelete() -> (uint32 result) {
+    delThread(4294967295);
+    result = getExpectedThreadsNum();
+}
+
+// ================= 2. 异步调度的任务 =================
+
+sq valueOf(uint64 i) -> (uint64 result) {
+    result = i * 2 + 1;
+}
+
+sq greet(string name) -> (string result) {
+    result = "hello " + name;
+}
+
+// 只取长度：被调函数**不返回**实参，用于"实参引用计数是否配对"的轮次
+sq lenOf(string x) -> (uint64 result) {
+    result = x.length();
+}
+
+sq makeArr(int seed) -> (int[] result) {
+    int[] a = [seed, seed + 1, seed + 2];
+    result = a;
+}
+
+// 自旋到 now-t0 >= ms 后返回实际经过的毫秒数（用于"忙任务"与"等待点"观察）
+sq busySpin(uint64 ms, uint64 t0) -> (uint64 result) {
+    uint64 now = viola.os.time();
+    if (now - t0 >= ms) {
+        result = now - t0;
+    } else {
+        result = busySpin(ms, t0);
+    }
+}
+
+sq whoAmI(uint32 v) -> (uint32 result) {
+    gWhoKind = whoKindNow();
+    result = v;
+}
+
+sq setFlagB(uint64 v) -> (uint64 result) {
+    gFlagB = 1;
+    result = v;
+}
+
+sq pollFlag(uint64 limitMs, uint64 waited) -> (uint64 result) {
+    uint32 seen = flagBValue();
+    if (seen != 0) {
+        gSawB = 1;
+        result = 1;
+    } else {
+        if (waited >= limitMs) {
+            result = 0;
+        } else {
+            sleep(20);
+            result = pollFlag(limitMs, waited + 20);
+        }
+    }
+}
+
+sq taskA(uint64 limitMs) -> (uint64 result) {
+    result = pollFlag(limitMs, 0);
+}
+
+sq innerBoom(uint64 i) -> (uint64 result) {
+    throw Exception("inner " + i.toString());
+}
+
+sq innerAwaits(uint64 i) -> (uint64 result) {
+    async uint64 t = innerBoom(i);
+    uint64 v = t;
+    result = 1;
+}
+
+// 由工作线程执行的外层任务：内部发起并等待内层异步（内层抛异常）
+sq outerCatch(uint64 i) -> (uint64 result) {
+    try {
+        result = innerAwaits(i);
+    } catch (Exception e) {
+        result = 2 + (as uint64)chMsgLen(e.what());
+    }
+}
+
+// 由工作线程执行的外层任务：内部发起并等待内层异步（内层正常）
+sq outerOk(uint64 i) -> (uint64 result) {
+    async uint64 inner = valueOf(i);
+    uint64 s = inner;
+    result = s + 100;
+}
+
+sq boom(uint64 i) -> (uint64 result) {
+    throw Exception("boom " + i.toString());
+}
+
+// 声明放在 try 内：等待点受 try 保护，异常可在本函数捕获
+sq catchDeclared(uint64 i) -> (uint64 result) {
+    try {
+        async uint64 t = boom(i);
+        uint64 v = t;
+        result = 1;
+    } catch (Exception e) {
+        result = 2 + (as uint64)chMsgLen(e.what());
+    }
+}
+
+// 不在 try 里取用：异常作为本函数的异常外抛给调用者
+sq awaitOutside(uint64 i) -> (uint64 result) {
+    async uint64 t = boom(i);
+    uint64 v = t;
+    result = 1;
+}
+
+sq callerCatches(uint64 i) -> (uint64 result) {
+    try {
+        result = awaitOutside(i);
+    } catch (Exception e) {
+        result = 2 + (as uint64)chMsgLen(e.what());
+    }
+}
+
+// ================= 3. 资源管理器的处理器与任务 =================
+
+sq handleSeq1(_Request rq) -> () {
+    gSeq = gSeq * 10 + 1;
+    gRegWho = whoKindNow();
+}
+
+sq handleSeq2(_Request rq) -> () {
+    gSeq = gSeq * 10 + 2;
+}
+
+sq handleDupA(_Request rq) -> () {
+    gDupA = gDupA + 1;
+}
+
+sq handleDupB(_Request rq) -> () {
+    gDupB = gDupB + 1;
+}
+
+// 抛异常的处理器（调用方无法从返回值得知，异常由运行库报告并清理，见209）
+sq handleBoom(_Request rq) -> () {
+    gBoomCount = gBoomCount + 1;
+    throw Exception("grm handler boom");
+}
+
+// 紧跟其后的正常处理器：**最后一条语句**才观察执行者，用于发现"提前退出"
+sq handleAfter(_Request rq) -> () {
+    gAfterCount = gAfterCount + 1;
+    gAfterWho = whoKindNow();
+}
+
+sq handleDrain(_Request rq) -> () {
+    gDrainCount = gDrainCount + 1;
+    gDrainWho = whoKindNow();
+}
+
+// 工作线程任务：入队请求，轮询（有界）直到主线程在等待期间把它派发掉
+sq pollDrain(uint32 limitMs, uint32 waited) -> (uint32 result) {
+    uint32 n = drainCountValue();
+    if (n > 0) {
+        result = n;
+    } else {
+        if (waited >= limitMs) {
+            result = n;
+        } else {
+            sleep(10);
+            result = pollDrain(limitMs, waited + 10);
+        }
+    }
+}
+
+sq workerEnqueue(uint64 h) -> (uint64 result) {
+    reqEnqueue(h);
+    result = pollDrain(${GRM_POLL_LIMIT_MS}, 0);
+}
+
+// 工作线程任务：经资源管理器请求操作系统信息（由预注册的处理器在主线程执行）
+sq cwdLen() -> (uint64 result) {
+    string cwd = viola.os.getcwd();
+    int32 n = cwd.length();
+    result = n;
+}
+
+// ================= 窗口前的"一次性惰性分配"预热（开发疑问记录222二.3） =================
+//
+// 222轮定标：会落进严格窗口的一次性惰性分配只有一处——**新建工作线程的启动分配**
+// （_heapwalk 里一颗1936B的块，随线程创建而出现、随线程退出而释放；实测恒有
+// "这颗块的个数 == 活线程数"，伴随它还有二百多字节的小块，故一次性的窗口净增实测
+// 为2160~2184B/线程）。它发生在**新线程自己的启动过程**里，与创建方异步：
+// setThreadsNum(4) 返回时新线程可能还没被调度到（222轮实测：60次运行里有2次这颗块
+// 落在"窗口前预热"或窗口1、窗口2；221轮那1/99的假失败也是它，见开发疑问记录221一.34）。
+//
+// 做法：每个严格窗口取 h0 之前，先跑一次"屏障预热"——提交 K = 线程数-1 个自旋任务，
+// 每个任务到达屏障（原子计数+1）后自旋等待（sleep轮询，**不发起任何异步调用**），
+// 直到 K 个任务都已在执行才返回。理由：任务只有在**它所在的线程启动之后**才可能被
+// 执行；自旋任务不等待任何异步，故不会被同一个线程"顺手代做"（工作线程只在
+// waitListener 里代做任务），所以屏障凑齐 = K 个不同的工作线程都在跑用户代码 =
+// 它们的启动分配都已落下（分配在线程跑用户代码之前完成）。只有主线程（K=0）时无事可做。
+// 之后各段再做各自的"同形状预热"（10轮/5轮/2轮），然后才取窗口起点。
+//
+// 判据于是恢复零容差：窗口1与窗口2的在册堆净增都必须**恰好为0**——每轮真泄漏按轮数
+// 线性累积（历史真泄漏是88B/次、96~104B/轮），1字节也放过不去；而一次性分配已在
+// 预热里落定，两个窗口都不该再变。
+sq warmArrive(uint64 target, uint64 limitMs, uint64 waited) -> (uint64 result) {
+    uint64 n;
+    cpart {
+        n = (viola$lang$uint64)ch_warmArrive();
+    }
+    if (n >= target) {
+        result = 1;                  // 屏障凑齐
+    } else {
+        if (waited >= limitMs) {
+            result = 0;              // 超时：屏障没凑齐（上游据此报失败，不留给窗口判据背锅）
+        } else {
+            sleep(5);
+            result = warmArrive(target, limitMs, waited + 5);
+        }
+    }
+}
+
+// 提交 n 个屏障任务：递归调用**不使用** r，故 r 的等待落在回程的 rest + r（"声明处
+// 不等待、首次使用处等待"，见文件头），n 个任务因此都被提交出去后才会开始等。
+sq warmFan(uint64 n, uint64 target, uint64 limitMs) -> (uint64 result) {
+    if (n == 0) {
+        result = 0;
+    } else {
+        async uint64 r = warmArrive(target, limitMs, 0);
+        uint64 rest = warmFan(n - 1, target, limitMs);
+        result = rest + r;
+    }
+}
+
+// 预热窗口：返回1=已确认全部工作线程都启动（屏障凑齐），0=超时
+sq warmStrict(uint64 limitMs) -> (uint64 result) {
+    uint64 workers = getThreadsNum() - 1;     // 主线程不取队列任务，屏障只能由工作线程凑齐
+    uint64 ok;
+    cpart {
+        ch_warmReset();
+    }
+    if (workers == 0) {
+        ok = 1;
+    } else {
+        uint64 arrived = warmFan(workers, workers, limitMs);
+        if (arrived == workers) {
+            ok = 1;
+        } else {
+            ok = 0;
+        }
+    }
+    result = ok;
+}
+
+sq warmStrictCheck(string label) -> () {
+    uint64 ok = warmStrict(5000);    // 5秒上限：正常几毫秒内凑齐（每毫秒轮询一次）
+    check(ok == 1, "窗口前预热：" + label + "段落前，全部工作线程都已启动"
+          + "（K=线程数-1 个自旋屏障任务同时被执行，见开发疑问记录222二.3）");
+}
+
+// ================= 4. 每轮内存净增的任务 =================
+
+// 整数返回值：N轮，每轮断言值正确、累加实际值（和应为 N*N）
+sq valueRound(uint64 n, uint64 i, uint64 acc) -> (uint64 result) {
+    if (i >= n) {
+        result = acc;
+    } else {
+        async uint64 v = valueOf(i);
+        uint64 vv = v;
+        if (vv == i * 2 + 1) {
+            result = valueRound(n, i + 1, acc + vv);
+        } else {
+            result = valueRound(n, i + 1, acc);
+        }
+    }
+}
+
+// 字符串返回值：N轮，每轮与期望字符串比较，累加正确轮数
+sq strRound(uint64 n, uint64 i, uint64 acc) -> (uint64 result) {
+    if (i >= n) {
+        result = acc;
+    } else {
+        // 实参先落成局部量：见文件头"内联表达式实参被求值两次"的缺陷说明，
+        // 落成局部量后本路径每轮净增为0（实测），故下面对该轮次用严格断言
+        string sarg = "${STR_ARG}";
+        async string s = greet(sarg);
+        string sv = s;
+        if (sv == "${GREET_STR}") {
+            result = strRound(n, i + 1, acc + 1);
+        } else {
+            result = strRound(n, i + 1, acc);
+        }
+    }
+}
+
+// 内联表达式实参（已知缺陷形状）：N轮，每轮 async 调 lenOf("viola")，
+// 累加各轮返回的长度。用于固定"内联实参每调用漏一个字符串对象"的**上界**。
+sq tempArgRound(uint64 n, uint64 i, uint64 acc) -> (uint64 result) {
+    if (i >= n) {
+        result = acc;
+    } else {
+        async uint64 k = lenOf("viola");
+        result = tempArgRound(n, i + 1, acc + k);
+    }
+}
+
+// 数组返回值：N轮，每轮比较首尾元素，累加正确轮数
+sq arrRound(uint64 n, uint64 i, uint64 acc) -> (uint64 result) {
+    if (i >= n) {
+        result = acc;
+    } else {
+        async int[] a = makeArr(${ARR_SEED});
+        int[] av = a;
+        if (av[0] == ${ARR_SEED}) {
+            if (av[2] == ${ARR_LAST}) {
+                result = arrRound(n, i + 1, acc + 1);
+            } else {
+                result = arrRound(n, i + 1, acc);
+            }
+        } else {
+            result = arrRound(n, i + 1, acc);
+        }
+    }
+}
+
+// 异常路径：N轮"声明放try内 + 捕获"，累加被正确捕获的轮数
+sq boomRound(uint64 n, uint64 i, uint64 acc) -> (uint64 result) {
+    if (i >= n) {
+        result = acc;
+    } else {
+        uint64 code = catchDeclared(i % 10);
+        if (code == 8) {
+            result = boomRound(n, i + 1, acc + 1);
+        } else {
+            result = boomRound(n, i + 1, acc);
+        }
+    }
+}
+
+// 处理器抛异常路径：N轮同步派发（每轮都应完整执行并在运行库侧被报告、清理）
+sq grmBoomRound(uint64 n, uint64 i, uint64 acc) -> (uint64 result) {
+    if (i >= n) {
+        result = acc;
+    } else {
+        uint64 h = reqNew(${T_BOOM}, 7);
+        reqHandleSync(h);
+        reqFree(h);
+        result = grmBoomRound(n, i + 1, acc + 1);
+    }
+}
+
+sq main() -> () {
+    print("=== concurrency_hunt 变体" + ${PID} + "（并发/异步/资源管理矩阵）===\n");
+    uint64 hdBase = handles();
+    uint64 rsBase = rssBytes();
+    check(hdBase > 0, "句柄数度量可用（GetProcessHandleCount）");
+    check(rsBase > 0, "工作集度量可用（K32GetProcessMemoryInfo）");
+
+    print("=== 1 增删序列：分批 churn（每批" + ${BATCH}.toString() + "对×" + ${ROUNDS}.toString() + "轮）===\n");
+    setThreadsNum(1);
+    check(getThreadsNum() == 1, "起始：只有主线程（实际数）");
+    check(getExpectedThreadsNum() == 1, "起始：期望数=1");
+    churnRound(${SEG}, 0, ${BATCH});            // 第1段：含运行库的惰性分配，不计入上界
+    uint64 heapSeg = liveHeap();
+    uint64 hdSeg = handles();
+    uint64 rsSeg = rssBytes();
+    churnRound(${SEG}, 0, ${BATCH});
+    churnRound(${SEG}, 0, ${BATCH});
+    churnRound(${SEG}, 0, ${BATCH});
+    uint64 heapEnd = liveHeap();
+    uint64 hdEnd = handles();
+    uint64 rsEnd = rssBytes();
+    check(getThreadsNum() == 1, "churn 收束：实际数回到1");
+    check(getExpectedThreadsNum() == 1, "churn 收束：期望数回到1");
+    check(hdEnd <= hdSeg + ${HANDLE_JITTER_MAX}, "churn 后句柄数净增 ≤ "
+          + ${HANDLE_JITTER_MAX}.toString()
+          + "（每线程的句柄在退役时释放；实测0，残差只是CRT惰性创建的固定量）");
+    check(heapEnd <= heapSeg + ${MEASURED_PAIRS} * ${HEAP_PER_PAIR_MAX},
+          "churn 在册堆字节净增 ≤ 上界（0.1接受语义：退役线程对象不释放）");
+    check(rsEnd <= rsSeg + ${MEASURED_PAIRS} * ${RSS_PER_PAIR_MAX},
+          "churn 工作集(RSS)净增 ≤ 上界");
+    note("churn " + ${PAIRS}.toString() + "对（每批" + ${BATCH}.toString() + "对）：堆净增" + (heapEnd - heapSeg).toString()
+         + "B（" + ((heapEnd - heapSeg) / ${MEASURED_PAIRS}).toString() + "B/对，上界"
+         + ${HEAP_PER_PAIR_MAX}.toString() + "B/对）；RSS净增" + (rsEnd - rsSeg).toString()
+         + "B（上界" + ${RSS_PER_PAIR_MAX}.toString() + "B/对）；句柄" + hdSeg.toString() + "->"
+         + hdEnd.toString());
+
+    print("=== 1b 严格交替：删1加1 ===\n");
+    setThreadsNum(2);
+    check(getThreadsNum() == 2, "交替阶段起始：2个线程");
+    interleave(${INTER_PAIRS}, 0);
+    check(getThreadsNum() == 2, "交替阶段收束：实际数回到2");
+    check(getExpectedThreadsNum() == 2, "交替阶段收束：期望数回到2");
+
+    print("=== 1c 边界：0值、下限、钳制 ===\n");
+    setThreadsNum(1);
+    addThread(0);
+    check(getThreadsNum() == 1, "addThread(0)：实际数不变");
+    check(getExpectedThreadsNum() == 1, "addThread(0)：期望数不变");
+    delThread(0);
+    check(getThreadsNum() == 1, "delThread(0)：实际数不变");
+    delThread(5);
+    check(getThreadsNum() == 1, "delThread(5) 只剩主线程：实际数仍为1");
+    check(getExpectedThreadsNum() == 1, "delThread(5) 越过下限：期望数停在下限1（不回绕）");
+    setThreadsNum(0);
+    check(getThreadsNum() == 1, "setThreadsNum(0)：按1处理（实际数）");
+    check(getExpectedThreadsNum() == 1, "setThreadsNum(0)：按1处理（期望数）");
+    setThreadsNum(5);
+    check(getThreadsNum() == 5, "setThreadsNum(5)：立即创建并收敛");
+    delThread(5);
+    check(getThreadsNum() == 1, "delThread(5) 从5：收敛到下限1");
+    check(getExpectedThreadsNum() == 1, "5-5的下限钳制：期望数=1");
+    addThread(2);
+    check(getThreadsNum() == 3, "addThread(2) 从1：加到3");
+    delThread(5);
+    check(getThreadsNum() == 1, "delThread(5) 越过下限：回到1");
+    check(getExpectedThreadsNum() == 1, "越界删除后：期望数仍为1");
+
+    print("=== 1d 工作线程发出的请求：由主线程在兑现点兑现 ===\n");
+    setThreadsNum(2);
+    sleep(${SETTLE_MS});
+    async uint32 rede = workerAddOne(2);
+    uint32 redeV = rede;
+    check(redeV == 3, "工作线程 addThread(1)：任务内轮询观察到实际数=3（有界兑现）");
+    check(redeemedValue() == 1, "兑现的观察标志已置位");
+    check(getThreadsNum() == 3, "兑现后实际数=3");
+    check(getExpectedThreadsNum() == 3, "兑现后期望数=3");
+    async uint32 floorV = workerOverDelete();
+    uint32 floorSeen = floorV;
+    check(floorSeen == 1, "工作线程 delThread(UINT32_MAX)：期望数停在下限1（减法不回绕）");
+    setThreadsNum(1);
+    check(getThreadsNum() == 1, "主线程随后主动收敛：实际数回到1");
+    check(getExpectedThreadsNum() == 1, "主线程随后主动收敛：期望数回到1");
+
+    print("=== 2 异步调度 ===\n");
+    setThreadsNum(4);
+    async uint32 who = whoAmI(${SEED_WHO});
+    uint32 whoV = who;
+    check(whoKindValue() == 2, "async 任务的执行者是工作线程（isMainThread为假）");
+    check(whoV == ${SEED_WHO}, "async 调用的返回值正确");
+    async uint64 saw = taskA(${OVERLAP_LIMIT_MS});
+    async uint64 setB = setFlagB(${SEED_OVL});
+    uint64 sawV = saw;
+    uint64 setBV = setB;
+    check(sawV == 1, "两个 async 任务确实并发（A轮询到B置的标志；若声明处就等待则A等不到）");
+    check(setBV == ${SEED_OVL}, "置标志任务的返回值正确");
+    check(sawBValue() == 1, "A任务留下「看到标志」的记录");
+    uint64 wp0 = viola.os.time();
+    async uint64 slowV = busySpin(${SLOW_MS}, wp0);
+    uint64 wp1 = viola.os.time();
+    uint64 slowR = slowV;
+    uint64 wp2 = viola.os.time();
+    check(slowR >= ${SLOW_MS}, "慢任务的返回值：自旋到不少于入参（跑完了整个自旋）");
+    note("等待点：声明+" + (wp1 - wp0).toString() + "ms 首次使用+" + (wp2 - wp1).toString()
+         + "ms（声明处不等待、首次使用处等待；此处只打印，断言用上面的重叠判据）");
+    async uint64 mv = valueOf(${SEED_A});
+    uint64 m1 = mv;
+    uint64 m2 = mv;
+    check(m1 == m2, "同一 async 变量多次使用得到同一个值");
+    check(m1 == ${SEED_A} * 2 + 1, "async 返回值等于函数的语义值");
+    setThreadsNum(2);
+    sleep(${SETTLE_MS});
+    async uint64 nested = outerOk(${SEED_NEST});
+    uint64 nestedV = nested;
+    check(nestedV == ${NEST_EXPECT}, "单工作线程下的嵌套 async（work-stealing：内层被等待它的线程偷走执行）");
+    async uint64 nestedCatch = outerCatch(${SEED_INNER});
+    uint64 nestedCatchV = nestedCatch;
+    check(nestedCatchV == ${INNER_EXPECT}, "嵌套内层抛出的异常被外层任务捕获");
+    setThreadsNum(4);
+    async uint64 t1 = catchDeclared(${SEED_DECL});
+    uint64 t1V = t1;
+    check(t1V == ${DECL_EXPECT}, "任务抛异常：声明放在try内时可在本函数捕获（消息长度对得上）");
+    async uint64 c2 = callerCatches(${SEED_DECL});
+    uint64 c2V = c2;
+    check(c2V == ${DECL_EXPECT}, "任务抛异常：经辅助函数外抛给调用者，由调用者的try捕获");
+    async uint64 b1 = catchDeclared(${SEED_B1});
+    async uint64 b2 = catchDeclared(${SEED_B2});
+    async uint64 b3 = catchDeclared(${SEED_B3});
+    uint64 b1V = b1;
+    uint64 b2V = b2;
+    uint64 b3V = b3;
+    check(b1V == ${BOOM_LEN_1}, "三个任务同时抛异常：任务1取回自己的异常（消息1的长度）");
+    check(b2V == ${BOOM_LEN_2}, "三个任务同时抛异常：任务2取回自己的异常（消息2的长度）");
+    check(b3V == ${BOOM_LEN_3}, "三个任务同时抛异常：任务3取回自己的异常（消息3的长度）");
+    async string sres = greet("${STR_ARG}");
+    string sresV = sres;
+    check(sresV == "${GREET_STR}", "async 返回字符串正确");
+    async int[] ares = makeArr(${ARR_SEED});
+    int[] aresV = ares;
+    check(aresV.length() == 3, "async 返回数组：长度为3");
+    check(aresV[0] == ${ARR_SEED}, "async 返回数组：首元素正确");
+    check(aresV[2] == ${ARR_LAST}, "async 返回数组：末元素正确");
+
+    print("=== 3 资源管理器：处理器、析构、队列 ===\n");
+    setThreadsNum(3);
+    grm.register_request_handler(${T_SEQ1}, handleSeq1);
+    grm.register_request_handler(${T_SEQ2}, handleSeq2);
+    uint64 hSeq1 = reqNew(${T_SEQ1}, 1);
+    reqHandleSync(hSeq1);
+    uint64 hSeq2 = reqNew(${T_SEQ2}, 2);
+    reqHandleSync(hSeq2);
+    reqFree(hSeq2);
+    reqFree(hSeq1);
+    check(seqValue() == 12, "同步派发按注册的请求号FIFO：先1后2（观察到12）");
+    check(regWhoValue() == 1, "同步派发的处理器在主线程执行");
+    uint64 hUnreg = reqNew(${T_UNREG}, 3);
+    reqHandleSync(hUnreg);
+    reqFree(hUnreg);
+    check(seqValue() == 12, "未注册类型的请求被静默丢弃（计数器未再变化）");
+    grm.register_request_handler(${T_DUP}, handleDupA);
+    grm.register_request_handler(${T_DUP}, handleDupB);
+    uint64 hDup = reqNew(${T_DUP}, 4);
+    reqHandleSync(hDup);
+    reqFree(hDup);
+    check(dupAValue() == 0, "重复注册同一请求号：先注册的处理器不再被调用");
+    check(dupBValue() == 1, "重复注册同一请求号：最后注册的生效");
+    grm.register_request_handler(${T_BOOM}, handleBoom);
+    grm.register_request_handler(${T_AFTER}, handleAfter);
+    uint64 hBoom = reqNew(${T_BOOM}, 5);
+    reqHandleSync(hBoom);
+    reqFree(hBoom);
+    check(boomCountValue() == 1, "抛异常的处理器被派发并执行到抛异常处（程序继续运行）");
+    uint64 hAfter = reqNew(${T_AFTER}, 6);
+    reqHandleSync(hAfter);
+    reqFree(hAfter);
+    check(afterCountValue() == 1, "抛异常处理器之后，紧跟的正常处理器被执行");
+    check(afterWhoValue() == 1, "该处理器**最后一条语句**也执行了（陈旧异常不再让它提前退出，见开发疑问记录209）");
+    uint64 p0 = liveHeap();
+    uint64 hRef = reqNew(${T_SEQ1}, 7);
+    uint64 p1 = liveHeap();
+    uint64 ref0 = reqRefGet(hRef);
+    uint64 ref2 = reqRefSet(hRef, 2);
+    reqDel(hRef);
+    uint64 ref1 = reqRefGet(hRef);
+    uint64 p2 = liveHeap();
+    reqDel(hRef);
+    uint64 p3 = liveHeap();
+    check(ref0 == 0, "新请求的引用计数为0（提交方自行释放的约定）");
+    check(ref2 == 2, "引用计数置为2生效");
+    check(ref1 == 1, "第一次析构把计数减到1");
+    check(p2 <= p1, "计数仍大于0时析构不释放（在册堆字节不回落）");
+    check(p3 < p1, "计数归零时析构释放（在册堆字节回落）");
+    note("请求析构：分配+" + (p1 - p0).toString() + "B，第一次析构后+" + (p2 - p0).toString()
+         + "B，第二次析构后+" + (p3 - p0).toString() + "B");
+    uint64 hDrain = reqNew(${T_DRAIN}, 8);
+    grm.register_request_handler(${T_DRAIN}, handleDrain);
+    async uint64 drained = workerEnqueue(hDrain);
+    uint64 drainedV = drained;
+    reqFree(hDrain);
+    check(drainedV == 1, "工作线程入队后，主线程在等待期间把请求派发掉（任务内轮询观察到）");
+    check(drainCountValue() == 1, "排空派发的处理器被执行一次");
+    check(drainWhoValue() == 1, "排空派发的处理器在主线程执行");
+    async uint64 cw = cwdLen();
+    uint64 cwV = cw;
+    check(cwV > 0, "工作线程经资源管理器请求操作系统信息（预注册处理器在主线程执行）");
+
+    print("=== 3b 只剩主线程：排队任务无人执行 ===\n");
+    setThreadsNum(1);
+    sleep(${SETTLE_MS});
+    uint64 q0 = queueSize();
+    check(q0 == 0, "观察开始前：任务队列为空");
+    async uint64 queued = valueOf(${SEED_Q});
+    uint64 qs1 = queueSize();
+    int64 qd1 = headDone();
+    sleep(${OBSERVE_MS});
+    uint64 qs2 = queueSize();
+    int64 qd2 = headDone();
+    check(qs1 == 1, "只剩主线程时提交的异步任务进入队列（长度1）");
+    check(qd1 == 0, "提交后立即观察：队列头部任务未完成");
+    check(qs2 == 1, "观察窗口内任务仍留在队列里（主线程不代做队列任务）");
+    check(qd2 == 0, "观察窗口内队列头部任务始终未完成（没有消费者）");
+    check(getThreadsNum() == 1, "此刻只有主线程");
+    addThread(1);
+    uint64 queuedV = queued;
+    check(queuedV == ${SEED_Q} * 2 + 1, "加入工作线程后：排队任务被执行，值到达等待方");
+    check(queueSize() == 0, "任务被领取并完成后：队列排空");
+    setThreadsNum(1);
+
+    print("=== 3c 删除繁忙候选：不打断正在执行的任务 ===\n");
+    setThreadsNum(3);
+    sleep(${SETTLE_MS});
+    uint64 bt0 = viola.os.time();
+    async uint64 bus1 = busySpin(${BUSY_MS}, bt0);
+    async uint64 bus2 = busySpin(${BUSY_MS}, bt0);
+    async uint64 quick = valueOf(${SEED_BUSY});
+    sleep(${DEL_AFTER_MS});
+    uint64 d0 = viola.os.time();
+    delThread(1);
+    uint64 d1 = viola.os.time();
+    uint64 bus1V = bus1;
+    uint64 bus2V = bus2;
+    uint64 quickV = quick;
+    check(bus1V >= ${BUSY_MS}, "忙任务1跑完整个自旋（>=${BUSY_MS}，未被删除打断）");
+    check(bus2V >= ${BUSY_MS}, "忙任务2跑完整个自旋（未被删除打断）");
+    check(quickV == ${SEED_BUSY} * 2 + 1, "队列里的短任务由剩余线程完成");
+    check(getThreadsNum() == 2, "删除后实际数收敛到2");
+    check(getExpectedThreadsNum() == 2, "删除后期望数=2");
+    check(d1 - d0 <= ${DEL_UPPER_MS}, "删除耗时在收敛上界内");
+    note("删除繁忙候选耗时 " + (d1 - d0).toString() + "ms（上界 " + ${DEL_UPPER_MS}.toString()
+         + "ms；不打断正在执行的任务）");
+
+    print("=== 4 内存：异步与资源路径的每轮净增 ===\n");
+    setThreadsNum(4);
+    warmStrictCheck("整数返回值async");     // 一次性启动分配在此落定（见"窗口前的预热"）
+    valueRound(10, 0, 0);                 // 预热
+    uint64 vh0 = liveHeap();
+    uint64 vsum = valueRound(${ASYNC_ROUNDS}, 0, 0);
+    uint64 vh1 = liveHeap();
+    valueRound(${ASYNC_ROUNDS}, 0, 0);    // 第二窗口：同形状同规模
+    uint64 vh2 = liveHeap();
+    note("整数async " + ${ASYNC_ROUNDS}.toString() + " 轮：窗口1 "
+         + vh0.toString() + " -> " + vh1.toString() + "（净增 " + (vh1 - vh0).toString()
+         + "B）；窗口2 " + vh1.toString() + " -> " + vh2.toString() + "（净增 "
+         + (vh2 - vh1).toString() + "B）；合计净增 " + (vh2 - vh0).toString() + "B");
+    check(vsum == ${SUM_EXPECT}, "整数返回值async " + ${ASYNC_ROUNDS}.toString()
+          + " 轮：每轮值正确（和=N*N）");
+    check(vh1 == vh0 && vh2 == vh0, "整数返回值async " + ${ASYNC_ROUNDS}.toString()
+          + " 轮：窗口1与窗口2的在册堆字节净增都为0（零容差：一次性惰性分配已在窗口前的"
+          + "屏障预热里落定，见开发疑问记录222二.3）");
+    warmStrictCheck("字符串返回值async");
+    strRound(10, 0, 0);                   // 预热
+    uint64 sh0 = liveHeap();
+    uint64 ssum = strRound(${ASYNC_ROUNDS}, 0, 0);
+    uint64 sh1 = liveHeap();
+    strRound(${ASYNC_ROUNDS}, 0, 0);    // 第二窗口：同形状同规模
+    uint64 sh2 = liveHeap();
+    note("字符串async " + ${ASYNC_ROUNDS}.toString() + " 轮：窗口1 "
+         + sh0.toString() + " -> " + sh1.toString() + "（净增 " + (sh1 - sh0).toString()
+         + "B）；窗口2 " + sh1.toString() + " -> " + sh2.toString() + "（净增 "
+         + (sh2 - sh1).toString() + "B）；合计净增 " + (sh2 - sh0).toString() + "B");
+    check(ssum == ${ASYNC_ROUNDS}, "字符串返回值async " + ${ASYNC_ROUNDS}.toString()
+          + " 轮：每轮字符串正确");
+    check(sh1 == sh0 && sh2 == sh0, "字符串返回值async " + ${ASYNC_ROUNDS}.toString()
+          + " 轮：窗口1与窗口2的在册堆字节净增都为0（零容差：一次性惰性分配已在窗口前的"
+          + "屏障预热里落定，见开发疑问记录222二.3）");
+    tempArgRound(5, 0, 0);                // 预热
+    uint64 th0 = liveHeap();
+    uint64 tsum = tempArgRound(${TEMP_ARG_ROUNDS}, 0, 0);
+    uint64 th1 = liveHeap();
+    note("内联实参async " + ${TEMP_ARG_ROUNDS}.toString() + " 轮：在册堆字节 "
+         + th0.toString() + " -> " + th1.toString() + "（净增 " + (th1 - th0).toString()
+         + "B；已知缺陷 40B/轮）");
+    check(tsum == ${TEMP_ARG_ROUNDS} * 5, "内联实参async " + ${TEMP_ARG_ROUNDS}.toString()
+          + " 轮：每轮返回值正确（长度5）");
+    check(th1 <= th0 + ${TEMP_ARG_ROUNDS} * ${HEAP_PER_TEMP_ARG_MAX},
+          "已知缺陷（编译器侧：内联表达式实参求值两次）每轮净增 ≤ " + ${HEAP_PER_TEMP_ARG_MAX}.toString()
+          + "B：实测40B/轮（只断言上界，修好后仍成立）");
+    warmStrictCheck("数组返回值async");
+    arrRound(10, 0, 0);                   // 预热
+    uint64 ah0 = liveHeap();
+    uint64 asum = arrRound(${ASYNC_ROUNDS}, 0, 0);
+    uint64 ah1 = liveHeap();
+    arrRound(${ASYNC_ROUNDS}, 0, 0);    // 第二窗口：同形状同规模
+    uint64 ah2 = liveHeap();
+    note("数组async " + ${ASYNC_ROUNDS}.toString() + " 轮：窗口1 "
+         + ah0.toString() + " -> " + ah1.toString() + "（净增 " + (ah1 - ah0).toString()
+         + "B）；窗口2 " + ah1.toString() + " -> " + ah2.toString() + "（净增 "
+         + (ah2 - ah1).toString() + "B）；合计净增 " + (ah2 - ah0).toString() + "B");
+    check(asum == ${ASYNC_ROUNDS}, "数组返回值async " + ${ASYNC_ROUNDS}.toString()
+          + " 轮：每轮数组元素正确");
+    check(ah1 == ah0 && ah2 == ah0, "数组返回值async " + ${ASYNC_ROUNDS}.toString()
+          + " 轮：窗口1与窗口2的在册堆字节净增都为0（零容差：一次性惰性分配已在窗口前的"
+          + "屏障预热里落定，见开发疑问记录222二.3）");
+    warmStrictCheck("异常路径");
+    boomRound(10, 0, 0);                  // 预热
+    uint64 bh0 = liveHeap();
+    uint64 bsum = boomRound(${BOOM_ROUNDS}, 0, 0);
+    uint64 bh1 = liveHeap();
+    boomRound(${BOOM_ROUNDS}, 0, 0);    // 第二窗口：同形状同规模
+    uint64 bh2 = liveHeap();
+    note("异常路径 " + ${BOOM_ROUNDS}.toString() + " 轮：窗口1 "
+         + bh0.toString() + " -> " + bh1.toString() + "（净增 " + (bh1 - bh0).toString()
+         + "B）；窗口2 " + bh1.toString() + " -> " + bh2.toString() + "（净增 "
+         + (bh2 - bh1).toString() + "B）；合计净增 " + (bh2 - bh0).toString() + "B");
+    check(bsum == ${BOOM_ROUNDS}, "异常路径 " + ${BOOM_ROUNDS}.toString()
+          + " 轮：每轮都在本函数内捕获（消息长度对得上）");
+    check(bh1 == bh0 && bh2 == bh0, "异常路径 " + ${BOOM_ROUNDS}.toString()
+          + " 轮：窗口1与窗口2的在册堆字节净增都为0（零容差：一次性惰性分配已在窗口前的"
+          + "屏障预热里落定，见开发疑问记录222二.3）");
+    uint64 boomBase = boomCountValue();
+    warmStrictCheck("处理器抛异常");
+    grmBoomRound(2, 0, 0);                // 预热
+    uint64 gh0 = liveHeap();
+    grmBoomRound(${GRM_BOOM_ROUNDS}, 0, 0);
+    uint64 gh1 = liveHeap();
+    grmBoomRound(${GRM_BOOM_ROUNDS}, 0, 0);    // 第二窗口：同形状同规模
+    uint64 gh2 = liveHeap();
+    note("处理器抛异常 " + ${GRM_BOOM_ROUNDS}.toString() + " 轮：窗口1 "
+         + gh0.toString() + " -> " + gh1.toString() + "（净增 " + (gh1 - gh0).toString()
+         + "B）；窗口2 " + gh1.toString() + " -> " + gh2.toString() + "（净增 "
+         + (gh2 - gh1).toString() + "B）；合计净增 " + (gh2 - gh0).toString() + "B");
+    check(boomCountValue() == boomBase + 2 + ${GRM_BOOM_ROUNDS} + ${GRM_BOOM_ROUNDS},
+          "处理器抛异常 " + ${GRM_BOOM_ROUNDS}.toString() + " 轮×2（含第二窗口）：每轮都完整执行（计数按轮递增）");
+    check(gh1 == gh0 && gh2 == gh0, "处理器抛异常 " + ${GRM_BOOM_ROUNDS}.toString()
+          + " 轮：窗口1与窗口2的在册堆字节净增都为0（零容差：一次性惰性分配已在窗口前的"
+          + "屏障预热里落定，见开发疑问记录222二.3）");
+
+    print("=== 5 收束 ===\n");
+    setThreadsNum(1);
+    check(getThreadsNum() == 1, "全部段落结束后：只有主线程");
+    check(getExpectedThreadsNum() == 1, "全部段落结束后：期望数=1");
+    check(queueSize() == 0, "全部段落结束后：任务队列为空");
+    uint64 hdFinal = handles();
+    note("句柄：起始" + hdBase.toString() + "，churn后" + hdSeg.toString() + "，结束"
+         + hdFinal.toString());
+    check(hdFinal <= hdBase + ${HANDLE_RESIDUE_MAX}, "结束时句柄数不超过起始基线+"
+          + ${HANDLE_RESIDUE_MAX}.toString()
+          + "（无每线程句柄泄漏：实测固定残差≤5，不随增删对数与线程数增长）");
+    print("concurrency_hunt 变体" + ${PID} + " 全部断言通过\n");
+}

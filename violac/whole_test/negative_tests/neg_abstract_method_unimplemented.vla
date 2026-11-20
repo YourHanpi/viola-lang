@@ -1,0 +1,17 @@
+// 具体类必须实现继承链上的抽象方法（开发疑问记录247五·D1）：改前编译放行，
+// 调用经NULL虚槽位崩溃（0xC0000005，try/catch接不住）。接口实现一侧早有同类
+// 检查（_check_interface_implementations），类继承一侧现在补齐。
+// 期望报错：does not implement the abstract method
+abstract class NegAbsBase247 {
+    public sq __new__() -> (this) { }
+    public abstract fn m() -> (int32 r);
+}
+
+class NegAbsLeaf247 extends NegAbsBase247 {
+    public sq __new__() -> (this) { super = NegAbsBase247(); }
+}
+
+sq main() -> () {
+    NegAbsLeaf247 c();
+    int32 r = c.m();
+}

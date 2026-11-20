@@ -24,6 +24,7 @@ from backend import statement as statement
 from backend import symbol as symbol
 from utils.source_info import SourceInfo, VIOLA_INIT
 from utils.compiler_params import COMPILER_PARAMS
+from utils.file_marks import MODULE_RECORD_POSTFIX
 from utils.task import TaskResult, TaskResultState
 from utils.compiler_exceptions import InternalCompilerException
 
@@ -178,24 +179,46 @@ class TestExecModeAndScopeCount(unittest.TestCase):
 class TestCompilerVMCheckSkip(unittest.TestCase):
     """Tests for CompilerVM._check_skip static method."""
 
-    @patch("os.path.exists")
+    SRC: str = "/test/src.vla"
+    DST: str = "/test/output/src"
+    CACHE: str = "/test/cache/src"
+
+    @staticmethod
+    def _exists_for(dst: str, cache: str, header: bool = True, record: bool = True):
+        """Build an os.path.exists stand-in for the target header and the module record."""
+        def exists(path: str) -> bool:
+            if path == dst + ".h":
+                return header
+            if path == cache + MODULE_RECORD_POSTFIX:
+                return record
+            return False
+        return exists
+
+    # 编译器指纹（记录里的V|行，见开发疑问记录211五.17(A)）：本测试的mock环境里
+    # 没有记录文件可读，真实的record_matches_current_compiler必然判为"不一致"。
+    # 本测试只验证"记录就绪时按mtime跳过"这一条，故把指纹判定mock为一致。
+    @patch("backend.compiler_vm.record_matches_current_compiler", return_value=True)
+    @patch("backend.symbol.is_module_skippable", return_value=True)
     @patch("os.path.getmtime")
-    def test_check_skip_when_header_newer(self, mock_getmtime, mock_exists):
-        """Should return True when header is newer than source."""
-        mock_exists.return_value = True
+    @patch("os.path.exists")
+    def test_check_skip_when_header_newer(self, mock_exists, mock_getmtime, _mock_skippable,
+                                          _mock_fingerprint):
+        """Should return True when header is newer than source (record and indexes ready)."""
+        mock_exists.side_effect = self._exists_for(self.DST, self.CACHE)
         mock_getmtime.side_effect = [200, 100]  # header(200) >= source(100)
 
-        result = CompilerVM._check_skip("/test/src.vla", "/test/output/src")
+        result = CompilerVM._check_skip(self.SRC, self.DST, self.CACHE)
         self.assertTrue(result)
 
-    @patch("os.path.exists")
+    @patch("backend.symbol.is_module_skippable", return_value=True)
     @patch("os.path.getmtime")
-    def test_check_skip_when_source_newer(self, mock_getmtime, mock_exists):
+    @patch("os.path.exists")
+    def test_check_skip_when_source_newer(self, mock_exists, mock_getmtime, _mock_skippable):
         """Should return False when source is newer than header."""
-        mock_exists.return_value = True
+        mock_exists.side_effect = self._exists_for(self.DST, self.CACHE)
         mock_getmtime.side_effect = [100, 200]  # header(100) < source(200)
 
-        result = CompilerVM._check_skip("/test/src.vla", "/test/output/src")
+        result = CompilerVM._check_skip(self.SRC, self.DST, self.CACHE)
         self.assertFalse(result)
 
     @patch("os.path.exists")
@@ -203,7 +226,27 @@ class TestCompilerVMCheckSkip(unittest.TestCase):
         """Should return False when header doesn't exist."""
         mock_exists.return_value = False
 
-        result = CompilerVM._check_skip("/test/src.vla", "/test/output/src")
+        result = CompilerVM._check_skip(self.SRC, self.DST, self.CACHE)
+        self.assertFalse(result)
+
+    @patch("backend.symbol.is_module_skippable", return_value=True)
+    @patch("os.path.getmtime")
+    @patch("os.path.exists")
+    def test_check_skip_without_module_record(self, mock_exists, mock_getmtime, _mock_skippable):
+        """Should return False when the module record is missing (its registrations are lost)."""
+        mock_exists.side_effect = self._exists_for(self.DST, self.CACHE, record=False)
+        mock_getmtime.side_effect = [200, 100]
+
+        result = CompilerVM._check_skip(self.SRC, self.DST, self.CACHE)
+        self.assertFalse(result)
+
+    @patch("backend.symbol.is_module_skippable", return_value=False)
+    @patch("os.path.exists")
+    def test_check_skip_when_indexes_unavailable(self, mock_exists, _mock_skippable):
+        """Should return False when the generic instance index table is not available."""
+        mock_exists.side_effect = self._exists_for(self.DST, self.CACHE)
+
+        result = CompilerVM._check_skip(self.SRC, self.DST, self.CACHE)
         self.assertFalse(result)
 
 
@@ -698,15 +741,43 @@ class TestCompilerVMCompile(unittest.TestCase):
         result = self.vm.compile("/test/src/missing.vla")
         self.assertEqual(result.state, TaskResultState.FAILURE)
 
+    # 同test_check_skip_when_header_newer：本测试的mock环境里没有记录文件可读，
+    # 指纹判定mock为一致，以免跳过路径在指纹这一步就被否掉（见开发疑问记录211五.17(A)）
+    @patch("backend.compiler_vm.record_matches_current_compiler", return_value=True)
+    @patch("backend.symbol.replay_module_record", return_value=True)
+    @patch("backend.symbol.is_module_skippable", return_value=True)
     @patch("os.path.exists")
     @patch("os.path.getmtime")
-    def test_compile_skip_when_up_to_date(self, mock_getmtime, mock_exists):
-        """Should skip and return SUCCESS when output is up to date."""
+    def test_compile_skip_when_up_to_date(self, mock_getmtime, mock_exists, _mock_skippable,
+                                          _mock_replay, _mock_fingerprint):
+        """Should skip and return SUCCESS when output is up to date.
+
+        Skipping also requires the module record to exist and to be replayable
+        (its registrations have to be restored, see 开发疑问记录200二.7).
+        """
         mock_exists.side_effect = lambda p: ".vla" in p or p.endswith(".h")
         mock_getmtime.side_effect = [200, 100]  # header newer than source
 
         result = self.vm.compile("/test/src/file.vla")
         self.assertEqual(result.state, TaskResultState.SUCCESS)
+
+    # 同上：指纹mock为一致，本测试要验证的是"记录可跳过、但replay失败→重新编译"
+    @patch("backend.compiler_vm.record_matches_current_compiler", return_value=True)
+    @patch("backend.symbol.replay_module_record", return_value=False)
+    @patch("backend.symbol.is_module_skippable", return_value=True)
+    @patch("os.path.exists")
+    @patch("os.path.getmtime")
+    def test_compile_recompiles_when_record_unrestorable(self, mock_getmtime, mock_exists,
+                                                         _mock_skippable, _mock_replay,
+                                                         _mock_fingerprint):
+        """Should recompile (DELAYED) when the module record cannot be replayed."""
+        mock_exists.side_effect = lambda p: ".vla" in p or p.endswith(".h")
+        mock_getmtime.side_effect = [200, 100]
+
+        result = self.vm.compile("/test/src/file.vla")
+        self.assertEqual(result.state, TaskResultState.DELAYED)
+        # 重新编译的任务使用编译入口规范化的绝对路径（见CompilerVM.compile）
+        self.assertEqual(result.data, [["violac", "run-vm", os.path.abspath("/test/src/file.vla")]])
 
     @patch("os.path.exists")
     def test_compile_requires_parsing_cache(self, mock_exists):

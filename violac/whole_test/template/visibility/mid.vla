@@ -1,0 +1,16 @@
+// visibility模板：中间模块——直接导入dep.vla并调用它，入口模块只导入本模块
+// （见开发疑问记录230二.3：模块导入a、a调用b时，b不应对导入方可见）。
+from viola.io import *;
+import dep;
+
+public fn midValue_${PID}(int x) -> (int r) {
+    // 裸名与限定名两条路径都可用：dep是本模块**直接**导入的
+    int a = dep.depValue_${PID}(x);
+    int b = depValue_${PID}(x);
+    r = a + b;
+}
+
+public fn midBoxValue_${PID}(int v) -> (int r) {
+    dep.DepBox_${PID} box(v);
+    r = box.get();
+}

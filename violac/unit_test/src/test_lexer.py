@@ -335,6 +335,22 @@ class TestLexerSetStatesList(unittest.TestCase):
         self.assertIsNotNone(generic_state)
         self.assertEqual(generic_state.output, "GENERIC_START")
 
+    def test_scope_state(self):
+        """:: without '<' should output SCOPE (omitted slice end, e.g. s[a::c])."""
+        start = self.lexer._set_states_list()
+        colon_token = Token(":", [":", "CHAR"])
+        colon_state = start.transfer(colon_token)
+        self.assertIsNotNone(colon_state)
+
+        colon2_state = colon_state.transfer(colon_token)
+        self.assertIsNotNone(colon2_state)
+        self.assertEqual(colon2_state.output, "SCOPE")
+
+        lt_token = Token("<", ["<", "CHAR"])
+        generic_state = colon2_state.transfer(lt_token)
+        self.assertIsNotNone(generic_state)
+        self.assertEqual(generic_state.output, "GENERIC_START")
+
     def test_escaped_curly_bracket(self):
         r"""\{ and \} should output ESCAPED_CURLY_BRACKET."""
         start = self.lexer._set_states_list()
@@ -535,7 +551,9 @@ class TestLexerLexWithWriter(unittest.TestCase):
         self.lexer = Lexer("/test/workspace")
 
     @patch("frontend.lexer.remove_file_lock")
-    @patch("frontend.lexer.set_file_lock")
+    # 取锁改走utils.cache_io.acquire_file_lock（对"缓存目录刚被并发清空"容错，
+    # 见开发疑问记录211五.16）：补丁点随之改名，测试语义不变
+    @patch("frontend.lexer.acquire_file_lock")
     @patch("frontend.lexer.Logger")
     @patch("os.path.exists")
     @patch("os.path.getmtime")
@@ -552,7 +570,9 @@ class TestLexerLexWithWriter(unittest.TestCase):
         self.assertEqual(result.state, TaskResultState.SUCCESS)
 
     @patch("frontend.lexer.remove_file_lock")
-    @patch("frontend.lexer.set_file_lock")
+    # 取锁改走utils.cache_io.acquire_file_lock（对"缓存目录刚被并发清空"容错，
+    # 见开发疑问记录211五.16）：补丁点随之改名，测试语义不变
+    @patch("frontend.lexer.acquire_file_lock")
     @patch("frontend.lexer.Logger")
     @patch("os.path.exists")
     @patch("os.path.getmtime")
@@ -580,6 +600,93 @@ class TestLexerLexWithWriter(unittest.TestCase):
 
         result = self.lexer.lex_with_writer("/test/src/file.vla", thread_index=1)
         self.assertIn(result.state, [TaskResultState.SUCCESS, TaskResultState.FAILURE])
+
+
+class TestLexerBlockComment(unittest.TestCase):
+    """块注释（`/* ... */`）的结束位置（见开发疑问记录207五.6）。
+
+    原先注释状态在读到`*/`后仍让`CHAR`自环，于是`*/`之后、同一行内的内容
+    （如`/* 注释 */ int y = 2;`里的`int y = 2;`）会被并入注释记号而整段丢失。
+    """
+
+    def setUp(self):
+        self.lexer = Lexer("/test/workspace")
+
+    def _lex(self, text: str) -> list:
+        with patch("builtins.open", mock_open(read_data=text)):
+            return self.lexer.lex("/test/comment.vla")
+
+    def _visible_texts(self, tokens: list) -> list:
+        """取出非空白、非注释记号的文本（即真正参与语法分析的部分）。"""
+        return [t.text for t in tokens if "_BLANK" not in t.type and "_COMMENT" not in t.type]
+
+    def test_block_comment_token_text_is_exactly_the_comment(self):
+        """块注释记号应恰为`/* ... */`，不含其后的内容。"""
+        tokens = self._lex("int x = 1; /* c */ int y = 2;\n")
+        comments = [t for t in tokens if "_COMMENT" in t.type]
+        self.assertEqual(len(comments), 1)
+        self.assertEqual(comments[0].text, "/* c */")
+
+    def test_block_comment_does_not_swallow_following_statement(self):
+        """`*/`之后同一行上的语句必须保留。"""
+        tokens = self._lex("int x = 1; /* c */ int y = 2;\n")
+        self.assertEqual(
+            self._visible_texts(tokens),
+            ["int", "x", "=", "1", ";", "int", "y", "=", "2", ";"],
+        )
+
+    def test_block_comment_swallows_only_itself_when_alone_on_line(self):
+        """独占一行的块注释不产出其它记号。"""
+        tokens = self._lex("x;\n/* 整行注释 */\ny;\n")
+        self.assertEqual(self._visible_texts(tokens), ["x", ";", "y", ";"])
+
+    def test_multiline_block_comment_ends_at_closer(self):
+        """跨行块注释也在`*/`处结束，其后的语句保留。"""
+        tokens = self._lex("x; /* 多行\n注释 */ y;\n")
+        self.assertEqual(self._visible_texts(tokens), ["x", ";", "y", ";"])
+
+
+class TestLexerUpdateArrow(unittest.TestCase):
+    """对象更新运算符`=>`的切分（见开发疑问记录207五.6）。
+
+    更新表达式形如`src => { ... }`，其中`=>`必须切成一个`UPDATE`记号，
+    `{`必须是紧随其后的独立记号（不能被并入`=`或`>`所在的状态）。
+    """
+
+    def setUp(self):
+        self.lexer = Lexer("/test/workspace")
+
+    def _visible(self, text: str) -> list:
+        with patch("builtins.open", mock_open(read_data=text)):
+            tokens = self.lexer.lex("/test/update.vla")
+        return [t for t in tokens if "_BLANK" not in t.type and "_COMMENT" not in t.type]
+
+    def test_update_arrow_is_one_token(self):
+        """`=>`应切分为单个UPDATE记号（而非`=`与`>`两个）。"""
+        tokens = self._visible("a => b\n")
+        types = [t.type for t in tokens]
+        self.assertIn(["UPDATE"], types)
+        self.assertNotIn(["ASSIGN"], types)
+
+    def test_update_arrow_followed_by_curly_bracket(self):
+        """`=> {`应切分为UPDATE与L_CURLY_BRACKET两个记号。"""
+        tokens = self._visible("a => { [1] = 10; }\n")
+        self.assertEqual(
+            [t.text for t in tokens],
+            ["a", "=>", "{", "[", "1", "]", "=", "10", ";", "}"],
+        )
+        self.assertIn("UPDATE", tokens[1].type)
+        self.assertIn("L_CURLY_BRACKET", tokens[2].type)
+        self.assertIn("SEMICOLON", tokens[8].type)
+        self.assertIn("R_CURLY_BRACKET", tokens[9].type)
+
+    def test_assign_and_arrow_not_confused(self):
+        """`=`与`=>`互不干扰（`a = b; c => { }`）。"""
+        tokens = self._visible("a = b; c => { }\n")
+        self.assertEqual(
+            [t.text for t in tokens],
+            ["a", "=", "b", ";", "c", "=>", "{", "}"],
+        )
 
 
 if __name__ == "__main__":

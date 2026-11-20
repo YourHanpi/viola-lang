@@ -1,0 +1,14 @@
+// 类声明的"具体类型实参"判据与声明位置无关：枚举在类之后声明时同样拒绝
+// （58.txt二.2的答复"可以这样修改"，开发疑问记录253二.2）。预扫描趟现在
+// 同时登记枚举（及其成员表），`class G::<Color>`在枚举声明于本处之后时
+// 不再被当作新的类型参数名接受。
+// 期望报错：cannot declare the concrete type argument ColorLater
+from viola.io import *;
+
+class NegClsLaterEnum::<ColorLater> {
+    public ColorLater v;
+}
+
+enum ColorLater { RED = 1, GREEN = 2 }
+
+sq main() -> () { }

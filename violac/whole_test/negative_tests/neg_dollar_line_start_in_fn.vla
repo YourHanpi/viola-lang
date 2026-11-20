@@ -1,0 +1,8 @@
+// 函数体内行首的 `$`（见开发疑问记录222二.5）：行首不是"体外例外"，
+// 仍报字符错误，且列号为 1（真实列口径，见221(e)）。
+// 期望报错：line 7 col 1 ... Unexpected character $
+from viola.io import *;
+
+sq main() -> () {
+$int32 y = 2;
+}

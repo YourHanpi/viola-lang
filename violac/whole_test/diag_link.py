@@ -9,6 +9,8 @@ PROJECTS_DIR = os.path.join(BASE_DIR, "template_projects")
 OUTPUT_ROOT = os.path.join(BASE_DIR, "test_compiled")
 COMPILER = os.path.join(BASE_DIR, "..", "src", "main.py")
 VIOLA_LIBS = os.path.abspath(os.path.join(BASE_DIR, "..", "..", "viola_libs"))
+# POSIX上数学库需显式链接（见开发疑问记录213二.15）：Windows的CRT内含libm
+LIBM_FLAGS = [] if os.name == "nt" else ["-lm"]
 
 RUNTIME_SOURCES = [
     os.path.join("viola", "runtime.c"),
@@ -31,6 +33,10 @@ main_file = os.path.join(project_dir, "main.vla") if "main.vla" in entries else 
     os.path.join(project_dir, next(e for e in entries if not e.startswith("__")))
 env = dict(os.environ)
 env["VIOLA_HOME"] = VIOLA_LIBS + (";" if os.name == "nt" else ":") + env.get("VIOLA_HOME", "")
+# 生成的产物受PYTHONHASHSEED影响（见开发疑问记录224二.12）：跑板统一固定
+env.setdefault("PYTHONHASHSEED", "0")
+if env["PYTHONHASHSEED"].strip().lower() == "random":
+    env["PYTHONHASHSEED"] = "0"
 
 # 清除工程与运行库的缓存（编译器修改后mtime无法反映变更）
 for cache_root in [project_dir, VIOLA_LIBS]:
@@ -64,7 +70,7 @@ exe = os.path.join(output_dir, "main.exe" if os.name == "nt" else "main")
 r = subprocess.run(
     ["gcc", *GCC_FLAGS, f"-I{os.path.join(VIOLA_LIBS, 'viola')}",
      f"-include{os.path.join(VIOLA_LIBS, 'viola', 'runtime.h')}",
-     "-o", exe, *sources, "-lpthread"],
+     "-o", exe, *sources, "-lpthread", *LIBM_FLAGS],
     capture_output=True, text=True, timeout=120
 )
 print("gcc rc =", r.returncode)

@@ -31,6 +31,9 @@ def generate(project_id: str) -> None:
 
     random.seed(int(project_id))
 
+    # 泛型接口的名字/实现名带变体号（同一工程内唯一，见249二.11）
+    content = content.replace("${PID}", project_id)
+
     iface_1, iface_2 = random.sample(IFACE_NAMES, 2)
     methods = random.sample(METHOD_NAMES, 3)
     cls_1, cls_2, cls_3, cls_4 = random.sample(CLASS_NAMES, 4)
@@ -44,6 +47,12 @@ def generate(project_id: str) -> None:
     content = content.replace("${CLS_2}", cls_2)
     content = content.replace("${CLS_3}", cls_3)
     content = content.replace("${CLS_4}", cls_4)
+    # 泛型接口（249二.11）：类型实参各取一套互不相同的值，便于断言分派到了正确的实例
+    generic_values = random.sample(range(1000, 9999), 3)
+    content = content.replace("${G_INT}", str(generic_values[0]))
+    content = content.replace("${G_INT2}", str(generic_values[1]))
+    content = content.replace("${G_EXTRA}", str(generic_values[2]))
+    content = content.replace("${G_STR}", f"gstr-{project_id}")
 
     output_path = os.path.join(output_dir, "interfaces.vla")
     with open(output_path, "w", encoding="utf-8") as f:

@@ -1,0 +1,409 @@
+// types_deep 模板：类型系统压力测试（带具体数值断言）
+//
+// 覆盖范围：
+//   泛型      双参数泛型类、嵌套实例化 Box::<Box::<int>>、以数组类型实例化、
+//            泛型方法返回多值、泛型函数调用另一个泛型函数、泛型函数返回泛型实例、
+//            泛型函数返回 T[]
+//   数组      int32[][]、对象数组、函数值数组、接口类型元素数组、空数组字面量实参、
+//            切片（闭区间/开口/开头截断）、数组类型别名
+//   函数值    (T1,T2)->(R1,R2) 变量、具名函数作为值、通过类的方法调用函数值、
+//            运行期实参类型检查（关键字实参类型不符、关键字名不存在）
+//   元组      元组字面量作为实参、含对象的元组、元组形态的返回值解包
+//   类型别名  using 在模块级/函数体/块内、别名指向数组/函数值/类
+//   枚举      隐式与显式取值、非默认基于类型、枚举值放入数组并与整数比较
+//   接口      接口继承接口、一个类实现两个接口、接口类型的数组元素
+//
+// 生成：template_runner/types_deep.py（random.seed(project_id)）
+//
+// 已知缺陷（本模板不触发，最小复现见对应工程）：
+//   - 函数值类型的类成员：scratch_projects/deep_bug_fnmember
+//   - 泛型类以函数值类型实例化：scratch_projects/deep_bug_generic_fnarg
+//   - 泛型函数调用处显式给出数组类型实参：scratch_projects/deep_bug_array_typearg
+//   - 泛型函数调用处显式给出嵌套泛型类型实参：scratch_projects/deep_bug_nested_typearg
+//   - 泛型函数返回 T[][]（元素类型本身是数组）：scratch_projects/deep_bug_generic_2d
+//   - 泛型函数不做类型推断，必须显式给出类型实参：scratch_projects/deep_probe_m
+//   - 元组类型不能作为单个变量/返回值的类型（本模板按"多返回值"使用）：
+//     scratch_projects/deep_probe_d
+//   - Array::<int[]>、Array::<(int)->(int)>：scratch_projects/deep_probe_c
+//   - 函数值类型数组与"返回数组的函数"类型C层重名（IntFn[] vs (int)->(int[])）：
+//     scratch_projects/deep_bug_fnarray_mangle
+//   - 泛型类以 int32[] 实例化与函数值类型数组同时出现时同样重名：
+//     scratch_projects/deep_bug_fnarray_generic
+
+from viola.io import *;
+import viola.lang.exception;
+import viola.os;
+from viola.os import exit;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// ===================== 类型别名（模块级） =====================
+using IntFn = (int) -> (int);
+// 函数值数组用两参数类型：元素类型为 (int32) -> (int32) 的数组在C层会与
+// "返回数组的函数" (int32) -> (int32[]) 拼出同名类型，见 deep_bug_fnarray_mangle
+using CombineFn = (int32, int32) -> (int32);
+using IntArray = int32[];
+using ThingAlias = Thing;
+using ColorArray = Color[];
+
+// ===================== 接口 =====================
+interface Named {
+    fn name() -> (string r);
+}
+
+interface Sized {
+    fn size() -> (int r);
+}
+
+interface NamedSized extends Named {
+    fn size() -> (int r);
+}
+
+// ===================== 类 =====================
+class Thing impl Named, Sized {
+    public string n;
+    public int s;
+
+    public sq __new__(string n, int s) -> (this) {
+        this.n = n;
+        this.s = s;
+    }
+
+    public fn name() -> (string r) {
+        r = this.n;
+    }
+
+    public fn size() -> (int r) {
+        r = this.s;
+    }
+}
+
+class Badge impl NamedSized {
+    public string n;
+    public int s;
+
+    public sq __new__(string n, int s) -> (this) {
+        this.n = n;
+        this.s = s;
+    }
+
+    public fn name() -> (string r) {
+        r = this.n;
+    }
+
+    public fn size() -> (int r) {
+        r = this.s;
+    }
+}
+
+class Box::<T> {
+    T v;
+
+    public sq __new__(T v) -> (this) {
+        this.v = v;
+    }
+
+    public fn get() -> (T r) {
+        r = this.v;
+    }
+}
+
+class Pair2::<A, B> {
+    A a;
+    B b;
+
+    public sq __new__(A a, B b) -> (this) {
+        this.a = a;
+        this.b = b;
+    }
+
+    public fn first() -> (A r) {
+        r = this.a;
+    }
+
+    public fn second() -> (B r) {
+        r = this.b;
+    }
+
+    public fn split() -> (int low, int high) {
+        low = ${SPLIT_LOW};
+        high = ${SPLIT_HIGH};
+    }
+}
+
+// 通过类的方法调用函数值
+class Applier {
+    public sq __new__() -> (this) {
+    }
+
+    public fn apply(IntFn f, int v) -> (int r) {
+        r = f(v);
+    }
+
+    public fn combine(CombineFn f, int a, int b) -> (int r) {
+        r = f(a, b);
+    }
+
+    public fn twice(IntFn f, int v) -> (int r) {
+        r = f(f(v));
+    }
+}
+
+// ===================== 枚举 =====================
+enum Color {
+    RED,
+    GREEN = ${ENUM_G},
+    BLUE
+}
+
+enum Flags extends uint32 {
+    A = ${FLAG_A},
+    B = ${FLAG_B},
+    C = ${FLAG_C}
+}
+
+// ===================== 函数值 =====================
+fn doubleIt(int x) -> (int r) {
+    r = x * ${MUL};
+}
+
+fn halveIt(int x) -> (int r) {
+    r = x / ${DIV};
+}
+
+fn addOne(int x) -> (int r) {
+    r = x + 1;
+}
+
+fn addThem(int32 a, int32 b) -> (int32 r) {
+    r = a + b;
+}
+
+fn scaleSum(int32 a, int32 b) -> (int32 r) {
+    r = (a + b) * ${SUM_SCALE};
+}
+
+fn weightedSum(int32 a, int32 b) -> (int32 r) {
+    r = a * ${WEIGHT} + b;
+}
+
+fn splitPair(int32 a, int32 b) -> (int32 low, int32 high) {
+    low = a + b;
+    high = a - b;
+}
+
+// ===================== 泛型函数 =====================
+fn idOf::<T>(T v) -> (T r) {
+    r = v;
+}
+
+// 泛型函数调用另一个泛型函数
+fn callId::<T>(T v) -> (T r) {
+    r = idOf::<T>(v);
+}
+
+fn wrapOnce::<T>(T v) -> (T[] r) {
+    r = [v];
+}
+
+fn mkBox::<T>(T v) -> (Box::<T> r) {
+    Box::<T> boxed = Box::<T>(v);
+    r = boxed;
+}
+
+// ===================== 元组 =====================
+fn sumPair((int32, int32) t) -> (int32 r) {
+    r = t[0] + t[1];
+}
+
+fn pickName((Thing, int) t) -> (string r) {
+    r = t[0].name();
+}
+
+fn pickSize((int, Thing) t) -> (int r) {
+    r = t[1].size();
+}
+
+fn makePair(int32 a, int32 b) -> (int32 low, int32 high) {
+    low = a;
+    high = b;
+}
+
+fn countOf(int[] a) -> (int r) {
+    r = a.length();
+}
+
+sq main() -> () {
+    // ===================== 泛型 =====================
+    Box::<int> inner(${GV1});
+    check(inner.get() == ${GV1}, "generic class with a basic type argument");
+
+    Box::<Box::<int>> outer(inner);
+    check(outer.get().get() == ${GV1}, "nested generic Box::<Box::<int>>");
+
+    Box::<Box::<int>> direct(Box::<int>(${GV2}));
+    check(direct.get().get() == ${GV2}, "nested generic built from a nested constructor");
+
+    // 泛型类以数组类型实例化：这里只能用 string[]。Box::<int32[]> 与本模板的
+    // IntFn[]（元素类型 (int32) -> (int32)）在C层拼出同名类型，见 deep_bug_fnarray_generic
+    Box::<string[]> boxedArray(["${TAG}", "${TAG2}", "${TAG}"]);
+    check(boxedArray.get().length() == 3, "generic class instantiated with an array type");
+    check(boxedArray.get()[2] == "${TAG}", "array element from a generic instance");
+
+    Pair2::<int, string> mixed(${GV4}, "${TAG}");
+    check(mixed.first() == ${GV4}, "two parameter generic, first type");
+    check(mixed.second() == "${TAG}", "two parameter generic, second type");
+
+    int32 low;
+    int32 high;
+    low, high = mixed.split();
+    check(low == ${SPLIT_LOW} && high == ${SPLIT_HIGH}, "generic method with multiple return values");
+
+    check(idOf::<int>(${GV5}) == ${GV5}, "generic function with a basic type argument");
+    check(callId::<int>(${GV5}) == ${GV5}, "generic function calling another generic function");
+    check(callId::<string>("${TAG}") == "${TAG}", "generic to generic call with a string");
+
+    Box::<int> made = mkBox::<int>(${GV5});
+    check(made.get() == ${GV5}, "generic function returning a generic instance");
+
+    // 泛型函数返回 T[]：此处只能用 string 实例化。wrapOnce::<int> 的类型名
+    // (int32) -> (int32[]) 与本模板里的 IntFn[]（元素类型 (int32) -> (int32)）
+    // 在C层拼出同一个名字，会撞成 C 编译错误，见 deep_bug_fnarray_mangle
+    string[] wrappedText = wrapOnce::<string>("${TAG}");
+    check(wrappedText.length() == 1, "generic function returning T[]");
+    check(wrappedText[0] == "${TAG}", "T[] element value");
+
+    // ===================== 数组 =====================
+    int32[][] grid = [[${GV1}, ${GV2}], [${GV3}, ${GV4}]];
+    check(grid.length() == 2, "2-D array row count");
+    check(grid[1][0] == ${GV3}, "2-D array element");
+    check(grid[0].length() == 2, "2-D array row length");
+    check(grid[1][1] - grid[0][0] == ${GV4} - ${GV1}, "arithmetic on 2-D array elements");
+
+    Thing[] things = [Thing("${TAG}", ${GV1}), Thing("${TAG2}", ${GV2})];
+    check(things.length() == 2, "array of objects length");
+    check(things[1].size() == ${GV2}, "array of objects element");
+    check(things[0].name() == "${TAG}", "array of objects element field");
+
+    // 函数值数组：元素类型为两参数的函数类型（原因见 CombineFn 处的注释）
+    CombineFn[] fns = [addThem, scaleSum, weightedSum];
+    check(fns.length() == 3, "function value array length");
+    check(fns[0](${GV2}, ${GV3}) == ${GV2} + ${GV3}, "function value array element call");
+    check(fns[1](${GV2}, ${GV3}) == (${GV2} + ${GV3}) * ${SUM_SCALE}, "second function value array element call");
+    check(fns[2](${GV2}, ${GV3}) == ${GV2} * ${WEIGHT} + ${GV3}, "third function value array element call");
+
+    Named[] faces = [Thing("${TAG}", ${GV1}), Badge("${TAG2}", ${GV2})];
+    check(faces.length() == 2, "interface array length");
+    check(faces[0].name() == "${TAG}", "interface array element, first implementation");
+    check(faces[1].name() == "${TAG2}", "interface array element, second implementation");
+
+    check(countOf([]) == 0, "empty array literal argument");
+    check(countOf([${GV1}]) == 1, "single element array literal argument");
+    check(countOf([${GV1}, ${GV2}, ${GV3}]) == 3, "three element array literal argument");
+
+    int[] numbers = [${GV1}, ${GV2}, ${GV3}, ${GV4}];
+    int[] middle = numbers[1:3];
+    check(middle.length() == 2, "slice length");
+    check(middle[0] == ${GV2}, "slice first element");
+    check(middle[1] == ${GV3}, "slice second element");
+    check(numbers[2:].length() == 2, "open ended slice length");
+    check(numbers[:2].length() == 2, "slice from the start length");
+    check(numbers[1:3][1] == ${GV3}, "slice literal subscript");
+
+    IntArray aliased = [${GV1}, ${GV2}];
+    check(aliased.length() == 2, "array type alias");
+    check(aliased[1] == ${GV2}, "array type alias element");
+
+    // ===================== 函数值 =====================
+    IntFn named = doubleIt;
+    check(named(${GV2}) == ${GV2} * ${MUL}, "named function as a value");
+
+    (int32, int32) -> (int32, int32) splitFn = splitPair;
+    int32 sum;
+    int32 diff;
+    sum, diff = splitFn(${GV1}, ${GV2});
+    check(sum == ${GV1} + ${GV2}, "function value with two parameters, first return value");
+    check(diff == ${GV1} - ${GV2}, "function value with two parameters, second return value");
+
+    Applier applier = Applier();
+    check(applier.apply(doubleIt, ${GV3}) == ${GV3} * ${MUL}, "function value passed to a method");
+    check(applier.combine(fns[0], ${GV1}, ${GV2}) == ${GV1} + ${GV2}, "array element passed to a method");
+    check(applier.combine(fns[1], ${GV1}, ${GV2}) == (${GV1} + ${GV2}) * ${SUM_SCALE}, "another array element passed to a method");
+    check(applier.twice(addOne, ${GV3}) == ${GV3} + 2, "method calling a function value twice");
+
+    // 运行期实参类型检查：关键字实参的类型与形参不符
+    try {
+        int bad = named(x = "${TAG}");
+        check(bad == -1, "a wrong typed keyword argument must be rejected");
+    } catch Exception e {
+        check(e.what().length() > 0, "wrong typed keyword argument is catchable");
+    }
+
+    // 关键字名不在形参表中
+    try {
+        int badName = named(nosuch = ${GV1});
+        check(badName == -1, "an unknown keyword argument must be rejected");
+    } catch Exception e {
+        check(e.what().length() > 0, "unknown keyword argument is catchable");
+    }
+
+    // ===================== 元组 =====================
+    check(sumPair((${GV1}, ${GV2})) == ${GV1} + ${GV2}, "tuple literal argument");
+    check(sumPair((3, 4)) == 7, "tuple literal with constants");
+    check(pickName((Thing("${TAG}", ${GV1}), ${GV2})) == "${TAG}", "tuple containing an object");
+    check(pickSize((${GV1}, Thing("${TAG2}", ${GV2}))) == ${GV2}, "tuple with the object in the second position");
+
+    int32 lo2;
+    int32 hi2;
+    lo2, hi2 = makePair(${GV1}, ${GV2});
+    check(lo2 == ${GV1} && hi2 == ${GV2}, "tuple shaped return unpacked into two targets");
+    check(sumPair((lo2, hi2)) == ${GV1} + ${GV2}, "unpacked values repacked into a tuple literal");
+
+    // ===================== 类型别名 =====================
+    using LocalInt = int32;
+    LocalInt local = ${GV3};
+    check(local == ${GV3}, "type alias inside a function body");
+
+    ThingAlias aliasedThing = Thing("${TAG}", ${GV1});
+    check(aliasedThing.size() == ${GV1}, "type alias pointing at a class");
+
+    ColorArray palette = [Color.RED, Color.BLUE];
+    check(palette.length() == 2, "type alias pointing at an array of an enum type");
+
+    if (local == ${GV3}) {
+        using BlockFn = IntFn;
+        BlockFn blockFn = halveIt;
+        check(blockFn(${GV4}) == ${GV4} / ${DIV}, "type alias inside a block");
+    }
+
+    // ===================== 枚举 =====================
+    check(Color.RED == 0, "enum first implicit value");
+    check(Color.GREEN == ${ENUM_G}, "enum explicit value");
+    check(Color.BLUE == ${ENUM_B}, "enum implicit value after an explicit one");
+    check(Flags.A + Flags.C == ${FLAG_SUM}, "enum with an explicit base type");
+    check(Flags.B + Flags.B == 2 * Flags.B, "arithmetic on a non-default base type");
+    check(palette[0] == 0, "enum array element compared with an integer");
+    check(palette[1] == ${ENUM_B}, "enum array element, explicit value");
+    check(palette[1] - palette[0] == ${ENUM_B}, "subtracting enum values in an array");
+
+    // ===================== 接口 =====================
+    NamedSized badge = Badge("${TAG}", ${GV2});
+    check(badge.name() == "${TAG}", "inherited interface method");
+    check(badge.size() == ${GV2}, "interface inheriting an interface");
+
+    Named namedFace = Thing("${TAG2}", ${GV1});
+    Sized sizedFace = Thing("${TAG2}", ${GV1});
+    check(namedFace.name() == "${TAG2}", "first interface of a two-interface class");
+    check(sizedFace.size() == ${GV1}, "second interface of a two-interface class");
+
+    check(faces[1].name() == "${TAG2}" && faces[1].name().length() == "${TAG2}".length(), "interface array element name length");
+
+    print("types_deep ${PID} done\n");
+}

@@ -1,0 +1,25 @@
+from viola.io import *;
+// 期望报错：Ambiguous method call: ... method(int32)... method(float64)
+// 真正无法区分的重载：method(int) 与 method(double) 对uint8实参都能隐式转换，
+// 且都不是精确匹配，故应报出歧义并列出全部候选重载
+// （见开发疑问记录204五；列出候选是本次修正的内容，此前只报"Ambiguous method call"）。
+
+class K {
+    public sq __new__() -> (this) {
+    }
+
+    public fn method(int name) -> (int r) {
+        r = 1;
+    }
+
+    public fn method(double name) -> (int r) {
+        r = 2;
+    }
+}
+
+sq main() -> () {
+    K k = K();
+    uint8 small = 3;
+    int v = k.method(small);
+    print(v.toString() + "\n");
+}

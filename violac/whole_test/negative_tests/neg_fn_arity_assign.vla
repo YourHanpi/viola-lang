@@ -1,0 +1,25 @@
+// 函数值写进函数类型的槽位（返回槽位）时形参个数必须一致：
+// 0参函数赋给`(int)->(int)`类型的返回槽位是编译错误（原先静默放行，
+// 调用时按目标签名进入被调函数，实测崩溃；见开发疑问记录220五）。
+// 期望报错：() -> (int32) cannot be assigned to (int32) -> (int32)
+from viola.io import *;
+import viola.lang.exception;
+
+sq zero() -> (int r) { r = 7; }
+
+sq pick(bool dt) -> ((int) -> (int) r) {
+    try {
+        r = zero;
+        if (dt) {
+            throw RuntimeException("neg");
+        }
+    } catch (Exception e) {
+        r = zero;
+    }
+}
+
+sq main() -> () {
+    (int) -> (int) f = pick(true);
+    print(f(1).toString());
+    print("\n");
+}

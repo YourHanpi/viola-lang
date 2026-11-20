@@ -3,9 +3,86 @@
 //       mkdir/rmdir/makedirs/removedirs、open/write/read/close、listdir、
 //       access、rename、getuid/getgid、dup/dup2、lseek、pipe、statvfs、
 //       popen/fdopen、utime、system、getEnv、time
+//
+// 212轮新增（2026-09-25，开发疑问记录212）：
+//   ① 二.8 入口级内嵌'\0'检查：os.stat/lstat/open/listdir/mkdir/remove/access/
+//      system(chdir/rename/...同样)对含NUL的路径无条件抛可捕获异常，原因文本
+//      带"(path contains a NUL character)"。
+//   ② 二.22 chdir的失败不再静默：目标不存在/空串/不是目录都抛异常且cwd不变。
+//   ③ listdir/renames/link 的失败上报（当时listdir对"不存在"仍是空数组）。
+//   ④ 二.9 Windows上被CRT折叠成"目标不存在"的两种形状（把文件当目录用、
+//      过长路径）由运行库自己识别，报成Not a directory/Filename too long。
+// 213轮新增（开发疑问记录213二.5/二.11）：
+//   ⑤ 二.5 "失败即抛"落地到剩余的全部静默点：open（改前静默返回-1，0.1既有
+//      口径）、close/dup/fstat/ftruncate/fchdir（改前静默忽略/给-1/给全零Stat）、
+//      getcwd（改前给空串）、listdir（改前对"不存在"给空数组）、unlink（改前
+//      静默无操作）、removedirs（改前静默无操作）、statvfs（改前给全零StatVFS）。
+//      各result槽位仍写与旧口径相同的哨兵值（-1/全零/空串/空数组）。
+//   ⑥ 二.11 getEnv的名字含内嵌NUL也改为抛异常（212轮的"给空串"例外取消）。
+// 214轮新增（开发疑问记录214二.14/二.15）：
+//   ⑦ 二.14 "失败即抛"扩到剩余静默点：read/lseek/dup2/pipe/pathconf/fpathconf/
+//      readlink/ttyname/tcgetpgrp/openpty 与 chown/chroot/fchmod/fchown/
+//      fdatasync/lchmod/lchown 一律抛可捕获异常（改前各给空串/-1/静默）；
+//      刻意保留不抛的三处是 isatty/access/closerange（CPython也不抛，见os.vla）。
+//      其中"仅POSIX接口"在Windows上仍是旧口径（CPython 3.14.7在Windows上没有
+//      这些接口），fchdir除外——见⑧。
+//   ⑧ 二.15 fchdir在Windows上抛"本平台不支持"（改前是no-op静默成功）。
+// 215轮更正（开发疑问记录215）：
+//   ⑨ lchmod在Windows上**不是**no-op：CPython 3.14.7在该平台上有可用的os.lchmod
+//      （改只读属性、缺失路径抛FileNotFoundError），本库改走chmod的实现
+//      （上述⑦里"Windows上仍是旧口径"的清单因此少一项；断言见stdlib_matrix）。
+//   ⑩ readlink在Windows上**不是**旧口径：CPython 3.14.7在该平台上有真实实现
+//      （读重解析点的substitute name、缺失路径抛FileNotFoundError、普通文件抛
+//      EINVAL），本库改走handleReadlink（改前是handleUnsupported：静默给空串），
+//      ⑦的清单再少一项。
+//   ⑪ fchmod在Windows上**不是**no-op：CPython 3.14.7在该平台上有可用的os.fchmod
+//      （O_RDWR描述符上真的改只读属性、坏描述符抛OSError(EBADF)），本库改注册
+//      handleFchmod（改前是handleNoop：静默无操作、连坏描述符都不报）。
+// 216轮新增（开发疑问记录216二.1、20.txt五.3"其余结论"）：
+//   ⑫ os.truncate(path, length)（路径版本库改前**没有**，只有ftruncate）：
+//      Windows走CreateFileW(GENERIC_WRITE)+_chsize_s、POSIX走truncate(2)，
+//      失败形状按CPython逐格对齐（Windows：dir→EACCES、dir\→ENOENT、
+//      file\→EINVAL[267的errmap]、只读→EACCES、负数→打开后no-op；
+//      POSIX：dir与dir/→EISDIR、file/→ENOTDIR、负数→EINVAL、/dev/null→EINVAL）。
+//      负数长度两平台口径不同是**CPython自己的差异**，本库照抄。
+//   本模板同时在Windows与WSL/Linux上跑（214起），故过长路径一节按平台分支：
+//   POSIX没有MAX_PATH，同样的路径给ENOENT而不是ENAMETOOLONG（见该节注释）。
+// 失败即打印 FAILED 并以非0退出（与 os_path_test 同一约定）。
 import viola.os;
+import viola.lang.exception;
 from viola.os import Stat, StatVFS;
 from viola.io import *;
+
+// 平台判据：viola.os 没有 name/平台 之类的查询接口（见报告"需要的接口"），
+// 故用cpart里的C判据取一个bool（写法与 template/arg_owner 的tt_live相同）。
+cpart {
+    static viola$lang$bool ot_isWindows(void) \{
+#if defined(_WIN32)
+        return true;
+#else
+        return false;
+#endif
+    \}
+}
+
+// 212新增断言的报告助手：失败即打印并非0退出
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq checkStr(string got, string want, string label) -> () {
+    check(got == want, label + " [got |" + got + "| want |" + want + "|]");
+}
+
+// 断言异常文本里含某个片段（把原文一并打印出来，便于报告取证）
+sq checkRaiseText(string text, string needle, string label) -> () {
+    check(text.find(needle) != 0xFFFFFFFF, label + " [got |" + text + "|]");
+}
 
 sq main() -> () {
     // 标准文件描述符
@@ -48,6 +125,23 @@ sq main() -> () {
     uint64 fileSize2 = st2.st_size;
     print("os: stat ok");
 
+    // lstat 自开发疑问记录210五.22起与stat同口径：失败抛可捕获异常
+    //（改前是"静默返回全零Stat、不上报"）
+    try {
+        Stat stMissing = viola.os.lstat("os_test_no_such_zz.txt");
+        print("os: lstat of a missing path did NOT raise (unexpected)\n");
+        viola.os.exit(1);
+    } catch (Exception exLstatMissing) {
+        bool named = exLstatMissing.what().find("lstat failed: cannot stat") != 0xFFFFFFFF;
+        bool pathNamed = exLstatMissing.what().find("os_test_no_such_zz.txt") != 0xFFFFFFFF;
+        if (named && pathNamed) {
+            print("os: lstat failure raises\n");
+        } else {
+            print("os: lstat failure text unexpected: " + exLstatMissing.what() + "\n");
+            viola.os.exit(1);
+        }
+    }
+
     // 重命名与删除
     viola.os.rename("os_test_file.txt", "os_test_file2.txt");
     bool renamed = viola.os.access("os_test_file2.txt", 0);
@@ -65,7 +159,7 @@ sq main() -> () {
 
     // 管道（返回读端与写端fd）
     int32 pipeReadFd, int32 pipeWriteFd = viola.os.pipe();
-    bool pipeOk = pipeReadFd >= 0 and pipeWriteFd >= 0;
+    bool pipeOk = (pipeReadFd >= 0) && (pipeWriteFd >= 0);
     viola.os.close(pipeReadFd);
     viola.os.close(pipeWriteFd);
     print("os: pipe ok");
@@ -92,7 +186,496 @@ sq main() -> () {
     uint64 t1 = viola.os.time();
     print("os: misc ok");
 
-    // 清理
+    // ---- 212二.8：入口级的内嵌'\0'检查（全部接收路径的入口）----
+    // 含内嵌NUL的路径在转C/宽字符串时会在NUL处截断，系统调用会作用在与调用方
+    // 给出的**不同**的路径上——改前实测（C探针，见
+    // scratch_projects/p212os_probe/crtprobe/nul_before.txt）：
+    //   _waccess("真实文件\0尾巴",0)=0（旧exists给true）、
+    //   _wopen("真实文件\0尾巴",O_TRUNC)真的把那个真实文件清空、
+    //   _wremove("真实文件\0尾巴")真的把它删掉、
+    //   _wchdir("真实目录\0尾巴")真的切进那个目录（旧代码丢弃返回值，静默成功）。
+    // 自本轮起这些入口在提交请求**之前**就抛可捕获异常，文本里原因带
+    // "(path contains a NUL character)"。
+    // 先把真实文件写出内容，用来验证"带NUL的open没有碰到它"
+    int32 fdPre = viola.os.open("os_test_file.txt", viola.os.O_WRONLY | viola.os.O_CREAT | viola.os.O_TRUNC, 0o666);
+    viola.os.write(fdPre, "0123456");
+    viola.os.close(fdPre);
+    try {
+        Stat stStatNul = viola.os.stat("os_test_file.txt\0tail");
+        check(false, "os.stat(NUL) raises");
+    } catch (Exception exStatNul) {
+        checkRaiseText(exStatNul.what(), "stat failed: cannot stat", "os.stat(NUL) names the function");
+        checkRaiseText(exStatNul.what(), "path contains a NUL character", "os.stat(NUL) explains the NUL");
+    }
+    try {
+        Stat stLstatNul = viola.os.lstat("os_test_file.txt\0tail");
+        check(false, "os.lstat(NUL) raises");
+    } catch (Exception exLstatNul) {
+        checkRaiseText(exLstatNul.what(), "lstat failed: cannot stat", "os.lstat(NUL) names the function");
+    }
+    try {
+        int32 fdNul = viola.os.open("os_test_file.txt\0tail", viola.os.O_WRONLY | viola.os.O_TRUNC, 0o666);
+        if (fdNul >= 0) { viola.os.close(fdNul); }
+        check(false, "os.open(NUL) raises");
+    } catch (Exception exOpenNul) {
+        checkRaiseText(exOpenNul.what(), "open failed: cannot open", "os.open(NUL) names the function");
+    }
+    Stat stSafe = viola.os.stat("os_test_file.txt");
+    checkStr(stSafe.st_size.toString(), "7", "the real file was not touched by open(NUL)");
+    try {
+        string[] nulEntries = viola.os.listdir("os_test_file.txt\0tail");
+        check(false, "os.listdir(NUL) raises");
+    } catch (Exception exListdirNul) {
+        checkRaiseText(exListdirNul.what(), "listdir failed: cannot list directory", "os.listdir(NUL) names the function");
+    }
+    try {
+        viola.os.mkdir("os_test_nul_dir\0tail", 0o777);
+        check(false, "os.mkdir(NUL) raises");
+    } catch (Exception exMkdirNul) {
+        checkRaiseText(exMkdirNul.what(), "mkdir failed: cannot create directory", "os.mkdir(NUL) names the function");
+    }
+    try {
+        viola.os.remove("os_test_file.txt\0tail");
+        check(false, "os.remove(NUL) raises");
+    } catch (Exception exRemoveNul) {
+        checkRaiseText(exRemoveNul.what(), "remove failed: cannot remove", "os.remove(NUL) names the function");
+    }
+    try {
+        bool nulAccess = viola.os.access("os_test_nul_dir\0tail", 0);
+        check(false, "os.access(NUL) raises");
+    } catch (Exception exAccessNul) {
+        checkRaiseText(exAccessNul.what(), "path contains a NUL character", "os.access(NUL) explains the NUL");
+    }
+    // getEnv的名字含NUL：213二.11起与其余入口同口径抛异常（212轮曾是"给空串"
+    // 的例外；CPython的os.getenv在该处抛ValueError——本库按EINVAL口径给文本）
+    try {
+        string nulEnv = viola.os.getEnv("PATH\0junk");
+        check(false, "os.getEnv(name with NUL) raises");
+    } catch (Exception exGetEnvNul) {
+        checkRaiseText(exGetEnvNul.what(), "getEnv failed: cannot read environment variable",
+                       "os.getEnv(name with NUL) names the function");
+        checkRaiseText(exGetEnvNul.what(), "path contains a NUL character",
+                       "os.getEnv(name with NUL) explains the NUL");
+    }
+    try {
+        viola.os.system("cmd /c exit 0\0tail");
+        check(false, "os.system(NUL) raises");
+    } catch (Exception exSystemNul) {
+        checkRaiseText(exSystemNul.what(), "system failed: cannot run command", "os.system(NUL) names the function");
+    }
+    print("os: entry-level NUL checks ok\n");
+
+    // ---- 212二.22：chdir的失败不再静默（改前是静默no-op、cwd悄悄不变）----
+    string cwdBefore = viola.os.getcwd();
+    try {
+        viola.os.chdir("os_test_no_such_dir_zz");
+        check(false, "os.chdir(missing) raises");
+    } catch (Exception exChdirMissing) {
+        checkRaiseText(exChdirMissing.what(), "chdir failed: cannot change directory to",
+                       "os.chdir(missing) names the function");
+        checkRaiseText(exChdirMissing.what(), "No such file or directory",
+                       "os.chdir(missing) reports the reason");
+    }
+    checkStr(viola.os.getcwd(), cwdBefore, "a failed chdir leaves the current directory unchanged");
+    try {
+        viola.os.chdir("");
+        check(false, "os.chdir(\"\") raises");
+    } catch (Exception exChdirEmpty) {
+        checkRaiseText(exChdirEmpty.what(), "chdir failed: cannot change directory to",
+                       "os.chdir(\"\") names the function");
+    }
+    try {
+        viola.os.chdir("os_test_file.txt");
+        check(false, "os.chdir(a regular file) raises");
+    } catch (Exception exChdirFile) {
+        checkRaiseText(exChdirFile.what(), "Not a directory", "os.chdir(file) is identified as Not a directory");
+    }
+    checkStr(viola.os.getcwd(), cwdBefore, "chdir failures left the cwd alone");
+    print("os: chdir failure reporting ok\n");
+
+    // ---- 212：listdir/renames/link 的失败上报 ----
+    // listdir：目标不存在自213二.5起也抛异常（212轮是"正常否定"给空数组；
+    // CPython的os.listdir(missing)同样抛FileNotFoundError）
+    try {
+        string[] itemsMissing = viola.os.listdir("os_test_no_such_dir_zz");
+        check(false, "os.listdir(missing) raises");
+    } catch (Exception exListdirMissing) {
+        checkRaiseText(exListdirMissing.what(), "listdir failed: cannot list directory",
+                       "os.listdir(missing) names the function");
+        checkRaiseText(exListdirMissing.what(), "No such file or directory",
+                       "os.listdir(missing) reports the reason");
+    }
+    // 空路径同样是失败（CPython的os.listdir("")抛FileNotFoundError）
+    try {
+        string[] itemsEmpty = viola.os.listdir("");
+        check(false, "os.listdir(\"\") raises");
+    } catch (Exception exListdirEmpty) {
+        checkRaiseText(exListdirEmpty.what(), "listdir failed: cannot list directory",
+                       "os.listdir(\"\") names the function");
+    }
+    try {
+        string[] itemsFile = viola.os.listdir("os_test_file.txt");
+        check(false, "os.listdir(a regular file) raises");
+    } catch (Exception exListdirFile) {
+        checkRaiseText(exListdirFile.what(), "Not a directory", "os.listdir(file) is identified as Not a directory");
+    }
+    // renames：改前源路径不存在时静默无操作（中间目录照样被建出来）
+    try {
+        viola.os.renames("os_test_no_such_zz.txt", "os_test_nul_dst/x.txt");
+        check(false, "os.renames(missing source) raises");
+    } catch (Exception exRenames) {
+        checkRaiseText(exRenames.what(), "renames failed: cannot rename", "os.renames(missing) names the function");
+        checkRaiseText(exRenames.what(), "No such file or directory", "os.renames(missing) reports the reason");
+    }
+    // 中间目录**照样**被建出来——与本库改前一致，也与CPython一致：
+    // 实测CPython 3.14.7的os.renames("缺失","dst/x.txt")先makedirs("dst")再抛
+    // FileNotFoundError，dst留在磁盘上（见报告对照表）
+    check(viola.os.access("os_test_nul_dst", 0),
+          "os.renames(missing) still leaves the intermediate directory (same as CPython)");
+    viola.os.removedirs("os_test_nul_dst");
+    // link：改前源路径不存在时静默无操作（返回值被丢弃）
+    try {
+        viola.os.link("os_test_no_such_zz.txt", "os_test_nul_link.txt");
+        check(false, "os.link(missing source) raises");
+    } catch (Exception exLink) {
+        checkRaiseText(exLink.what(), "link failed: cannot link", "os.link(missing) names the function");
+    }
+    // 成功路径不受影响
+    viola.os.link("os_test_file.txt", "os_test_link_ok.txt");
+    check(viola.os.access("os_test_link_ok.txt", 0), "os.link still creates a hard link");
+    viola.os.remove("os_test_link_ok.txt");
+    print("os: listdir/renames/link reporting ok\n");
+
+    // ---- 212二.9：被CRT折叠成"目标不存在"的两种形状（Windows）----
+    // 运行库在errno之外用GetFullPathNameW（长度）与GetFileAttributesW（尾随
+    // 分隔符）再判一次。**非尾随**的"把文件当目录用"（file/sub）CPython在
+    // Windows上给FileNotFoundError(errno=2/winerror=3)——只有尾随分隔符形状
+    // （file/）才是NotADirectoryError（见开发疑问记录254五·255.14）；
+    // POSIX上file/sub本来就是ENOTDIR。214起本模板也在WSL/Linux上跑，故按
+    // 平台分支；"过长路径"只在Windows上有意义（见下面的平台分支）。
+    bool isWin; cpart { isWin = ot_isWindows(); }
+    try {
+        Stat stShapeDir = viola.os.stat("os_test_file.txt/sub");
+        check(false, "os.stat(file/sub) raises");
+    } catch (Exception exShapeDir) {
+        if (isWin) {
+            checkRaiseText(exShapeDir.what(), "No such file or directory",
+                           "os.stat(file/sub) matches CPython (FileNotFoundError on Windows)");
+        } else {
+            checkRaiseText(exShapeDir.what(), "Not a directory",
+                           "os.stat(file/sub) is identified as Not a directory (POSIX)");
+        }
+    }
+    // 尾随分隔符形状仍然按CPython给NotADirectoryError
+    try {
+        Stat stShapeDirSlash = viola.os.stat("os_test_file.txt/");
+        check(false, "os.stat(file/) raises");
+    } catch (Exception exShapeDirSlash) {
+        checkRaiseText(exShapeDirSlash.what(), "Not a directory",
+                       "os.stat(file/) is identified as Not a directory");
+    }
+    string osTestSeg = "os_test_L012345678901234567890123456789012345678901234567890123456789012345";
+    string osTestLong = osTestSeg + "/" + osTestSeg + "/" + osTestSeg + "/" + osTestSeg;
+    check(osTestLong.length() >= 260, "the constructed long path is at/over MAX_PATH");
+    try {
+        Stat stShapeLong = viola.os.stat(osTestLong);
+        check(false, "os.stat(long path) raises");
+    } catch (Exception exShapeLong) {
+        // Windows的CRT把过长路径折叠成ENOENT，本库在errno之外用GetFullPathNameW再判
+        // 一次、报成POSIX口径（"Filename too long"，与CPython的errno 2偏离）；
+        // POSIX（Linux/glibc）没有MAX_PATH这一说，第一段分量就不存在→就是ENOENT，
+        // 与CPython 3.14.4在Linux上的实测一致（见 scratch_os214/cpy_probe.py）。
+        if (isWin) {
+            checkRaiseText(exShapeLong.what(), "Filename too long", "os.stat(long path) is ENAMETOOLONG");
+        } else {
+            checkRaiseText(exShapeLong.what(), "No such file or directory",
+                           "os.stat(long path) is ENOENT on POSIX (no MAX_PATH there)");
+        }
+    }
+    // 相邻情形不能被误判：缺失目录下的缺失文件仍是ENOENT
+    try {
+        Stat stStillMissing = viola.os.stat("os_test_no_such_dir_zz/sub");
+        check(false, "os.stat(missing/sub) raises");
+    } catch (Exception exStillMissing) {
+        checkRaiseText(exStillMissing.what(), "No such file or directory",
+                       "os.stat(missing/sub) is still ENOENT, not Not a directory");
+    }
+    print("os: folded shapes are identified\n");
+
+    // ---- 213二.5：剩余静默点的"失败即抛"（open/close/dup/fstat/ftruncate/
+    //      statvfs/unlink/removedirs/listdir；改前各自给-1/全零/空串/空数组
+    //      或静默无操作，见报告对照表）----
+    // open：改前静默返回-1（0.1既有口径），与"打开的正是描述符-1"无从区分
+    try {
+        int32 fdMissingOpen = viola.os.open("os_test_no_such_zz.txt", viola.os.O_RDONLY, 0o666);
+        check(false, "os.open(missing) raises");
+    } catch (Exception exOpenMissing) {
+        checkRaiseText(exOpenMissing.what(), "open failed: cannot open", "os.open(missing) names the function");
+        checkRaiseText(exOpenMissing.what(), "No such file or directory", "os.open(missing) reports the reason");
+    }
+    try {
+        int32 fdEmptyOpen = viola.os.open("", viola.os.O_RDONLY, 0o666);
+        check(false, "os.open(\"\") raises");
+    } catch (Exception exOpenEmpty) {
+        checkRaiseText(exOpenEmpty.what(), "open failed: cannot open", "os.open(\"\") names the function");
+    }
+    // close/dup/fstat/ftruncate：描述符无效时CPython为OSError(EBADF)
+    try {
+        viola.os.close(9999);
+        check(false, "os.close(bad fd) raises");
+    } catch (Exception exCloseBad) {
+        checkRaiseText(exCloseBad.what(), "close failed: cannot close file descriptor 9999",
+                       "os.close(bad fd) names the fd");
+        checkRaiseText(exCloseBad.what(), "Bad file descriptor", "os.close(bad fd) reports EBADF");
+    }
+    try {
+        int32 dupBad = viola.os.dup(9999);
+        check(false, "os.dup(bad fd) raises");
+    } catch (Exception exDupBad) {
+        checkRaiseText(exDupBad.what(), "dup failed: cannot duplicate file descriptor 9999",
+                       "os.dup(bad fd) names the fd");
+    }
+    try {
+        Stat stFstatBad = viola.os.fstat(9999);
+        check(false, "os.fstat(bad fd) raises");
+    } catch (Exception exFstatBad) {
+        checkRaiseText(exFstatBad.what(), "fstat failed: cannot stat file descriptor 9999",
+                       "os.fstat(bad fd) names the fd");
+        checkRaiseText(exFstatBad.what(), "Bad file descriptor", "os.fstat(bad fd) reports EBADF");
+    }
+    try {
+        viola.os.ftruncate(9999, 4);
+        check(false, "os.ftruncate(bad fd) raises");
+    } catch (Exception exFtruncateBad) {
+        checkRaiseText(exFtruncateBad.what(), "ftruncate failed: cannot truncate file descriptor 9999",
+                       "os.ftruncate(bad fd) names the fd");
+    }
+    // 已关闭的描述符再close一次：同样抛（CPython抛EBADF）
+    int32 fdTwice = viola.os.open("os_test_file.txt", viola.os.O_RDONLY, 0o666);
+    viola.os.close(fdTwice);
+    try {
+        viola.os.close(fdTwice);
+        check(false, "os.close(fd twice) raises");
+    } catch (Exception exCloseTwice) {
+        checkRaiseText(exCloseTwice.what(), "close failed: cannot close file descriptor",
+                       "os.close(fd twice) names the function");
+    }
+    // statvfs：改前失败给全零StatVFS（与"容量为0"无从区分）
+    try {
+        StatVFS vfsMissing = viola.os.statvfs("os_test_no_such_zz.txt");
+        check(false, "os.statvfs(missing) raises");
+    } catch (Exception exStatvfsMissing) {
+        checkRaiseText(exStatvfsMissing.what(), "statvfs failed: cannot stat filesystem",
+                       "os.statvfs(missing) names the function");
+        checkRaiseText(exStatvfsMissing.what(), "No such file or directory",
+                       "os.statvfs(missing) reports the reason");
+    }
+    StatVFS vfsOk = viola.os.statvfs(".");
+    check(vfsOk.f_namemax > 0, "os.statvfs(.) still succeeds");
+    // unlink：改前静默无操作（入口不检查处理器的错误码）
+    try {
+        viola.os.unlink("os_test_no_such_zz.txt");
+        check(false, "os.unlink(missing) raises");
+    } catch (Exception exUnlinkMissing) {
+        checkRaiseText(exUnlinkMissing.what(), "unlink failed: cannot remove", "os.unlink(missing) names the function");
+        checkRaiseText(exUnlinkMissing.what(), "No such file or directory", "os.unlink(missing) reports the reason");
+    }
+    int32 fdUnlinkOk = viola.os.open("os_test_unlink_ok.txt", viola.os.O_WRONLY | viola.os.O_CREAT | viola.os.O_TRUNC, 0o666);
+    viola.os.close(fdUnlinkOk);
+    viola.os.unlink("os_test_unlink_ok.txt");
+    check(!viola.os.access("os_test_unlink_ok.txt", 0), "os.unlink(existing) still removes the file");
+    // removedirs：改前叶目录删除失败静默无操作
+    try {
+        viola.os.removedirs("os_test_no_such_zz_dir");
+        check(false, "os.removedirs(missing) raises");
+    } catch (Exception exRemovedirsMissing) {
+        checkRaiseText(exRemovedirsMissing.what(), "removedirs failed: cannot remove directory",
+                       "os.removedirs(missing) names the function");
+        checkRaiseText(exRemovedirsMissing.what(), "No such file or directory",
+                       "os.removedirs(missing) reports the reason");
+    }
+    viola.os.makedirs("os_test_rd_nonempty/sub");
+    try {
+        viola.os.removedirs("os_test_rd_nonempty");
+        check(false, "os.removedirs(non-empty leaf) raises");
+    } catch (Exception exRemovedirsNonempty) {
+        checkRaiseText(exRemovedirsNonempty.what(), "Directory not empty",
+                       "os.removedirs(non-empty leaf) reports ENOTEMPTY");
+    }
+    // "上溯父目录时遇到非空目录即停止"**不算失败**、不上报（与CPython一致：
+    // 它把父目录那一段放在try/except里）
+    viola.os.makedirs("os_test_rd_parent/a/b");
+    int32 fdKeep = viola.os.open("os_test_rd_parent/keep.txt", viola.os.O_WRONLY | viola.os.O_CREAT | viola.os.O_TRUNC, 0o666);
+    viola.os.close(fdKeep);
+    viola.os.removedirs("os_test_rd_parent/a/b");
+    check(!viola.os.access("os_test_rd_parent/a", 0), "os.removedirs removed the empty leaf");
+    check(viola.os.access("os_test_rd_parent", 0), "os.removedirs stopped at the non-empty parent without raising");
+    print("os: 213 throw-on-failure ok\n");
+
+    // ---- 216轮新增：os.truncate(path, length)（路径版，改前本库没有这个接口）----
+    // CPython的两条路线不同，失败形状也不同（Windows走CreateFileW(GENERIC_WRITE)
+    // +chsize，POSIX走truncate(2)），故这里按平台分支；两边的期望值都是CPython
+    // 实测值（Windows 3.14.7、Linux 3.14.4，见报告对照表）。
+    string truncPath = "os_test_trunc.txt";
+    string truncRoPath = "os_test_trunc_ro.txt";
+    string truncDirPath = "os_test_trunc_dir";
+    int32 fdTrunc = viola.os.open(truncPath, viola.os.O_WRONLY | viola.os.O_CREAT | viola.os.O_TRUNC, 0o666);
+    viola.os.write(fdTrunc, "0123456789abcdefghij");
+    viola.os.close(fdTrunc);
+    viola.os.mkdir(truncDirPath);
+    checkStr(viola.os.stat(truncPath).st_size.toString(), "20", "os.truncate: the fixture starts at 20 bytes");
+    viola.os.truncate(truncPath, 4);
+    checkStr(viola.os.stat(truncPath).st_size.toString(), "4", "os.truncate(path,4) shrinks");
+    viola.os.truncate(truncPath, 0);
+    checkStr(viola.os.stat(truncPath).st_size.toString(), "0", "os.truncate(path,0) empties");
+    viola.os.truncate(truncPath, 20);
+    checkStr(viola.os.stat(truncPath).st_size.toString(), "20", "os.truncate(path,20) grows");
+    // 负数长度：**两平台口径不同，这是CPython自己的差异**——Windows的
+    // os.truncate先把文件打开、看到length<0就什么都不做地成功返回（实测长度不变）；
+    // POSIX把负数交给truncate(2)，得到EINVAL。本库两边都照CPython。
+    if (isWin) {
+        viola.os.truncate(truncPath, -1);
+        checkStr(viola.os.stat(truncPath).st_size.toString(), "20",
+                 "os.truncate(path,-1) on Windows is a no-op after a successful open");
+    } else {
+        try {
+            viola.os.truncate(truncPath, -1);
+            check(false, "os.truncate(path,-1) raises on POSIX (truncate(2) says EINVAL)");
+        } catch (Exception exTruncNeg) {
+            checkRaiseText(exTruncNeg.what(), "Invalid argument",
+                           "os.truncate(path,-1) reports EINVAL on POSIX");
+        }
+        checkStr(viola.os.stat(truncPath).st_size.toString(), "20",
+                 "os.truncate(path,-1) on POSIX left the size alone");
+    }
+    // 目标不存在：两平台都是ENOENT
+    try {
+        viola.os.truncate("os_test_trunc_no_such_zz.txt", 0);
+        check(false, "os.truncate(missing) raises");
+    } catch (Exception exTruncMissing) {
+        checkRaiseText(exTruncMissing.what(), "truncate failed: cannot truncate",
+                       "os.truncate(missing) names the function");
+        checkRaiseText(exTruncMissing.what(), "No such file or directory",
+                       "os.truncate(missing) reports the reason");
+    }
+    // 空串：两平台都是ENOENT（CPython在Windows上也是errno 2）
+    try {
+        viola.os.truncate("", 0);
+        check(false, "os.truncate(\"\") raises");
+    } catch (Exception exTruncEmpty) {
+        checkRaiseText(exTruncEmpty.what(), "No such file or directory",
+                       "os.truncate(\"\") reports ENOENT");
+    }
+    // 把目录当文件用/尾分隔符：CPython在Windows上是EACCES(13)/ENOENT(2)/EINVAL(22)
+    // （267→EINVAL是CPython自己的errmap），在Linux上是EISDIR(21)/ENOTDIR(20)
+    try {
+        viola.os.truncate(truncDirPath, 0);
+        check(false, "os.truncate(dir) raises");
+    } catch (Exception exTruncDir) {
+        if (isWin) {
+            checkRaiseText(exTruncDir.what(), "Permission denied",
+                           "os.truncate(dir) is EACCES on Windows");
+        } else {
+            checkRaiseText(exTruncDir.what(), "Is a directory",
+                           "os.truncate(dir) is EISDIR on POSIX");
+        }
+    }
+    try {
+        viola.os.truncate(truncDirPath + (isWin ? "\\" : "/"), 0);
+        check(false, "os.truncate(dir + separator) raises");
+    } catch (Exception exTruncDirSep) {
+        if (isWin) {
+            checkRaiseText(exTruncDirSep.what(), "No such file or directory",
+                           "os.truncate(dir\\) is ENOENT on Windows");
+        } else {
+            checkRaiseText(exTruncDirSep.what(), "Is a directory",
+                           "os.truncate(dir/) is EISDIR on POSIX");
+        }
+    }
+    try {
+        viola.os.truncate(truncPath + (isWin ? "\\" : "/"), 0);
+        check(false, "os.truncate(file + separator) raises");
+    } catch (Exception exTruncFileSep) {
+        if (isWin) {
+            checkRaiseText(exTruncFileSep.what(), "Invalid argument",
+                           "os.truncate(file\\) is EINVAL on Windows (267 remapped)");
+        } else {
+            checkRaiseText(exTruncFileSep.what(), "Not a directory",
+                           "os.truncate(file/) is ENOTDIR on POSIX");
+        }
+    }
+    if (isWin) {
+        // 只读文件：CPython在Windows上给EACCES（GENERIC_WRITE打不开）；
+        // Linux上本环境以root跑，权限位拦不住，故只断言Windows这一边
+        int32 fdTruncRo = viola.os.open(truncRoPath, viola.os.O_WRONLY | viola.os.O_CREAT | viola.os.O_TRUNC, 0o666);
+        viola.os.write(fdTruncRo, "0123456789");
+        viola.os.close(fdTruncRo);
+        viola.os.chmod(truncRoPath, 0o444);
+        try {
+            viola.os.truncate(truncRoPath, 0);
+            check(false, "os.truncate(read-only file) raises on Windows");
+        } catch (Exception exTruncRo) {
+            checkRaiseText(exTruncRo.what(), "Permission denied",
+                           "os.truncate(read-only file) is EACCES on Windows");
+        }
+        viola.os.chmod(truncRoPath, 0o666);
+    } else {
+        // POSIX侧用字符设备走truncate(2)的另一格：CPython在Linux上报EINVAL
+        try {
+            viola.os.truncate("/dev/null", 0);
+            check(false, "os.truncate(/dev/null) raises on POSIX");
+        } catch (Exception exTruncDev) {
+            checkRaiseText(exTruncDev.what(), "Invalid argument",
+                           "os.truncate(/dev/null) reports EINVAL on POSIX");
+        }
+    }
+    // 入口级NUL检查：与os.stat/os.open同一口径（214二.8）
+    try {
+        viola.os.truncate("os_test_trunc.txt\0tail", 0);
+        check(false, "os.truncate(NUL path) raises");
+    } catch (Exception exTruncNul) {
+        checkRaiseText(exTruncNul.what(), "path contains a NUL character",
+                       "os.truncate(NUL path) explains the NUL");
+    }
+    // 注：本模板**不**断言os.truncate的async形式——新装入口还没有$async桥
+    // （viola_libs/viola/native_async.c里的`viola$os$truncate$async`，该文件不在
+    // 本轮的改动白名单内），写`async viola.os.truncate(...)`会链接失败
+    // （undefined symbol，实测）。见报告"需要的接口"一节。
+    viola.os.truncate(truncPath, 7);
+    checkStr(viola.os.stat(truncPath).st_size.toString(), "7",
+             "os.truncate(path,7) applies on an empty file");
+    print("os: 216 truncate ok\n");
+
+    // utime：文件与**目录**都要能设时间戳（242五·D1）。Windows上改前用CRT的
+    // _wutime，对目录一律Permission denied（CPython用CreateFileW+SetFileTime，
+    // 目录可以设）；现在两平台一致。
+    viola.os.mkdir("os_test_ut_dir");
+    viola.os.utime("os_test_ut_dir", 1000000, 2000000);
+    checkStr(viola.os.stat("os_test_ut_dir").st_mtime.toString(), "2000000",
+             "os.utime sets the mtime of a directory");
+    int32 fdUt = viola.os.open("os_test_ut_file.txt", viola.os.O_WRONLY | viola.os.O_CREAT | viola.os.O_TRUNC, 0o666);
+    viola.os.write(fdUt, "ut");
+    viola.os.close(fdUt);
+    viola.os.utime("os_test_ut_file.txt", 3000000, 4000000);
+    checkStr(viola.os.stat("os_test_ut_file.txt").st_mtime.toString(), "4000000",
+             "os.utime sets the mtime of a file");
+    print("os: 242 utime ok\n");
+
+    // 清理（用确定性的rmdir/unlink逐级删除：removedirs会连空父目录一起删掉，
+    // 再对父目录调用一次就会抛ENOENT）
+    viola.os.unlink("os_test_ut_file.txt");
+    viola.os.rmdir("os_test_ut_dir");
     viola.os.unlink("os_test_file.txt");
+    viola.os.unlink("os_test_trunc.txt");
+    if (isWin) {
+        // 只读文件只在Windows那一支里创建（POSIX侧那支走/dev/null的EINVAL断言），
+        // 无条件unlink会在POSIX上报ENOENT（WSL实测）
+        viola.os.unlink("os_test_trunc_ro.txt");
+    }
+    viola.os.rmdir("os_test_trunc_dir");
+    viola.os.unlink("os_test_rd_parent/keep.txt");
+    viola.os.rmdir("os_test_rd_parent");
+    viola.os.rmdir("os_test_rd_nonempty/sub");
+    viola.os.rmdir("os_test_rd_nonempty");
     print("os: 0.1 os module test completed");
 }

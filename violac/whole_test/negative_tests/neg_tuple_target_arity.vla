@@ -1,0 +1,15 @@
+// 单目标接收多返回值时，目标类型必须恰好是调用的元组类型（见开发疑问记录226二.1）：
+// 目标成员个数与返回值个数不符仍按"目标个数少于返回值个数"报出（个数多时由
+// "Too many"一类检查报出），不能静默按整体赋值生成。
+// 期望报错：Too few targets for unpacking
+from viola.io import *;
+
+fn two(int32 a) -> (int32 x, int32 y) {
+    x = a;
+    y = a + 1;
+}
+
+sq main() -> () {
+    (int32, int32, int32) t = two(1);
+    print(t.toString() + "\n");
+}

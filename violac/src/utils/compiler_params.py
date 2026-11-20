@@ -32,8 +32,7 @@ class CompilerParams:
             "debug-type-dynamicCheck": True,
             "encoding": "utf-8",
             "log-encoding": "utf-8",
-            "runtime-argvEncoding": "utf-8",
-            "runtime-stringChunkSize": 4096
+            "runtime-argvEncoding": "utf-8"
         }
 
 

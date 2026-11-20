@@ -1,0 +1,196 @@
+from viola.io import *;
+import viola.lang.exception;
+import viola.os;
+from viola.os import exit;
+// Viola 0.1 类型信息（TypeInfo）测试模板（开发疑问记录7一.4、二.6）
+// 覆盖：wrapper类与unsafe类各自的类型信息常量（ClassTypeInfo）、非值类型之间
+//       的运行期匹配（object形参仍接受一切非基本数据类型的实参，具体的非值类型
+//       须为同一类型）、数组/元组类型信息中的$name为源码形式
+
+// 断言：条件不成立时打印并以致非零退出码结束（供测试脚本判定）
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// ===== 测试用函数（其签名即函数值的形参类型表argTypes的来源） =====
+fn strLen(string s) -> (int32 r) {
+    r = s.length;
+}
+
+fn takesObject(object o) -> (int32 r) {
+    r = 1;
+}
+
+fn takesInt(int32 x) -> (int32 r) {
+    r = x;
+}
+
+fn takesArray(int32[] a) -> (int32 r) {
+    r = a.length();
+}
+
+fn addPair(int a, int b) -> (int32 r) {
+    r = a + b;
+}
+
+// ===== wrapper类：有自己的类型信息常量（与普通类一样由本模块输出） =====
+wrapper class Ticker${PID} {
+    unsafe uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = ${VALUE_A};
+    }
+
+    // 216轮口径（见开发疑问记录216二.11）：不再书写__del__——编译器为wrapper类补出
+    // 析构（尾部释放非unsafe成员并回收对象）；类型信息常量与该书写无关
+}
+
+// ===== unsafe类：同样有自己的类型信息常量 =====
+unsafe class Raw${PID} {
+    uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = ${VALUE_B};
+    }
+
+    // 216轮口径（见开发疑问记录216二.11）：unsafe类同样不再书写__del__，析构由编译器
+    // 生成（尾部释放非unsafe成员并回收对象）
+}
+
+// 216轮口径（见开发疑问记录216二.11）：wrapper的__del__体之后由编译器生成尾部，释放
+// 非unsafe成员（含对象成员）并回收对象。外层对象的用户体写"x"，其对象成员的析构写
+// "y"：日志恰好是"xy"才说明"用户体跑完 + 编译器尾部释放了成员"（顺序也断言）。
+// 内层对象先声明（外层类的成员类型须引用已声明的类）
+wrapper class DtorInner${PID} {
+    unsafe uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = ${VALUE_B};
+    }
+
+    public sq __del__() -> () {
+        file log = open("type_info_dtor_${PID}.log", "a", "utf-8");
+        write(log, "y");
+    }
+}
+
+wrapper class DtorWatch${PID} {
+    unsafe uint32 marker;
+    string payload;
+    DtorInner${PID} inner;
+
+    public sq __new__(string n) -> (this) {
+        this.marker = ${VALUE_A};
+        this.payload = n;
+        this.inner = DtorInner${PID}();
+    }
+
+    public sq __del__() -> () {
+        file log = open("type_info_dtor_${PID}.log", "a", "utf-8");
+        write(log, "x");
+    }
+}
+
+fn sinkTicker${PID}(Ticker${PID} t) -> (int32 r) {
+    r = 1;
+}
+
+fn sinkRaw${PID}(Raw${PID} b) -> (int32 r) {
+    r = 2;
+}
+
+sq main() -> () {
+    string text = "hello";
+    int32[] numbers = [1, 2, 3, 4, 5];
+    Ticker${PID} ticker = Ticker${PID}();
+    Raw${PID} raw = Raw${PID}();
+
+    // 函数值：其形参类型表在运行期给出，故调用点按实际的类型信息检查实参
+    (string) -> (int32) fnStr = strLen;
+    (object) -> (int32) fnObj = takesObject;
+    (int32) -> (int32) fnInt = takesInt;
+    (int32[]) -> (int32) fnArr = takesArray;
+    (Ticker${PID}) -> (int32) fnTicker = sinkTicker${PID};
+    (Raw${PID}) -> (int32) fnRaw = sinkRaw${PID};
+    (int, int) -> (int32) fnAdd = addPair;
+
+    // 1. 类型一致的调用仍然成功
+    check(fnStr(s = text) == 5, "string-formal-accepts-string");
+    check(fnInt(x = ${VALUE_A}) == ${VALUE_A}, "int-formal-accepts-int");
+    check(fnArr(a = numbers) == 5, "array-formal-accepts-array");
+    check(fnTicker(t = ticker) == 1, "wrapper-formal-accepts-wrapper");
+    check(fnRaw(b = raw) == 2, "unsafe-formal-accepts-unsafe");
+    check(fnAdd(b = 2, a = 3) == 5, "int-formals-accept-keyword-ints");
+
+    // 2. object形参仍接受一切非基本数据类型的实参
+    check(fnObj(o = text) == 1, "object-formal-accepts-string");
+    check(fnObj(o = numbers) == 1, "object-formal-accepts-array");
+    check(fnObj(o = ticker) == 1, "object-formal-accepts-wrapper");
+
+    // 3. string形参不再接收int32[]实参（原先按string解释数组内存，读到垃圾值）
+    try {
+        int32 n = fnStr(s = numbers);
+        check(false, "string-formal-rejects-array");
+    } catch Exception e {
+        check(true, "string-formal-rejects-array");
+    }
+
+    // 4. wrapper类形参拒绝string实参
+    try {
+        int32 n = fnTicker(t = text);
+        check(false, "wrapper-formal-rejects-string");
+    } catch Exception e {
+        check(true, "wrapper-formal-rejects-string");
+    }
+
+    // 5. unsafe类形参拒绝外来实参（wrapper类对象）
+    try {
+        int32 n = fnRaw(b = ticker);
+        check(false, "unsafe-formal-rejects-wrapper");
+    } catch Exception e {
+        check(true, "unsafe-formal-rejects-wrapper");
+    }
+
+    // 6. 基本数据类型形参仍然拒绝非值类型的实参
+    try {
+        int32 n = fnInt(x = text);
+        check(false, "int-formal-rejects-string");
+    } catch Exception e {
+        check(true, "int-formal-rejects-string");
+    }
+
+    // 7. 报错文本中的类型名是源码形式（元素名 + []），不是内部C名
+    //    viola$lang$int32$$array（见开发疑问记录7二.6）
+    try {
+        int32 n = fnArr(a = text);
+        check(false, "array-formal-rejects-string");
+    } catch Exception e {
+        print("array type name: " + e.what() + "\n");
+        // 文本按CPython口径（见开发疑问记录229二.1/三.2）：类型名仍是**源码形式**
+        // 的元素名+`[]`，不是内部C名viola$lang$int32$$array
+        check(e.what().endsWith("must be viola.lang.int32[], not string"),
+              "array-formal-name-is-source-form");
+    }
+
+    // 8. 析构尾部自动释放非unsafe成员（含对象成员）、回收对象，源头不再写del(super)
+    // （见开发疑问记录216二.11）：日志"xy"＝用户体先写x、编译器尾部再释放内层对象
+    file dtorTruncate = open("type_info_dtor_${PID}.log", "w", "utf-8");
+    write(dtorTruncate, "");
+    {
+        DtorWatch${PID} watch = DtorWatch${PID}("w");
+        check(watch.payload == "w" && watch.inner.marker == ${VALUE_B},
+              "wrapper keeps its object member alive");
+    }
+    file dtorRead = open("type_info_dtor_${PID}.log", "r", "utf-8");
+    string dtorLog = read(dtorRead);
+    print("216 dtor log: [" + dtorLog + "]\n");
+    check(dtorLog == "xy",
+          "generated tail releases the object member after the user body");
+
+    print("type_info test completed\n");
+}

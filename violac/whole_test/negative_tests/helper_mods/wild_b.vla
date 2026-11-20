@@ -1,0 +1,10 @@
+// neg_wildcard_import_ambiguous 的辅助模块（另一个同名但不同来源的类）。
+from viola.io import *;
+
+class WildName {
+    public sq __new__() -> (this) { }
+
+    public fn tag() -> (string r) { r = "b"; }
+}
+
+fn wildFn() -> (int32 r) { r = 2; }

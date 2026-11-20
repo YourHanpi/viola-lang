@@ -1,0 +1,13 @@
+// 数组成员是与运行库共用C结构体的类型（string/object/slice等）时，数组转换
+// 必须保持不变（见开发疑问记录203一.12的答复）。这类类型不是"运行期能判别的
+// 类"（ClassName.has_vtable_property为假，目标元素不可判别），数组转换成它们
+// 永远不可能成功（string[]不可能是object[]的视图），故仍在编译期报错。
+// 0.1起string等类型的**实例**有$$vtable（见开发疑问记录216），但按数组自身的
+// 类型信息检查只覆盖"目标元素是可判别的类"的情形（见
+// CastOp.__check_array_cast），不能因为"元素可赋值"就放行：string[]可赋给
+// object[]是元素的赋值关系，数组本身可变，放行会让Cat存进实际是string的数组。
+// 期望报错：Cannot cast string[] to object[]: the array element types must be identical unless they are classes whose runtime type is known
+sq main() -> () {
+    string[] names = ["a", "b"];
+    object[] values = (as object[])names;
+}

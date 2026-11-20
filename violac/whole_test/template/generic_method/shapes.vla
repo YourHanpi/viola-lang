@@ -1,0 +1,72 @@
+// Viola 0.1 泛型方法测试模板的定义模块（见开发疑问记录210二.12）
+// 泛型方法的实例（含其异步包装体）只能生成在定义该方法所属类的模块里，主模块对
+// 它们的调用因而同时覆盖了"跨模块调用"与"实例在定义模块中发出"。
+// 本模块不打印任何内容，判定在主模块中进行。
+
+// 非泛型类 + 泛型方法
+class ${CLASS_ONE} {
+    int mark;
+
+    public sq __new__(int mark) -> (this) {
+        this.mark = mark;
+    }
+
+    // 泛型方法：把实参原样返回
+    public fn identity::<${TA}>(${TA} x) -> (${TA} r) {
+        r = x;
+    }
+
+    // 与上面同名的普通重载：泛型方法的模板与普通重载并存
+    public fn identity(string x) -> (string r) {
+        r = "[" + x + "]";
+    }
+
+    // 泛型方法 + 默认参数（第二个返回值用于观察times的取值）
+    public fn repeat::<${TA}>(${TA} x, int times = ${DEF_TIMES}) -> (${TA} r, int used) {
+        r = x;
+        used = times;
+    }
+
+    // 泛型方法 + 关键字参数
+    public fn tagged::<${TA}>(${TA} x, int extra) -> (${TA} r, int used) {
+        r = x;
+        used = extra + this.mark;
+    }
+
+    // 静态泛型方法（没有接收者）
+    public static fn make::<${TA}>(${TA} x) -> (${TA} r) {
+        r = x;
+    }
+}
+
+// 泛型类 + 泛型方法
+class ${CLASS_TWO}::<${TB}, ${TC}> {
+    ${TB} first;
+    ${TC} second;
+
+    public sq __new__(${TB} first, ${TC} second) -> (this) {
+        this.first = first;
+        this.second = second;
+    }
+
+    // 泛型方法的返回类型同时用到类的类型实参与方法自身的泛型参数
+    public fn firstOf::<${TA}>(${TA} x) -> (${TB} r, ${TA} echo) {
+        r = this.first;
+        echo = x;
+    }
+
+    // 泛型类模板的方法体内调用本类的另一个泛型方法：调用点的类型实参是模板的
+    // 泛型参数（实例化时按具体类型重新解析，见开发疑问记录210二.12）
+    public fn relay::<${TA}>(${TA} v) -> (${TA} r) {
+        r = this.identityOf::<${TA}>(v);
+    }
+
+    public fn identityOf::<${TA}>(${TA} v) -> (${TA} r) {
+        r = v;
+    }
+}
+
+// 泛型函数中以模板类型接收泛型类：模板体内以类的泛型参数作为类型实参调用泛型方法
+fn relayOuter::<${TB}, ${TC}>(${CLASS_TWO}::<${TB}, ${TC}> pair, ${TB} v) -> (${TB} r) {
+    r = pair.identityOf::<${TB}>(v);
+}

@@ -1,0 +1,9 @@
+// 多返回值函数必须按声明处的返回值个数接收：`viola.os.pipe()`返回(rp, wp)两个值，
+// 只写一个目标变量会丢掉另一个（手册：函数返回几个值，就要写几个目标变量，
+// manual_zh.md第753行；本版本还禁用尾部解包，故只能写全）。
+// 期望报错：Too few targets for unpacking
+import viola.os;
+
+sq main() -> () {
+    int rp = viola.os.pipe();
+}

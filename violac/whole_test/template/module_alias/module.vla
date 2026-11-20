@@ -32,3 +32,26 @@ fn ${SCALE_FUNC}(int value) -> (int result) {
 fn ${GENERIC_FUNC}::<T>(T[] values, size_t extra) -> (size_t result) {
     result = values.length() + extra;
 }
+
+// 把一个本模块的实例按object交回：供导入方写"限定类型名的转换"
+// `(as <模块名>.${CLASS_1})`（见开发疑问记录232五D1）
+fn ${MAKE_FUNC}Box() -> (object result) {
+    result = ${CLASS_1}(${VALUE_1});
+}
+
+// 泛型类：供导入方在**声明位置**写嵌套的泛型类型实参，如
+// `<模块别名>.${CLASS_1}Box::<<模块别名>.${CLASS_1}Box::<int32>>`。内层类型实参
+// 里的模块别名原先不改写为限定名，后端按原名查找而报Type not found
+// （见开发疑问记录239二.12）
+class ${CLASS_1}Box::<T> {
+    public T value;
+
+    public sq __new__(T value) -> (this) {
+        this.value = value;
+    }
+}
+
+// 构造两层嵌套的值：本模块内写裸名，不需要导入映射改写
+fn ${MAKE_FUNC}NestedBox() -> (${CLASS_1}Box::<${CLASS_1}Box::<int32>> result) {
+    result = ${CLASS_1}Box::<${CLASS_1}Box::<int32>>(${CLASS_1}Box::<int32>(${VALUE_1}));
+}

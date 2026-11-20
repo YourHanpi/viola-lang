@@ -1,0 +1,8 @@
+// 第二个被导入模块：初始化顺序/普通跨模块调用（开发疑问记录248二.14）。
+from viola.io import *;
+
+class Extras {
+    public static fn twice(int32 x) -> (int32 r) {
+        r = x * 2;
+    }
+}

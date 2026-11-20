@@ -1,0 +1,25 @@
+// 方法当作值（见开发疑问记录45.txt二.9的答复"尽可能修"）：重载方法在没有选定
+// 重载前不能作为值取——给出定向文案并列出候选（与函数名的重载文案同款）。
+// 期望报错：Method C.pick has multiple overloads: it can not be used as a value before choosing one
+import viola.io;
+
+class C {
+    public int32 v;
+
+    public sq __new__(int32 x) -> (this) {
+        this.v = x;
+    }
+
+    public fn pick(int32 d) -> (int32 r) {
+        r = this.v + d;
+    }
+
+    public fn pick(string d) -> (string r) {
+        r = d + "!";
+    }
+}
+
+sq main() -> () {
+    auto s = C.pick;
+    print("unused\n");
+}

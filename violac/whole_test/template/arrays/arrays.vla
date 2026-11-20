@@ -1,6 +1,22 @@
 from viola.io import *;
+import viola.lang.exception;
 // Viola Arrays Test Template
 // Tests: array declaration, initialization, access, slicing, methods, and built-in functions
+
+// 运行期动态转换用的类（见开发疑问记录216）：数组的转换按元素类型判别，
+// 元素是"运行期能判别的类"时逐元素检查（203一.12的协变口径）。
+class Rt216Animal {
+    public int32 tag;
+    public sq __new__(int32 t) -> (this) {
+        this.tag = t;
+    }
+}
+
+class Rt216Cat extends Rt216Animal {
+    public sq __new__(int32 t) -> (this) {
+        super = Rt216Animal(t);
+    }
+}
 
 sq main() -> () {
     // Array declaration and initialization
@@ -30,6 +46,34 @@ sq main() -> () {
     int[] ${UPDATE_NAME_2} = ${ARR_NAME_1} => {
         [${UPDATE_START}:${UPDATE_END}] = [${UPDATE_VALS}]
     };
+
+    // 数组的运行期动态转换（见开发疑问记录216）：0.1起数组实例自身也有$$vtable
+    // （指向本数组类型的ArrayTypeInfo），元素类型不同的数组转换在运行期判别：
+    // 元素是能判别的类时逐元素检查通过则成功；数组的实际类型与目标对不上时
+    // 抛出可被catch捕获的异常（原先编译期被拒，如负向用例
+    // neg_cast_array_elem_string/neg_cast_array_depth等仍按"必须不变"口径）。
+    Rt216Animal[] zoo = [Rt216Cat(1), Rt216Cat(2)];
+    Rt216Cat[] onlyCats = (as Rt216Cat[])zoo;
+    if (onlyCats.length() == 2 && onlyCats[1].tag == 2) {
+        print("arrays-cast-down-ok");
+    } else {
+        print("arrays-cast-down-FAIL");
+    }
+
+    string[] castNames = ["a", "b"];
+    try {
+        Rt216Cat[] castBad = (as Rt216Cat[])castNames;
+        print("arrays-cast-throw-FAIL");
+    } catch (viola.lang.exception.Exception e) {
+        print("arrays-cast-throw-ok");
+    }
+
+    // 转换失败后源数组仍可用（元素与长度都没被破坏）
+    if (castNames.length() == 2 && castNames[0] == "a" && zoo[1].tag == 2) {
+        print("arrays-cast-alive-ok");
+    } else {
+        print("arrays-cast-alive-FAIL");
+    }
 
     // Print verification
     print("${PRINT_MESSAGE}");

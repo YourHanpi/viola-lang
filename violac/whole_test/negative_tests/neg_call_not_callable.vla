@@ -1,0 +1,13 @@
+// 把非函数值当函数调用：报错要给出值的类型（见开发疑问记录204五）。
+// 原先调用点仍按闭包调用继续，直到求返回类型时在元素类型上取returns属性，
+// 报出编译器内部的AttributeError（'BaseTypeName' object has no attribute
+// 'returns'）：用户既看不懂，也拿不到出错位置。现在在绑定被调表达式时即
+// 报出"The value of type <值的类型> is not callable."。
+// 期望报错：The value of type int32 is not callable.
+from viola.io import *;
+
+sq main() -> () {
+    int f = 5;
+    f(1);
+    print("done\n");
+}

@@ -1,5 +1,6 @@
 from viola.io import *;
 import viola.os;
+import viola.lang.exception;
 from viola.os import exit;
 // Viola Reference Counting Test Template
 // 覆盖引用计数的retain/release配对：别名、成员存储、返回值、
@@ -65,7 +66,41 @@ wrapper class ReleaseTicker {
     public sq __del__() -> () {
         file log = open("refcount_ticker.log", "a", "utf-8");
         write(log, "x");
-        del(super);
+    }
+}
+
+// 216轮口径（见开发疑问记录216二.11）：析构里不再书写del(super)——非unsafe成员
+// （含对象成员）的释放与对象回收由编译器在用户__del__体之后自动完成。
+// 下面这对类把这一点变成可观测的断言：外层对象的用户体写"x"，其对象成员的析构写
+// "y"，故日志恰好是"xy"才说明"用户体跑完 + 编译器尾部释放了成员"，顺序也一并断言。
+// 内层对象先声明（外层类的成员类型须引用已声明的类）
+wrapper class DtorInner216 {
+    unsafe uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = 2;
+    }
+
+    public sq __del__() -> () {
+        file log = open("refcount_dtor216.log", "a", "utf-8");
+        write(log, "y");
+    }
+}
+
+wrapper class DtorWatch216 {
+    unsafe uint32 marker;
+    string payload;
+    DtorInner216 inner;
+
+    public sq __new__(string n) -> (this) {
+        this.marker = 1;
+        this.payload = n;
+        this.inner = DtorInner216();
+    }
+
+    public sq __del__() -> () {
+        file log = open("refcount_dtor216.log", "a", "utf-8");
+        write(log, "x");
     }
 }
 
@@ -257,6 +292,7 @@ class TickerError extends Exception {
     string note;
 
     public sq __new__(string msg) -> (this) {
+        super = Exception(msg); // 调用基类构造设置异常消息（见手册"类继承"）
         this.note = msg;
     }
 
@@ -551,6 +587,21 @@ sq main() -> () {
     // 每轮创建的对象只有一个（got与src是同一对象）：30轮应恰好析构30次
     check(genericTickOk == 0 && ticks5.length() >= 30,
           "generic async call returning an object releases it");
+
+    // 21. 析构尾部自动释放非unsafe成员（含对象成员）、回收对象，源头不再写del(super)
+    //     （见开发疑问记录216二.11）；日志"xy"＝用户体先写x、编译器尾部再释放内层对象
+    file dtorTruncate = open("refcount_dtor216.log", "w", "utf-8");
+    write(dtorTruncate, "");
+    {
+        DtorWatch216 watch = DtorWatch216("w");
+        check(watch.payload == "w" && watch.inner.marker == 2,
+              "wrapper keeps its object member alive");
+    }
+    file dtorRead = open("refcount_dtor216.log", "r", "utf-8");
+    string dtorLog = read(dtorRead);
+    print("216 dtor log: [" + dtorLog + "]\n");
+    check(dtorLog == "xy",
+          "generated tail releases the object member after the user body");
 
     print("0.1 reference counting test completed\n");
 }

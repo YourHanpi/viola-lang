@@ -1,0 +1,40 @@
+// 跨模块泛型模板继承与跨模块枚举项访问的回归模板（开发疑问记录248二.14）：
+// 被 main.vla import 的模块，提供泛型类 GB::<T> 与枚举 Color。
+from viola.io import *;
+
+enum Color extends int32 {
+    RED = 1,
+    GREEN = 2,
+    BLUE = 3
+}
+
+// 模块级async + 泛型实例的延迟初始化文本（开发疑问记录250二.1的跨模块形状）：
+// GB::<int32> 由 main.vla 发起实例化，实例的静态属性/默认值初始化文本在
+// Project 不动点迭代里追加到本模块的 __global__ 末尾；它们读取 xmAsync 时，
+// 等待必须先于那段文本（否则读到0）。
+sq xmSlow${PID}() -> (int32 r) { r = ${GV}; }
+async int32 xmAsync${PID} = xmSlow${PID}();
+// 静态属性经**函数体内部的间接读取**取得 async 变量（250二.1+二.8的形状）
+fn xmRead${PID}() -> (int32 r) { r = xmAsync${PID}; }
+
+// 泛型**函数**实例的默认形参初始化文本同样是延迟初始化文本（非类实例，
+// 整段追加在模块初始化末尾），读取 xmAsync 时等待同样要前置（250二.1）。
+fn xmGen${PID}::<T>(int32 x = xmAsync${PID}) -> (int32 r) { r = x; }
+
+class GB::<T> {
+    public static int32 S = xmRead${PID}() + 1;
+    public static sq withDefault(int32 x = xmAsync${PID}) -> (int32 r) { r = x; }
+    public T value;
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+
+    public fn get() -> (T r) {
+        r = this.value;
+    }
+
+    public fn kind() -> (string r) {
+        r = "GB";
+    }
+}

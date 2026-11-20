@@ -1,4 +1,6 @@
 from viola.io import *;
+import viola.os;
+from viola.os import exit;
 // Viola Inheritance Test Template
 // Tests: class inheritance and method overriding
 
@@ -21,9 +23,23 @@ class ${SUBCLASS_1} extends ${ABSTRACT_CLASS} {
     ${PROP_B_TYPE} ${PROP_B_NAME};
 
     public sq __new__(${PROP_A_TYPE} ${PROP_A_NAME}, ${PROP_B_TYPE} ${PROP_B_NAME}) -> (this) {
-        this.${PROP_A_NAME} = ${PROP_A_NAME};
+        super = ${ABSTRACT_CLASS}(${PROP_A_NAME}); // 调用父类构造初始化父类成员
         this.${PROP_B_NAME} = ${PROP_B_NAME};
     }
+}
+
+// 三级继承链：中间类覆写方法后，叶类（自身不覆写）必须分派到中间类的实现
+// （见开发疑问记录240五/D6：改前叶类调用报`Ambiguous method call: ...`，因为
+// 叶类的方法表里同时复制进了基类与中间类的同身份方法）
+class ChainA {
+    public fn chainKind() -> (string result) { result = "a"; }
+}
+
+class ChainB extends ChainA {
+    public fn chainKind() -> (string result) { result = "b"; }
+}
+
+class ChainC extends ChainB {
 }
 
 sq main() -> () {
@@ -32,6 +48,14 @@ sq main() -> () {
 
     // Call inherited method
     ${PROP_A_TYPE} val = obj1.get${PROP_A_NAME_CAP}();
+
+    // 三级继承链的覆写分派（D6回归）
+    ChainC chainC();
+    ChainA chainA();
+    if (chainC.chainKind() != "b" || chainA.chainKind() != "a") {
+        print("FAILED: middle override dispatch\n");
+        exit(1);
+    }
 
     // Print verification
     print("${PRINT_MESSAGE}");

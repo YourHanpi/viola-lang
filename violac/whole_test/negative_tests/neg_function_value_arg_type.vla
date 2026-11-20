@@ -1,0 +1,22 @@
+// 函数值调用的实参类型必须与函数类型标注的形参一致（见开发疑问记录217五）：
+// 通过函数值把(string)->(string)传给(int)->(int)的形参，原先不校验——
+// 生成的C把函数指针当整数传，C编译器报incompatible pointer to integer
+// conversion；实参是局部变量时不触发C诊断、运行期按错误类型读实参而崩溃。
+// 期望报错：Argument 1 of the call: (string) -> (string) cannot be converted to int32.
+from viola.io import *;
+
+fn inc(int x) -> (int r) {
+    r = x + 1;
+}
+
+fn upcase(string s) -> (string r) {
+    r = s + "!";
+}
+
+sq callViaVar((int) -> (int) g) -> (int r) {
+    r = g((upcase));
+}
+
+sq main() -> () {
+    print(callViaVar((inc)).toString());
+}

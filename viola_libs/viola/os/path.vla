@@ -7,12 +7,61 @@
 //
 // 其中涉及到文件系统查询的函数（exists、isdir、getsize等）
 // 由子线程发送请求、由主线程串行执行（见global_resource_manager）。
+//
+// 失败上报（见开发疑问记录210一.7、二.7，212二.9、二.10，213二.10、二.13，223二.12）：
+// 按CPython的口径**分族**处理——
+//   ① 纯字符串运算（basename/commonpath/commonprefix/dirname/isabs/
+//      join/normpath/split/splitext）不访问文件系统，失败不上报；
+//      含内嵌'\0'的**abspath**自223二.12起抛异常（纯字符串运算，但NUL会被
+//      GetFullPathNameW截断而解析到**另一个真实路径**上；同族的其余函数不受影响）；
+//   ② 谓词族（exists/isdir/isfile/isjunction/islink/ismount）**吞掉一切失败**、
+//      一律返回false，不抛异常（同CPython的os.path.exists/os.path.isdir等）：
+//      "目标不存在"不必说，权限/非法字符/过长路径/不是目录等失败同样给false，
+//      含内嵌'\0'的路径也在提交请求之前就返回false（若交给系统调用，NUL之后
+//      的部分会被截断、可能命中另一个真实存在的路径而给出true）——ismount除外，
+//      见下面的**例外**。
+//      **例外**都只在ismount上、且**只限Windows**：Windows上驱动器不存在/
+//      未就绪（GetVolumePathNameW失败）时抛异常（自224二.8起，CPython在那里抛
+//      FileNotFoundError；POSIX侧从不抛）；路径含内嵌'\0'且算法**走到"要查卷名"
+//      那一步**时抛异常（自226二.12起按CPython的触发点对齐：ntpath.ismount的
+//      abspath/splitroot都是纯字符串运算、NUL带得过去，"驱动器根/UNC根"形状在
+//      splitroot一步就返回True、不抛（3.14.7实测ismount("//server/\0share")=True、
+//      ismount("\\\\.\\C:\0")=True），只有_getvolumepathname才抛ValueError——
+//      改前自213二.10起对含NUL的Windows路径一律抛，是"假阳性"）。
+//      自225二.5起POSIX侧同posixpath给false、不再抛（原先两侧都抛）。
+//      isjunction（216轮新增）没有这个例外：CPython的os.path.isjunction自己
+//      捕获OSError与ValueError后返回false，含内嵌NUL的路径同样给false
+//      （3.14.7实测）。253起入口同样在提交请求前判NUL并返回false（原先按
+//      "处理器不读路径"不做检查，但Windows处理器实际用CreateFileW读路径、
+//      NUL之后被截断，可能命中另一个真实junction而给出true）；
+//   ③ 取值族（getatime/getctime/getmtime/getsize/realpath/samefile/
+//      sameopenfile）任何失败都抛可被try/catch捕获的
+//      viola.lang.exception.Exception，文本形如
+//      "<函数> failed: <动作> '<路径>': <strerror(errno)>"（samefile给出两个
+//      路径、sameopenfile给出两个描述符号）。自213二.13起**"目标不存在"
+//      （ENOENT）也上报**——CPython在getsize/getatime/getmtime/getctime/
+//      samefile对缺失路径抛FileNotFoundError，212轮曾按"正常否定"给0/false；
+//      唯一的保留是realpath（CPython的strict=False对缺失路径返回规范化路径、
+//      不抛异常，见handleRealPath与reportPathFailure的strict参数；POSIX侧的非
+//      strict连ENOTDIR/ELOOP/ENAMETOOLONG都吞掉，见realpath的声明处）。
+//      注意：Windows的CRT把"把文件当目录用"与过长路径也报成ENOENT，故自
+//      212二.9起本库在errno之外再利用GetFullPathNameW/GetFileAttributesW
+//      实地判别一次，把这两种形状报成POSIX口径的"Not a directory"/
+//      "Filename too long"（getsize/atime/mtime/ctime；stat/lstat/listdir/
+//      chdir等见viola.os）——CPython自己在Windows上对这两种形状只给errno 2，
+//      这是有意的偏离，见报告对照表；
+//   ④ 取值族里含内嵌'\0'的路径是非法路径（系统调用只会看到NUL之前的部分，
+//      作用的路径与调用方给出的不同），无论目标是否存在都上报，原因文本末尾
+//      带"(path contains a NUL character)"。
 
 import cpart "runtime.h";
 
 // 路径分隔符（Windows为";"，POSIX为":"）
 string pathsep;
-// 返回路径的绝对路径表示
+// 返回路径的绝对路径表示（Windows上先normpath再GetFullPathNameW，与ntpath.abspath
+// 同序：尾分隔符与"."/".."分量都先规范化，abspath("x/")==abspath("x")）。
+// 含内嵌'\0'的路径**抛异常**（自223二.12起，与realpath/ismount同口径——
+// 原先静默截断到NUL之前、可能解析到另一个真实路径上）
 fn abspath(string path) -> (string result);
 // 返回路径的最后一个组件
 fn basename(string path) -> (string result);
@@ -22,35 +71,153 @@ fn commonpath(string[] paths) -> (string result);
 fn commonprefix(string[] paths) -> (string result);
 // 返回路径的目录部分
 fn dirname(string path) -> (string result);
-// 判断路径是否存在
+// 展开路径开头的'~'或'~user'为用户主目录（与CPython 3.14的ntpath/posixpath
+// 的expanduser同一算法，按平台分）：无法确定主目录时**原样返回**。
+// Windows侧（ntpath.expanduser）：主目录取USERPROFILE，缺失时退回
+// join(HOMEDRIVE, HOMEPATH)（HOMEDRIVE缺失按空串），HOMEPATH也缺失则原样返回；
+// "~user"与USERNAME逐码点比较，不同时仅当USERPROFILE的最后一个分量（basename）
+// 恰好等于USERNAME才按join(dirname(USERPROFILE), user)猜、猜不中同样原样返回；
+// 返回"主目录 + path[i:]"（i为第一个分隔符的位置），主目录**不做**尾部
+// 分隔符裁剪。环境变量名在Windows上大小写无关（USERPROFILE/USERNAME用小写
+// 形式同样命中，3.14.7实测），本库用GetEnvironmentVariableW，同口径；
+// "变量存在但值为空串"与"变量不存在"分开（os.environ把前者当存在）。
+// POSIX侧（posixpath.expanduser）：'~'取HOME（存在即用，**哪怕为空串**），
+// HOME不存在时pwd.getpwuid(getuid())；"~user"用pwd.getpwnam；主目录先
+// rstrip('/')，结果"主目录+尾部"为空串时给"/"（原文 (userhome+path[i:]) or sep）。
+// 其余形状（不以'~'开头、空串、路径中别处的'~'、~user查不到）一概不动。
+// 纯字符串运算与环境变量查询（POSIX上还有passwd库查询），不访问文件系统、
+// 失败不上报（同文件头①）。
+fn expanduser(string path) -> (string result);
+// 展开路径中的环境变量（与CPython 3.14的ntpath/posixpath的expandvars同一算法，
+// 按平台分）：未知变量**原样保留**。Windows侧（ntpath.expandvars）：
+// %名%（名大小写无关，值取进程环境块）、$名、${名}、$$→"$"、%%→"%"；
+// 单引号段（'...'，连闭合引号一起）整段不展开；%名不带结尾'%'、${不带'}'、
+// ${}、$5、$-（名允许的字符为字母/数字/'_'/'-'）等形状原样保留；'~'不展开。
+// POSIX侧（posixpath.expandvars）：只认$名与${名}（名为\w+，ASCII口径），
+// '$$'、'%%'、单引号都**不是**特殊形状（'$HOME'照常展开）；$5等不匹配的原样保留。
+// 纯字符串运算与环境变量查询，不访问文件系统、失败不上报（同文件头①）。
+fn expandvars(string path) -> (string result);
+// 判断路径是否存在（失败上报：212二.10起为谓词族——吞掉一切失败，一律false，
+// 含内嵌NUL的路径也不例外，不抛异常）。
+// Windows上设备名（nul/CON/conin$/conout$）与"\\.\"/"\\?\ "命名空间路径
+// 自223二.13起**识别为存在**（原先_waccess给EINVAL→false，是假否定；
+// CPython的os.path.exists("nul")为true）；"aux"/"prn"/"com1"/"lpt1"仍给false
+// （与CPython实测一致：它们没有可打开的设备）
 fn exists(string path) -> (bool result);
-// 获取最后访问时间（秒）
+// 获取最后访问时间（秒）（失败上报：任何失败都抛异常，含目标不存在——同CPython的
+// FileNotFoundError；result槽位仍写0。212二.9起"把文件当目录用"/"过长路径"报为
+// Not a directory/Filename too long；213二.13起ENOENT不再给0）
 fn getatime(string path) -> (uint64 result);
-// 获取创建时间（秒）
+// 获取创建时间（秒）（失败上报：任何失败都抛异常，含目标不存在，见getatime）
 fn getctime(string path) -> (uint64 result);
-// 获取最后修改时间（秒）
+// 获取最后修改时间（秒）（失败上报：任何失败都抛异常，含目标不存在，见getatime）
 fn getmtime(string path) -> (uint64 result);
-// 获取文件大小（字节）
+// 获取文件大小（字节）（失败上报：任何失败都抛异常，含目标不存在，见getatime）
 fn getsize(string path) -> (uint64 result);
-// 判断是否为绝对路径
+// 判断是否为绝对路径（Windows上自223二.13起与ntpath.isabs逐字一致：把前3个单元的
+// '/'换成'\\'后以":\\"（驱动器+分隔符）或"\\\\"（两个前导分隔符，含UNC/设备形式）
+// 开头才算绝对——"C:"、"C:a"这类驱动器相对路径**不是**，
+// 而单前导分隔符的"/"、"\\"、"/a"、"\\a\\b"也**不是**（原先按旧口径判为绝对，
+// 与同库ismount对"根"的判定矛盾：isabs("/")=true而ismount("/")=false）。
+// POSIX上仍是"以'/'开头"，与posixpath.isabs一致）
 fn isabs(string path) -> (bool result);
-// 判断是否为目录
+// 判断是否为目录（失败上报：谓词族——吞掉一切失败给false，见exists）
 fn isdir(string path) -> (bool result);
-// 判断是否为普通文件
+// 判断是否为普通文件（失败上报：谓词族——吞掉一切失败给false，见exists）
 fn isfile(string path) -> (bool result);
-// 判断是否为符号链接（Windows上恒为false）
+// 判断是否为junction（目录联接）
+// Windows上等价于CPython 3.12新增的os.path.isjunction：lstat（不跟随重解析点）
+// 读出的重解析点标签为IO_REPARSE_TAG_MOUNT_POINT才给true（符号链接给false，
+// 普通文件/目录、不存在的路径都给false，见开发疑问记录216）。
+// POSIX上**恒为false且不访问文件系统**——CPython的posixpath.isjunction实现就是
+// `os.fspath(path); return False`，故本库在POSIX上不提交请求。
+// （失败上报：谓词族——吞掉一切失败给false，见exists；含内嵌NUL的路径也给false，
+// 没有ismount那样的例外，见文件头②）
+fn isjunction(string path) -> (bool result);
+// 判断是否为符号链接（失败上报：谓词族——吞掉一切失败给false，见exists）
+// Windows上214轮及之前**恒为false**（旧实现查的是"有没有重解析点属性"，而
+// _wstat64根本不给S_IFLNK位，两个错误互相抵消）；216轮起与CPython同口径：
+// lstat（CreateFileW带FILE_FLAG_OPEN_REPARSE_POINT）的重解析点标签为
+// IO_REPARSE_TAG_SYMLINK（0xA000000C）才给true，**junction（0xA0000003）
+// 不是符号链接**——CPython自bpo-37834起把junction排除在islink之外，
+// 3.14.7实测islink(junction)=False；要单独判断junction请用isjunction
 fn islink(string path) -> (bool result);
-// 判断是否为挂载点
+// 判断是否为挂载点（Windows上自223二.13起与ntpath.ismount同一算法：
+// 先abspath、再splitroot，驱动器前缀以分隔符开头（UNC/设备形式）或"根+空尾部"
+// 即为根，其余再问GetVolumePathNameW（识别**挂载到目录的卷**）；
+// POSIX上stat路径与其父目录）。失败上报有**两个例外，且都在Windows上**
+// （都抛可被try/catch捕获的异常、result槽位写false）：
+//   ① **Windows上**GetVolumePathNameW失败（驱动器不存在/未就绪，如A:\b、A:b）时
+//      抛异常（CPython的nt._getvolumepathname在那里抛FileNotFoundError，
+//      errno 2；改前按谓词族口径给false，是假否定，自224二.8起对齐）；
+//   ② **Windows上**含内嵌'\0'的路径**且算法走到了查卷名那一步**时抛异常
+//      （自226二.12起与CPython的触发点对齐：ntpath.ismount的abspath与splitroot
+//      都是纯字符串运算、NUL带得过去，"驱动器根/UNC根"形状在splitroot一步就
+//      返回True、不抛——3.14.7实测ismount("//server/\0share")=True、
+//      ismount("\\\\.\\C:\0")=True，只有最后一步_getvolumepathname撞上NUL抛
+//      ValueError；改前自213二.10起对含NUL的Windows路径一律抛，是"假阳性"，
+//      见30.txt二.12）；
+// 其余失败仍是谓词族口径——吞掉给false，见exists）。POSIX侧与
+// posixpath.ismount一致：lstat的OSError/ValueError全吞、从不抛异常，
+// 含内嵌'\0'的路径同样给false（自225二.5起，见该条答复；改前POSIX侧按抛异常处理，
+// 是当时记录在案的"残留差异"）。
 fn ismount(string path) -> (bool result);
 // 用路径分隔符连接多个路径
 fn join(string[] paths) -> (string result);
+// 规范化路径的大小写：Windows上把'/'换成'\\'并把字母转小写（ntpath.normcase：
+// LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE)的**不变区域**小写映射，
+// 与CPython逐码点一致——ÄÖÜ→äöü，而İ、ı、ẞ**不**变，不是完整的Unicode小写折叠；
+// 空串直接原样返回）；POSIX上**原样返回**（posixpath.normcase是恒等）。
+// 纯字符串运算，不访问文件系统、失败不上报（同文件头①）。
+fn normcase(string path) -> (string result);
 // 规范化路径（折叠".."、"."与重复分隔符）
 fn normpath(string path) -> (string result);
-// 返回路径的规范绝对路径（解析符号链接，Windows上等效于abspath）
+// 返回路径的规范绝对路径（解析符号链接与junction，Windows上按ntpath.realpath
+// 的算法还原磁盘上的真实大小写与"最终路径"）
+// （失败上报：目标不存在、甚至"把文件当目录用"都返回"尽最大努力解析"的绝对路径，
+// 一次也不抛——实测CPython 3.14的os.path.realpath(strict=False)在两个平台上都是
+// 这个口径：Windows侧只有allowed_winerror集合（见下⑤）之外的失败才抛（如junction
+// 指向文件时的NotADirectoryError），POSIX侧循环里的OSError**全部吞掉**
+// （posixpath.realpath的`except ignored_error: pass`，strict为假时ignored_error
+// 就是OSError），故POSIX分支除getcwd失败外不上报。这是取值族里**唯一**保留
+// "ENOENT是正常答案"的入口（自213二.13起getsize/getatime/getmtime/getctime/
+// samefile的ENOENT都改为抛异常，见文件头）。含内嵌NUL的路径按取值族口径抛异常，
+// 这一点**偏离**CPython非strict（它把NUL原样留在返回串里，实测
+// '...\cp_probe_file.txt\x00tail'），是经确认的取值族"报NUL"口径）
+// 216轮改动（Windows侧，此行及以下为目标平台口径说明）：旧实现只做
+// GetFullPathNameW，既不解析重解析点也不还原大小写，等效于abspath，与CPython
+// 不符（junction指向的目录、以及"大小写写错但真实存在"的路径都会原样返回）。
+// 现逐步骤复刻CPython 3.14.7的ntpath.realpath（非strict）：
+//   ① normpath；
+//   ② normcase后整串等于字面量'nul'时返回'\\.\NUL'（"nul"、"NUL"、"nul."等同形）；
+//   ③ 无'\\?\'前缀且不是绝对路径时并上cwd；
+//   ④ CreateFileW(访问权0, 共享全给, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS)
+//      + GetFinalPathNameByHandleW(VOLUME_NAME_DOS)；
+//   ⑤ ④失败时按allowed_winerror（1,2,3,5,21,32,50,53,65,67,87,123,161,1005,
+//      1920,1921）逐段剥掉末尾分量重试（每剥一段都要求该分量不是重解析点，
+//      否则改读链接目标继续），全部失败则返回"初始winerror在那张表里"时的
+//      规范化路径原样——这正是"目标不存在不抛异常"的来源；
+//   ⑥ 结果与原串不同则剥掉'\\?\'前缀（'\\?\UNC\'还原成'\\'），但仅当"剥掉之后
+//      再解析一次、结果与剥前相同"（或再解析的winerror与最初相同）才剥。
+// **两处有意不实现**：① ⑤循环之后的_findfirstfile——它会把不存在的分量按
+// 通配符展开、返回磁盘上的长名（8.3短名场景），本库保留调用方给的分量写法；
+// ② strict=True——本库realpath对应CPython的strict=False（见上文）。
+// 216轮改动（POSIX侧）：改为复刻posixpath.realpath（非strict）的逐分量lstat实现
+// （见path.c的realPathResolve）。改前直接调系统realpath(3)：解析结果一致，但
+// **失败口径**不同——ENOTDIR/ELOOP/ENAMETOOLONG上报成异常、"链接前缀+缺失尾段"
+// （ENOENT）退化成未解析的abspath。实测形状（CPython 3.14.4，WSL）：缺失/
+// "把文件当目录用"/超长名→原样接回；符号链接（含**相对目标**，相对链接所在目录
+// 解析）→目标路径；链接目标下缺失的尾分量→"已解析前缀+尾分量"；链接环→链接路径
+// 本身；空串与"."→cwd；以上一次也不抛（strict=True才抛，实测8/20行抛）。
+// 实测对照见报告（cp_probe/realpath_lx_cpython.txt、realpath_lx_before.txt与
+// cp_probe/cmp_realpath_lx.py、p22_realpath_posix.py；Windows侧见
+// realpath_cpython.txt与probe_junction）
 fn realpath(string path) -> (string result);
-// 判断两个路径是否指向同一文件
+// 判断两个路径是否指向同一文件（失败上报：任何失败都抛异常，含任一路径
+// 不存在——同CPython的FileNotFoundError；result槽位仍写false。
+// 213二.13起ENOENT不再给false）
 fn samefile(string path1, string path2) -> (bool result);
-// 判断两个文件描述符是否指向同一文件
+// 判断两个文件描述符是否指向同一文件（失败上报：描述符无效等失败抛异常）
 fn sameopenfile(int32 fd1, int32 fd2) -> (bool result);
 // 将路径拆分为(head, tail)
 fn split(string path) -> (string[] result);

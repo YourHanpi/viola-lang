@@ -1,0 +1,24 @@
+// 关键字实参参与方法重载的精确匹配（见开发疑问记录238一.46）之后，"真正无法区分"
+// 的关键字调用仍必须报歧义：method(double v)与method(int64 v)对uint8实参都能隐式
+// 转换、且都不是精确匹配（枚举归一也不改变这一点），故应报出歧义并列出候选。
+// 期望报错：Ambiguous method call: K.method
+
+class K {
+    public sq __new__() -> (this) {
+    }
+
+    public fn method(double v) -> (int r) {
+        r = 1;
+    }
+
+    public fn method(int64 v) -> (int r) {
+        r = 2;
+    }
+}
+
+sq main() -> () {
+    K k = K();
+    uint8 small = 3;
+    int v = k.method(v = small);
+    print(v.toString() + "\n");
+}

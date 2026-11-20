@@ -1,0 +1,17 @@
+// 泛型方法的调用必须给出类型实参（见开发疑问记录210二.12）：
+// 方法自身声明了泛型参数时，其模板不参与按形参表的匹配（见SymbolTable.
+// find_methods），省略`::<...>`时无法确定要实例化到哪个具体类型上。
+// 期望报错：Method identity is generic: explicit type arguments are required (write identity::<T>(...)).
+from viola.io import *;
+
+class Holder {
+    public fn identity::<U>(U x) -> (U r) {
+        r = x;
+    }
+}
+
+sq main() -> () {
+    Holder h();
+    string s = h.identity("x");
+    print(s + "\n");
+}

@@ -1,11 +1,13 @@
 from viola.io import *;
 // Viola 0.1 标准库抽查模板：字符串/数组方法、functools、math、os.path
-// 以及完整点分模块路径（viola.math.fabs / viola.os.path.*，本文件不导入后者）
+// 以及完整点分模块路径（viola.math.fabs / viola.os.path.*，均先以import引入）
 import viola.os;
 from viola.os import exit;
 import viola.math;
 import viola.util.control_flow;
 import viola.util.functools;
+import viola.os.path;
+import cpart <stdlib.h>;
 
 sq check(bool c, string label) -> () {
     if (c) { print("ok " + label + "\n"); }
@@ -18,6 +20,26 @@ fn twice(int x) -> (int r) {
 
 fn isSmall(int x) -> (bool r) {
     r = x < 3;
+}
+
+fn isEven(int x) -> (bool r) {
+    r = x % 2 == 0;
+}
+
+// 大数组的构造：按数组的C结构体直接分配（与functools异步回归检查配合，见
+// 开发疑问记录218五.4；逐元素递归构造20万元素会太慢）
+cpart {
+    static viola$lang$int32$$array *tplMakeBig(long long n) {
+        viola$lang$int32$$array *arr =
+            (viola$lang$int32$$array *)viola$malloc(sizeof(viola$lang$int32$$array));
+        arr->$refCount = 1;
+        arr->$parent = NULL;
+        arr->$$vtable = (viola$lang$ptr)&viola$lang$int32$$array$$tag;
+        arr->data = (viola$lang$int32 *)viola$malloc(sizeof(viola$lang$int32) * (size_t)n);
+        arr->size = (viola$lang$uint64)n;
+        for (long long i = 0; i < n; i++) { arr->data[i] = (viola$lang$int32)i; }
+        return arr;
+    }
 }
 
 sq main() -> () {
@@ -48,6 +70,16 @@ sq main() -> () {
     check(doubled.length() == 3 && doubled[0] == 6, "functools.map");
     int[] kept = viola.util.functools.filter::<int>(a, isSmall, false);
     check(kept.length() >= 1, "functools.filter");
+    // functools的**异步**路径（useAsync=true）在20万元素上仍须正常返回：
+    // 逐元素递归提交的做法在约9.6万元素时耗尽线程栈、进程以0xC00000FD终止
+    // （不可捕获），现在按1024分批提交（见开发疑问记录218五.4）。
+    // 20万元素同时钉住"分批没被改回去"与"分批边界不丢元素/不越界"
+    int[] big;
+    cpart { big = tplMakeBig(200000); }
+    int[] bigDoubled = viola.util.functools.map::<int, int>(big, twice, true);
+    check(bigDoubled.length() == 200000, "functools.map async large length");
+    int[] bigKept = viola.util.functools.filter::<int>(big, isEven, true);
+    check(bigKept.length() == 100000, "functools.filter async large length");
     // math
     check(viola.math.fabs(-3.0) == 3, "math.abs");
     // os.path

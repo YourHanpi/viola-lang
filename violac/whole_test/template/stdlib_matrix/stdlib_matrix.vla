@@ -1,0 +1,1814 @@
+// stdlib_matrix —— 标准库覆盖矩阵（0.1）
+//
+// 目的：补齐现有模板（stdlib_check / stdlib_full / stdlib_deep / strings /
+// strings_new / arrays / math / io / os_test / os_path_test / stat_test /
+// edge_cases / async_dispatch 等）尚未覆盖或只调用不断言的接口，并补上
+// 关键边界情形。
+//
+// 语义依据：manual_zh.md 与 viola_libs/**/*.vla 的注释；注释未明处按
+// viola_libs/**/*.c 的实现与实测结果写断言（模板运行时为 Windows，
+// 涉及平台的地方在注释中标出）。
+//
+// 被测接口（每项至少一个正常用例 + 边界用例）：
+//   viola.lang.string   __ne__/__rmul__/endswith/isascii/rsplit/slice/
+//                       unicode/_*ToString/fromInt/fromFloat/ljust/rjust/
+//                       zfill/strip 系列/swapcase/replace/count/find 系列/
+//                       int/float/join/split 的空值与越界情形
+//   viola.math          sin/cos/tan/asin/acos/atan/atan2/sinh/cosh/tanh/
+//                       asinh/acosh/atanh/exp/log/log10/log2/log1p/floor/
+//                       ceil/round/trunc/fabs/fmod/min/max/pow/erf/erfc/
+//                       gamma/lgamma/ldexp/frexp/modf/remainder/radians/
+//                       degrees/isfinite/isnan/isinf + 常量 pi/e/tau/nan/inf
+//                       + gcd/lcm/perm/comb/factorial/hypot/dist 的边界
+//   viola.stat          filemode/S_IS*/S_IF*/权限位常量
+//   viola.os            目录与文件生命周期、fd 读写定位、pipe、dup/dup2、
+//                       fstat/ftruncate/fdatasync、fdopen、stat/lstat/statvfs、
+//                       access/getEnv/system/sleep/getcwd/chdir、
+//                       所有"仅POSIX"接口在Windows上的失败约定
+//   viola.os.path       basename/dirname/split/splitext/join/normpath/isabs/
+//                       abspath/realpath/exists/isfile/isdir/islink/ismount/
+//                       getsize/getmtime/getatime/getctime/commonprefix/commonpath/
+//                       samefile/sameopenfile/pathsep + 空数组与不存在的路径
+//   viola.io            open（含默认参数）/write/read/readBytes/writeBytes/perror
+//                       （句柄在作用域结束时自动关闭；见 osMatrix 前的说明）
+//   viola.util.array    Array::<T> 的空数组/越界切片/末端插入等边界
+//   viola.util.control_flow   仅变体6/7：forEach（有返回值与void两个重载）、
+//                       while、doWhile（见下方"编译阻塞"说明）
+//   viola.util.functools      仅变体6/7：map/filter（同步与异步两条路径）、
+//                       mapAsync/filterAsync（直接调用）、reduce、
+//                       expand/expandWithCut（见下方"编译阻塞"说明）
+//   viola.lang.exception      Exception.what()/捕获（本矩阵只做轻量核对）
+//
+// 变体（template_runner/stdlib_matrix.py 生成，random.seed(project_id)）：
+//   ${PID}        变体编号
+//   ${WORD}       随机小写ascii词（字母+两位数字），${WORD_UP}/${WORD_LEN}/
+//                 ${REPEAT}/${WORD_REPEAT}/${NUM}/${SQUARE}/${NEG}/${PAD} 同理
+//   变体0~5：不引用 functools/control_flow。变体6~7：包含这两个模块的矩阵。
+//   变体5 额外打开第8节（转义/raw前缀/removedirs/数组字面量的专项断言）。
+//   变体0~4 只跑 0~6 节；各变体的预期结果见 runner 的 FT_VARIANTS/ES_VARIANTS。
+//   预期：全部变体 PASS（原差异8/9/10/12 已修复，见下方"已修复"一节）。
+//
+// 当前覆盖面（2026-09-21 实测）：
+//   functools/control_flow 的泛型实例化阻塞已由并行修复解决，变体6/7 可正常编译
+//   运行（最小对照 scratch_projects/ft_min）。仍不可用的是void函数类型 (T)->()
+//   （差异11），故 forEach 的void重载只能以注释记录。
+//   非BMP字面量截断（此前 "a😀b".length() 得到3）已由并行修复解决，修复后按
+//   UTF-16 码元语义为4（与 unicode() 的 97/55357/56832/98 一致），见第1节注释。
+//
+// 未覆盖/缺口（有意保留，不计入差异）：
+//   a. viola.io.input()：需交互式stdin，测试框架不给stdin（会阻塞），不写用例。
+//   b. viola.lang.global_resource_manager.register_request_handler：需要运行时的
+//      请求分发机制（无对应测试入口），且其参数类型 (_Request)->() 属差异11的
+//      void函数类型族，当前不可用。
+//   c. viola.util.functools / control_flow 的 *Inner 系列（mapInner/mapAsyncInner/
+//      filterInner/filterAsyncInner/reduceInner/reduceChunk/expandInner/
+//      expandWithCutInner/forEachEach/forEachInner）：库内私有递归实现，
+//      公共入口 map/filter/reduce/expand/expandWithCut/forEach 已覆盖。
+//   d. 各 wrapper 类的 __new__（file/Array/Exception）：由其构造语法间接覆盖。
+//   e. viola.lang.function 的 Function/SyncPtr/AsyncPtr：见差异7（类型未定义）。
+//
+// 已知差异（本模板只打印观察值、不断言错误行为，详见报告）：
+//   1. 超出int32范围的字面量在toString()中按int32解释：
+//      (4294967295).toString() == "-1"；变量形式 uint32/int64/uint64 正确。
+//   2. viola.os.time() 在Windows上返回GetTickCount64()（开机以来的毫秒），
+//      声明注释为"当前Unix时间戳（毫秒）"。
+//   3. viola.os.popen() 返回的file无法读取：viola.io.read 先fseek到文件末尾
+//      取大小，管道不可定位，故长度恒为0。
+//   4. viola.os.dup2 成功时返回0（Windows的_dup2），非新fd编号（POSIX语义）。
+//   5. （已修复）"abcdef"[-2:] 原为空串：当时开区间负索引未支持，手册标注"0.1
+//      尚不支持负数索引"。本轮落地数组/字符串统一的负索引语义后，本矩阵改为按
+//      手册断言，见"已修复"第13条。
+//   6. isnumeric/isalpha 只支持部分Unicode数字/字母："٣"/"１"为真，
+//      "一二三"/"²"/"Ⅻ"/"héllo"为假（注释称"含Unicode数字"）。
+//   7. viola.lang.function 的 Function/SyncPtr/AsyncPtr 仅作文档声明：
+//      写 `SyncPtr sp = f;` 会报 "viola.lang.function.SyncPtr is not defined."。
+// 口径变更（2026-09-24，开发疑问记录209二.6）：
+//   viola.os 的 remove/rmdir/rename/mkdir/makedirs/utime/chmod/stat 与 write
+//   在**失败**时改为抛可捕获异常（原先静默返回哨兵值/空串/全零Stat）；成功路径
+//   的返回值不变。故本模板里"对不存在路径的stat"一段改为 try/catch 断言
+//   （见 osMatrix）。makedirs 对已存在的目录仍按 CPython 的 exist_ok 语义算成功，
+//   write 写空串仍成功返回0（renames 自212二.9起失败上报）。
+// 口径变更（2026-09-25，开发疑问记录213二.5/二.13）：静默点全部清除
+//   viola.os 的 open/close/dup/fstat/ftruncate/getcwd/listdir/unlink/removedirs/
+//   statvfs 的失败改为抛可捕获异常（改前分别给-1/静默/全零Stat/空串/空数组/
+//   静默/静默/全零StatVFS）；viola.os.path 的 getsize/getatime/getmtime/getctime/
+//   samefile 的"目标不存在"也改为抛（改前给0/false；realpath 的 strict=False
+//   回退保留）。故本模板里这些"给哨兵值"的断言一律改为 try/catch 断言
+//   （见 osMatrix 与 pathMatrix）。
+//   连带暴露的一处**模板自身的重复关闭**：fdopen 段原先在包装后又 os.close 同一
+//   描述符——fdopen 已把描述符所有权交给返回的file（析构时fclose关掉它，与CPython
+//   的os.fdopen一致），那次 os.close 是重复关闭，改前被静默忽略、现在抛EBADF。
+//   现按 writeTextFile/copyBytesFile 的既有写法把包装+读取放进 readViaFdopen，
+//   并新增"析构后描述符确已关闭"的断言（见 osMatrix 的 fdopen 段）。
+// 口径变更（2026-09-24，开发疑问记录210五.22，lstat）：
+//   viola.os.lstat 与 stat 同口径——失败（含目标不存在）抛可捕获异常，
+//   不再静默返回全零Stat（见 osMatrix 的 lstat 一段）。
+// 口径变更（2026-09-24，开发疑问记录210一.7/二.7，os.path）：
+//   viola.os.path 的**文件系统查询**分两族——目标不存在（ENOENT）保持既有返回值
+//   （false/0/空串/realpath回退），其余失败（EACCES/EINVAL/ENAMETOOLONG/ENOTDIR/
+//   EBADF/ELOOP/IO）抛可捕获异常；含内嵌'\0'的路径一律抛。
+//   纯字符串运算（join/normpath/dirname/basename/abspath/commonpath/
+//   commonprefix/split/splitext/isabs）不访问文件系统、不上报。
+//   故本节"对不存在路径"的断言（exists->false、getsize->0 等）**不变**，
+//   新增 NUL 路径与无效描述符的 try/catch 断言（见 pathMatrix 末尾）。
+//   （本段自213二.13起修订：取值族的目标不存在也抛出，故"getsize->0"等断言
+//     已改为 try/catch；谓词族的 false 保持不变，ismount 的 NUL 例外改为抛。）
+// 已修复（2026-09-21；原差异8/9/10/12，对应断言见第8节，仅变体5开启）：
+//   8. 字符串字面量的转义双重处理已修复：后端 StringLiteral 改为单趟从左到右
+//      扫描（violac/src/backend/expression.py 的 _ESCAPES 表与 _unescape），
+//      每个码元只处理一次；非BMP码点同时按 UTF-16 码元切分
+//      （_utf16_units/_as_utf16_chunks）。实测 "a\\b".length() == 3、第2个码元
+//      为92（反斜杠），"C:\\x".length() == 4，与手册283~294行一致。
+//      故本模板的路径不再必须用正斜杠（旧写法保留：Windows API同样接受'/'）。
+//   9. 原始字符串前缀 r 已生效（手册291~294行）：r"a\nb".length() == 4
+//      （a、反斜杠、n、b），且 r"a\nb" == "a\\nb"。
+//  10. viola.os.removedirs 已按os.vla注释的语义实现（先删叶目录、再自底向上删
+//      空目录）：makedirs("rdt/a/b") 后 removedirs("rdt/a/b") 会把 a/b、a、rdt
+//      都删掉（原实现从最后一个分隔符处截断，叶目录本身不删）。
+//      由 removedirsMatrix() 断言（仅变体5）。
+//  11. void返回类型的函数值 (T)->() 无法解析：调用 control_flow.forEach 的void重载
+//      （模块自带的公共接口）会报
+//        Type function.S.viola.lang.int32..R..._E not found
+//      （backend/symbol.py find_functions 查不到具体的 (int32)->() 类型；
+//       最小复现 scratch_projects/vf_probe）。编译期阻塞，无法写成断言，只以注释记录。
+//  12. 数组字面量中被拆分的元素已修复：元素为"下标表达式作二元运算左操作数"时
+//      只产生一个元素（int[] t = [1,2,3]; 时 [t[0] + 1] == [2]，长度1；原实现
+//      得到 [t[0], 1]）。原因是 frontend/expression_parser.py 的
+//      _parse_expr_ends_with 括号配对计数把内层`]`当成了外层右界；修复后
+//      functools 文档式的 expander（[tail[0]+tail[1]]）可用，第7节的expand
+//      用例仍然保留（同样覆盖取末段/concat追加/按targetSize停止三项机制）。
+//      由 arrayLiteralMatrix() 断言（仅变体5）。
+//  13. 字符串与数组的负索引/切片口径已统一（见开发疑问记录205与manual_zh.md的
+//      "字符串的访问与操作"/"数组的访问与操作"）：下界、上界与单索引都支持负数
+//      （从末尾计数），越界的起点/终点按边界截断而不报错，下标按有符号数解释
+//      （s[uint64max] == s[-1]）；越界的单索引仍报IndexError；**省略上界与显式-1
+//      不再是同一个值**（s[2:] 到末尾、s[:-1] 不含最后一个码元、s[-3:-1] == "de"）。
+//      原差异5（"abcdef"[-2:] 为空串）由此消失。由第1节 stringMatrix() 与第6节
+//      arrayMatrix() 的断言覆盖（全部变体）。
+
+from viola.io import *;
+import viola.io;
+import viola.math;
+import viola.os;
+import viola.os.path;
+import viola.stat;
+import viola.util.array as array;
+import viola.lang.exception;
+from viola.os import exit;
+// 226: 限定名调用同参数个数的重载目前解析不到（见开发疑问记录31.txt四.2），
+// min/max 因此用 from-import 的裸名形式
+from viola.math import min;
+from viola.math import max;
+${ES_IMPORTS}
+${FT_IMPORTS}
+
+// ================= 断言辅助 =================
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+sq checkEqS(string actual, string expected, string label) -> () {
+    if (actual == expected) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + " (got [" + actual + "])\n");
+        exit(1);
+    }
+}
+
+sq checkEqI(int64 actual, int64 expected, string label) -> () {
+    if (actual == expected) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + " (got " + (actual).toString() + ")\n");
+        exit(1);
+    }
+}
+
+sq checkEqU(uint64 actual, uint64 expected, string label) -> () {
+    if (actual == expected) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + " (got " + (actual).toString() + ")\n");
+        exit(1);
+    }
+}
+
+// 观察值打印（差异清单用：只记录，不断言）
+sq note(string label, string value) -> () {
+    print("note " + label + " = [" + value + "]\n");
+}
+
+fn approxEq(float64 a, float64 b) -> (bool r) {
+    r = viola.math.fabs(a - b) <= 0.000000001;
+}
+
+fn approxEqRel(float64 a, float64 b) -> (bool r) {
+    r = viola.math.fabs(a - b) <= viola.math.fabs(b) * 0.000000001;
+}
+
+// ================= 1. viola.lang.string =================
+// 字符串内部为UTF-16码元序列：length()/find()/slice() 均按码元计数，
+// 代理对（如emoji）占2个码元。find/rfind/index/rindex 未命中返回UINT32_MAX。
+
+sq stringMatrix() -> () {
+    uint32 uMax = 4294967295;
+
+    // ---- 长度与UTF-16 ----
+    checkEqU("viola".length(), 5, "str.length ascii");
+    checkEqU("中文abc".length(), 5, "str.length cjk (UTF-16 code units)");
+    // 代理对（U+1F600）按UTF-16占2个码元：a + 2 + b = 4。
+    // 注：2026-09-21 之前编译器会截断非BMP字面量（此处曾得到3），
+    // 非BMP截断修复后为4；4才是与 unicode() 码元序列一致的语义。
+    checkEqU("a😀b".length(), 4, "str.length surrogate pair");
+    checkEqU("".length(), 0, "str.length empty");
+    // unicode()：当前编译器在"uint16[]只以临时值出现"且程序import了
+    // viola.util.array时，会生成对未声明的 viola$lang$uint16$$array$__del__ 的
+    // 调用，C编译失败（最小复现见 scratch_projects/uni_probe：
+    // checkEqU("中".unicode()[0], 20013, ...) + import viola.util.array）。
+    // 显式声明一个uint16[]变量即可回避，故此处先取变量再做边界核对。
+    uint16[] cjkCodes = "中文abc".unicode();
+    checkEqU(cjkCodes.length(), 5, "str.unicode length");
+    checkEqU(cjkCodes[0], 20013, "str.unicode first code unit");
+    checkEqU(cjkCodes[2], 97, "str.unicode ascii code unit");
+    checkEqU("中".unicode().length(), 1, "str.unicode length of temp");
+    checkEqU("a😀b".unicode()[0], 97, "str.unicode temp indexing");
+    // 代理对在 unicode() 中展开为高位/低位代理码元（0xD83D / 0xDE00）
+    uint16[] surCodes = "a😀b".unicode();
+    checkEqU(surCodes.length(), 4, "str.unicode surrogate length");
+    checkEqU(surCodes[1], 55357, "str.unicode surrogate high");
+    checkEqU(surCodes[2], 56832, "str.unicode surrogate low");
+    checkEqI("héllo".length(), 5, "str.length latin1");
+
+    // ---- __ne__ / __eq__ / __add__ / __rmul__ / repeat ----
+    check(("a" != "b") == true, "str.__ne__ true");
+    check(("a" != "a") == false, "str.__ne__ false");
+    check("中文" == "中文", "str.__eq__ cjk");
+    checkEqS("ab".concat("cd"), "abcd", "str.concat");
+    checkEqS("ab" + "cd", "abcd", "str.__add__");
+    checkEqS(2 * "ab", "abab", "str.__rmul__");
+    checkEqS("ab" * 0, "", "str.__mul__ zero");
+    checkEqS("ab".repeat(3), "ababab", "str.repeat");
+    checkEqS("ab".repeat(0), "", "str.repeat zero");
+    checkEqS("${WORD}" * ${REPEAT}, "${WORD_REPEAT}", "str.__mul__ random repeat");
+    checkEqU(("${WORD}" * ${REPEAT}).length(), ${WORD_LEN} * ${REPEAT}, "str repeat length");
+
+    // ---- startswith / endswith（空串为前缀/后缀）----
+    check("abc".startswith("") == true, "str.startswith empty prefix");
+    check("".startswith("") == true, "str.startswith empty both");
+    check("abc".startsWith("a") == true, "str.startsWith");
+    check("abc".endswith("c") == true, "str.endswith hit");
+    check("abc".endswith("z") == false, "str.endswith miss");
+    check("abc".endswith("") == true, "str.endswith empty suffix");
+    check("".endswith("") == true, "str.endswith empty both");
+    check("abc".endsWith("c") == true, "str.endsWith");
+    check("${WORD}".endswith("${WORD_UP}".lower()) == true, "str.endswith itself");
+    check("${WORD}".startswith("${WORD}") == true, "str.startswith itself");
+
+    // ---- isascii ----
+    check("abc".isascii() == true, "str.isascii ascii");
+    check("中".isascii() == false, "str.isascii cjk");
+    check("".isascii() == true, "str.isascii empty");
+
+    // ---- 空串的谓词（除 isascii/isprintable 外均为false）----
+    check("".isalpha() == false, "str.isalpha empty");
+    check("".isdigit() == false, "str.isdigit empty");
+    check("".isalnum() == false, "str.isalnum empty");
+    check("".isspace() == false, "str.isspace empty");
+    check("".isupper() == false, "str.isupper empty");
+    check("".islower() == false, "str.islower empty");
+    check("".isidentifier() == false, "str.isidentifier empty");
+    check("".isnumeric() == false, "str.isnumeric empty");
+    check("".isdecimal() == false, "str.isdecimal empty");
+    check("".isprintable() == true, "str.isprintable empty");
+    check("".upper() == "", "str.upper empty");
+    check("".lower() == "", "str.lower empty");
+
+    // ---- 谓词的普通与边界用例 ----
+    check("abc123".isalnum() == true, "str.isalnum");
+    check("123".isalpha() == false, "str.isalpha digits");
+    check("123".isdigit() == true, "str.isdigit");
+    check("123".isdecimal() == true, "str.isdecimal");
+    check("123".isnumeric() == true, "str.isnumeric ascii");
+    check("٣".isnumeric() == true, "str.isnumeric arabic-indic digit");
+    check("１".isdigit() == true, "str.isdigit fullwidth digit");
+    check("abc_1".isidentifier() == true, "str.isidentifier ok");
+    check("1abc".isidentifier() == false, "str.isidentifier leading digit");
+    check("a".isupper() == false, "str.isupper singleton");
+    check("ABC".isupper() == true, "str.isupper");
+    check("abc".islower() == true, "str.islower");
+    check("a\tb".isprintable() == false, "str.isprintable tab");
+    check("中".isprintable() == true, "str.isprintable cjk");
+    check(" a ".isspace() == false, "str.isspace mixed");
+    check(" \t".isspace() == true, "str.isspace ws");
+    checkEqS("中文abc".upper(), "中文ABC", "str.upper cjk kept");
+    checkEqS("中文ABC".lower(), "中文abc", "str.lower cjk kept");
+    checkEqS("aB1中".swapcase(), "Ab1中", "str.swapcase");
+    checkEqS("中文".swapcase(), "中文", "str.swapcase cjk");
+
+    // ---- 查找：未命中返回UINT32_MAX ----
+    checkEqU("abc".find("zzz"), uMax, "str.find miss is UINT32_MAX");
+    checkEqU("abc".rfind("zzz"), uMax, "str.rfind miss is UINT32_MAX");
+    checkEqU("abc".index("zzz"), uMax, "str.index miss is UINT32_MAX");
+    checkEqU("abc".rindex("zzz"), uMax, "str.rindex miss is UINT32_MAX");
+    checkEqU("hello hello".find("hello"), 0, "str.find first");
+    checkEqU("hello hello".rfind("hello"), 6, "str.rfind last");
+    checkEqU("hello hello".rindex("hello"), 6, "str.rindex last");
+    checkEqU("abc".count("zzz"), 0, "str.count miss");
+    checkEqU("abc".count("b"), 1, "str.count hit");
+    checkEqU("aaa".count("aa"), 1, "str.count non-overlapping");
+    checkEqU("abc".count(""), 4, "str.count empty sub (len+1)");
+    checkEqU("中文abc".count("文"), 1, "str.count cjk");
+
+    // ---- split / rsplit ----
+    checkEqU("abc".split(",").length(), 1, "str.split miss len");
+    checkEqS("abc".split(",")[0], "abc", "str.split miss element");
+    checkEqU("a,b,c".split(",", 1).length(), 2, "str.split maxsplit len");
+    checkEqS("a,b,c".split(",", 1)[1], "b,c", "str.split maxsplit tail");
+    checkEqS("a,b,c".split(",", 0)[0], "a,b,c", "str.split maxsplit zero");
+    checkEqU("abc".rsplit(",").length(), 1, "str.rsplit miss len");
+    checkEqU("a,b,c".rsplit(",", 1).length(), 2, "str.rsplit maxsplit len");
+    checkEqS("a,b,c".rsplit(",", 1)[0], "a,b", "str.rsplit maxsplit head");
+    checkEqS("a,b,c".rsplit(",", 1)[1], "c", "str.rsplit maxsplit tail");
+    checkEqU("中,文".rsplit(",").length(), 2, "str.rsplit cjk");
+
+    // ---- join ----
+    checkEqS("".join([]), "", "str.join empty array");
+    checkEqS("-".join(["a"]), "a", "str.join single");
+    checkEqS("-".join(["a", "b", "c"]), "a-b-c", "str.join three");
+    checkEqS(",".join("a,,b".split(",")), "a,,b", "str.join keeps empty parts");
+
+    // ---- ljust / rjust / zfill ----
+    checkEqS("abcdef".ljust(3, "*"), "abcdef", "str.ljust shorter than target");
+    checkEqS("abc".ljust(3, "*"), "abc", "str.ljust equal");
+    checkEqS("".ljust(3, "*"), "***", "str.ljust empty");
+    checkEqS("a".ljust(4, "*"), "a***", "str.ljust pad");
+    checkEqS("a".ljust(4, "xy"), "axxx", "str.ljust multi-char fill uses first");
+    checkEqS("a".ljust(3, ""), "a  ", "str.ljust empty fill -> space");
+    checkEqU("a".ljust(3, "中").length(), 3, "str.ljust cjk fill length");
+    checkEqS("abcdef".rjust(3, "*"), "abcdef", "str.rjust shorter than target");
+    checkEqS("".rjust(2, "*"), "**", "str.rjust empty");
+    checkEqS("a".rjust(3, "*"), "**a", "str.rjust pad");
+    string ljustWord = "${WORD}".ljust(${PAD}, "=");
+    checkEqU(ljustWord.length(), ${PAD}, "str.ljust random length");
+    check(ljustWord.startswith("${WORD}") == true, "str.ljust random keeps prefix");
+    checkEqU(ljustWord.count("="), ${PAD} - ${WORD_LEN}, "str.ljust random fill count");
+    checkEqS("abc".zfill(2), "abc", "str.zfill shorter");
+    checkEqS("42".zfill(5), "00042", "str.zfill");
+    checkEqS("-42".zfill(6), "-00042", "str.zfill sign kept");
+    checkEqS("+42".zfill(6), "+00042", "str.zfill plus kept");
+    checkEqS("".zfill(3), "000", "str.zfill empty");
+    checkEqU("${NUM}".zfill(${PAD}).length(), ${PAD}, "str.zfill random length");
+    checkEqS("${NUM}".zfill(${PAD})[0:1], "0", "str.zfill random pads with zero");
+
+    // ---- strip / lstrip / rstrip ----
+    checkEqS("xyabyx".strip("xy"), "ab", "str.strip set");
+    checkEqS("ab".strip("ab"), "", "str.strip all");
+    checkEqS("ab".strip("a"), "b", "str.strip one side");
+    checkEqS("  ab  ".strip(), "ab", "str.strip default ws");
+    checkEqS("\t ab \n".strip(), "ab", "str.strip tab/newline");
+    checkEqS("  ab  ".lstrip(""), "  ab  ", "str.lstrip empty set");
+    checkEqS("xxab".lstrip("x"), "ab", "str.lstrip set");
+    checkEqS("xxx".rstrip("x"), "", "str.rstrip all");
+
+    // ---- replace ----
+    // count为0表示一处也不替换（CPython口径，见开发疑问记录12.txt二.1）
+    checkEqS("aaa".replace("a", "b", 0), "aaa", "str.replace count 0 replaces nothing");
+    checkEqS("aaa".replace("a", "b", 1), "baa", "str.replace count 1");
+    checkEqS("aaa".replace("a", "b", 9), "bbb", "str.replace count over");
+    checkEqS("aaa".replace("z", "b"), "aaa", "str.replace miss");
+    checkEqS("abc".replace("", "-"), "abc", "str.replace empty sub");
+    checkEqS("abc".replace("b", ""), "ac", "str.replace with empty");
+
+    // ---- slice / __getitem__ ----
+    checkEqS("abcdef".slice(1, 3), "bc", "str.slice");
+    checkEqS("abcdef".slice(0, 0), "", "str.slice empty range");
+    checkEqS("abcdef".slice(-3, -1), "de", "str.slice negative");
+    checkEqS("abcdef".slice(-1, -3), "", "str.slice reversed negative");
+    checkEqS("abcdef".slice(4, 9), "ef", "str.slice end beyond");
+    checkEqS("abcdef".slice(9, 12), "", "str.slice start beyond");
+    checkEqS("abcdef"[0], "a", "str.__getitem__ int");
+    checkEqS("abcdef"[-1], "f", "str.__getitem__ negative int");
+    checkEqS("abcdef"[0:0], "", "str subscript empty");
+    checkEqS("abcdef"[4:9], "ef", "str subscript beyond");
+    checkEqS("中文abc"[0:2], "中文", "str subscript cjk");
+
+    // ---- 负索引与负数切片（见开发疑问记录205：手册"字符串的访问与操作"）----
+    uint64 strMax = 18446744073709551615u64;
+    checkEqS("abcdef"[-6], "a", "str subscript -length");
+    checkEqS("abcdef"[strMax], "f", "str subscript uint64max is interpreted as signed");
+    checkEqS("abcdef"[-2:], "ef", "str subscript negative open range");
+    checkEqS("abcdef"[-1:], "f", "str subscript -1 open range");
+    checkEqS("abcdef"[:], "abcdef", "str subscript whole");
+    checkEqS("abcdef"[2:], "cdef", "str subscript omitted end reaches the end");
+    checkEqS("abcdef"[:-1], "abcde", "str subscript explicit -1 end drops the last unit");
+    checkEqS("abcdef"[:-2], "abcd", "str subscript explicit -2 end");
+    checkEqS("abcdef"[-3:-1], "de", "str subscript negative bounds");
+    checkEqS("abcdef"[0:-1], "abcde", "str subscript 0 to -1");
+    check(("abcdef"[2:] != "abcdef"[:-1]) == true,
+          "str omitted end and an explicit -1 are different values");
+    checkEqS("abcdef"[-100:], "abcdef", "str subscript clamps a negative start");
+    checkEqS("abcdef"[-100:2], "ab", "str subscript clamps a negative start with an end");
+    checkEqS("abcdef"[2:100], "cdef", "str subscript clamps the end");
+    checkEqS("abcdef"[-100:-1], "abcde", "str subscript clamps the start of a negative range");
+    checkEqS("abcdef"[100:], "", "str subscript past the end");
+    checkEqS("abcdef"[3:1], "", "str subscript reversed range reads as empty");
+    checkEqS("abcdef"[-1:-3], "", "str subscript reversed negative range");
+    checkEqS("abcdef"[:6:2], "ace", "str subscript with a step");
+    checkEqS("abcdef"[-4:-1:2], "ce", "str subscript with a step and negative bounds");
+    checkEqS("abcdef".slice(-2, 6), "ef", "str.slice negative start");
+    checkEqS("abcdef".slice(0, -1), "abcde", "str.slice explicit -1 end");
+    checkEqS("abcdef".slice(-100, 100), "abcdef", "str.slice clamps both bounds");
+    checkEqS("abcdef".slice(3, 1), "", "str.slice reversed range is empty");
+
+    // ---- int / float ----
+    checkEqI("42".int(), 42, "str.int");
+    checkEqI("-42".int(), -42, "str.int negative");
+    checkEqI("+42".int(), 42, "str.int plus");
+    checkEqI("  42".int(), 42, "str.int leading space");
+    checkEqI("ff".int(16), 255, "str.int base16");
+    checkEqI("1010".int(2), 10, "str.int base2");
+    checkEqI("0xff".int(16), 255, "str.int base16 prefix");
+    // 整串必须是合法数字字面量（CPython口径，见开发疑问记录223二.14）：
+    // 原先"42abc"给42、空串给0、"3.9"给3（strtoll的部分消耗/失败给0），
+    // 现在一律抛可捕获异常；溢出改抛 viola.lang.exception.OverflowError
+    try {
+        int64 junk = "42abc".int();
+        checkEqI(junk, 0, "str.int trailing junk must raise");
+    } catch Exception e1 {
+        check(e1.what().length() > 0, "str.int trailing junk raises");
+    }
+    try {
+        int64 emptyInt = "".int();
+        checkEqI(emptyInt, 0, "str.int empty must raise");
+    } catch Exception e2 {
+        check(e2.what().length() > 0, "str.int empty raises");
+    }
+    try {
+        int64 trunc = "3.9".int();
+        checkEqI(trunc, 0, "str.int on a float text must raise");
+    } catch Exception e3 {
+        check(e3.what().length() > 0, "str.int on a float text raises");
+    }
+    try {
+        int64 overflow = "9223372036854775808".int();
+        checkEqI(overflow, 0, "str.int overflow must raise");
+    } catch Exception e4 {
+        check(e4.what().length() > 0, "str.int overflow raises");
+    }
+    check(approxEq("3.5".float(), 3.5), "str.float");
+    check(approxEq("1.5e3".float(), 1500.0), "str.float scientific");
+    check(approxEq("-0.25".float(), -0.25), "str.float negative");
+    check(viola.math.isinf("inf".float()) == true, "str.float inf");
+    check(viola.math.isnan("nan".float()) == true, "str.float nan");
+    try {
+        double invalidFloat = "abc".float();
+        check(approxEq(invalidFloat, 0.0), "str.float invalid must raise");
+    } catch Exception e5 {
+        check(e5.what().length() > 0, "str.float invalid raises");
+    }
+
+    // ---- fromInt / fromFloat ----
+    checkEqS(string.fromInt(0), "0", "string.fromInt zero");
+    checkEqS(string.fromInt(-255, 16), "-ff", "string.fromInt base16 negative");
+    checkEqS(string.fromInt(5, 2), "101", "string.fromInt base2");
+    checkEqS(string.fromInt(64, 8), "100", "string.fromInt base8");
+    checkEqS(string.fromInt(-5, 2), "-101", "string.fromInt base2 negative");
+    checkEqS(string.fromInt(${NUM}), "${NUM}", "string.fromInt random");
+    checkEqS(string.fromFloat(3.0), "3", "string.fromFloat integral");
+    checkEqS(string.fromFloat(0.5), "0.5", "string.fromFloat fraction");
+    checkEqS(string.fromFloat(-1.25), "-1.25", "string.fromFloat negative");
+    checkEqS(string.fromFloat(-0.0), "-0", "string.fromFloat negative zero");
+    checkEqS(string.fromFloat(1.0e20), "1e+20", "string.fromFloat large");
+    checkEqS(string.fromFloat(1.0e-20), "1e-20", "string.fromFloat tiny");
+
+    // ---- toString（按静态类型分派）----
+    uint32 u32v = 4294967295;
+    int64 i64v = -9223372036854775807;
+    uint64 u64v = 18446744073709551615;
+    int32 i32v = -1;
+    checkEqS(u32v.toString(), "4294967295", "string._uint32ToString");
+    checkEqS(i64v.toString(), "-9223372036854775807", "string._int64ToString");
+    checkEqS(u64v.toString(), "18446744073709551615", "string._uint64ToString");
+    checkEqS(i32v.toString(), "-1", "string._int32ToString");
+    checkEqS((true).toString(), "true", "string._boolToString");
+    checkEqS((false).toString(), "false", "string._boolToString false");
+    checkEqS((1.5).toString(), "1.5", "string._float64ToString");
+    checkEqS("s".toString(), "s", "string._stringToString");
+    checkEqS("${NUM}".toString(), "${NUM}", "string._stringToString random");
+}
+
+// ================= 2. viola.math =================
+// 定义域外的结果遵循C标准：sqrt(-1)=nan、log(0)=-inf、pow(0,-1)=inf；
+// round为四舍五入远离零；min/max忽略单个NaN；remainder为IEEE remainder。
+
+sq mathMatrix() -> () {
+    // ---- 基本函数与数值 ----
+    check(approxEq(viola.math.sqrt(0.0), 0.0), "math.sqrt 0");
+    check(approxEq(viola.math.sqrt(2.0), 1.4142135623731), "math.sqrt 2");
+    check(viola.math.isnan(viola.math.sqrt(-1.0)) == true, "math.sqrt negative -> nan");
+    check(approxEq(viola.math.exp(0.0), 1.0), "math.exp 0");
+    check(viola.math.isinf(viola.math.exp(800.0)) == true, "math.exp overflow -> inf");
+    check(approxEq(viola.math.fabs(-3.5), 3.5), "math.fabs");
+    check(approxEq(viola.math.log1p(0.0), 0.0), "math.log1p 0");
+    check(viola.math.isinf(viola.math.log(0.0)) == true, "math.log 0 -> -inf");
+    check(viola.math.log(0.0) < 0.0, "math.log 0 sign");
+    check(viola.math.isnan(viola.math.log(-1.0)) == true, "math.log negative -> nan");
+    check(viola.math.isinf(viola.math.log2(0.0)) == true, "math.log2 0 -> -inf");
+    check(viola.math.isinf(viola.math.log10(0.0)) == true, "math.log10 0 -> -inf");
+    check(approxEq(viola.math.log(8.0, 2.0), 3.0), "math.log base overload 2");
+    check(approxEq(viola.math.log(100.0, 10.0), 2.0), "math.log base overload 10");
+
+    // ---- 取整 ----
+    check(approxEq(viola.math.round(2.5), 3.0), "math.round half up");
+    check(approxEq(viola.math.round(-2.5), -3.0), "math.round half away from zero");
+    check(approxEq(viola.math.round(0.5), 1.0), "math.round 0.5");
+    check(approxEq(viola.math.floor(-0.5), -1.0), "math.floor negative");
+    check(approxEq(viola.math.ceil(-0.5), 0.0), "math.ceil negative");
+    check(approxEq(viola.math.trunc(-1.7), -1.0), "math.trunc");
+
+    // ---- 三角/反三角/双曲 ----
+    check(approxEq(viola.math.sin(viola.math.pi / 2.0), 1.0), "math.sin pi/2");
+    check(approxEq(viola.math.cos(0.0), 1.0), "math.cos 0");
+    check(approxEq(viola.math.tan(viola.math.pi / 4.0), 1.0), "math.tan pi/4");
+    check(approxEq(viola.math.asin(1.0), viola.math.pi / 2.0), "math.asin 1");
+    check(viola.math.isnan(viola.math.asin(2.0)) == true, "math.asin out of domain -> nan");
+    check(approxEq(viola.math.acos(1.0), 0.0), "math.acos 1");
+    check(approxEq(viola.math.atan(1.0), viola.math.pi / 4.0), "math.atan 1");
+    check(approxEq(viola.math.atan2(0.0, -1.0), viola.math.pi), "math.atan2 pi");
+    check(approxEq(viola.math.sinh(0.0), 0.0), "math.sinh 0");
+    check(approxEq(viola.math.cosh(0.0), 1.0), "math.cosh 0");
+    check(approxEq(viola.math.tanh(0.0), 0.0), "math.tanh 0");
+    check(approxEq(viola.math.asinh(0.0), 0.0), "math.asinh 0");
+    check(approxEq(viola.math.acosh(1.0), 0.0), "math.acosh 1");
+    check(viola.math.isnan(viola.math.acosh(0.5)) == true, "math.acosh out of domain -> nan");
+    check(approxEq(viola.math.atanh(0.0), 0.0), "math.atanh 0");
+    check(viola.math.isinf(viola.math.atanh(1.0)) == true, "math.atanh 1 -> inf");
+
+    // ---- 幂/余数/极值 ----
+    check(approxEq(viola.math.pow(2.0, 10.0), 1024.0), "math.pow");
+    check(viola.math.isnan(viola.math.pow(-8.0, 0.5)) == true, "math.pow negative base -> nan");
+    check(viola.math.isinf(viola.math.pow(0.0, -1.0)) == true, "math.pow 0^-1 -> inf");
+    check(approxEq(viola.math.fmod(-5.0, 3.0), -2.0), "math.fmod negative dividend");
+    check(approxEq(viola.math.fmod(5.0, -3.0), 2.0), "math.fmod negative divisor");
+    check(viola.math.isnan(viola.math.fmod(5.0, 0.0)) == true, "math.fmod by zero -> nan");
+    check(approxEq(viola.math.remainder(5.0, 3.0), -1.0), "math.remainder");
+    check(approxEq(viola.math.remainder(2.5, 2.0), 0.5), "math.remainder .5");
+    check(approxEq(min(viola.math.nan, 1.0), 1.0), "math.min ignores nan");
+    check(approxEq(max(viola.math.nan, 1.0), 1.0), "math.max ignores nan");
+    check(approxEq(min(2.0, 1.0), 1.0), "math.min");
+    check(approxEq(max(2.0, 1.0), 2.0), "math.max");
+    // 227二.3：混合数值类型的调用按C的通常算术转换选中共同类型的重载
+    // （见开发疑问记录227）：float32与double相遇取double那个重载——
+    // 若误选float32重载，下面第二行会把1.0000000001截成1。
+    check(approxEq(min(1.5f, 2.0), 1.5), "math.min mixed float32/float64");
+    check(approxEq(max(1.0f, 1.0000000001), 1.0000000001), "math.max mixed keeps double");
+    check(approxEq(min(1, 2.5), 1.0), "math.min mixed int32/float64");
+    check(approxEq(max(2.5f, 1), 2.5), "math.max mixed float32/int32");
+    int64 minMaxBig = 5000000000;
+    int32 minMaxSmall = 3;
+    // max那一行同时是"选中的确实是int64重载"的判据：若误选int32重载，
+    // 5000000000会被截断成另一个值
+    check(min(minMaxSmall, minMaxBig) == minMaxSmall, "math.min mixed int32/int64");
+    check(max(minMaxSmall, minMaxBig) == minMaxBig, "math.max mixed int32/int64");
+
+    // ---- 特殊函数 ----
+    check(approxEq(viola.math.erf(0.0), 0.0), "math.erf 0");
+    check(approxEq(viola.math.erf(1.0), 0.842700792949715), "math.erf 1");
+    check(approxEq(viola.math.erfc(0.0), 1.0), "math.erfc 0");
+    check(approxEq(viola.math.gamma(0.5), 1.77245385090552), "math.gamma 0.5");
+    // 226二.10(b)：gamma(0)/gamma(负整数) 抛可捕获异常（CPython给ValueError）
+    bool gammaDomainErr;
+    try {
+        double gammaZero = viola.math.gamma(0.0);
+        check(viola.math.isinf(gammaZero) == false, "math.gamma 0 should have thrown");
+        gammaDomainErr = false;
+    } catch (Exception e) {
+        gammaDomainErr = true;
+    }
+    check(gammaDomainErr, "math.gamma 0 throws");
+    check(approxEq(viola.math.lgamma(1.0), 0.0), "math.lgamma 1");
+
+    // ---- 角度/位分解 ----
+    check(approxEq(viola.math.radians(180.0), viola.math.pi), "math.radians 180");
+    check(approxEq(viola.math.degrees(viola.math.pi), 180.0), "math.degrees pi");
+    check(approxEq(viola.math.ldexp(1.5, 3), 12.0), "math.ldexp");
+    double mantissa;
+    int32 exponent;
+    mantissa, exponent = viola.math.frexp(8.0);
+    check(approxEq(mantissa, 0.5), "math.frexp mantissa");
+    check(exponent == 4, "math.frexp exponent");
+    double zeroMantissa;
+    int32 zeroExponent;
+    zeroMantissa, zeroExponent = viola.math.frexp(0.0);
+    check(approxEq(zeroMantissa, 0.0) && zeroExponent == 0, "math.frexp zero");
+    double frac;
+    double intPart;
+    frac, intPart = viola.math.modf(-1.5);
+    check(approxEq(frac, -0.5), "math.modf fractional");
+    check(approxEq(intPart, -1.0), "math.modf integer");
+
+    // ---- 判定与常量 ----
+    check(viola.math.isnan(viola.math.nan) == true, "math.isnan nan");
+    check(viola.math.isnan(1.0) == false, "math.isnan 1");
+    check(viola.math.isinf(viola.math.inf) == true, "math.isinf inf");
+    check(viola.math.isinf(1.0) == false, "math.isinf 1");
+    check(viola.math.isfinite(1.0) == true, "math.isfinite 1");
+    check(viola.math.isfinite(viola.math.inf) == false, "math.isfinite inf");
+    check(viola.math.isfinite(viola.math.nan) == false, "math.isfinite nan");
+    check(approxEq(viola.math.pi, 3.14159265358979), "math.pi");
+    check(approxEq(viola.math.e, 2.71828182845905), "math.e");
+    check(approxEq(viola.math.tau, viola.math.pi * 2.0), "math.tau");
+
+    // ---- 整数函数边界 ----
+    checkEqI(viola.math.gcd(0, 5), 5, "math.gcd zero first");
+    checkEqI(viola.math.gcd(5, 0), 5, "math.gcd zero second");
+    checkEqI(viola.math.gcd(-4, 6), 2, "math.gcd negative");
+    checkEqI(viola.math.gcd(12, 18), 6, "math.gcd");
+    checkEqI(viola.math.lcm(0, 5), 0, "math.lcm zero");
+    checkEqI(viola.math.lcm(-4, 6), 12, "math.lcm negative -> positive");
+    checkEqI(viola.math.lcm(4, 6), 12, "math.lcm");
+    checkEqU(viola.math.factorial(0), 1, "math.factorial 0");
+    checkEqU(viola.math.factorial(5), 120, "math.factorial 5");
+    checkEqU(viola.math.factorial(20), 2432902008176640000, "math.factorial 20");
+    checkEqU(viola.math.perm(5, 0), 1, "math.perm k=0");
+    checkEqU(viola.math.perm(5, 6), 0, "math.perm k>n");
+    checkEqU(viola.math.perm(5, 2), 20, "math.perm");
+    checkEqU(viola.math.comb(5, 0), 1, "math.comb k=0");
+    checkEqU(viola.math.comb(5, 5), 1, "math.comb k=n");
+    checkEqU(viola.math.comb(5, 6), 0, "math.comb k>n");
+    checkEqU(viola.math.comb(0, 0), 1, "math.comb 0 0");
+    checkEqU(viola.math.comb(5, 2), 10, "math.comb");
+
+    // ---- 数组函数边界 ----
+    check(approxEq(viola.math.hypot([]), 0.0), "math.hypot empty");
+    check(approxEq(viola.math.hypot([3.0]), 3.0), "math.hypot single");
+    check(approxEq(viola.math.hypot([-3.0, -4.0]), 5.0), "math.hypot negative");
+    check(approxEq(viola.math.dist([], []), 0.0), "math.dist empty");
+    check(approxEq(viola.math.dist([0.0, 0.0], [3.0, 4.0]), 5.0), "math.dist");
+    try {
+        double bad = viola.math.dist([1.0], [1.0, 2.0]);
+        check(approxEq(bad, -1.0), "math.dist length mismatch must raise");
+    } catch Exception e {
+        check(e.what().length() > 0, "math.dist length mismatch raises");
+    }
+}
+
+// ================= 3. viola.stat =================
+// Windows上组/其他用户的权限位是"用户位"的别名（S_IRGRP==S_IROTH==S_IRUSR），
+// 故 0644 的文件会显示为 -rw-rw-rw-。本矩阵因此只断言与平台无关的部分
+// （类型字符、0777/0444 这类全同权限）。
+
+sq statMatrix() -> () {
+    checkEqS(viola.stat.filemode(viola.stat.S_IFREG | 0o777), "-rwxrwxrwx", "stat.filemode regular 0777");
+    checkEqS(viola.stat.filemode(viola.stat.S_IFREG | 0o444), "-r--r--r--", "stat.filemode regular 0444");
+    checkEqS(viola.stat.filemode(viola.stat.S_IFDIR | 0o755)[0:1], "d", "stat.filemode dir type char");
+    checkEqS(viola.stat.filemode(viola.stat.S_IFCHR | 0o600)[0:1], "c", "stat.filemode char dev type char");
+    checkEqS(viola.stat.filemode(viola.stat.S_IFBLK | 0o600)[0:1], "b", "stat.filemode block dev type char");
+    checkEqS(viola.stat.filemode(viola.stat.S_IFIFO | 0o600)[0:1], "p", "stat.filemode fifo type char");
+    checkEqS(viola.stat.filemode(viola.stat.S_IFLNK | 0o777)[0:1], "l", "stat.filemode symlink type char");
+    checkEqS(viola.stat.filemode(viola.stat.S_IFSOCK | 0o777)[0:1], "s", "stat.filemode socket type char");
+    checkEqS(viola.stat.filemode(0), "?---------", "stat.filemode unknown type");
+    checkEqU(viola.stat.filemode(viola.stat.S_IFREG | 0o777).length(), 10, "stat.filemode length");
+
+    checkEqI(viola.stat.S_IFMT & viola.stat.S_IFREG, viola.stat.S_IFREG, "stat.S_IFMT masks regular");
+    checkEqI(viola.stat.S_IFMT & viola.stat.S_IFDIR, viola.stat.S_IFDIR, "stat.S_IFMT masks dir");
+    check(viola.stat.S_ISREG(viola.stat.S_IFREG) == true, "stat.S_ISREG");
+    check(viola.stat.S_ISDIR(viola.stat.S_IFDIR) == true, "stat.S_ISDIR");
+    check(viola.stat.S_ISCHR(viola.stat.S_IFCHR) == true, "stat.S_ISCHR");
+    check(viola.stat.S_ISBLK(viola.stat.S_IFBLK) == true, "stat.S_ISBLK");
+    check(viola.stat.S_ISFIFO(viola.stat.S_IFIFO) == true, "stat.S_ISFIFO");
+    check(viola.stat.S_ISLNK(viola.stat.S_IFLNK) == true, "stat.S_ISLNK");
+    check(viola.stat.S_ISSOCK(viola.stat.S_IFSOCK) == true, "stat.S_ISSOCK");
+    check(viola.stat.S_ISREG(viola.stat.S_IFDIR) == false, "stat.S_ISREG on dir");
+    check(viola.stat.S_ISDIR(viola.stat.S_IFREG) == false, "stat.S_ISDIR on file");
+    check(viola.stat.S_ISBLK(0) == false, "stat.S_ISBLK on 0");
+
+    checkEqU(viola.stat.S_IXUSR, 64, "stat.S_IXUSR");
+    checkEqU(viola.stat.S_IWUSR, 128, "stat.S_IWUSR");
+    checkEqU(viola.stat.S_IRUSR, 256, "stat.S_IRUSR");
+    check(viola.stat.S_IRUSR + viola.stat.S_IWUSR + viola.stat.S_IXUSR == 448, "stat.S_IRWXU is 0o700");
+}
+
+// viola.io 的文件句柄在变量作用域结束时自动关闭（file.__del__ 是私有成员，
+// 不能显式调用），故"写入/按字节拷贝"放在独立函数里，返回后句柄即关闭、
+// 内容落盘，随后可在同一进程内读回。
+sq writeTextFile(string path) -> () {
+    file w = viola.io.open(path, "w");
+    viola.io.write(w, "io text");
+}
+
+sq copyBytesFile(string src, string dst) -> () {
+    file r = viola.io.open(src, "rb");
+    uint8[] b = viola.io.readBytes(r);
+    file w = viola.io.open(dst, "wb");
+    viola.io.writeBytes(w, b);
+}
+
+// os.fdopen 的描述符所有权（os.vla）：返回的file析构时fclose会关闭底层描述符。
+// 与上面两个helper同理，把包装与读取放进函数里，让析构确定地发生在返回之前，
+// 调用方随后也不该再对同一个描述符os.close（重复关闭自213二.5起抛EBADF）。
+fn readViaFdopen(int32 fd) -> (string result) {
+    file wrapped = viola.os.fdopen(fd);
+    result = viola.io.read(wrapped);
+}
+
+// ================= 平台判据（本模板同时在Windows与WSL/Linux上跑）=================
+// 本模板原先假定"运行时为Windows"，214二.14/二.15起os模块的"仅POSIX接口"在两个
+// 平台上的口径不同（Windows上CPython根本没有这些接口→本库保持原状；POSIX上与
+// CPython同口径→真实失败抛异常），故第4/5节里凡与该差异有关的地方按平台分支断言。
+// viola.os 尚无 name/platform 之类的查询接口（见报告"需要的接口"），故用cpart里
+// 的C判据取一个bool（写法与 template/arg_owner 的tt_live相同）。
+cpart {
+    static viola$lang$bool tm_isWindows(void) \{
+#if defined(_WIN32)
+        return true;
+#else
+        return false;
+#endif
+    \}
+}
+
+// ================= 4. viola.os =================
+// 目录/文件生命周期、fd 层面读写、两个平台上"仅POSIX"接口的不同口径
+// （Windows：CPython无此接口→本库保持给 -1 / 空串 / 假；POSIX：与CPython同口径，
+//   真实失败抛可捕获异常。逐函数口径见 viola_libs/viola/os.vla 顶部说明）。
+// 注：路径一律用正斜杠（Windows API 同样接受 '/'）。字面量里的 "\\" 现已能正确
+// 表示一个反斜杠（原"二次反转义"缺陷已修复，见文件头"已修复"8）：此前
+// "base\\a.txt" 会变成 base+退格+"a.txt"，那是本矩阵最初的 os.open 用例失败的原因
+// （非 os 模块缺陷）。
+
+sq osMatrix() -> () {
+    string base = "sm_tmp_${PID}";
+    string sub = base + "/sub";
+    string fileA = base + "/a.txt";
+    bool isWin; cpart { isWin = tm_isWindows(); }
+
+    // ---- makedirs / mkdir / access ----
+    viola.os.makedirs(sub, 0o777);
+    check(viola.os.access(sub, 0) == true, "os.makedirs creates nested dir");
+    check(viola.os.access(base + "/no_such_file", 0) == false, "os.access missing -> false");
+    viola.os.mkdir(base + "/one");
+    check(viola.os.access(base + "/one", 0) == true, "os.mkdir");
+    viola.os.rename(base + "/one", base + "/one2");
+    check(viola.os.access(base + "/one2", 0) == true, "os.rename");
+    viola.os.renames(base + "/one2", base + "/deep/one3");
+    check(viola.os.access(base + "/deep/one3", 0) == true, "os.renames creates intermediates");
+
+    // ---- open / write / lseek / read / close ----
+    int32 fd = viola.os.open(fileA, viola.os.O_CREAT | viola.os.O_WRONLY | viola.os.O_TRUNC, 0o644);
+    check(fd >= 0, "os.open O_CREAT|O_WRONLY returns fd");
+    checkEqU(viola.os.write(fd, "hello"), 5, "os.write length");
+    viola.os.close(fd);
+
+    int32 rfd = viola.os.open(fileA, viola.os.O_RDONLY, 0o644);
+    check(rfd >= 0, "os.open O_RDONLY");
+    checkEqI(viola.os.lseek(rfd, 0, 0), 0, "os.lseek SEEK_SET");
+    checkEqI(viola.os.lseek(rfd, 0, 2), 5, "os.lseek SEEK_END");
+    checkEqI(viola.os.lseek(rfd, 0, 0), 0, "os.lseek rewind");
+    checkEqS(viola.os.read(rfd, 64), "hello", "os.read whole file");
+    checkEqS(viola.os.read(rfd, 3), "", "os.read EOF -> empty");
+    // 开发疑问记录214二.14：lseek 失败改为抛可捕获异常（改前静默给-1；
+    // CPython 在Windows与Linux上都抛 OSError(EBADF)，即使count为0也一样——
+    // 见 scratch_os214/crt_read0.c 的实测）。
+    try {
+        viola.os.lseek(9999, 0, 0);
+        check(false, "os.lseek bad fd must raise");
+    } catch Exception eLseekBad {
+        check(eLseekBad.what().find("lseek failed: cannot seek file descriptor 9999") != 0xFFFFFFFF,
+              "os.lseek bad fd raises and names the fd");
+    }
+    viola.os.close(rfd);
+    try {
+        viola.os.read(rfd, 8);
+        check(false, "os.read closed fd must raise");
+    } catch Exception eReadClosed {
+        check(eReadClosed.what().find("read failed: cannot read file descriptor") != 0xFFFFFFFF,
+              "os.read closed fd raises (EBADF, same as CPython)");
+    }
+    // os.open 失败自213二.5起抛异常（改前静默返回-1；0.1的既有口径已被用户
+    // 明确要求统一为抛出）
+    try {
+        viola.os.open(base + "/no_such_dir/x.txt", viola.os.O_RDONLY, 0o644);
+        check(false, "os.open missing raises");
+    } catch Exception eOpenMissing {
+        check(eOpenMissing.what().find("open failed: cannot open") != 0xFFFFFFFF,
+              "os.open missing raises and names the function");
+    }
+    check(viola.os.access(fileA, 0) == true, "os.open created the file");
+
+    // 只写fd上读取失败
+    int32 wfd = viola.os.open(fileA, viola.os.O_WRONLY | viola.os.O_APPEND, 0o644);
+    // 214二.14：只写fd上read()失败同为EBADF，两个平台都抛（改前静默给空串）
+    try {
+        viola.os.read(wfd, 8);
+        check(false, "os.read on a write-only fd must raise");
+    } catch Exception eReadWronly {
+        check(eReadWronly.what().find("Bad file descriptor") != 0xFFFFFFFF,
+              "os.read on a write-only fd reports EBADF");
+    }
+    viola.os.close(wfd);
+
+    // ---- dup / dup2 / fstat / ftruncate / fdatasync ----
+    int32 rwfd = viola.os.open(fileA, viola.os.O_RDWR, 0o644);
+    check(rwfd >= 0, "os.open O_RDWR");
+    int32 dupFd = viola.os.dup(rwfd);
+    check(dupFd >= 0, "os.dup");
+    check(viola.os.dup2(rwfd, dupFd) != -1, "os.dup2 succeeds");
+    note("os.dup2 return value", (viola.os.dup2(rwfd, dupFd)).toString());
+    viola.os.close(dupFd);
+    checkEqU(viola.os.fstat(rwfd).st_size, 5, "os.fstat size");
+    viola.os.ftruncate(rwfd, 2);
+    checkEqU(viola.os.fstat(rwfd).st_size, 2, "os.ftruncate");
+    viola.os.fdatasync(rwfd);
+    check(true, "os.fdatasync callable");
+    viola.os.close(rwfd);
+    // 描述符已关闭：dup 自213二.5起抛异常（改前给-1；CPython抛OSError(EBADF)）
+    try {
+        viola.os.dup(rwfd);
+        check(false, "os.dup closed fd raises");
+    } catch Exception eDupClosed {
+        check(eDupClosed.what().find("dup failed: cannot duplicate file descriptor") != 0xFFFFFFFF,
+              "os.dup closed fd raises and names the fd");
+    }
+
+    // ---- pipe ----
+    int32 readFd;
+    int32 writeFd;
+    readFd, writeFd = viola.os.pipe();
+    check(readFd >= 0 && writeFd >= 0, "os.pipe returns two fds");
+    checkEqU(viola.os.write(writeFd, "pipe"), 4, "os.write to pipe");
+    checkEqS(viola.os.read(readFd, 8), "pipe", "os.read from pipe");
+    viola.os.close(readFd);
+    viola.os.close(writeFd);
+
+    // ---- fdopen（由fd构造viola.io.file）----
+    // 213二.5：描述符所有权随fdopen转移给返回的file——其析构（fclose）会关掉底层
+    // 描述符，故**不能**再对同一描述符os.close（那是重复关闭；改前close静默忽略，
+    // 这句旧写法因此无人察觉，现在会抛EBADF。CPython同样如此：file.close()之后
+    // os.close(fd)抛OSError(EBADF)）。包装与读取放在readViaFdopen里，使析构确定
+    // 发生在返回之前。
+    int32 fdf = viola.os.open(fileA, viola.os.O_RDONLY, 0o644);
+    checkEqS(readViaFdopen(fdf), "he", "os.fdopen + viola.io.read");
+    // 返回后file已析构、描述符已被fclose关闭：对该描述符再操作应抛EBADF
+    try {
+        viola.os.fstat(fdf);
+        check(false, "os.fdopen's file owns the fd (closed on destruction)");
+    } catch Exception eFdopenOwned {
+        check(eFdopenOwned.what().find("Bad file descriptor") != 0xFFFFFFFF,
+              "os.fdopen's file owns the fd (closed on destruction)");
+    }
+
+    // ---- stat / lstat / statvfs ----
+    checkEqU(viola.os.stat(fileA).st_size, 2, "os.stat size");
+    check(viola.stat.S_ISREG(viola.os.stat(fileA).st_mode) == true, "os.stat st_mode regular");
+    checkEqU(viola.os.lstat(fileA).st_size, 2, "os.lstat size");
+    // 开发疑问记录209二.6：stat 失败改为抛可捕获异常（原先返回各字段全为0的Stat，
+    // 这里原先是 "os.stat missing size -> 0" / "os.stat missing mode -> 0" 两条断言）。
+    try {
+        int64 missingSize = viola.os.stat(base + "/no_such_file").st_size;
+        checkEqU(missingSize, 0, "os.stat missing size -> 0");
+        check(false, "os.stat of a missing path must raise");
+    } catch Exception eStatMissing {
+        check(true, "os.stat of a missing path raises a catchable exception");
+        check(eStatMissing.what().find(base + "/no_such_file") != 0xFFFFFFFF,
+              "os.stat missing exception text carries the path");
+    }
+    check(viola.os.statvfs(".").f_namemax > 0, "os.statvfs f_namemax > 0");
+    // 开发疑问记录213二.5：statvfs 失败改为抛可捕获异常
+    // （原先返回各字段全为0的StatVFS，"os.statvfs missing -> 0"这条断言已被取代）
+    try {
+        viola.os.statvfs(base + "/no_such_file");
+        check(false, "os.statvfs of a missing path must raise");
+    } catch Exception eStatvfsMissing {
+        check(eStatvfsMissing.what().find("statvfs failed: cannot stat filesystem") != 0xFFFFFFFF,
+              "os.statvfs of a missing path raises a catchable exception");
+    }
+    viola.os.stat_float_times(true);
+    check(true, "os.stat_float_times callable");
+
+    // ---- listdir ----
+    check(viola.os.listdir(".").length() >= 0, "os.listdir returns array");
+    checkEqU(viola.os.listdir(sub).length(), 0, "os.listdir empty dir");
+    // 开发疑问记录213二.5：listdir 的"目标不存在"由空数组改为抛异常
+    // （212轮曾是"正常否定->空数组"，CPython在Windows上同样抛FileNotFoundError）
+    try {
+        viola.os.listdir(base + "/no_such_file");
+        check(false, "os.listdir of a missing path must raise");
+    } catch Exception eListdirMissing {
+        check(eListdirMissing.what().find("listdir failed: cannot list directory") != 0xFFFFFFFF,
+              "os.listdir of a missing path raises a catchable exception");
+    }
+
+    // ---- 仅POSIX接口在两个平台上的不同口径（214二.14起按平台分支）----
+    // Windows：CPython**没有**这些接口（AttributeError），本库在该平台上保持原状
+    //          （给 -1/空串、恒不抛，与214轮之前一致）——**readlink除外**：
+    //          215轮核对CPython 3.14.7的真实行为后，fpathconf/pathconf/tcgetpgrp/
+    //          ttyname 仍是旧口径，而 readlink 在Windows上CPython**有**真实实现，
+    //          本库随之改为handleReadlink（见下面的Windows分支）；
+    // POSIX：  CPython有，本库与CPython同口径——真实失败抛可捕获异常。
+    // 对照值取自CPython 3.14.4（WSL Ubuntu 24.04）的实测，见
+    // scratch_os214/cpy_probe.py；本库侧的逐条前后对照见 scratch_os214/REPORT.md。
+    if (isWin) {
+        checkEqI(viola.os.fpathconf(viola.os.STDIN_FILENO, 0), -1, "os.fpathconf on Windows -> -1");
+        checkEqI(viola.os.pathconf(".", 0), -1, "os.pathconf on Windows -> -1");
+        checkEqI(viola.os.tcgetpgrp(viola.os.STDIN_FILENO), -1, "os.tcgetpgrp on Windows -> -1");
+        // 215：readlink在Windows上是**真实现**（CPython 3.14.7在该平台上有可用的
+        // os.readlink：读重解析点的substitute name；缺失路径抛FileNotFoundError、
+        // 非重解析点抛OSError(EINVAL)），不再返回空串。这里断言两种错误形状；
+        // junction的成功形状需要建链接（跑板环境未必有cmd、路径未必好引号），
+        // 故留在探针里（成对实测见 scratch_win215/readlink_probe）。
+        try {
+            viola.os.readlink(base + "/no_such_file");
+            check(false, "os.readlink of a missing path on Windows must raise");
+        } catch Exception eReadlinkWinMissing {
+            check(eReadlinkWinMissing.what().find("readlink failed: cannot read link") != 0xFFFFFFFF,
+                  "os.readlink of a missing path on Windows raises");
+        }
+        try {
+            viola.os.readlink(fileA);
+            check(false, "os.readlink of a regular file on Windows must raise");
+        } catch Exception eReadlinkWinNotLink {
+            check(eReadlinkWinNotLink.what().find("Invalid argument") != 0xFFFFFFFF,
+                  "os.readlink of a regular file on Windows reports EINVAL");
+        }
+        checkEqS(viola.os.ttyname(-1), "", "os.ttyname on Windows bad fd -> empty");
+        checkEqU(viola.os.getuid(), 0, "os.getuid on Windows is 0");
+        checkEqU(viola.os.getgid(), 0, "os.getgid on Windows is 0");
+        note("os.ttyname(STDOUT_FILENO)", viola.os.ttyname(viola.os.STDOUT_FILENO));
+    } else {
+        // _PC_LINK_MAX（name=0）：不钉死具体数值（随文件系统而变，本机ext4/DrvFs
+        // 实测均为127），改为断言"fd版与path版一致、且为正"这一客观关系
+        int32 confFd = viola.os.open(fileA, viola.os.O_RDONLY, 0o644);
+        check(viola.os.fpathconf(confFd, 0) == viola.os.pathconf(fileA, 0),
+              "os.fpathconf(fd) agrees with os.pathconf(path) on POSIX");
+        check(viola.os.fpathconf(confFd, 0) > 0, "os.pathconf _PC_LINK_MAX is positive on POSIX");
+        note("os.pathconf('.', _PC_LINK_MAX) (POSIX)", (viola.os.pathconf(".", 0)).toString());
+        viola.os.close(confFd);
+        // 无效name（12345）：CPython抛OSError(EINVAL)
+        try {
+            viola.os.pathconf(".", 12345);
+            check(false, "os.pathconf with a bad name must raise");
+        } catch Exception ePathconfBad {
+            check(ePathconfBad.what().find("pathconf failed: cannot query") != 0xFFFFFFFF
+                  && ePathconfBad.what().find("Invalid argument") != 0xFFFFFFFF,
+                  "os.pathconf with a bad name raises EINVAL");
+        }
+        try {
+            viola.os.fpathconf(viola.os.STDIN_FILENO, 12345);
+            check(false, "os.fpathconf with a bad name must raise");
+        } catch Exception eFpathconfBad {
+            check(eFpathconfBad.what().find("fpathconf failed: cannot query") != 0xFFFFFFFF
+                  && eFpathconfBad.what().find("Invalid argument") != 0xFFFFFFFF,
+                  "os.fpathconf with a bad name raises EINVAL");
+        }
+        // 非终端的stdin：CPython抛OSError(ENOTTY)
+        try {
+            viola.os.tcgetpgrp(viola.os.STDIN_FILENO);
+            check(false, "os.tcgetpgrp on a non-terminal must raise");
+        } catch Exception eTcgetpgrpBad {
+            check(eTcgetpgrpBad.what().find("tcgetpgrp failed: cannot get foreground process group")
+                  != 0xFFFFFFFF, "os.tcgetpgrp on a non-terminal raises");
+        }
+        // 目标不存在：CPython抛FileNotFoundError
+        try {
+            viola.os.readlink(base + "/no_such_file");
+            check(false, "os.readlink of a missing path must raise");
+        } catch Exception eReadlinkMissing {
+            check(eReadlinkMissing.what().find("readlink failed: cannot read link") != 0xFFFFFFFF,
+                  "os.readlink of a missing path raises");
+        }
+        // 目标不是符号链接（普通文件）：CPython抛OSError(EINVAL)
+        try {
+            viola.os.readlink(fileA);
+            check(false, "os.readlink of a regular file must raise");
+        } catch Exception eReadlinkNotLink {
+            check(eReadlinkNotLink.what().find("Invalid argument") != 0xFFFFFFFF,
+                  "os.readlink of a regular file reports EINVAL");
+        }
+        // 坏fd：CPython抛OSError(EBADF)（ttyname(-1)实测为EBADF）
+        try {
+            viola.os.ttyname(-1);
+            check(false, "os.ttyname of a bad fd must raise");
+        } catch Exception eTtynameBad {
+            check(eTtynameBad.what().find("ttyname failed: cannot get terminal name")
+                  != 0xFFFFFFFF && eTtynameBad.what().find("Bad file descriptor") != 0xFFFFFFFF,
+                  "os.ttyname of a bad fd reports EBADF");
+        }
+        // 输出重定向到管道，故STDOUT不是终端：CPython抛OSError(ENOTTY)
+        try {
+            viola.os.ttyname(viola.os.STDOUT_FILENO);
+            check(false, "os.ttyname of a non-terminal must raise");
+        } catch Exception eTtynameOut {
+            check(eTtynameOut.what().find("ttyname failed: cannot get terminal name")
+                  != 0xFFFFFFFF, "os.ttyname of a non-terminal raises");
+        }
+        // getuid/getgid：本跑板以root运行，但不钉死具体数值，改为断言"与新建文件的
+        // 属主/属组一致"这一客观关系。**不能**用工作目录里的文件去比：本跑板的
+        // 工作目录在WSL的/mnt/c（DrvFs）上，那里的属主被合成为1001、与进程的
+        // euid无关（实测，见 scratch_os214/uid_probe.vla）。/tmp是原生文件系统，
+        // 那里的新文件属主就是euid，故用它做对照。
+        string uidProbe = "/tmp/viola_sm_uid_${PID}";
+        int32 uidFd = viola.os.open(uidProbe, viola.os.O_CREAT | viola.os.O_WRONLY | viola.os.O_TRUNC, 0o644);
+        viola.os.close(uidFd);
+        checkEqU(viola.os.getuid(), viola.os.stat(uidProbe).st_uid, "os.getuid matches the owner of a /tmp file");
+        checkEqU(viola.os.getgid(), viola.os.stat(uidProbe).st_gid, "os.getgid matches the group of a /tmp file");
+        viola.os.remove(uidProbe);
+        note("os.getuid/getgid (POSIX)",
+             (viola.os.getuid()).toString() + "/" + (viola.os.getgid()).toString());
+    }
+
+    // ---- 三个"恒不抛"接口（CPython同样不抛，刻意保留）----
+    // 见 viola_libs/viola/os.vla 顶部"刻意保留"一条：这三处是**验收口径**，
+    // 不要按"失败即抛"去改。
+    check(viola.os.isatty(-1) == false, "os.isatty bad fd -> false (never raises)");
+    check(viola.os.access(base + "/no_such_file", 0) == false, "os.access missing -> false (never raises)");
+    viola.os.closerange(1000, 1001);
+    check(true, "os.closerange with unopened fds -> silent (never raises)");
+
+    // ---- 仅POSIX接口的两种口径：调用不应崩溃，且按平台给对值 ----
+    // 214二.14的改动清单（chown/chroot/fchmod/fchown/fdatasync/lchmod/lchown）：
+    // POSIX上"失败即抛"；Windows上这些接口CPython**没有**（AttributeError），
+    // 本库在该平台上保持原状（no-op、恒不抛）。fchdir除外（214二.15）。
+    // 215：**lchmod在Windows上不再是no-op**——CPython 3.14.7在该平台上有可用的
+    // os.lchmod（改只读属性、缺失路径抛FileNotFoundError），本库改走chmod的实现
+    // （见开发疑问记录215）。
+    viola.os.chmod(base, 0o777);
+    if (isWin) {
+        viola.os.chown(base, 0, 0);
+        viola.os.chroot(base);
+        viola.os.chflags(base, 0);
+        viola.os.lchmod(base, 0o444);
+        check((viola.os.stat(base).st_mode & 0o200) == 0,
+              "os.lchmod on Windows clears the write bit");
+        viola.os.lchmod(base, 0o777);
+        check((viola.os.stat(base).st_mode & 0o200) != 0,
+              "os.lchmod on Windows restores the write bit");
+        try {
+            viola.os.lchmod(base + "/no_such_file", 0o666);
+            check(false, "os.lchmod of a missing path on Windows must raise");
+        } catch Exception eLchmodWinMissing {
+            check(eLchmodWinMissing.what().find("lchmod failed: cannot change mode of")
+                  != 0xFFFFFFFF, "os.lchmod of a missing path on Windows raises");
+        }
+        viola.os.lchflags(base, 0);
+        viola.os.lchown(base, 0, 0);
+        // 215：fchmod在Windows上也不是no-op（CPython 3.14.7在该平台上有可用的
+        // os.fchmod：O_RDWR描述符上真的改只读属性、O_RDONLY描述符抛PermissionError、
+        // 坏描述符抛OSError(EBADF)），故按口径断言而不是当作no-op调用
+        int32 wfd = viola.os.open(fileA, viola.os.O_RDWR, 0o666);
+        viola.os.fchmod(wfd, 0o444);
+        check((viola.os.stat(fileA).st_mode & 0o200) == 0,
+              "os.fchmod on Windows clears the write bit");
+        viola.os.fchmod(wfd, 0o666);
+        check((viola.os.stat(fileA).st_mode & 0o200) != 0,
+              "os.fchmod on Windows restores the write bit");
+        viola.os.close(wfd);
+        try {
+            viola.os.fchmod(-1, 0o644);
+            check(false, "os.fchmod on a bad fd on Windows must raise");
+        } catch Exception eFchmodWinBad {
+            check(eFchmodWinBad.what().find("fchmod failed: cannot change mode of file descriptor")
+                  != 0xFFFFFFFF, "os.fchmod on a bad fd on Windows raises");
+        }
+        viola.os.fchown(0, 0, 0);
+        viola.os.tcsetpgrp(0, 0);
+        // 214二.15：fchdir 由no-op改为抛"本平台不支持"的可捕获异常
+        // （改前注册的是handleNoop、errorNumber恒为0，静默返回）
+        try {
+            viola.os.fchdir(0);
+            check(false, "os.fchdir on Windows must raise");
+        } catch Exception eFchdirWin {
+            check(eFchdirWin.what().find("fchdir failed: cannot change directory to file descriptor 0")
+                  != 0xFFFFFFFF
+                  && eFchdirWin.what().find("not supported on this platform") != 0xFFFFFFFF,
+                  "os.fchdir on Windows raises (unsupported on this platform)");
+        }
+    } else {
+        // chown/lchown/fchmod/fchown 拿真值调用（文件存在、跑板以root运行）；
+        // chroot 会**真的**改根目录，故在POSIX上只断言"目标不存在时抛ENOENT
+        // 且不改根"（安全，且与CPython同口径：FileNotFoundError）。
+        viola.os.chown(base, viola.os.getuid(), viola.os.getgid());
+        viola.os.lchown(base, viola.os.getuid(), viola.os.getgid());
+        int32 tfd = viola.os.open(fileA, viola.os.O_RDONLY, 0o644);
+        viola.os.fchmod(tfd, 0o644);
+        viola.os.fchown(tfd, viola.os.getuid(), viola.os.getgid());
+        viola.os.fdatasync(tfd);
+        viola.os.close(tfd);
+        // lchmod：Linux/glibc没有该接口（CPython同样没有这个属性），本库改为抛
+        // "本平台不支持"（ENOTSUP），与"不静默吞掉"的口径一致（见报告"决策"一节）
+        try {
+            viola.os.lchmod(base, 0);
+            check(false, "os.lchmod on Linux must raise");
+        } catch Exception eLchmod {
+            check(eLchmod.what().find("lchmod failed") != 0xFFFFFFFF
+                  && eLchmod.what().find("not supported on this platform") != 0xFFFFFFFF,
+                  "os.lchmod on Linux raises (not supported on this platform)");
+        }
+        try {
+            viola.os.chroot(base + "/no_such_file");
+            check(false, "os.chroot to a missing path must raise");
+        } catch Exception eChrootMissing {
+            check(eChrootMissing.what().find("chroot failed: cannot change root") != 0xFFFFFFFF,
+                  "os.chroot to a missing path raises");
+        }
+        try {
+            viola.os.chown(base + "/no_such_file", 0, 0);
+            check(false, "os.chown of a missing path must raise");
+        } catch Exception eChownMissing {
+            check(eChownMissing.what().find("chown failed: cannot change owner") != 0xFFFFFFFF,
+                  "os.chown of a missing path raises");
+        }
+        try {
+            viola.os.lchown(base + "/no_such_file", 0, 0);
+            check(false, "os.lchown of a missing path must raise");
+        } catch Exception eLchownMissing {
+            check(eLchownMissing.what().find("lchown failed") != 0xFFFFFFFF,
+                  "os.lchown of a missing path raises");
+        }
+        // 坏fd上的三个fd接口：CPython抛OSError(EBADF)（实测，见cpy_probe.py）
+        try {
+            viola.os.fchmod(-1, 0o644);
+            check(false, "os.fchmod on a bad fd must raise");
+        } catch Exception eFchmodBad {
+            check(eFchmodBad.what().find("fchmod failed: cannot change mode of file descriptor")
+                  != 0xFFFFFFFF, "os.fchmod on a bad fd raises");
+        }
+        try {
+            viola.os.fchown(-1, 0, 0);
+            check(false, "os.fchown on a bad fd must raise");
+        } catch Exception eFchownBad {
+            check(eFchownBad.what().find("fchown failed: cannot change owner of file descriptor")
+                  != 0xFFFFFFFF, "os.fchown on a bad fd raises");
+        }
+        try {
+            viola.os.fdatasync(-1);
+            check(false, "os.fdatasync on a bad fd must raise");
+        } catch Exception eFdatasyncBad {
+            check(eFdatasyncBad.what().find("fdatasync failed: cannot sync file descriptor")
+                  != 0xFFFFFFFF, "os.fdatasync on a bad fd raises");
+        }
+        // 214二.15：POSIX上fchdir失败即抛（自213二.5起如此，本轮把它写进断言）。
+        // 用**普通文件**的描述符：一定不是目录，CPython那边同样是
+        // NotADirectoryError(ENOTDIR)——比拿stdin试探更不依赖跑板环境。
+        int32 fchFd = viola.os.open(fileA, viola.os.O_RDONLY, 0o644);
+        try {
+            viola.os.fchdir(fchFd);
+            check(false, "os.fchdir of a non-directory fd on POSIX must raise");
+        } catch Exception eFchdirFile {
+            check(eFchdirFile.what().find("fchdir failed: cannot change directory to file descriptor")
+                  != 0xFFFFFFFF, "os.fchdir of a non-directory fd on POSIX raises");
+        }
+        viola.os.close(fchFd);
+        // 负描述符：CPython连系统调用都没进就抛
+        // ValueError("file descriptor cannot be a negative integer (-1)")；
+        // 本库抛同形状的可捕获异常、文本里保留这句措辞（有意偏离：异常类型
+        // 是本库统一的Exception而不是ValueError，见os.vla与报告"决策"一节）
+        try {
+            viola.os.fchdir(-1);
+            check(false, "os.fchdir(-1) on POSIX must raise");
+        } catch Exception eFchdirNeg {
+            check(eFchdirNeg.what().find("fchdir failed: cannot change directory to file descriptor -1")
+                  != 0xFFFFFFFF
+                  && eFchdirNeg.what().find("file descriptor cannot be a negative integer")
+                  != 0xFFFFFFFF,
+                  "os.fchdir(-1) on POSIX raises with CPython's ValueError wording");
+        }
+        viola.os.tcsetpgrp(0, 0); // 不在214清单内：POSIX上仍是失败静默
+    }
+    // link 在两个平台上都不是空操作：Windows用CreateHardLink、POSIX用link()，
+    // 都会真的建硬链接
+    viola.os.link(fileA, base + "/link.txt");
+    check(viola.os.access(base + "/link.txt", 0) == true, "os.link creates a hard link");
+    viola.os.utime(fileA, 0, 0);
+    // mkfifo/mknod 仅POSIX实现，Windows上是handleNoop
+    viola.os.mknod(base + "/node", 0o666, 0);
+    if (isWin) {
+        check(viola.os.access(base + "/fifo", 0) == false, "os.mkfifo is a no-op on Windows");
+        check(viola.os.access(base + "/node", 0) == false, "os.mknod is a no-op on Windows");
+        viola.os.mkfifo(base + "/fifo", 0o666);
+    } else {
+        // POSIX上mknod真的建出来了（mode无S_IFMT位→内核按S_IFREG建普通文件，
+        // 见 scratch_os214/posix_probe.c 实测），随后连同base一起清理
+        check(viola.os.access(base + "/node", 0) == true, "os.mknod creates a node on POSIX");
+        viola.os.remove(base + "/node");
+        // mkfifo必须建在**原生文件系统**上：本跑板的工作目录在WSL的/mnt/c
+        // （DrvFs）上，那里的mkfifo报EOPNOTSUPP(95)——本库的mkfifo没有结果槽，
+        // 该失败是静默的（见 scratch_os214/drvfs_probe.c 实测），故改用/tmp。
+        string fifoPath = "/tmp/viola_sm_fifo_${PID}";
+        viola.os.mkfifo(fifoPath, 0o666);
+        check(viola.os.access(fifoPath, 0) == true, "os.mkfifo creates a FIFO on POSIX (in /tmp)");
+        check(viola.stat.S_ISFIFO(viola.os.lstat(fifoPath).st_mode) == true,
+              "os.mkfifo created a real FIFO on POSIX");
+        viola.os.remove(fifoPath);
+    }
+    // 214二.14：dup2失败改为抛（两个平台都抛——Windows的_dup2同样报EBADF）
+    try {
+        viola.os.dup2(-1, -1);
+        check(false, "os.dup2 with bad fds must raise");
+    } catch Exception eDup2Bad {
+        check(eDup2Bad.what().find("dup2 failed: cannot duplicate file descriptor -1 to -1")
+              != 0xFFFFFFFF, "os.dup2 with bad fds raises and names both fds");
+    }
+    check(true, "os POSIX-only sq calls do not crash");
+
+    // ---- 设备号与flags常量 ----
+    checkEqU(viola.os.makedev(1, 2), 258, "os.makedev");
+    checkEqU(viola.os.minor(viola.os.makedev(1, 2)), 2, "os.minor");
+    checkEqU(viola.os.major(viola.os.makedev(1, 2)), 1, "os.major");
+    checkEqU(viola.os.O_RDONLY, 0, "os.O_RDONLY is 0");
+    checkEqU(viola.os.O_WRONLY, 1, "os.O_WRONLY is 1");
+    checkEqU(viola.os.O_ACCMODE, 3, "os.O_ACCMODE");
+    checkEqU(viola.os.O_CREAT, 64, "os.O_CREAT");
+    checkEqU(viola.os.O_TRUNC, 512, "os.O_TRUNC");
+    checkEqU(viola.os.O_APPEND, 1024, "os.O_APPEND");
+    checkEqU(viola.os.O_NONBLOCK, 2048, "os.O_NONBLOCK");
+    checkEqU(viola.os.O_CLOEXEC, 524288, "os.O_CLOEXEC");
+    check(viola.os.STDIN_FILENO == 0 && viola.os.STDOUT_FILENO == 1 && viola.os.STDERR_FILENO == 2, "os standard fds");
+
+    // ---- 进程/环境/时间 ----
+    checkEqS(viola.os.getEnv("VIOLA_NO_SUCH_ENV_${PID}"), "", "os.getEnv missing -> empty");
+    check(viola.os.getEnv("PATH").length() > 0, "os.getEnv PATH");
+    if (isWin) {
+        checkEqI(viola.os.system("cmd /c exit 0"), 0, "os.system exit 0");
+        // Windows的system返回命令的退出码本身（CPython 3.14.7同：system("exit 3")=3）
+        checkEqI(viola.os.system("cmd /c exit 3"), 3, "os.system propagates exit code");
+    } else {
+        checkEqI(viola.os.system("exit 0"), 0, "os.system exit 0");
+        // POSIX的system返回**原始wait状态**（退出码在高8位）：退出3 → 3*256=768，
+        // 与CPython 3.14.4在Linux上的实测一致（见 scratch_os214/cpy_probe.py）
+        checkEqI(viola.os.system("exit 3"), 768, "os.system propagates raw wait status (exit 3 -> 768)");
+    }
+    check(viola.os.time() > 0, "os.time > 0");
+    note("os.time (Windows: ms since boot)", (viola.os.time()).toString());
+    viola.os.sleep(1);
+    check(true, "os.sleep callable");
+    string cwd = viola.os.getcwd();
+    check(cwd.length() > 0, "os.getcwd non-empty");
+    checkEqS(viola.os.getcwdb(), cwd, "os.getcwdb equals getcwd");
+    // chdir 失败改为抛可捕获异常（见开发疑问记录212二.22）：cwd 保持不变
+    try {
+        viola.os.chdir(base + "/no_such_dir");
+        check(false, "os.chdir to a missing directory throws");
+    } catch Exception exChdir {
+        check(exChdir.what().find("no_such_dir") != 0xFFFFFFFF, "os.chdir failure names the path");
+    }
+    checkEqS(viola.os.getcwd(), cwd, "os.chdir failure leaves cwd unchanged");
+    viola.os.chdir(cwd);
+    checkEqS(viola.os.getcwd(), cwd, "os.chdir back to cwd");
+
+    // ---- popen（差异：返回的file当前读不出内容，见报告）----
+    // 命令按平台给（Windows用cmd，POSIX交给sh）
+    file pop = viola.os.popen(isWin ? "cmd /c echo hi" : "echo hi", "r");
+    string popText = viola.io.read(pop);
+    note("os.popen read length (Windows上为0：管道不可定位，见报告)",
+         (popText.length()).toString());
+
+    // ---- openpty（仅POSIX；Windows上CPython没有该接口，本库给-1）----
+    if (isWin) {
+        checkEqI(viola.os.openpty(), -1, "os.openpty on Windows -> -1");
+    } else {
+        // POSIX上真的打开一对伪终端（CPython的os.openpty同样返回(master, slave)）；
+        // 本库只返回master端（见os.vla的说明），故只断言"拿到一个可用的fd"
+        int32 ptyMaster = viola.os.openpty();
+        check(ptyMaster >= 0, "os.openpty on POSIX returns a master fd");
+        viola.os.close(ptyMaster);
+    }
+
+    // ---- viola.io 的文件接口（open/write/read/readBytes/writeBytes/perror）----
+    // 真值对照见 scratch_projects/io_probe。
+    string ioText = base + "/io.txt";
+    string ioBin = base + "/io.bin";
+    writeTextFile(ioText);
+    file iorf = viola.io.open(ioText, "r");
+    checkEqS(viola.io.read(iorf), "io text", "vio.io.write + read round trip");
+    file iodef = viola.io.open(ioText);
+    checkEqS(viola.io.read(iodef), "io text", "vio.io.open default mode is r");
+    file iorf2 = viola.io.open(ioText, "rb");
+    uint8[] iobytes = viola.io.readBytes(iorf2);
+    checkEqU(iobytes.length(), 7, "vio.io.readBytes length");
+    checkEqU(iobytes[0], 105, "vio.io.readBytes first byte");
+    checkEqU(viola.io.readBytes(iorf2).length(), 0, "vio.io.readBytes at EOF -> empty");
+    copyBytesFile(ioText, ioBin);
+    file iorb = viola.io.open(ioBin, "rb");
+    uint8[] iobytes2 = viola.io.readBytes(iorb);
+    checkEqU(iobytes2.length(), 7, "vio.io.writeBytes round trip length");
+    checkEqU(iobytes2[0], 105, "vio.io.writeBytes first byte");
+    viola.io.perror("vio.io.perror output line (stderr)");
+    check(true, "vio.io.perror callable");
+    viola.os.remove(ioText);
+    viola.os.remove(ioBin);
+
+    // ---- 清理 ----
+    viola.os.remove(fileA);
+    check(viola.os.access(fileA, 0) == false, "os.remove");
+    viola.os.remove(base + "/link.txt");
+    check(viola.os.access(base + "/link.txt", 0) == false, "os.remove hard link");
+    // unlink 自213二.5起"失败即抛"（改前静默无操作）——清理不存在的目标要吞掉异常
+    try {
+        viola.os.unlink(base + "/no_such_file");
+        check(false, "os.unlink of a missing path must raise");
+    } catch Exception eUnlinkMissing {
+        check(eUnlinkMissing.what().find("unlink failed: cannot remove") != 0xFFFFFFFF,
+              "os.unlink of a missing path raises a catchable exception");
+    }
+    viola.os.rmdir(base + "/deep/one3");
+    check(viola.os.access(base + "/deep/one3", 0) == false, "os.rmdir nested dir");
+    viola.os.removedirs(base + "/deep");
+    // 差异10 已修复（见文件头"已修复"10）：removedirs 先删叶目录、再自底向上删
+    // 空目录，遇到非空目录停止——故 base/deep 已不存在，而 base 因还有子目录 sub
+    // 而保留（随后显式rmdir）。原实现从最后一个分隔符处截断，叶目录本身不删。
+    check(viola.os.access(base + "/deep", 0) == false, "os.removedirs removes leaf dir");
+    check(viola.os.access(base, 0) == true, "os.removedirs stops at non-empty parent");
+    viola.os.rmdir(sub);
+    viola.os.rmdir(base);
+    check(viola.os.access(base, 0) == false, "os.rmdir cleanup");
+}
+
+// ================= 5. viola.os.path =================
+// 分隔符与驱动器语义按平台（Windows反斜杠+驱动器前缀照ntpath；POSIX正斜杠照
+// posixpath），故凡平台相关处均按isWin分支。commonprefix为字符前缀，commonpath
+// 为目录前缀；文件系统查询里"目标不存在"仍返回0/false/空串
+// （见文件头"口径变更"210一.7），其余失败与内嵌NUL则抛可捕获异常。
+
+sq pathMatrix() -> () {
+    bool isWin; cpart { isWin = tm_isWindows(); }
+    // 214起本模板也在WSL/Linux上跑：viola.os.path 自身是平台自适应的
+    // （Windows照ntpath、POSIX照posixpath，见 viola_libs/viola/os/path.c 的分支），
+    // 故凡"驱动器前缀/C:这类ntpath专有语义"的断言按平台分支。POSIX侧的期望值
+    // 取自CPython的posixpath（WSL 3.14.4实测，见 scratch_os214/cpy_probe.py）。
+    if (isWin) {
+        checkEqS(viola.os.path.pathsep, ";", "path.pathsep on Windows");
+    } else {
+        checkEqS(viola.os.path.pathsep, ":", "path.pathsep on POSIX");
+    }
+    checkEqS(viola.os.path.basename("dir/sub/file.txt"), "file.txt", "path.basename");
+    checkEqS(viola.os.path.basename("dir/sub/"), "", "path.basename trailing sep");
+    checkEqS(viola.os.path.basename(""), "", "path.basename empty");
+    checkEqS(viola.os.path.dirname("dir/sub/file.txt"), "dir/sub", "path.dirname");
+    checkEqS(viola.os.path.dirname("file.txt"), "", "path.dirname bare name");
+    checkEqS(viola.os.path.dirname(""), "", "path.dirname empty");
+    // 驱动器相对路径与重复分隔符（照ntpath修正，见开发疑问记录206）：
+    // 原先这些取值会丢掉"C:"前缀或把相对路径变成绝对路径。这一组是**ntpath
+    // 专有**语义：POSIX上没有驱动器概念，posixpath.dirname("C:a")是空串、
+    // basename("C:a")是"C:a"本身、join(["C:","a"])是"C:/a"，故分平台断言。
+    if (isWin) {
+        checkEqS(viola.os.path.dirname("C:a"), "C:", "path.dirname drive-relative keeps drive");
+        checkEqS(viola.os.path.dirname("C:.."), "C:", "path.dirname drive-dotdot keeps drive");
+        checkEqS(viola.os.path.dirname("C::"), "C:", "path.dirname drive-colon keeps drive");
+        checkEqS(viola.os.path.basename("C:a"), "a", "path.basename skips drive");
+        checkEqS(viola.os.path.basename("C:.."), "..", "path.basename dotdot after drive");
+        checkEqS(viola.os.path.basename("C::"), ":", "path.basename colon after drive");
+        checkEqS(viola.os.path.normpath("C:a"), "C:a", "path.normpath drive-relative stays relative");
+        checkEqS(viola.os.path.normpath("C:.."), "C:..", "path.normpath drive-dotdot stays relative");
+        checkEqS(viola.os.path.normpath("C::"), "C::", "path.normpath drive-colon intact");
+        checkEqS(viola.os.path.join(["C:", "a"]), "C:a", "path.join bare drive inserts no sep");
+    } else {
+        checkEqS(viola.os.path.dirname("C:a"), "", "posix path.dirname('C:a') sees no separator");
+        checkEqS(viola.os.path.dirname("C:.."), "", "posix path.dirname('C:..') sees no separator");
+        checkEqS(viola.os.path.dirname("C::"), "", "posix path.dirname('C::') sees no separator");
+        checkEqS(viola.os.path.basename("C:a"), "C:a", "posix path.basename keeps the whole name");
+        checkEqS(viola.os.path.basename("C:.."), "C:..", "posix path.basename keeps 'C:..'");
+        checkEqS(viola.os.path.basename("C::"), "C::", "posix path.basename keeps 'C::'");
+        checkEqS(viola.os.path.normpath("C:a"), "C:a", "posix path.normpath keeps 'C:a'");
+        checkEqS(viola.os.path.normpath("C:.."), "C:..", "posix path.normpath keeps 'C:..'");
+        checkEqS(viola.os.path.normpath("C::"), "C::", "posix path.normpath keeps 'C::'");
+        checkEqS(viola.os.path.join(["C:", "a"]), "C:/a", "posix path.join inserts '/' after 'C:'");
+    }
+    // 重复分隔符的折叠与平台无关（两平台的dirname/normpath给出同一个值）
+    checkEqS(viola.os.path.dirname("a//b"), "a", "path.dirname keeps no extra sep");
+    checkEqS(viola.os.path.dirname("/a//b"), "/a", "path.dirname rooted keeps no extra sep");
+
+    checkEqU(viola.os.path.split("dir/sub/file.txt").length(), 2, "path.split length");
+    checkEqS(viola.os.path.split("dir/sub/file.txt")[0], "dir/sub", "path.split head");
+    checkEqS(viola.os.path.split("dir/sub/file.txt")[1], "file.txt", "path.split tail");
+    checkEqS(viola.os.path.splitext("a.txt")[0], "a", "path.splitext root");
+    checkEqS(viola.os.path.splitext("a.txt")[1], ".txt", "path.splitext ext");
+    checkEqS(viola.os.path.splitext("a")[1], "", "path.splitext no ext");
+    checkEqS(viola.os.path.splitext(".bashrc")[0], ".bashrc", "path.splitext dotfile root");
+    checkEqS(viola.os.path.splitext(".bashrc")[1], "", "path.splitext dotfile ext");
+    checkEqS(viola.os.path.splitext("a.tar.gz")[1], ".gz", "path.splitext last ext");
+
+    checkEqS(viola.os.path.join([]), "", "path.join empty array");
+    checkEqS(viola.os.path.join(["a"]), "a", "path.join single");
+    // 分隔符仍不在源码里写反斜杠字面量（规避旧缺陷的写法，见文件头"已修复"8），
+    // 改为断言 join/dirname/basename/normpath 之间的互相一致，以及
+    // "分隔符按平台"（Windows是反斜杠、POSIX是正斜杠）。
+    checkEqU(viola.os.path.join(["a", "b"]).length(), 3, "path.join two length");
+    if (isWin) {
+        checkEqU(viola.os.path.join(["a", "b"]).count("/"), 0, "path.join two uses backslash on Windows");
+    } else {
+        checkEqU(viola.os.path.join(["a", "b"]).count("/"), 1, "path.join two uses slash on POSIX");
+    }
+    checkEqS(viola.os.path.basename(viola.os.path.join(["a", "b"])), "b", "path.join two basename");
+    checkEqS(viola.os.path.dirname(viola.os.path.join(["a", "b"])), "a", "path.join two dirname");
+    checkEqS(viola.os.path.join(["a", "b", "c"]), viola.os.path.join([viola.os.path.join(["a", "b"]), "c"]), "path.join three associative");
+    if (isWin) {
+        checkEqS(viola.os.path.join(["a", "C:/x"]), "C:/x", "path.join absolute component resets");
+    } else {
+        // posixpath里"C:/x"不是绝对路径（isabs为False），故前面那段不会被丢掉
+        checkEqS(viola.os.path.join(["a", "/x"]), "/x", "path.join absolute component resets");
+        checkEqS(viola.os.path.join(["a", "C:/x"]), "a/C:/x", "posix path.join keeps 'C:/x' as relative");
+    }
+    checkEqS(viola.os.path.normpath("a/./b/../c"), viola.os.path.join(["a", "c"]), "path.normpath folds . and ..");
+    checkEqS(viola.os.path.normpath("a//b"), viola.os.path.join(["a", "b"]), "path.normpath folds duplicate sep");
+    checkEqS(viola.os.path.normpath("a/.."), ".", "path.normpath up to root");
+    checkEqS(viola.os.path.normpath(""), ".", "path.normpath empty -> dot");
+    if (isWin) {
+        check(viola.os.path.isabs("C:/x") == true, "path.isabs drive");
+    } else {
+        // posixpath.isabs("C:/x")是False（不认驱动器前缀）
+        check(viola.os.path.isabs("C:/x") == false, "posix path.isabs ignores a drive prefix");
+    }
+    if (isWin) {
+        // ntpath.isabs("/x")是false（单前导分隔符不算绝对，见开发疑问记录223二.13）
+        check(viola.os.path.isabs("/x") == false, "win path.isabs single separator is relative");
+    } else {
+        check(viola.os.path.isabs("/x") == true, "posix path.isabs rooted");
+    }
+    check(viola.os.path.isabs("x") == false, "path.isabs relative");
+    check(viola.os.path.isabs("") == false, "path.isabs empty");
+
+    checkEqS(viola.os.path.commonprefix(["a/b/c", "a/b/d"]), "a/b/", "path.commonprefix char-wise");
+    checkEqS(viola.os.path.commonprefix(["x", "y"]), "", "path.commonprefix none");
+    checkEqS(viola.os.path.commonpath(["a/b/c", "a/b/d"]), viola.os.path.join(["a", "b"]), "path.commonpath dir-wise");
+    checkEqS(viola.os.path.commonprefix([]), "", "path.commonprefix empty array");
+    checkEqS(viola.os.path.commonpath([]), "", "path.commonpath empty array");
+
+    checkEqS(viola.os.path.abspath("."), viola.os.getcwd(), "path.abspath of dot");
+    check(viola.os.path.exists(viola.os.path.realpath(".")) == true, "path.realpath exists");
+    check(viola.os.path.exists(".") == true, "path.exists");
+    check(viola.os.path.exists("no_such_zz_${PID}") == false, "path.exists missing");
+    check(viola.os.path.isdir(".") == true, "path.isdir");
+    check(viola.os.path.isfile(".") == false, "path.isfile on dir");
+    check(viola.os.path.islink(".") == false, "path.islink('.') is false on both platforms");
+    check(viola.os.path.ismount(".") == false, "path.ismount");
+    // 取值族自213二.13起"目标不存在"也抛异常（原先给0/false，
+    // CPython在这几处抛FileNotFoundError）
+    try {
+        viola.os.path.getsize("no_such_zz_${PID}");
+        check(false, "path.getsize missing must raise");
+    } catch Exception eSizeMissing {
+        check(eSizeMissing.what().find("getsize failed: cannot stat") != 0xFFFFFFFF,
+              "path.getsize missing raises a catchable exception");
+    }
+    try {
+        viola.os.path.getmtime("no_such_zz_${PID}");
+        check(false, "path.getmtime missing must raise");
+    } catch Exception eMtimeMissing {
+        check(eMtimeMissing.what().find("getmtime failed: cannot stat") != 0xFFFFFFFF,
+              "path.getmtime missing raises a catchable exception");
+    }
+    check(viola.os.path.samefile(".", ".") == true, "path.samefile same");
+    try {
+        viola.os.path.samefile(".", "no_such_zz_${PID}");
+        check(false, "path.samefile missing must raise");
+    } catch Exception eSameMissing {
+        check(eSameMissing.what().find("samefile failed: cannot compare") != 0xFFFFFFFF,
+              "path.samefile missing raises a catchable exception");
+    }
+    check(viola.os.path.sameopenfile(viola.os.STDIN_FILENO, viola.os.STDIN_FILENO) == true, "path.sameopenfile same fd");
+
+    // 真实文件的大小/时间
+    string base = "sm_path_${PID}";
+    viola.os.makedirs(base, 0o777);
+    string f = base + "/p.txt";
+    int32 fd = viola.os.open(f, viola.os.O_CREAT | viola.os.O_WRONLY | viola.os.O_TRUNC, 0o644);
+    viola.os.write(fd, "${WORD}");
+    viola.os.close(fd);
+    checkEqU(viola.os.path.getsize(f), ${WORD_LEN}, "path.getsize");
+    check(viola.os.path.isfile(f) == true, "path.isfile");
+    check(viola.os.path.isdir(f) == false, "path.isdir on file");
+    check(viola.os.path.getmtime(f) > 0, "path.getmtime > 0");
+    check(viola.os.path.getatime(f) > 0, "path.getatime > 0");
+    check(viola.os.path.getctime(f) > 0, "path.getctime > 0");
+    try {
+        viola.os.path.getatime("no_such_zz_${PID}");
+        check(false, "path.getatime missing must raise");
+    } catch Exception eAtimeMissing {
+        check(eAtimeMissing.what().find("getatime failed: cannot stat") != 0xFFFFFFFF,
+              "path.getatime missing raises a catchable exception");
+    }
+    try {
+        viola.os.path.getctime("no_such_zz_${PID}");
+        check(false, "path.getctime missing must raise");
+    } catch Exception eCtimeMissing {
+        check(eCtimeMissing.what().find("getctime failed: cannot stat") != 0xFFFFFFFF,
+              "path.getctime missing raises a catchable exception");
+    }
+    check(viola.os.path.samefile(f, f) == true, "path.samefile identical file");
+    // 内嵌NUL：谓词族按CPython口径吞掉ValueError给false、不抛
+    // （见开发疑问记录212二.10：exists/isdir/isfile/islink一律吞，取值族仍抛）
+    check(viola.os.path.exists("no_such_zz_${PID}\0tail") == false,
+          "path.exists(NUL) returns false (CPython semantics)");
+    check(viola.os.path.isfile("no_such_zz_${PID}\0tail") == false,
+          "path.isfile(NUL) returns false (CPython semantics)");
+    // 取值族对同一个NUL路径仍抛（CPython的getsize同样抛ValueError）
+    try {
+        viola.os.path.getsize("no_such_zz_${PID}\0tail");
+        check(false, "path.getsize(NUL) must raise");
+    } catch Exception eNulGet {
+        check(eNulGet.what().find("path contains a NUL character") != 0xFFFFFFFF,
+              "path.getsize(NUL) explains the NUL");
+    }
+    // 无效描述符是真正的失败：抛（CPython的sameopenfile抛OSError(EBADF)）
+    try {
+        bool badFd = viola.os.path.sameopenfile(-1, -1);
+        check(badFd == false, "path.sameopenfile(-1,-1) must raise, not return false");
+    } catch Exception eBadFd {
+        check(eBadFd.what().find("sameopenfile failed: cannot compare") != 0xFFFFFFFF,
+              "path.sameopenfile(-1,-1) names the function");
+    }
+    // 成功路径的sameopenfile不受影响（同一文件的两个fd）
+    int32 sfA = viola.os.open(f, viola.os.O_RDONLY, 0o644);
+    int32 sfB = viola.os.open(f, viola.os.O_RDONLY, 0o644);
+    check(viola.os.path.sameopenfile(sfA, sfB) == true, "path.sameopenfile two fds of one file");
+    viola.os.close(sfA);
+    viola.os.close(sfB);
+    viola.os.remove(f);
+    viola.os.rmdir(base);
+    check(viola.os.path.exists(base) == false, "path cleanup");
+}
+
+// ================= 6. viola.util.array =================
+// 数组为不可变值：append/insert/__setitem__ 返回新Array。
+
+sq arrayMatrix() -> () {
+    array.Array::<int32> empty([]);
+    checkEqU(empty.length(), 0, "array.Array empty length");
+    checkEqU(empty.append(1).length(), 1, "array.Array append to empty");
+
+    array.Array::<int32> three([1, 2, 3]);
+    checkEqU(three.length(), 3, "array.Array length");
+    checkEqI(three[0], 1, "array.Array __getitem__ first");
+    checkEqI(three[2], 3, "array.Array __getitem__ last");
+    checkEqU(three[1:1].length(), 0, "array.Array slice empty range");
+    checkEqU(three[1:9].length(), 2, "array.Array slice clamps at end");
+    checkEqU(three[0:2].length(), 2, "array.Array slice");
+    checkEqI(three[0:2][1], 2, "array.Array slice element");
+    // 负索引与负数切片（见开发疑问记录205：手册"数组的访问与操作"）
+    checkEqI(three[-1], 3, "array.Array __getitem__ negative int");
+    checkEqI(three[-3], 1, "array.Array __getitem__ -length");
+    checkEqU(three[-2:].length(), 2, "array.Array negative open range");
+    checkEqI(three[-2:][0], 2, "array.Array negative open range first");
+    checkEqU(three[:-1].length(), 2, "array.Array explicit -1 end drops the last");
+    checkEqI(three[:-1][1], 2, "array.Array explicit -1 end keeps the rest");
+    checkEqU(three[-3:-1].length(), 2, "array.Array negative bounds");
+    checkEqI(three[-3:-1][0], 1, "array.Array negative bounds first");
+    checkEqU(three[-100:].length(), 3, "array.Array clamps a negative start");
+    checkEqU(three[-100:2].length(), 2, "array.Array clamps a negative start with an end");
+    checkEqU(three[1:100].length(), 2, "array.Array clamps the end");
+    checkEqU(three[100:].length(), 0, "array.Array past the end is empty");
+    checkEqU(three[3:1].length(), 0, "array.Array reversed range reads as empty");
+    // insert(-1,...)的负位置从末尾计数：插在末元素之前（见开发疑问记录206一.4(a)）
+    checkEqI(three.insert(-1, 9)[2], 9, "array.Array insert negative counts from the end");
+    checkEqU(three.insert(-100, 9).length(), 4, "array.Array insert far negative length");
+    checkEqU(three.insert(3, 9).length(), 4, "array.Array insert at end");
+    checkEqI(three.insert(3, 9)[3], 9, "array.Array insert at end value");
+    checkEqU(three.insert(9, 9).length(), 4, "array.Array insert past end clamps");
+    checkEqI(three.insert(0, 9)[0], 9, "array.Array insert at head");
+    checkEqI(three.append(4)[3], 4, "array.Array append");
+    array.Array::<int32> tail([4, 5]);
+    checkEqU(three.concat(tail).length(), 5, "array.Array concat length");
+    checkEqI(three.concat(tail)[4], 5, "array.Array concat tail");
+    checkEqI(three.__setitem__(0, 7)[0], 7, "array.Array __setitem__");
+    checkEqI(three[0], 1, "array.Array __setitem__ does not mutate");
+}
+
+// ================= 7. viola.util.control_flow / functools（变体6/7）=================
+// 本节整段用 "//@FT " 行首标记：template_runner/stdlib_matrix.py 对变体6/7
+// 去掉该标记（取消注释），其余变体保持注释。
+// 状态（2026-09-21）：泛型实例化的编译阻塞（Generic argument is not instantiated.）
+// 已由并行的修复解决——同样的调用现在可通过（最小对照 scratch_projects/ft_min）。
+// 仅剩 (T)->() 这类void函数类型仍不可用（见本节开头的"差异11"），故 forEach 的
+// void重载用例只能以注释记录。
+// 若要让8个变体都覆盖本节，把 runner 里的 FT_VARIANTS 改为全部编号即可。
+
+//@FT fn doubleIt(int x) -> (int r) {
+//@FT     r = x * 2;
+//@FT }
+//@FT
+//@FT fn isEven(int x) -> (bool r) {
+//@FT     r = (x % 2) == 0;
+//@FT }
+//@FT
+//@FT fn inc(int x) -> (int r) {
+//@FT     r = x + 1;
+//@FT }
+//@FT
+//@FT fn lessThan3(int x) -> (bool r) {
+//@FT     r = x < 3;
+//@FT }
+//@FT
+//@FT fn sumAll(int[] chunk) -> (int r) {
+//@FT     r = sumFrom(chunk, 0, 0);
+//@FT }
+//@FT
+//@FT fn sumFrom(int[] chunk, size_t index, int acc) -> (int r) {
+//@FT     if (index >= chunk.length()) {
+//@FT         r = acc;
+//@FT     } else {
+//@FT         r = sumFrom(chunk, index + 1, acc + chunk[index]);
+//@FT     }
+//@FT }
+//@FT
+//@FT // 差异12 已修复（见文件头"已修复"12）：数组字面量里"下标作二元表达式左操作
+//@FT // 数"的元素现在只产生一个元素，故库里文档式的 `r = [tail[0] + tail[1]]` 也
+//@FT // 可用（变体5的 arrayLiteralMatrix 已断言这一点）；原缺陷下它会让 expand
+//@FT // 每次追加整段tail。本例仍用不含下标的 expander，覆盖 expand 的
+//@FT // "取末inputs.length()个元素、concat追加、按targetSize停止"这三项机制。
+//@FT fn growLen(int[] tail) -> (int[] r) {
+//@FT     r = [tail.length() + 100];
+//@FT }
+//@FT
+//@FT // 每次追加两个新元素（用于触发expandWithCut的截断）
+//@FT fn growPair(int[] tail) -> (int[] r) {
+//@FT     r = [tail.length() + 100, tail.length() + 200];
+//@FT }
+//@FT
+//@FT // 差异11：void返回类型的函数值（(T)->()）无法解析——
+//@FT // cf.forEach 的void重载（control_flow.vla 自己声明并实现的公共接口）调用点会报
+//@FT //   CompilerException: Type function.S.viola.lang.int32..R..._E not found
+//@FT // （backend/symbol.py find_functions 处查不到具体的 (int32)->() 类型；
+//@FT //  最小复现见 scratch_projects/vf_probe）。因属编译期阻塞，无法在本节写成
+//@FT //  运行时断言，故只以注释记录；对照用例：
+//@FT //   sq noteEach(int x) -> () { if (x > 100) { print("saw\n"); } return; }
+//@FT //   cf.forEach(few, noteEach);        // <- 这一行无法通过编译
+//@FT
+//@FT sq controlFlowMatrix() -> () {
+//@FT     int[] few = [1, 2, 3];
+//@FT     int[] none = [];
+//@FT
+//@FT     int[] eachMapped = cf.forEach::<int, int>(few, doubleIt);
+//@FT     checkEqU(eachMapped.length(), 3, "control_flow.forEach mapped length");
+//@FT     checkEqI(eachMapped[0], 2, "control_flow.forEach order 0");
+//@FT     checkEqI(eachMapped[1], 4, "control_flow.forEach order 1");
+//@FT     checkEqI(eachMapped[2], 6, "control_flow.forEach order 2");
+//@FT     checkEqU(cf.forEach::<int, int>(none, doubleIt).length(), 0, "control_flow.forEach empty");
+//@FT     // （void重载不可用：见本节开头的"差异11"）
+//@FT
+//@FT     checkEqI(cf.while::<int>(9, inc, lessThan3), 9, "control_flow.while predicate false at once");
+//@FT     checkEqI(cf.while::<int>(0, inc, lessThan3), 3, "control_flow.while loops");
+//@FT     checkEqI(cf.while::<int>(3, inc, lessThan3), 3, "control_flow.while boundary");
+//@FT     checkEqI(cf.doWhile::<int>(9, inc, lessThan3), 10, "control_flow.doWhile runs once");
+//@FT     checkEqI(cf.doWhile::<int>(0, inc, lessThan3), 3, "control_flow.doWhile loops");
+//@FT     checkEqI(cf.doWhile::<int>(2, inc, lessThan3), 3, "control_flow.doWhile second iteration");
+//@FT }
+//@FT
+//@FT sq functoolsMatrix() -> () {
+//@FT     int[] few = [1, 2, 3];
+//@FT     int[] none = [];
+//@FT
+//@FT     checkEqU(ft.map::<int, int>(few, doubleIt, false).length(), 3, "functools.map sync length");
+//@FT     checkEqI(ft.map::<int, int>(few, doubleIt, false)[0], 2, "functools.map sync order 0");
+//@FT     checkEqI(ft.map::<int, int>(few, doubleIt, false)[2], 6, "functools.map sync order 2");
+//@FT     checkEqU(ft.map::<int, int>(none, doubleIt, false).length(), 0, "functools.map empty");
+//@FT     // 异步路径不保证顺序：只核对长度与元素之和
+//@FT     int[] asyncMapped = ft.map::<int, int>(few, doubleIt, true);
+//@FT     checkEqU(asyncMapped.length(), 3, "functools.map async length");
+//@FT     checkEqI(asyncMapped[0] + asyncMapped[1] + asyncMapped[2], 12, "functools.map async elements");
+//@FT
+//@FT     checkEqU(ft.filter::<int>([1, 2, 3, 4], isEven, false).length(), 2, "functools.filter sync length");
+//@FT     checkEqI(ft.filter::<int>([1, 2, 3, 4], isEven, false)[0], 2, "functools.filter sync first");
+//@FT     checkEqI(ft.filter::<int>([1, 2, 3, 4], isEven, false)[1], 4, "functools.filter sync second");
+//@FT     checkEqU(ft.filter::<int>(none, isEven, false).length(), 0, "functools.filter empty");
+//@FT     checkEqU(ft.filter::<int>(few, isEven, false).length(), 1, "functools.filter odd input");
+//@FT     checkEqU(ft.filter::<int>([1, 2, 3, 4], isEven, true).length(), 2, "functools.filter async count");
+//@FT     // 直接调用库里的异步实现（map/filter 的 useAsync 分支实际调用的就是它们）
+//@FT     int[] directAsync = ft.mapAsync::<int, int>(few, doubleIt);
+//@FT     checkEqU(directAsync.length(), 3, "functools.mapAsync length");
+//@FT     checkEqI(directAsync[0] + directAsync[1] + directAsync[2], 12, "functools.mapAsync elements");
+//@FT     checkEqU(ft.mapAsync::<int, int>(none, doubleIt).length(), 0, "functools.mapAsync empty");
+//@FT     checkEqU(ft.filterAsync::<int>([1, 2, 3, 4], isEven).length(), 2, "functools.filterAsync count");
+//@FT     checkEqU(ft.filterAsync::<int>(none, isEven).length(), 0, "functools.filterAsync empty");
+//@FT
+//@FT     checkEqI(ft.reduce::<int>(few, sumAll, 2), 6, "functools.reduce chunk 2");
+//@FT     checkEqI(ft.reduce::<int>([1, 2, 3, 4], sumAll, 9), 10, "functools.reduce single chunk");
+//@FT     checkEqI(ft.reduce::<int>([7], sumAll, 2), 7, "functools.reduce single element");
+//@FT
+//@FT     // [1,2,3] target5 -> tail取末3个、每次追加 tail.length()+100=103，故 [1,2,3,103,103]
+//@FT     int[] grown = ft.expand::<int>([1, 2, 3], growLen, 5);
+//@FT     checkEqU(grown.length(), 5, "functools.expand length");
+//@FT     checkEqI(grown[0], 1, "functools.expand keeps inputs");
+//@FT     checkEqI(grown[3], 103, "functools.expand first appended");
+//@FT     checkEqI(grown[4], 103, "functools.expand last");
+//@FT     checkEqU(ft.expand::<int>([1, 2, 3], growLen, 6).length(), 6, "functools.expand second iteration");
+//@FT     checkEqU(ft.expand::<int>([1, 2, 3], growLen, 3).length(), 3, "functools.expand target reached at start");
+//@FT     checkEqU(ft.expand::<int>([], growLen, 0).length(), 0, "functools.expand empty input");
+//@FT     int[] cut = ft.expandWithCut::<int>([1, 2, 3], growLen, 4);
+//@FT     checkEqU(cut.length(), 4, "functools.expandWithCut cuts to target");
+//@FT     checkEqI(cut[3], 103, "functools.expandWithCut last");
+//@FT     // 一次追加两个元素时的截断：[1,2] -> 追加[102,202] -> 再追加[102] -> 共6个，截到5
+//@FT     int[] pairCut = ft.expandWithCut::<int>([1, 2], growPair, 5);
+//@FT     checkEqU(pairCut.length(), 5, "functools.expandWithCut truncates overshoot");
+//@FT     checkEqI(pairCut[2], 102, "functools.expandWithCut first appended");
+//@FT     checkEqI(pairCut[3], 202, "functools.expandWithCut second appended");
+//@FT }
+
+// ================= 8. 专项断言：转义/raw前缀/removedirs/数组字面量（仅变体5）===
+// 本节原为"已知差异8/9/10/12"的软断言（softCheck + check(false) 收尾，故当时
+// 变体5 预期 FAIL）；对应缺陷已修复（见文件头"已修复"一节），故全部改用 check
+// （失败即 exit(1)），不再有 DIFF 行。
+// 8.1 字符串字面量转义：手册283~294行——非raw字符串中 "\\" 表示一个反斜杠，
+//     转义序列各产出单个码元，且每个码元只被处理一次。
+// 8.2 raw前缀：字符串内不做任何转义（手册289~295行），r"a\nb" == "a\\nb"。
+// 8.3 removedirs：os.vla 注释"递归删除空目录（自底向上，遇到非空目录停止）"。
+// 8.4 数组字面量：元素为"下标表达式 二元运算 …"时应只产生一个元素。
+
+//@ES sq escapeMatrix() -> () {
+//@ES     // 普通转义（每个转义序列产出一个码元）
+//@ES     uint16[] nlCodes = "a\nb".unicode();
+//@ES     check(nlCodes.length() == 3, "escape: backslash-n is one code unit");
+//@ES     check(nlCodes[1] == 10, "escape: newline code unit is 10");
+//@ES     check("\t".length() == 1, "escape: backslash-t is one code unit");
+//@ES     check("\r".length() == 1, "escape: backslash-r is one code unit");
+//@ES     check("\0".length() == 1, "escape: backslash-0 is one code unit");
+//@ES
+//@ES     // "\\" 只产出一个反斜杠：a、反斜杠、b（原缺陷：第2个码元变成退格8）
+//@ES     uint16[] pairCodes = "a\\b".unicode();
+//@ES     check(pairCodes.length() == 3, "escape: double backslash is one code point");
+//@ES     check(pairCodes[1] == 92, "escape: middle code unit is backslash (92)");
+//@ES     check("C:\\x".length() == 4, "escape: drive path literal has 4 code units");
+//@ES     check("\\\\n".length() == 3, "escape: two escaped backslashes then n");
+//@ES
+//@ES     // 引号转义
+//@ES     check("a\"b".length() == 3, "escape: double quote inside double quoted");
+//@ES     check("a\'b".length() == 3, "escape: single quote inside double quoted");
+//@ES
+//@ES     // raw前缀应关闭转义：a、反斜杠、n、b
+//@ES     uint16[] rawCodes = r"a\nb".unicode();
+//@ES     check(rawCodes.length() == 4, "escape: raw string length is 4");
+//@ES     check(rawCodes[1] == 92, "escape: raw string keeps backslash");
+//@ES     check(rawCodes[2] == 110, "escape: raw string keeps letter n");
+//@ES     check(r"a\nb" == "a\\nb", "escape: raw equals escaped literal");
+//@ES }
+//@ES
+//@ES // 8.3 removedirs：先删叶目录，再自底向上删父目录
+//@ES sq removedirsMatrix() -> () {
+//@ES     viola.os.makedirs("rdt_${PID}/a/b", 0o777);
+//@ES     viola.os.removedirs("rdt_${PID}/a/b");
+//@ES     check(viola.os.access("rdt_${PID}/a/b", 0) == false, "removedirs removes leaf");
+//@ES     check(viola.os.access("rdt_${PID}/a", 0) == false, "removedirs removes parent");
+//@ES     check(viola.os.access("rdt_${PID}", 0) == false, "removedirs removes root");
+//@ES     // 自底向上删完，整棵树都不在了，无需再rmdir（对不存在的目录rmdir会打印perror）
+//@ES }
+//@ES
+//@ES // 8.4 数组字面量中含"下标作二元表达式左操作数"的元素应只产生一个元素
+//@ES // （原缺陷：得到 [t[0], 1] 两个元素；提交788df2c 上同样如此，非并行改动引入）
+//@ES fn sumFirstTwo(int[] t) -> (int[] r) {
+//@ES     r = [t[0] + t[1]];
+//@ES }
+//@ES
+//@ES sq arrayLiteralMatrix() -> () {
+//@ES     int[] t = [1, 2, 3];
+//@ES     int[] add = [t[0] + 1];
+//@ES     check(add.length() == 1, "array literal [t[0]+1] has one element");
+//@ES     check(add[0] == 2, "array literal [t[0]+1] equals [2]");
+//@ES     int[] mul = [t[0] * 2];
+//@ES     check(mul.length() == 1, "array literal [t[0]*2] has one element");
+//@ES     check(mul[0] == 2, "array literal [t[0]*2] equals [2]");
+//@ES     int[] sub = [t[2] - t[0]];
+//@ES     check(sub.length() == 1, "array literal [t[2]-t[0]] has one element");
+//@ES     check(sub[0] == 2, "array literal [t[2]-t[0]] equals [2]");
+//@ES     // 对照：[1 + t[0]]（左操作数是字面量）本来就是正确的
+//@ES     int[] ok = [1 + t[0]];
+//@ES     check(ok.length() == 1, "array literal [1+t[0]] has one element");
+//@ES     check(ok[0] == 2, "array literal [1+t[0]] equals [2]");
+//@ES     // 逗号切分：修复后相邻元素各自完整，不会被内层括号/下标带偏
+//@ES     int[] mixed = [t[0], t[1] + 1];
+//@ES     check(mixed.length() == 2, "array literal [t[0], t[1]+1] has two elements");
+//@ES     check(mixed[0] == 1, "array literal [t[0], t[1]+1] first element");
+//@ES     check(mixed[1] == 3, "array literal [t[0], t[1]+1] second element");
+//@ES     // 嵌套字面量
+//@ES     int[][] nested = [[t[0] + 1]];
+//@ES     check(nested.length() == 1, "nested array literal outer length");
+//@ES     int[] inner = nested[0];
+//@ES     check(inner.length() == 1, "nested array literal inner length");
+//@ES     check(inner[0] == 2, "nested array literal inner value");
+//@ES     // 实际影响：库内文档式 expander（[tail[0]+tail[1]]）会让 expand 追加整段tail，
+//@ES     // 结果长度=targetSize+1 而不是 targetSize
+//@ES     check(sumFirstTwo(t).length() == 1, "array literal in fn returning T[]");
+//@ES     check(sumFirstTwo(t)[0] == 3, "array literal in fn returning T[] equals [3]");
+//@ES     check(esft.expand::<int>([1, 2], sumFirstTwo, 5).length() == 5,
+//@ES                "functools.expand with subscript expander reaches target");
+//@ES }
+
+// ================= main =================
+
+sq main() -> () {
+    stringMatrix();
+    mathMatrix();
+    statMatrix();
+    osMatrix();
+    pathMatrix();
+    arrayMatrix();
+${ES_CALL}
+${FT_CALL}
+    print("stdlib_matrix #${PID} completed\n");
+}

@@ -72,6 +72,16 @@ class FileHandler:
             raise InternalCompilerException("Log file handler is not opened.", VIOLA_INIT)
         self._handler.write(message + "\n")
 
+    @property
+    def path(self) -> str:
+        """获取日志文件路径（尚未打开时为空串）。
+
+        供"内部异常请附日志文件"的提示使用（见开发疑问记录211五）：
+        InternalCompilerException的Python堆栈只写进日志文件、不出现在控制台，
+        用户需要知道该附哪个文件上报。
+        """
+        return self._path
+
     def open(self) -> None:
         """打开日志文件，准备写入。"""
         if self._workspace == "":
@@ -120,6 +130,11 @@ class LoggerController:
     @property
     def log_level(self) -> LogLevel:
         return self._log_level
+
+    @property
+    def log_file_path(self) -> str:
+        """获取当前日志文件路径（尚未打开时为空串，见FileHandler.path）。"""
+        return self._file_handler.path
 
     def open(self) -> None:
         """打开日志文件。"""
@@ -172,6 +187,20 @@ class Logger:
                     print(msg)
                 else:
                     print(msg, file=stderr)
+                LOGGER_CONTROLLER.write(str(msg))
+
+    def log_to_file(self, level: LogLevel, message: str) -> None:
+        """
+        只把日志消息写入日志文件，不输出到控制台。
+
+        用于"用户不必看到、但需要留在日志里备查"的内容：内部编译异常
+        （InternalCompilerException）的Python堆栈——内部异常需要可上报的堆栈，
+        但不该出现在正常的编译错误输出里（见开发疑问记录210二.1）。
+        级别过滤与log一致，只是不打印。
+        """
+        if level >= LOGGER_CONTROLLER.log_level:
+            msg = LogMessage(level, self._name, message)
+            with LOGGER_LOCK:
                 LOGGER_CONTROLLER.write(str(msg))
 
     def warning(self, message: str) -> None:

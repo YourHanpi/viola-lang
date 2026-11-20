@@ -1,0 +1,20 @@
+// 数组成员是cpart类时，数组转换必须保持不变（见开发疑问记录203一.12的答复：
+// 只有"数组成员不是unsafe或者cpart class"才允许协变）。cpart类的C结构体由C侧
+// 定义、被编译器视为C结构体（不参与$$vtable分派），其类型信息是"非值类型"这一
+// 共用常量（见runtime_type_tag_expression）：不同的cpart类的元素类型在运行期
+// 分不出来，按数组自身类型信息检查会把CpA[]与CpB[]判成同一个类型而**错误放行**，
+// 故仍为编译期错误。修正前backend的is_c_part按"c"判定恒为False（前端发出的是
+// "cpart"），cpart类被当作普通类，这里的转换因而被放行（见开发疑问记录204五）。
+// 期望报错：Cannot cast ...: the array element types must be identical unless they are classes whose runtime type is known
+cpart class CpA {
+    public int32 marker;
+}
+
+cpart class CpB extends CpA {
+    public int32 extra;
+}
+
+sq main() -> () {
+    CpA[] bases = [];
+    CpB[] derived = (as CpB[])bases;
+}

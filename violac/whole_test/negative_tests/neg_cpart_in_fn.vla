@@ -1,0 +1,24 @@
+// `fn`函数体内的cpart块必须报用户级编译错误（手册"C语言兼容"：fn函数体按依赖排序、
+// 只输出返回值计算所需的语句，裸C代码没有可据以排序的输入/输出变量，需要函数体内的
+// C代码时请改用`sq`）。
+//
+// 背景（见开发疑问记录210三第9条与本轮的cpart_hunt模板）：本轮把用户cpart块从
+// "_GENERATED_STMT_TYPES"（结构性代码）里摘出来了，故`fn`体的依赖排序与尾递归判据
+// 都按实例分别判断用户cpart。**允许/拒绝的判定未变**：fn体内出现cpart一直是编译期
+// 错误，本用例把它固定下来（此前没有负向用例覆盖这条）。
+//
+// 期望报错：The cpart statement can not be used in an fn function. Try to use "sq" for instead
+from viola.io import *;
+
+fn withCpart(int32 n) -> (int32 r) {
+    int32 base;
+    cpart {
+        base = 10;
+    }
+    r = n + base;
+}
+
+sq main() -> () {
+    int32 v = withCpart(5);
+    print("v=" + v.toString() + "\n");
+}

@@ -1,0 +1,644 @@
+from viola.io import *;
+import viola.os;
+from viola.os import exit;
+import viola.lang.exception;
+import ${MODULE};
+from ${MODULE} import ${EXC_NAME}, ${THROW_FN}, ${SUM_FN}, ${APPLY_FN};
+// Viola 0.1 语言特性矩阵测试模板（feature_matrix）
+// 覆盖的组合（每个用例都断言具体数值/字符串）：
+//   类与对象   三层继承链上的虚方法分派、接口类型的变量/形参/数组元素、
+//              泛型类实现接口、wrapper类的unsafe成员在方法与析构中读写、
+//              静态方法、对象更新运算符与数组切片更新
+//   泛型       泛型类以数组类型实例化、同模块嵌套泛型实例、泛型类的静态方法、
+//              泛型类实例作为接口数组元素、泛型函数以元组为形参
+//   元组       元组类型局部变量（整体赋值+常量下标）、单个元组返回值+`*`解包、
+//              多返回值与丢弃变量、元组作为实参/数组元素
+//   异常       跨模块异常类（具体类型与基类两次捕获）、转换失败（Exception与
+//              RuntimeException）、异常对象属性、catch子句顺序（子类在前/父类在前）、
+//              catch中rethrow到外层、无名catch与括号catch、finally中的return、
+//              嵌套try/finally、async调用的异常在等待处取回、被导入模块的
+//              模块级try/catch/finally
+//   闭包/函数值 方法返回捕获this的闭包、闭包跨模块传递、闭包捕获分支中的变量
+//   异步       多个async值的求值、async调用对象方法、async函数值的调用
+//   数组/字符串 三维数组、切片边界、UTF-8字符计数与切片/查找、元素类型加宽的数组转换
+//   模块       别名导入与from...import *并用、跨模块重载（按元数）、模块级语句
+//   控制流     互相递归、深递归（非尾递归1000层）、尾递归求和
+// 断言失败时打印FAILED并以非零退出码结束（供测试脚本判定）
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// ===================== 接口与三层继承 =====================
+interface ${SPEAKER} {
+    fn speak() -> (string r);
+}
+
+class ${CLASS_A} {
+    public string tag;
+
+    public sq __new__(string t) -> (this) {
+        this.tag = t;
+    }
+
+    public fn speak() -> (string r) {
+        r = "A:" + this.tag;
+    }
+
+    public fn baseOnly() -> (int r) {
+        r = ${BASE_CONST};
+    }
+}
+
+class ${CLASS_B} extends ${CLASS_A} impl ${SPEAKER} {
+    public sq __new__(string t) -> (this) {
+        super = ${CLASS_A}(t);
+    }
+
+    public fn speak() -> (string r) {
+        r = "B:" + this.tag;
+    }
+}
+
+class ${CLASS_C} extends ${CLASS_B} {
+    public sq __new__(string t) -> (this) {
+        super = ${CLASS_B}(t);
+    }
+
+    public fn speak() -> (string r) {
+        r = "C:" + this.tag;
+    }
+}
+
+// ===================== 泛型类（实现接口、静态方法、嵌套实例） =====================
+class ${GEN_ONE}::<T> impl ${SPEAKER} {
+    public T value;
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+
+    public fn speak() -> (string r) {
+        r = "G";
+    }
+
+    public fn get() -> (T r) {
+        r = this.value;
+    }
+
+    public static fn stamp(int n) -> (int r) {
+        r = n * ${STATIC_FACTOR};
+    }
+}
+
+// 同模块内的泛型类，用于嵌套泛型实例（跨模块嵌套实例见报告中的最小复现）
+class ${GEN_LOCAL}::<T> {
+    public T value;
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+
+    public fn get() -> (T r) {
+        r = this.value;
+    }
+}
+
+// ===================== wrapper与unsafe成员 =====================
+wrapper class ${RAW} {
+    unsafe int32 count;
+
+    public sq __new__(int32 start) -> (this) {
+        this.count = start;
+    }
+
+    public sq bump(int32 step) -> () {
+        this.count = this.count + step;
+    }
+
+    public fn value() -> (int32 r) {
+        r = this.count;
+    }
+
+    public sq __del__() -> () {
+        file log = open("${DEL_LOG}", "a", "utf-8");
+        write(log, "R" + this.count.toString());
+    }
+}
+
+// 局部wrapper对象在本函数退出时释放（析构读取方法更新后的unsafe成员）
+// 用sq：函数体的语句都与副作用有关，不能被fn的可达性裁剪掉
+sq ${RAW_ROUND}(int32 start) -> (int32 r) {
+    ${RAW} counter(start);
+    counter.bump(${RAW_STEP_1});
+    counter.bump(${RAW_STEP_2});
+    r = counter.value();
+}
+
+// ===================== 闭包 =====================
+class ${ADDER_HOST} {
+    public int base;
+
+    public sq __new__(int b) -> (this) {
+        this.base = b;
+    }
+
+    public sq makeAdder() -> ((int) -> (int) result) {
+        auto f = sq(int x) -> (int r) {
+            r = x + this.base;
+        };
+        result = f;
+    }
+}
+
+fn ${STATIC_ADD}(int x) -> (int r) {
+    r = x + ${STATIC_CONST};
+}
+
+// 分支内声明的闭包（捕获分支块内的局部变量）
+sq ${BRANCH_CLOSURE}(int n) -> (int r) {
+    if (n > 0) {
+        int captured = n * ${BRANCH_FACTOR};
+        auto f = sq(int x) -> (int y) {
+            y = x + captured;
+        };
+        r = f(0);
+    } else {
+        r = -1;
+    }
+}
+
+// ===================== 异常（跨模块与运行期检查） =====================
+class ${LOCAL_EXC} extends Exception {
+    public int code;
+
+    public sq __new__(string msg, int code) -> (this) {
+        super = Exception(msg);
+        this.code = code;
+    }
+
+    public fn label() -> (string r) {
+        r = "E" + this.code.toString();
+    }
+}
+
+// 同模块抛出的异常（异步调用的异常在等待处取回）
+sq ${LOCAL_THROW_FN}() -> (int r) {
+    throw Exception("${LOCAL_THROW_MSG}");
+}
+
+sq ${ASYNC_EXC_CASE}() -> (string r) {
+    try {
+        async int bad = ${LOCAL_THROW_FN}();
+        int got = bad;
+        r = "no-throw:" + got.toString();
+    } catch Exception e {
+        r = "async:" + e.what();
+    }
+}
+
+// 跨模块异常：具体类型与基类各捕获一次
+sq ${CROSS_EXC_CASE}() -> (string r) {
+    try {
+        ${THROW_FN}();
+        r = "no-throw";
+    } catch ${EXC_NAME} e {
+        r = "exact:" + e.what();
+    }
+}
+
+sq ${CROSS_BASE_CASE}() -> (string r) {
+    try {
+        ${THROW_FN}();
+        r = "no-throw";
+    } catch (viola.lang.exception.Exception e) {
+        r = "base:" + e.what();
+    }
+}
+
+// 转换失败：先按Exception捕获，再按RuntimeException捕获
+sq ${CAST_EXC_CASE}(${CLASS_A} item) -> (string r) {
+    try {
+        ${CLASS_C} casted = (as ${CLASS_C})item;
+        r = "cast:" + casted.speak();
+    } catch (viola.lang.exception.Exception e) {
+        r = "exc:" + e.what();
+    }
+}
+
+sq ${CAST_RUNTIME_CASE}(${CLASS_A} item) -> (string r) {
+    try {
+        ${CLASS_C} casted = (as ${CLASS_C})item;
+        r = "cast:" + casted.speak();
+    } catch (viola.lang.exception.RuntimeException e) {
+        r = "runtime:" + e.what();
+    }
+}
+
+// catch子句顺序：子类子句在前
+sq ${ORDER_SUB_FIRST}() -> (string r) {
+    try {
+        throw ${LOCAL_EXC}("${ORDER_MSG}", ${ORDER_CODE});
+        r = "no-throw";
+    } catch ${LOCAL_EXC} e {
+        r = "sub:" + e.what();
+    } catch (viola.lang.exception.Exception e2) {
+        r = "base:" + e2.what();
+    }
+}
+
+// catch子句顺序：父类子句在前（子类异常也由父类子句先匹配）
+sq ${ORDER_BASE_FIRST}() -> (string r) {
+    try {
+        throw ${LOCAL_EXC}("${ORDER_MSG}", ${ORDER_CODE});
+        r = "no-throw";
+    } catch (viola.lang.exception.Exception e) {
+        r = "base:" + e.what();
+    } catch ${LOCAL_EXC} e2 {
+        r = "sub:" + e2.what();
+    }
+}
+
+// catch中rethrow：外层catch接住
+sq ${RETHROW_CASE}() -> (string r) {
+    try {
+        try {
+            throw ${LOCAL_EXC}("${INNER_MSG}", ${INNER_CODE});
+            r = "no-throw";
+        } catch ${LOCAL_EXC} e {
+            r = "inner:" + e.label();
+            throw ${LOCAL_EXC}("${OUTER_MSG}", ${OUTER_CODE});
+        }
+    } catch ${LOCAL_EXC} e2 {
+        r = r + "|outer:" + e2.what();
+    }
+}
+
+// 无名catch子句
+sq ${NAMELESS_CATCH}() -> (int r) {
+    try {
+        ${THROW_FN}();
+        r = 0;
+    } catch ${EXC_NAME} {
+        r = ${NAMELESS_VALUE};
+    }
+}
+
+// 括号形式的catch子句（只给类型）
+sq ${PAREN_CATCH}() -> (int r) {
+    try {
+        ${THROW_FN}();
+        r = 0;
+    } catch (viola.lang.exception.Exception) {
+        r = ${PAREN_VALUE};
+    }
+}
+
+// 异常对象的成员与方法
+sq ${ATTR_CASE}() -> (string r) {
+    try {
+        throw ${LOCAL_EXC}("${ATTR_MSG}", ${ATTR_CODE});
+        r = "no-throw";
+    } catch ${LOCAL_EXC} e {
+        r = e.what() + "/" + e.label();
+    }
+}
+
+// finally中的return：暂存的异常交回后继续向调用方传播
+sq ${FINALLY_RETURN_INNER}() -> (string r) {
+    try {
+        throw Exception("${FINALLY_MSG}");
+    } finally {
+        r = "from-finally";
+        return;
+    }
+}
+
+sq ${FINALLY_RETURN_CASE}() -> (string r) {
+    try {
+        r = ${FINALLY_RETURN_INNER}();
+    } catch Exception e {
+        r = "caught:" + e.what();
+    }
+}
+
+// 嵌套try/finally：内层try不设catch，异常先经过内层finally再到外层catch
+sq ${NESTED_FINALLY_CASE}() -> (string r) {
+    try {
+        try {
+            ${THROW_FN}();
+            r = "no-throw";
+        } finally {
+            r = "inner-finally";
+        }
+    } catch (${EXC_NAME} e) {
+        r = r + "|outer:" + e.what();
+    }
+}
+
+// ===================== 元组 =====================
+fn ${MAKE_PAIR}(int a, int b) -> ((int, int) t) {
+    t = (a, b);
+}
+
+fn ${SPLIT_FN}(int n) -> (int low, string label) {
+    low = n;
+    label = "L" + n.toString();
+}
+
+fn ${PAIR_SUM}((int, int) p) -> (int r) {
+    r = p[0] + p[1];
+}
+
+// 互相递归
+fn ${IS_EVEN}(int n) -> (bool r) {
+    if (n == 0) {
+        r = true;
+    } else {
+        r = ${IS_ODD}(n - 1);
+    }
+}
+
+fn ${IS_ODD}(int n) -> (bool r) {
+    if (n == 0) {
+        r = false;
+    } else {
+        r = ${IS_EVEN}(n - 1);
+    }
+}
+
+// 深递归（非尾递归）
+fn ${DEPTH}(int n) -> (int r) {
+    if (n <= 0) {
+        r = 0;
+    } else {
+        r = 1 + ${DEPTH}(n - 1);
+    }
+}
+
+// 尾递归
+fn ${SUM_TO}(int n, int acc) -> (int r) {
+    if (n <= 0) {
+        r = acc;
+    } else {
+        r = ${SUM_TO}(n - 1, acc + n);
+    }
+}
+
+// 数组：三维、切片边界、元素类型加宽、UTF-8
+fn ${THREE_DIM}() -> (int r) {
+    int[][][] cube = [[[${CUBE_11}, ${CUBE_12}], [${CUBE_21}, ${CUBE_22}]],
+                      [[${CUBE_31}, ${CUBE_32}], [${CUBE_41}, ${CUBE_42}]]];
+    int[][] plane = cube[1];
+    int[] row = plane[0];
+    r = row[1] + cube[0][1][0];
+}
+
+fn ${SLICE_EDGES}() -> (int r) {
+    int[] values = [${S0}, ${S1}, ${S2}, ${S3}];
+    int[] empty = values[0:0];
+    int[] tail = values[2:];
+    int[] head = values[:2];
+    int[] whole = values[:];
+    r = empty.length() + tail.length() + head.length() + whole.length();
+}
+
+fn ${WIDEN}() -> (int r) {
+    int32[] narrow = [${W0}, ${W1}, ${W2}];
+    int64[] wide = narrow;
+    int64 total = wide[0] + wide[1] + wide[2];
+    r = total;
+}
+
+// UTF-8：字符计数、切片、查找、替换、比较
+sq ${UTF8}() -> (int r) {
+    string text = "${UTF8_TEXT}";
+    uint32 length = text.length();
+    string first = text[0:1];
+    uint32 found = text.find("${UTF8_NEEDLE}");
+    uint32 counted = text.count("${UTF8_COUNT_NEEDLE}");
+    string replaced = text.replace("${UTF8_NEEDLE}", "${UTF8_REPLACEMENT}");
+    bool same = text == "${UTF8_TEXT}";
+    print("utf8 length=" + length.toString() + " first=" + first + " found=" + found.toString() + "\n");
+    r = length + found + counted + (first == "${UTF8_FIRST}" ? 1 : 0)
+        + (replaced.length() == ${UTF8_REPLACED_LEN} ? 1 : 0) + (same ? 1 : 0);
+}
+
+// ===================== 析构尾部（216轮口径） =====================
+// 析构里不再书写del(super)：非unsafe成员（含对象成员）的释放与对象回收由编译器在
+// 用户__del__体之后自动完成（见开发疑问记录216二.11）。外层对象的用户体写"x"，
+// 其对象成员的析构写"y"，故日志恰好是"xy"才说明"用户体跑完 + 尾部释放了成员"。
+// 内层对象先声明（外层类的成员类型须引用已声明的类）
+wrapper class DtorInner216 {
+    unsafe uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = 2;
+    }
+
+    public sq __del__() -> () {
+        file log = open("${DEL_LOG}", "a", "utf-8");
+        write(log, "y");
+    }
+}
+
+wrapper class DtorWatch216 {
+    unsafe uint32 marker;
+    string payload;
+    DtorInner216 inner;
+
+    public sq __new__(string n) -> (this) {
+        this.marker = 1;
+        this.payload = n;
+        this.inner = DtorInner216();
+    }
+
+    public sq __del__() -> () {
+        file log = open("${DEL_LOG}", "a", "utf-8");
+        write(log, "x");
+    }
+}
+
+// ===================== 对象更新 =====================
+class ${CFG} {
+    public int width;
+    public int height;
+
+    public sq __new__(int w, int h) -> (this) {
+        this.width = w;
+        this.height = h;
+    }
+}
+
+sq main() -> () {
+    // ===== 三层继承与接口分派 =====
+    ${CLASS_C} deep("${TAG}");
+    ${CLASS_A} asBase = deep;
+    ${SPEAKER} asInterface = deep;
+    check(asBase.speak() == "C:${TAG}", "virtual dispatch through three levels");
+    check(asInterface.speak() == "C:${TAG}", "interface dispatch to the deepest override");
+    check(asBase.baseOnly() == ${BASE_CONST}, "method inherited from the first level");
+
+    ${CLASS_A} mid = ${CLASS_B}("${TAG}");
+    check(mid.speak() == "B:${TAG}", "dispatch through two levels");
+
+    // ===== 泛型类 =====
+    ${GEN_ONE}::<int> boxed(${BOX_VALUE});
+    check(boxed.get() == ${BOX_VALUE}, "generic class field and method");
+    check(${GEN_ONE}::<int>.stamp(${STAMP_IN}) == ${STAMP_OUT}, "static method of a generic class");
+    ${GEN_ONE}::<int[]> arrayBox([${W0}, ${W1}, ${W2}]);
+    int[] arrayValue = arrayBox.get();
+    check(arrayValue.length() == 3 && arrayValue[2] == ${W2},
+          "generic class instantiated with an array type");
+    ${GEN_LOCAL}::<${GEN_LOCAL}::<int>> nestedBox(${GEN_LOCAL}::<int>(${BOX_VALUE}));
+    check(nestedBox.get().get() == ${BOX_VALUE}, "nested generic instantiation in one module");
+    ${SPEAKER}[] speakers = [deep, boxed];
+    check(speakers[1].speak() == "G" && speakers[0].speak() == "C:${TAG}",
+          "interface array holding objects of generic and ordinary classes");
+
+    // ===== wrapper与unsafe成员 =====
+    // 辅助函数退出时释放局部wrapper对象，析构把unsafe成员写入日志
+    file delTruncate = open("${DEL_LOG}", "w", "utf-8");
+    check(${RAW_ROUND}(${RAW_START}) == ${RAW_TOTAL}, "unsafe member updated in a method");
+    file delRead = open("${DEL_LOG}", "r", "utf-8");
+    string delLog = read(delRead);
+    print("del log: " + delLog + "\n");
+    check(delLog.find("R${RAW_TOTAL}") != 0xFFFFFFFF,
+          "wrapper destructor observes the updated unsafe member");
+
+    // ===== 闭包 =====
+    ${ADDER_HOST} host(${ADDER_BASE});
+    (int) -> (int) adder = host.makeAdder();
+    check(adder(${ADDER_ARG}) == ${ADDER_BASE} + ${ADDER_ARG}, "closure returned by a method captures this");
+    (int) -> (int) staticFn = ${STATIC_ADD};
+    check(staticFn(${STATIC_ARG}) == ${STATIC_ARG} + ${STATIC_CONST},
+          "static function used as a function value");
+    check(${APPLY_FN}(adder, ${ADDER_ARG}) == ${ADDER_BASE} + ${ADDER_ARG},
+          "closure passed to another module");
+    check(${BRANCH_CLOSURE}(${BRANCH_IN}) == ${BRANCH_IN} * ${BRANCH_FACTOR},
+          "closure declared inside a branch block");
+    async int asyncFnValue = staticFn(${STATIC_ARG});
+    check(asyncFnValue == ${STATIC_ARG} + ${STATIC_CONST}, "async call of a function value");
+
+    // ===== 元组 =====
+    (int, int) pair = (${TUP_A}, ${TUP_B});
+    check(pair[0] == ${TUP_A} && pair[1] == ${TUP_B}, "tuple typed local variable");
+    int starA, int starB = *${MAKE_PAIR}(${TUP_A}, ${TUP_B});
+    check(starA == ${TUP_A} && starB == ${TUP_B}, "star unpacking of a single tuple return value");
+    check(${PAIR_SUM}((${TUP_A}, ${TUP_B})) == ${TUP_A} + ${TUP_B}, "tuple literal argument");
+    (int, int)[] tuples = [(${TUP_A}, ${TUP_B}), (${TUP_B}, ${TUP_A})];
+    (int, int) second = tuples[1];
+    check(second[0] == ${TUP_B} && second[1] == ${TUP_A}, "tuple as an array element");
+    int low, string _ = ${SPLIT_FN}(${TUP_A});
+    check(low == ${TUP_A}, "multiple return values with a discarded target");
+
+    // ===== 异常 =====
+    // 第216轮起what()在文本末尾追加抛出位置（"\n\tat 文件 line 行号"，
+    // 见开发疑问记录216二.6）。下面凡是"以异常文本结尾"的期望串，
+    // 由"比较整串"改为"比较前缀"（期望文本即前缀，位置信息在其后）。
+    check(${CROSS_EXC_CASE}().startsWith("exact:${CROSS_MSG}"), "cross-module exception caught by its own type");
+    check(${CROSS_BASE_CASE}().startsWith("base:${CROSS_MSG}"), "cross-module exception caught by the base class");
+    ${CLASS_A} plain = ${CLASS_A}("${TAG}");
+    check(${CAST_EXC_CASE}(deep) == "cast:C:${TAG}", "downcast of a matching object succeeds");
+    string castExc = ${CAST_EXC_CASE}(plain);
+    print(castExc + "\n");
+    check(castExc.startsWith("exc:Cannot cast"), "cast failure raises an Exception with a cast message");
+    check(${CAST_RUNTIME_CASE}(plain).startsWith("runtime:Cannot cast"),
+          "cast failure is catchable as RuntimeException");
+    string attrCase = ${ATTR_CASE}();
+    // 这里异常文本夹在中间（what() + "/" + label()），前缀与后缀各查一次
+    check(attrCase.startsWith("${ATTR_MSG}") && attrCase.endsWith("/E${ATTR_CODE}"),
+          "exception object attribute and method");
+    check(${ORDER_SUB_FIRST}().startsWith("sub:${ORDER_MSG}"), "subclass catch clause first matches the subclass");
+    check(${ORDER_BASE_FIRST}().startsWith("base:${ORDER_MSG}"),
+          "superclass catch clause written first matches first");
+    check(${RETHROW_CASE}().startsWith("inner:E${INNER_CODE}|outer:${OUTER_MSG}"),
+          "exception rethrown from a catch clause reaches the outer catch");
+    check(${NAMELESS_CATCH}() == ${NAMELESS_VALUE}, "catch clause without a variable name");
+    check(${PAREN_CATCH}() == ${PAREN_VALUE}, "parenthesized catch clause with a type only");
+    check(${FINALLY_RETURN_CASE}().startsWith("caught:${FINALLY_MSG}"),
+          "return inside finally hands the pending exception back to the caller");
+    check(${NESTED_FINALLY_CASE}().startsWith("inner-finally|outer:${CROSS_MSG}"),
+          "exception escaping the inner try passes through finally to the outer catch");
+    check(${ASYNC_EXC_CASE}().startsWith("async:${LOCAL_THROW_MSG}"), "async call exception is caught at the await");
+
+    // ===== 被导入模块的模块级语句 =====
+    check(${MODULE}.${MOD_INIT_ORDER} == 1 && ${MODULE}.${MOD_INIT_MSG}.startsWith("caught:${CROSS_MSG}"),
+          "module level try/catch/finally of the imported module ran before main");
+    check(${MODULE}.${MOD_STATE} == ${MOD_STATE_VALUE}, "module level variable of the imported module");
+    check(${MODULE}.${MOD_VALUE_FN}() == ${MOD_STATE_VALUE} + ${MOD_STATE_DELTA},
+          "module function reading a module level variable");
+    check(${SUM_FN}(${S0}) == ${S0}, "cross-module overload with a single integer");
+    check(${SUM_FN}([${S0}, ${S1}, ${S2}, ${S3}]) == ${S0} + ${S1} + ${S2} + ${S3},
+          "cross-module function resolved by the wildcard import");
+    check(${SUM_FN}([${S0}, ${S1}], "${TAG}") == ${S0} + ${S1} + ${TAG_LEN},
+          "cross-module overload chosen by argument count");
+    check(${MODULE}.${SUM_FN}([${S0}, ${S1}]) == ${S0} + ${S1},
+          "cross-module overload call through the module path");
+
+    // ===== 数组与字符串 =====
+    check(${THREE_DIM}() == ${CUBE_32} + ${CUBE_21},
+          "three dimensional array indexing through intermediate planes");
+    check(${SLICE_EDGES}() == 8, "slice edge cases");
+    check(${WIDEN}() == ${W0} + ${W1} + ${W2}, "array element type widening");
+    // 嵌套数组/元组元素的元素类型转换（见233轮缺陷修复）：改前复合元素只是把
+    // 同一块内存按目标元素宽度重解释（读到相邻元素拼成的值/缓冲之外）
+    int32[][] nestedNarrow = [[11, 22], [33, 44]];
+    int64[][] nestedWide = nestedNarrow;
+    check(nestedWide[0][0] == 11 && nestedWide[0][1] == 22
+          && nestedWide[1][0] == 33 && nestedWide[1][1] == 44,
+          "nested array element widening copies element-wise");
+    int64[][] nestedLit = [[55, 66]];
+    check(nestedLit[0][0] == 55 && nestedLit[0][1] == 66,
+          "nested array literal widening copies element-wise");
+    (int32, int32)[] tupleNarrow = [(77, 88)];
+    (int64, int64)[] tupleWide = tupleNarrow;
+    check(tupleWide[0][0] == 77 && tupleWide[0][1] == 88,
+          "tuple-element array widening converts members");
+    int32[][][] deepNarrow = [[[1, 2]], [[3, 4]]];
+    int64[][][] deepWide = deepNarrow;
+    check(deepWide[0][0][0] == 1 && deepWide[1][0][1] == 4,
+          "three-level nested array widening converts recursively");
+    check(${UTF8}() == ${UTF8_EXPECT}, "utf-8 string length, slice, find, count and replace");
+
+    // ===== 对象更新与切片更新 =====
+    ${CFG} config(${CFG_W}, ${CFG_H});
+    ${CFG} wider = config => {
+        .width = ${CFG_NEW_W}
+    };
+    check(wider.width == ${CFG_NEW_W} && wider.height == ${CFG_H} && config.width == ${CFG_W},
+          "object update operator copies and patches members");
+    int[] numbers = [${S0}, ${S1}, ${S2}, ${S3}];
+    int[] patched = numbers => {
+        [1:3] = [${PATCH_1}, ${PATCH_2}]
+    };
+    check(patched[1] == ${PATCH_1} && patched[2] == ${PATCH_2} && numbers[1] == ${S1},
+          "array slice update keeps the original array");
+
+    // ===== 控制流 =====
+    check(${IS_EVEN}(${EVEN_N}) && ${IS_ODD}(${ODD_N}), "mutual recursion");
+    check(${DEPTH}(${DEPTH_N}) == ${DEPTH_N}, "deep non-tail recursion");
+    check(${SUM_TO}(${SUM_N}, 0) == ${SUM_EXPECT}, "tail recursive accumulation");
+
+    // ===== 析构尾部自动释放非unsafe成员（含对象成员），源头不再写del(super) =====
+    // 日志"xy"＝用户体先写x、编译器尾部再释放内层对象（见开发疑问记录216二.11）
+    file dtorTruncate = open("${DEL_LOG}", "w", "utf-8");
+    write(dtorTruncate, "");
+    {
+        DtorWatch216 watch = DtorWatch216("w");
+        check(watch.payload == "w" && watch.inner.marker == 2,
+              "wrapper keeps its object member alive");
+    }
+    file dtorRead = open("${DEL_LOG}", "r", "utf-8");
+    string dtorLog = read(dtorRead);
+    print("216 dtor log: [" + dtorLog + "]\n");
+    check(dtorLog == "xy",
+          "generated tail releases the object member after the user body");
+
+    print("feature matrix #${PID} completed\n");
+}

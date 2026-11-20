@@ -1,0 +1,19 @@
+// 不存在的方法+关键字实参的报文要带出关键字部分（见开发疑问记录44.txt二.6的答复"可以"）：
+// 改前报`Method not found: C.nosuch(int32)`，看不出这次调用还写了关键字实参。
+// 期望报错：Method not found: C.nosuch(int32, nope = string)
+import viola.io;
+
+class C {
+    public sq __new__() -> (this) {
+    }
+
+    public fn ok(int32 a) -> (int32 r) {
+        r = a;
+    }
+}
+
+sq main() -> () {
+    C c = C();
+    int32 x = c.nosuch(3, nope = "s");
+    print(x.toString() + "\n");
+}

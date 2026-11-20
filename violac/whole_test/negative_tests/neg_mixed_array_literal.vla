@@ -1,0 +1,11 @@
+// 数组字面量的元素类型不兼容时报用户级错误（见开发疑问记录231五）：
+// `int[] a = [1, "x"];`这类"首个元素是基本类型、后续元素不兼容"的写法原先抛
+// InternalCompilerException（"内部错误，请上报"）——同一个字面量把顺序反过来
+// （`["x", 1]`）走的是类类型分支、报的就是本消息，两条路径必须一致。
+// 期望报错：Array literal elements of types int32 and string have no common parent class
+from viola.io import *;
+
+sq main() -> () {
+    int32[] a = [1, "x"];
+    print("neg-mixed-array-literal\n");
+}

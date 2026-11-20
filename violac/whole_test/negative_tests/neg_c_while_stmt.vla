@@ -1,0 +1,18 @@
+// C风格的while语句（`while (条件) { ... }`）必须报错，且报错要指出Viola没有循环
+// 语句、该用递归或运行库的`viola.util.control_flow`循环函数。Viola不提供循环语句
+// （手册"循环"一节），而`while`不是Viola的保留字：语句分派把整条语句按"类型-名称
+// 段计数"处理，原先报的是与循环无关的`Unexpected token: (`（见开发疑问记录209五.22）。
+//
+// 诊断只替换报错文本、不改变判定：名字是用户自己定义的符号（含`from
+// viola.util.control_flow import *;`导入的`while`）时不提示；正常的
+// `control_flow.while::<int>(...)`调用以`control_flow`开头，也不在此列。
+// 期望报错：C style 'while' loop is not supported
+from viola.io import *;
+
+sq main() -> () {
+    int i = 0;
+    while (i < 3) {
+        i = i + 1;
+    }
+    print("done\n");
+}

@@ -3,7 +3,7 @@
 // 命名空间：viola.io
 // 实现位于viola_libs/viola/io/print.c与viola_libs/viola/io/file.c。
 // 本文件仅为C实现的函数提供Viola声明（分号代替函数体）。
-// 各声明以cname显式指定C名，使C名与实现所在的.c文件路径一致
+// 各声明以`= cpart sq "<C名>";`显式指定C名，使C名与实现所在的.c文件路径一致
 // （print.c -> viola$io$print$*，file.c -> viola$io$file$*，见开发疑问记录103）。
 
 import cpart "runtime.h";
@@ -12,27 +12,110 @@ import cpart "runtime.h";
 
 // 向标准输出打印字符串（默认参数值由运行库的
 // viola$io$print$print$$default$text 全局变量提供）
-sq print(string text = "") -> () cname "viola$io$print$print";
+// 写出编码与CPython标准输出的surrogateescape口径一致（见开发疑问记录227一.28/
+// 二.2）：普通码点按UTF-8；成对代理合成U+10000以上写4字节；**孤立代理
+// U+DC80..U+DCFF**（read读入的非法字节按surrogateescape解码成的码元）写回
+// 单个字节，故"read进来再print出去"对非法字节逐字节保真；其它孤立代理
+// （U+D800..U+DC7F）按WTF-8写3字节——CPython对它抛UnicodeEncodeError，
+// print无返回值无listener、本库不宜抛，是与CPython的已知差异（见print.c）
+// 自开发疑问记录228二.4起，单次print的整段输出持有目标流自身的锁
+// （Windows用_lock_file、POSIX用flockfile，见print.c）：长于内部缓冲的
+// 输出由多次fwrite组成，多线程同时print时不再在缓冲边界处交错。
+sq print(string text = "") -> () = cpart sq "viola$io$print$print";
 // 向标准错误输出字符串（默认参数值由运行库的
 // viola$io$print$perror$$default$text 全局变量提供）
-sq perror(string text = "") -> () cname "viola$io$print$perror";
-// 从标准输入读取一行（去除末尾换行）
-sq input() -> (string result) cname "viola$io$print$input";
+// 编码口径与写出锁都与print完全相同（surrogateescape + 流锁，见上）
+sq perror(string text = "") -> () = cpart sq "viola$io$print$perror";
+// 从标准输入读取一行（不含行结束符）
+// 行结束符按通用换行口径识别：'\n'、"\r\n"、孤立'\r'都结束一行、"\r\n"算一个
+// （与CPython的input()一致，见开发疑问记录209）
+sq input() -> (string result) = cpart sq "viola$io$print$input";
 
 // ================= 文件读写 =================
 
 // 打开文件（mode如"r"/"w"，encoding如"utf-8"）
+// 文件一律按二进制模式打开（见开发疑问记录206一）：写出的'\n'不会被转成"\r\n"、
+// 读入的"\r\n"也不会被折成'\n'，Windows与POSIX行为一致
+// mode非法、或路径含内嵌'\0'时抛可捕获异常（后者见开发疑问记录212一.33：
+// 不再按"NUL之前那段"静默打开）
+// **失败文本与CPython 3.14对齐**（37.txt二.5的答复"统一"，见开发疑问记录233）：
+//   打开失败（不存在/无权限/独占创建已存在等）给
+//     "[Errno <errno>] <系统错误文本>: '<路径>'"（CPython的OSError族repr口径）；
+//   路径含内嵌NUL给 "embedded null character"（CPython 3.14.7实测，ValueError）；
+//   非法模式给 "invalid mode: '<模式>' (expected one of ...)"（前缀与CPython一致，
+//   括号里是本库对支持形式的补充说明）。
+//   改前打开失败是本库形状"open failed: cannot open '<路径>' in mode '<模式>': <原因>"，
+//   与同一函数打开目录时的CPython形状不一致（移植代码按"[Errno 2] ..."前缀匹配会落空）。
+// 路径指向一个已存在的目录时**在open处即抛可捕获异常**（见开发疑问记录226二.10(e)），
+// 不再像改前那样在POSIX上"打开成功、读到时才失败"：文本按CPython 3.14的形状
+//    POSIX：非独占模式给 "[Errno 21] Is a directory: '<路径>'"，
+//           独占模式（x）给 "[Errno 17] File exists: '<路径>'"
+//   Windows：一律给 "[Errno 13] Permission denied: '<路径>'"（narrow CRT的fopen口径，
+//           CPython的Windows版同样是EACCES——实测3.14.7）
 // 默认参数值（mode="r"、encoding="utf-8"）由运行库的
 // viola$io$file$open$$default$mode / viola$io$file$open$$default$encoding 全局变量提供
-sq open(string path, string mode = "r", string encoding = "utf-8") -> (file f) cname "viola$io$file$open";
-// 读取文件全部内容
-fn read(file f) -> (string result) cname "viola$io$file$read";
-// 读取文件全部内容为字节数组
-fn readBytes(file f) -> (uint8[] result) cname "viola$io$file$readBytes";
-// 向文件写入字符串
-sq write(file f, string content) -> () cname "viola$io$file$write";
-// 向文件写入字节数组
-sq writeBytes(file f, uint8[] content) -> () cname "viola$io$file$writeBytes";
+sq open(string path, string mode = "r", string encoding = "utf-8") -> (file f) = cpart sq "viola$io$file$open";
+// 读取文件内容（字节按UTF-8解码为字符串，不做换行转换）
+// 解码口径与CPython的open(..., encoding="utf-8", errors="surrogateescape")一致
+// （见开发疑问记录226二.10(f)）：合法UTF-8照常解码；**每个非法字节**（过长编码、
+// 代理码点、U+10FFFF以上、被截断的序列等）单独映射为孤立代理U+DC00+字节值，
+// write时再还原成原字节，故"读进来再写出去"对任意字节序列**逐字节保真**
+// （改前非法字节被宽松解码成U+00xx，e4 b8 ad ff 41会写成e4 b8 ad c3 bf 41）
+// length为要读取的**字节数**（本库的读写长度一律按字节计，与readBytes/write同一口径；
+// CPython的文本模式按字符计，本库没有文本模式、长度即二进制口径的字节数）：
+//   length < 0（默认-1）=读到EOF（"全读"，CPython的read(-1)口径）；
+//   length == 0：立刻给出空串、**不碰流**（CPython的read(0)口径：实测3.14.7的
+//               read(0)给b''、read(-1)抛EBADF）；
+//   length > 0：读到length个字节或EOF（与CPython一样，非交互的管道上会等到读满；
+//               实测3.14.7的pipe read(100)等到写端补齐才返回）。
+// 底层描述符已被关闭（EBADF）等**真失败**抛可捕获异常："read failed: cannot read
+// file descriptor <描述符>: <errno文本>"（与write/close同一套上报机制，见开发疑问
+// 记录213二.4）；**EOF的空读是合法语义、不报错**——判据是ferror（EOF只置feof），
+// 故两者不会混淆（判据的取舍见file.c的handleRead）。
+// 读取失败时**已读到的部分数据仍交给调用方**，随后才抛出异常（见开发疑问记录214
+// 二.9）：本次调用的接收变量/返回槽里是"读到的部分"（如底层描述符读到一半才失效），
+// catch 处理程序因此能保住这部分数据；一个字节都没读到时空串。未捕获时该值虽已
+// 写入，但异常会跳过其后的语句，不会把不完整数据当成读到的全文（见file.c的
+// handleRead；EOF的空读不是失败，给它的是"读到的全部"）。
+// **没有**"读取长度"返回槽：多返回值要求调用方全部接收（手册"函数调用"），加一个
+// 返回槽会破坏所有既有调用点；读取的字节数由readBytes的result.length()（元素个数）
+// 给出，read的result.length()是解码后的**码元数**（UTF-8解码不保长度，见下）；
+// 要精确拿到本次读了多少字节用readWithCount（见下）。
+// read按UTF-8解码，**length按字节切**：多字节字符恰好跨在length边界上时会被截断，
+// 截断出的字节按surrogateescape各算一个码元（读整个文件时不会出现）；
+// 要按块读多字节文本请用readBytes并自行解码（见开发疑问记录213二.4）。
+// length的默认值-1由运行库的 viola$io$file$read$$default$length 全局变量提供
+fn read(file f, int64 length = -1) -> (string result) = cpart sq "viola$io$file$read";
+// 与read**完全同口径**（length的含义与默认值、EOF空读不报错、真失败抛可捕获异常、
+// 失败时把已读到的部分交给调用方、UTF-8解码与按字节切length）——实现上就是read
+// 加上一个"读了多少字节"的返回槽（见file.c：read/readBytes都经它实现，故三者的
+// 行为不会各自漂移）。新增本函数而不给read/readBytes加槽，是因为多返回值要求调用
+// 方全部接收（手册"函数调用"），给既有函数加槽会破坏全部既有调用点
+// （见开发疑问记录214二.7）。
+//   count：本次从流上**真正读走的字节数**。成功时=length或EOF处实际读到的字节数
+//          （readBytes(...).length()与它相等；read(...).length()是解码后的码元数，
+//          UTF-8解码不保长度）；失败时=**已读到的部分**的字节数（与result里的
+//          部分数据一致）；length==0或句柄已关闭的"确定空结果"给0。
+// readWithCount的结果按UTF-8解码，故count可能大于result的码元数（一个多字节字符
+// 只算一个码元、跨length边界被截断的字节各算一个码元），要"内容与字节数都精确"
+// 请用readBytes。
+// length的默认值-1由运行库的 viola$io$file$readWithCount$$default$length 全局变量提供
+fn readWithCount(file f, int64 length = -1) -> (string result, int64 count) = cpart sq "viola$io$file$readWithCount";
+// 读取文件内容为字节数组（length的含义同read，按字节计；默认-1=读到EOF，
+// 默认值由 viola$io$file$readBytes$$default$length 全局变量提供）
+// 失败口径同read（真失败抛可捕获异常，结果里是**已读到的部分**而非空数组，
+// 见开发疑问记录214二.9）
+fn readBytes(file f, int64 length = -1) -> (uint8[] result) = cpart sq "viola$io$file$readBytes";
+// 向文件写入字符串（按UTF-8编码写出，不做换行转换）
+// 编码口径是read解码头上的surrogateescape（见上）：孤立代理U+DC80..U+DCFF还原成
+// 单字节，代理对合成4字节，其余码点（含U+DC00..U+DC7F等其它孤立代理）按UTF-8
+// 编码——"read读到的字符串write回去"逐字节等于原文件（见开发疑问记录226二.10(f)）
+// 写入失败（fwrite/fflush失败，如无读者的管道、底层fd已关闭）抛可捕获异常，
+// 文本与viola.os.write同风格："write failed: <动作短语> <描述符>: <errno文本>"
+// （见开发疑问记录212二.17：原先返回值被丢弃、失败静默丢数据）
+sq write(file f, string content) -> () = cpart sq "viola$io$file$write";
+// 向文件写入字节数组（失败上报同write）
+sq writeBytes(file f, uint8[] content) -> () = cpart sq "viola$io$file$writeBytes";
 
 // ================= 文件类型 =================
 
@@ -41,5 +124,14 @@ wrapper class file {
     // 构造函数：打开文件（与open函数等效）
     public sq __new__(string path, string mode, string encoding) -> (this);
     // 关闭文件并释放资源
+    // 关闭失败（fclose/pclose失败）抛可捕获异常："close failed: ..."（见开发疑问
+    // 记录212二.17）。析构里抛出的异常在**所在语句块末尾**才被取出：要捕获它，
+    // 得让句柄在某个函数内析构、再由该函数的调用方用try包住那次调用
+    //
+    // 句柄析构时若**已有异常在传播**（如read失败正在栈展开），则按"后抛优先 +
+    // 上下文链"（见开发疑问记录215二.3；214轮此处曾是相反的"先抛优先"）：
+    // close失败成为主异常、先前正在传播的那条作为上下文挂在它的
+    // $suppressed链上（what()的"\n\tsuppressed: "行给出），两条报错都不丢。
+    // 单独catch close失败（没有别的异常在传播）时它照旧是主异常，文本不变。
     public sq __del__() -> ();
 }

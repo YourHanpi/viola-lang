@@ -1,0 +1,17 @@
+// 类型名出现在实参位置（`print(int);`）同样必须报用户级编译错误。
+// 与neg_type_name_stmt.vla是同一个后端分支（见compiler_vm的__make_variable_ref）：
+// 名字解析到TypeName即拒绝，报错文本与语句位置完全相同。此处单独覆盖实参位置，
+// 是因为两种写法在用户侧的错误直觉不同——`int;`像是"少写了变量名"，
+// `print(int)`像是"想打印类型名/想取类型本身"，报错都把正确写法一并给出
+// （`int <name>;`声明该类型的变量），见开发疑问记录210二.10。
+//
+// 判定边界：合法的取类型用法不在此处——`sizeof(int)`一类的类型引用由类型系统
+// 另行处理（见manual_zh.md"sizeof"一节），本用例断言的是"类型名当值用"。
+// 期望报错：Type name 'int' can not be used as a value: a type name is not an expression or a statement
+from viola.io import *;
+
+sq main() -> () {
+    int x = 1;
+    print(x.toString() + "\n");
+    print(int);
+}

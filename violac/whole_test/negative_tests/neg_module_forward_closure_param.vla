@@ -1,0 +1,20 @@
+// 闭包作为实参传给本模块函数、再由形参调用时，同样沿实参绑定下探闭包体
+// （58.txt二.3的答复"可以"，开发疑问记录253二.3）。原先经形参的调用无法
+// 静态解析，整条形状不检。
+// 期望报错：Module-level initialization at line 14 calls function late, which is declared later
+from viola.io import *;
+
+sq apply((int32) -> (int32) fp) -> (int32 r) {
+    r = fp(1);
+}
+
+auto F = sq(int32 x) -> (int32 r) {
+    r = late(x);
+};
+int32 V = apply(F);
+
+sq late(int32 x) -> (int32 r) {
+    r = x + 1;
+}
+
+sq main() -> () { }

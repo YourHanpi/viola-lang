@@ -1,0 +1,8 @@
+// 折叠期可判定的浮点→整型越界，目标类型是窄整型int8（见开发疑问记录36二.3
+// 的答复"选(a)"）：200.0在编译期就超int8上限127，按**编译错误**报出
+// （运行期同形状抛OverflowError，文本形如"float value out of range for int8"）。
+// 期望报错：float value out of range for int8
+
+sq main() -> () {
+    int8 c = 200.0;
+}

@@ -1,0 +1,25 @@
+// 实现接口的方法必须与接口声明的返回类型一致（见开发疑问记录35五.8）：
+// 接口声明`fn speak() -> (string r);`，实现却返回int32，原先只看方法名在不在，
+// 经接口调用时调用点按接口的签名读结果（把int32当string指针解引用），
+// 实测运行期0xC0000005。
+// 期望报错：Class Impl implements I.speak...with a different return type
+from viola.io import *;
+
+interface I {
+    fn speak() -> (string r);
+}
+
+class Impl impl I {
+    public sq __new__() -> (this) {
+    }
+
+    public fn speak() -> (int32 r) {
+        r = 42;
+    }
+}
+
+sq main() -> () {
+    Impl im = Impl();
+    I i = im;
+    print(i.speak().toString() + "\n");
+}

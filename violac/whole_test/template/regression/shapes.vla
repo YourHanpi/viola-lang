@@ -1,0 +1,27 @@
+// regression模板的辅助模块（见开发疑问记录204五）：跨模块的嵌套泛型类型
+// 实参（shapes.Box::<shapes.Box::<int>>）、语句位置的泛型调用（返回值丢弃）、
+// 显式类型实参的泛型函数调用。regression.vla以`import shapes;`引入本模块。
+from viola.io import *;
+import viola.lang.exception;
+
+class Box::<T> {
+    T value;
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+
+    public fn get() -> (T r) {
+        r = this.value;
+    }
+}
+
+// 语句位置调用（返回值被丢弃）的泛型函数
+sq emit::<T>(T v, string label) -> () {
+    print("shapes.emit " + label + "\n");
+}
+
+// 显式给出类型实参、返回值参与表达式求值的泛型函数
+fn echo::<T>(T v) -> (T r) {
+    r = v;
+}

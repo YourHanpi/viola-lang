@@ -1,0 +1,14 @@
+// 231二.3起，函数声明与内置异常族类名**共用同一个键空间**（`fn TypeError`在符号表
+// 里就是键TypeError），故纳入与类/枚举/类型别名同一套"保留/顶掉"判据：显式导入过
+// viola.lang.exception的模块里，函数不能占用这些名字。
+// 改前该写法会**静默覆盖**内置类名——本模块里`catch (TypeError e)`此后解析到
+// 这个函数（报"Type (int32) -> (int32) cannot be thrown"，与用户写的类型毫无关系）。
+// 期望报错：Function TypeError can not be declared: the name is already used by a class
+from viola.io import *;
+import viola.lang.exception;
+
+sq TypeError(int32 x) -> (int32 r) { r = x + 1; }
+
+sq main() -> () {
+    print(TypeError(1).toString() + "\n");
+}

@@ -1,0 +1,48 @@
+// visibility模板：入口模块——直接导入mid.vla，不导入dep.vla（见开发疑问记录230二.3）。
+// 覆盖两件事：
+//   (1) 传递依赖不可见：dep的函数与类虽然随mid的符号表复制进来，但入口模块
+//       写不出它们的名字（写了会报"Name ... is not defined: it is declared in
+//       module dep, which is not imported"——反例见negative_tests里同形状的探针
+//       记录，本模板只做正例：mid的接口照常可用）；
+//   (2) 保留类名按显式导入保留：本模块没有显式导入viola.lang.exception，故
+//       可以定义与内置异常族同名的类（TypeError），本模块内该名字指本类
+//       （见开发疑问记录230一.31）。
+from viola.io import *;
+import mid;
+
+// 与内置异常族类同名：未显式导入viola.lang.exception时允许（见(2)）
+class TypeError {
+    public int32 code;
+
+    public sq __new__(int32 c) -> (this) {
+        this.code = c;
+    }
+
+    public fn describe() -> (string r) {
+        r = "TypeError/" + this.code.toString();
+    }
+}
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+    }
+}
+
+sq main() -> () {
+    // mid的直接导入：限定名与（from导入才改写的）裸名都照常用
+    int a = mid.midValue_${PID}(${MID_ARG});
+    check(a == 2 * (${MID_ARG} * 3 + ${DEP_ADD}), "mid value through qualified call");
+
+    // mid内部的跨模块泛型类使用（dep的类在mid里构造）
+    int b = mid.midBoxValue_${PID}(${BOX_ARG});
+    check(b == ${BOX_ARG}, "dep class constructed inside mid");
+
+    // 保留名的顶替：本模块的TypeError可用，且与异常族无关
+    TypeError t = TypeError(${CODE_ARG});
+    check(t.describe() == "TypeError/" + ${CODE_ARG}.toString(), "shadowed reserved class name");
+
+    print("visibility test #${PID} completed\n");
+}

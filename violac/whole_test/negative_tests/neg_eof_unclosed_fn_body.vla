@@ -1,0 +1,9 @@
+// 函数体没有配对的`}`（文件在语句中间结束）必须报出编译错误。
+// 原先语句块循环（见_parse_block_stmt）以"当前记号是否为`}`"为唯一终止条件，
+// EOF记号既不匹配`}`，其后的语句解析（见_parse_decl_assign_op_stmt的空缓冲区
+// 分支）又无条件_next()、把游标推过EOF记号，随后的_get_current()以越界下标
+// 访问记号列表——用户拿到的是IndexError的Python堆栈（rc=1，无任何诊断）。
+// 现在记号耗尽时报出本块期望的结束记号，位置取该块的左花括号。
+// 期望报错：Unexpected EOF: expected '}'
+sq main() -> () {
+    int32 x = 1;

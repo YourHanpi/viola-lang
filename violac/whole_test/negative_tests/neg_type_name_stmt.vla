@@ -1,0 +1,21 @@
+// 类型名出现在语句/表达式位置（`int;`）必须报用户级编译错误，且要说明该怎么写。
+// `int`解析到的是类型（SymbolTable里的TypeName）而不是值：用户把它写成一条语句时，
+// 编译器本来就拒绝，但原先报的是
+//   InternalCompilerException: Internal exception occurred, please report this exception.
+//   int is not a variable name or a class name
+// 用户看到"please report this exception"却无从判断哪里写错，也不知道正确写法是什么
+// （见开发疑问记录210二.10）。现在该分支改报用户级报错：指明类型名不能作为值使用，
+// 并给出该类型的可用写法（`int <name>;`声明该类型的变量）。
+//
+// 判定边界（本用例只断言"类型名不得出现在值位置"，不改动合法写法）：
+// - 同名变量/函数/类存在时名字解析到的是值而不是类型，不受本分支影响
+//   （`int int = 1;`之外的合法遮蔽情形见neg_call_shadowed_function等用例）；
+// - 类型引用的合法用法（`int x;`、`new int()`、`Color.RED`、cast等）不走本分支：
+//   前两者由语句/类型解析处理，枚举名由上游的EnumName分支处理。
+// 期望报错：Type name 'int' can not be used as a value: a type name is not an expression or a statement
+from viola.io import *;
+
+sq main() -> () {
+    int;
+    print("done\n");
+}

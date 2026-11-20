@@ -1,9 +1,14 @@
 from viola.io import *;
+import viola.lang.exception;
 // Viola Polymorphism Test Template
 // Tests: virtual method dispatch (overrides called through base-typed
 // references, array elements, parameters and return values)
 
-class ${BASE_CLASS} {
+interface PolyIface${BASE_CLASS} {
+    fn describe() -> (string result);
+}
+
+class ${BASE_CLASS} impl PolyIface${BASE_CLASS} {
     string kind;
 
     public sq __new__() -> (this) {
@@ -111,5 +116,84 @@ sq main() -> () {
         print("poly-async2-ok");
     } else {
         print("poly-async2-FAIL");
+    }
+
+    // 运行期动态转换（见开发疑问记录216）：0.1起所有对象类型都有$$vtable，
+    // 转换按 viola$lang$convertibleTo(对象的$$vtable, &目标类型信息) 在运行期
+    // 判别。原先"源/目标没有运行期类型信息"的转换在编译期被拒（见开发疑问记录
+    // 215的负向用例neg_cast_source_no_type_info与neg_cast_target_no_type_info）：
+    // string/object等与运行库共用C结构体的类型现在也能判别，反例改为**编译通过、
+    // 运行期抛可被catch捕获的异常**。
+    ${BASE_CLASS} castBase = ${SUB_CLASS_1}();
+    // 向下转换：实际类型就是目标类型，检查通过
+    ${SUB_CLASS_1} castDown = (as ${SUB_CLASS_1})castBase;
+    if (castDown.describe() == "sub1") {
+        print("poly-cast-down-ok");
+    } else {
+        print("poly-cast-down-FAIL");
+    }
+
+    // 向下转换到兄弟类：实际类型不符，抛异常（不崩溃）
+    object castObj = castBase;
+    try {
+        ${SUB_CLASS_2} castBad = (as ${SUB_CLASS_2})castObj;
+        print("poly-cast-throw-FAIL");
+    } catch (viola.lang.exception.Exception e) {
+        print("poly-cast-throw-ok");
+    }
+
+    // 目标类型是string：源是类实例时转换失败并抛异常（原先在编译期被拒）
+    string castText = "poly-text";
+    object castObj2 = castText;
+    try {
+        string castBad2 = (as string)castObj;
+        print("poly-cast-target-throw-FAIL");
+    } catch (viola.lang.exception.Exception e) {
+        print("poly-cast-target-throw-ok");
+    }
+
+    // 源是string（object变量里装的是string）而目标是类：同样在运行期抛异常
+    // （原先neg_cast_source_no_type_info在编译期被拒）
+    try {
+        ${SUB_CLASS_1} castBad3 = (as ${SUB_CLASS_1})castObj2;
+        print("poly-cast-source-throw-FAIL");
+    } catch (viola.lang.exception.Exception e) {
+        print("poly-cast-source-throw-ok");
+    }
+
+    // 接口类型的动态转换（见开发疑问记录236五的D3）：接口实例的C布局与类一样，
+    // 接口之间的向下转换、接口转实现类、以及"目标接口未实现"的失败都走运行期
+    // 检查（原先一律在编译期报"no runtime type information"）
+    PolyIface${BASE_CLASS} pif = castBase;
+    ${SUB_CLASS_1} pifDown = (as ${SUB_CLASS_1})pif;
+    if (pifDown.describe() == "sub1") {
+        print("poly-iface-down-ok");
+    } else {
+        print("poly-iface-down-FAIL");
+    }
+    try {
+        ${SUB_CLASS_2} pifBad = (as ${SUB_CLASS_2})pif;
+        print("poly-iface-throw-FAIL");
+    } catch (viola.lang.exception.Exception e) {
+        print("poly-iface-throw-ok");
+    }
+
+    // 空值源的动态转换：判否并抛异常，不解引用NULL（见开发疑问记录236五的D3）
+    ${BASE_CLASS} nullBase;
+    if (castBase.identity() == "never-taken") {
+        nullBase = castBase;
+    }
+    try {
+        ${SUB_CLASS_1} nullCast = (as ${SUB_CLASS_1})nullBase;
+        print("poly-cast-null-FAIL");
+    } catch (viola.lang.exception.Exception e) {
+        print("poly-cast-null-ok");
+    }
+
+    // 失败之后对象仍可用（引用计数、成员与虚分派都没被破坏）
+    if (castBase.describe() == "sub1" && castText == "poly-text") {
+        print("poly-cast-alive-ok");
+    } else {
+        print("poly-cast-alive-FAIL");
     }
 }

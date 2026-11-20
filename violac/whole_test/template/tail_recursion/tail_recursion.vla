@@ -1,5 +1,8 @@
 from viola.io import *;
+from viola.io import *;
 import viola.os;
+import viola.threads;
+import cpart <threads.h>;
 // Viola 0.1 尾递归优化测试
 // 验证：尾递归调用转换为goto循环时，先按原顺序求值全部新参数，
 //       再统一赋值给形参（错误的实现是 x = f(y); y = g(x)，
@@ -34,6 +37,31 @@ sq sumTo(int n, int acc) -> (int result) {
     result = sumTo(n - 1, acc + n);
 }
 
+// 长循环版求和（int64，供A栈深度断言用）
+sq sumToLong(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    result = sumToLong(n - 1, acc + n);
+}
+
+// 多返回值的尾递归（见开发疑问记录240五）：`sum, mx = self(...)`（返回值即本次
+// 调用的全部返回值）与单返回值同样编译成goto循环；改前多返回槽被跳过、按普通
+// 递归展开，20万深即以不可捕获的栈溢出（0xC00000FD）终止进程
+sq sumAndMax(int64 n, int64 acc, int64 best) -> (int64 sum, int64 mx) {
+    if (n <= 0) {
+        sum = acc;
+        mx = best;
+        return;
+    }
+    if (n > best) {
+        sum, mx = sumAndMax(n - 1i64, acc + n, n);
+    } else {
+        sum, mx = sumAndMax(n - 1i64, acc + n, best);
+    }
+}
+
 sq main() -> () {
     int loopResult = loop(1, 1);
     if (loopResult != 221) {
@@ -47,5 +75,33 @@ sq main() -> () {
         viola.os.exit(1);
     }
 
-    print("tail recursion test completed");
+    // 长循环下A栈（回溯标记栈）的深度必须保持有界：循环回跳会越过若干语句的
+    // 弹栈，若循环回跳清理不把深度弹回入口深度，每轮迭代都会多留下若干标记
+    // （见开发疑问记录203：修复前100万轮后由3涨到3000008）
+    uint32 depthBefore;
+    cpart {
+        depthBefore = viola$threads$threads[0]->stackA->size;
+    }
+    int64 longSum = sumToLong(1000000, 0);
+    uint32 depthAfter;
+    cpart {
+        depthAfter = viola$threads$threads[0]->stackA->size;
+    }
+    if (longSum != 500000500000) {
+        perror("tail recursion long sum is wrong");
+        viola.os.exit(1);
+    }
+    if (depthAfter > depthBefore + 64) {
+        perror("tail recursion loop leaks stack marks");
+        viola.os.exit(1);
+    }
+
+    // 多返回值尾递归：20万深不崩栈、结果正确（1..200000的和与最大值）
+    int64 multiSum, int64 multiMax = sumAndMax(200000i64, 0i64, 0i64);
+    if (multiSum != 20000100000i64 || multiMax != 200000i64) {
+        perror("multi-return tail recursion is wrong");
+        viola.os.exit(1);
+    }
+
+    print("tail recursion test completed\n");
 }

@@ -1,0 +1,11 @@
+// 元组成员读取的下标不是编译期常量：须报编译错误（见开发疑问记录200二.8）。
+// 同一条要求下的另一半：既然各成员类型不同、读取要按静态类型生成代码，
+// 就不能接受运行期才可得的整数（写法上改为按需要读取各个成员）。
+// 期望报错：Tuple index must be a compile-time integer constant
+fn pickAt((int, int) p, int index) -> (int r) {
+    r = p[index];
+}
+
+sq main() -> () {
+    int v = pickAt((1, 2), 0);
+}

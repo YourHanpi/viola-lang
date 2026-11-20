@@ -1,0 +1,14 @@
+// 同一个关键字实参名写两次：改前是字典覆盖（静默取后一个，见开发疑问记录228五.2
+// 的O2），CPython对字面重复的关键字报语法错误（`f(a=1, a=2)`）。
+// 期望报错：Duplicate keyword argument: left
+from viola.io import *;
+
+fn addPair(int left, int right) -> (int result) {
+    result = left + right;
+}
+
+sq main() -> () {
+    (int, int) -> (int) adder = addPair;
+    int x = adder(left = 1, left = 2, right = 3);
+    print("x=" + x.toString() + "\n");
+}

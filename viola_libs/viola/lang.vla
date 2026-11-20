@@ -8,9 +8,11 @@
 import cpart "lang/string.h";
 
 // 内置释放函数。del不是关键字，而是本模块的内置函数。
-// del(super);（wrapper类__del__中释放普通成员）由编译器特殊处理：
-// 生成当前类的$__del__super$_0调用；其余形式的del调用为原生空操作
-// （实现于viola_libs/viola/runtime.c的viola$lang$del）。
+// **自开发疑问记录216起源码中不可达**：del(super);（wrapper类__del__中释放普通
+// 成员）已从语言中移除（现在由编译器自动生成"释放非unsafe成员+回收对象"的尾部），
+// 而解析器只接受del(super)这一特殊形式（`del(其他)`报Unexpected token），故本声明
+// 保留为原生空操作、仅用于兼容既有产物（实现于viola_libs/viola/runtime.c的
+// viola$lang$del）。
 sq del(object _this) -> ();
 
 wrapper class string {
@@ -21,10 +23,18 @@ wrapper class string {
     public fn __add__(string s) -> (string result);
     // 判断字符串是否相等
     public fn __eq__(string s) -> (bool result);
+    // 判断字符串是否大于等于参数s（按码点比较，与CPython一致）
+    public fn __ge__(string s) -> (bool result);
     // 返回字符串中第index个字符
     public fn __getitem__(int64 index) -> (string ch);
     // 返回字符串切片
     public fn __getitem__(slice s) -> (string result);
+    // 判断字符串是否大于参数s（按码点比较，与CPython一致）
+    public fn __gt__(string s) -> (bool result);
+    // 判断字符串是否小于等于参数s（按码点比较，与CPython一致）
+    public fn __le__(string s) -> (bool result);
+    // 判断字符串是否小于参数s（按码点比较，与CPython一致）
+    public fn __lt__(string s) -> (bool result);
     // 字符串重复，等效于repeat方法
     public fn __mul__(uint64 times) -> (string result);
     // 判断字符串是否不相等
@@ -78,15 +88,22 @@ wrapper class string {
     public fn index(string sub) -> (uint32 result);
     // 与rfind一致（未找到返回UINT32_MAX）
     public fn rindex(string sub) -> (uint32 result);
-    // 解析为浮点数（支持inf/nan与科学计数法）
+    // 解析为浮点数（支持inf/nan、科学计数法与数字间的下划线；整串必须合法，
+    // 否则抛Exception——原先按strtod口径允许前缀解析/失败给0.0，见开发疑问记录223二.14）。
+    // 1e999给inf、1e-999给0.0（与CPython一致）
     public fn float() -> (float64 result);
-    // 解析为十进制整数
+    // 解析为十进制整数（整串必须合法，否则抛Exception；真值超出int64抛
+    // viola.lang.exception.OverflowError——原先按LLONG_MAX/MIN饱和，见开发疑问记录223二.14）
     public fn int() -> (int64 result);
-    // 按base（2~16）解析为整数
+    // 按base解析为整数：2~36为显式基数（与基数匹配的0x/0o/0b前缀可写），
+    // 0为按前缀自动定基数（无前缀则十进制）；base非法抛Exception
+    // （原先只支持2~16、其余静默给0，见开发疑问记录223二.14）
     public fn int(uint8 base) -> (int64 result);
     // 十进制整数转换为字符串
     public static fn fromInt(int64 value) -> (string result);
-    // 按base（2~16）将整数转换为字符串
+    // 按base将整数转换为字符串：0或2~36（0与int(base=0)的默认位置对应，表示十进制；
+    // 10~35用小写a~z）；base非法抛Exception
+    // （原先限2~16、越界静默按10处理，见开发疑问记录224二.6）
     public static fn fromInt(int64 value, uint8 base) -> (string result);
     // 浮点数转换为字符串
     public static fn fromFloat(float64 value) -> (string result);
@@ -140,8 +157,15 @@ wrapper class string {
     public fn swapcase() -> (string result);
     // 左侧补零到length长度（符号保持在最前）
     public fn zfill(uint32 length) -> (string result);
-    // 替换子串（count为0时替换全部）
+    // 替换子串（count是最多替换的处数，与CPython一致：count为0时一处也不替换）
     public fn replace(string oldSub, string newSub, uint32 count) -> (string result);
+    // 未定义toString的类的默认转换（返回"<类名>"，见开发疑问记录175(b)/196）。
+    // 本方法此前只在编译器内置注册里（symbol.py的_add_native_method）、不在本文件
+    // 声明：$async包装因而漏生成（用户写`async string s = obj.toString();`时，
+    // 编译器把toString解析到本方法、调用点引用...$_objectToString$_0$async，
+    // 而它无人定义）。声明处与内置注册的形参/返回值必须一致，否则编译器报
+    // "Native function ... does not match the builtin binding."
+    public static fn _objectToString(ptr value) -> (string result);
     // 释放字符串数据
     public sq __del__() -> ();
 }

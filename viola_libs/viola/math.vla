@@ -51,14 +51,67 @@ fn trunc(float64 x) -> (float64 result);
 
 // x的y次幂
 fn pow(float64 x, float64 y) -> (float64 result);
-// 反正切（y/x的反正切，考虑象限）
+// 反正切：按位置与C的 atan2(y, x) 一致——返回 atan(第一参数/第二参数) 并按象限修正
+// （第一参数是C的y、即纵坐标；参数名 x、y 与C的(y, x)相反，但位置口径相同，
+//   例 atan2(1.0, 0.0) == pi/2，与CPython math.atan2(1.0, 0.0) 一致）
 fn atan2(float64 x, float64 y) -> (float64 result);
 // 浮点取余
 fn fmod(float64 x, float64 y) -> (float64 result);
-// 取较小值
-fn fmin(float64 x, float64 y) -> (float64 result);
-// 取较大值
-fn fmax(float64 x, float64 y) -> (float64 result);
+
+// ================= min / max（重载；226轮起，取代fmin/fmax） =================
+//
+// CPython的math**没有**min/max（3.14.7/3.14.4实测hasattr均为False），也没有
+// fmin/fmax（3.14起连同tgamma一并删除）；本库按用户答复把原先的fmin/fmax
+// 改为min/max的**重载**，语义取C99的fmin/fmax：
+//   **遇到NaN时返回另一个操作数**——与Python内建min/max不同（CPython的
+//   min(nan, 1.0)给nan、max(nan, 1.0)给nan）；两个操作数都是NaN时才给NaN。
+// 两个操作数相等时返回**第二个**（C99未规定，本库取glibc的fmin/fmax口径）：
+// ±0在这条规则下是 min(0.0, -0.0) 给 -0.0、min(-0.0, 0.0) 给 +0.0（max同理）；
+// 原先直接绑定C的fmin/fmax时两平台在±0上不一致（实测MSVC/UCRT给**第一个**
+// 操作数、glibc给第二个），现在由运行库自己实现，两平台一致。
+// 重载按参数类型解析（C名按声明顺序取序号$_N，见math.c）：
+// float64/float32（NaN按上面的C99口径）、int64/uint64/int32/uint32/
+// int16/uint16/int8/uint8（整数没有NaN，就是较小/较大者）。
+// 取较小值（float64）
+fn min(float64 x, float64 y) -> (float64 result);
+// 取较大值（float64）
+fn max(float64 x, float64 y) -> (float64 result);
+// 取较小值（float32）
+fn min(float32 x, float32 y) -> (float32 result);
+// 取较大值（float32）
+fn max(float32 x, float32 y) -> (float32 result);
+// 取较小值（int64）
+fn min(int64 x, int64 y) -> (int64 result);
+// 取较大值（int64）
+fn max(int64 x, int64 y) -> (int64 result);
+// 取较小值（uint64）
+fn min(uint64 x, uint64 y) -> (uint64 result);
+// 取较大值（uint64）
+fn max(uint64 x, uint64 y) -> (uint64 result);
+// 取较小值（int32；int与int32是同一个类型）
+fn min(int32 x, int32 y) -> (int32 result);
+// 取较大值（int32）
+fn max(int32 x, int32 y) -> (int32 result);
+// 取较小值（uint32）
+fn min(uint32 x, uint32 y) -> (uint32 result);
+// 取较大值（uint32）
+fn max(uint32 x, uint32 y) -> (uint32 result);
+// 取较小值（int16）
+fn min(int16 x, int16 y) -> (int16 result);
+// 取较大值（int16）
+fn max(int16 x, int16 y) -> (int16 result);
+// 取较小值（uint16）
+fn min(uint16 x, uint16 y) -> (uint16 result);
+// 取较大值（uint16）
+fn max(uint16 x, uint16 y) -> (uint16 result);
+// 取较小值（int8）
+fn min(int8 x, int8 y) -> (int8 result);
+// 取较大值（int8）
+fn max(int8 x, int8 y) -> (int8 result);
+// 取较小值（uint8）
+fn min(uint8 x, uint8 y) -> (uint8 result);
+// 取较大值（uint8）
+fn max(uint8 x, uint8 y) -> (uint8 result);
 
 // ================= 常量 =================
 // 原生全局变量：存储与初值由运行库viola_libs/viola/math.c提供
@@ -104,11 +157,36 @@ fn log(float64 x, float64 base) -> (float64 result);
 fn erf(float64 x) -> (float64 result);
 // 补误差函数
 fn erfc(float64 x) -> (float64 result);
-// 伽马函数
-fn tgamma(float64 x) -> (float64 result);
+// 伽马函数（Γ(x)；语义同C标准库的tgamma）。
+// 函数名按CPython 3.14的API面：3.14起规范名是gamma、**tgamma已删除**
+// （3.14.7/3.14.4实测hasattr(math,"tgamma")为False），故本库226轮起只有gamma，
+// 原先的tgamma一并移除（**破坏性变化**，替换写法：tgamma(x) -> gamma(x)）。
+// 奇点/定义域/范围的口径与CPython一致（本库没有ValueError族，域错误抛基类
+// viola.lang.exception.Exception；范围错误抛viola.lang.exception.OverflowError）：
+//   · x为0（含-0.0）或负整数（含-inf）时是极点：CPython 3.14抛
+//     ValueError("expected a noninteger or positive integer, got <x>")、
+//     3.13及更早抛ValueError("math domain error")；本库抛可捕获异常，文本与
+//     CPython 3.14**逐字符相同**（如"expected a noninteger or positive integer,
+//     got 0.0"，实参按repr给，-0.0给"-0.0"、-inf给"-inf"）；catch
+//     (viola.lang.exception.Exception e) 捕获（**不**是OverflowError）。
+//   · 真值超出float64（如gamma(171.7)、gamma(1e308)、gamma(1e-320)）时CPython抛
+//     OverflowError("math range error")；本库抛viola.lang.exception.OverflowError，
+//     文本同为"math range error"。判据同CPython：C的tgamma置了errno且
+//     结果为±inf——glibc对**下溢**（结果为次正规数/0，如gamma(-172.5)）同样置
+//     ERANGE，但结果有限，故不算错误（与UCRT一致）。
+//   · gamma(nan)给nan、gamma(inf)给inf（CPython同，不抛）。
+// 异步调用（async float64 y = math.gamma(x);）在等待点抛出同一条异常。
+fn gamma(float64 x) -> (float64 result);
 // 伽马函数的自然对数
 fn lgamma(float64 x) -> (float64 result);
-// 阶乘函数
+// 阶乘函数。
+// 真值超出uint64时抛可捕获异常（viola.lang.exception.OverflowError，见
+// lang/exception.vla；catch (viola.lang.exception.Exception e) 按基类仍能捕获）：
+// 判据是n > 20（20! = 2432902008176640000 是uint64能表示的最大阶乘），
+// 文本形如"math.factorial: 21! overflows uint64"。原先按2^64静默回绕
+// （factorial(21)给14197454024290336768、factorial(66)给0，见开发疑问记录218二.5）；
+// CPython的math.factorial返回精确大整数，本库的返回类型是uint64，两者无法一致，
+// 故选择"不静默"。
 fn factorial(uint32 n) -> (uint64 result);
 
 // ================= 0.1新增：指数与尾数 =================
@@ -119,14 +197,23 @@ fn frexp(float64 x) -> (float64 mantissa, int32 exp);
 fn ldexp(float64 x, int32 exp) -> (float64 result);
 
 // ================= 0.1新增：整数函数 =================
+//
+// 溢出（真值超出返回类型）一律**抛可捕获异常**（viola.lang.exception.OverflowError
+// ——具体的溢出类型，见lang/exception.vla；catch (viola.lang.exception.Exception e)
+// 按基类仍能捕获），不再按位宽静默回绕（开发疑问记录218二.5的答复、五.9）：
+// CPython的math对同样的输入返回精确大整数，本库的返回类型是uint64/int64，
+// 无法一致，故至少不静默。异常文本给出函数名与实参，形如
+// "math.gcd: gcd(-9223372036854775808, 0) overflows int64"。
+// 各函数的精确判据与边界见实现（viola_libs/viola/math.c）。
 
-// 最大公约数
+// 最大公约数（结果取非负；只有gcd(INT64_MIN, 0)/gcd(0, INT64_MIN)/
+// gcd(INT64_MIN, INT64_MIN)三种形状的结果2^63放不进int64，此时抛异常）
 fn gcd(int64 a, int64 b) -> (int64 result);
-// 最小公倍数
+// 最小公倍数（真值超出int64时抛异常；任一实参为0时结果为0，不抛异常）
 fn lcm(int64 a, int64 b) -> (int64 result);
-// 排列数
+// 排列数（真值超出uint64时抛异常；k>n时结果为0，不抛异常）
 fn perm(uint32 n, uint32 k) -> (uint64 result);
-// 组合数
+// 组合数（真值超出uint64时抛异常；k>n时结果为0，不抛异常）
 fn comb(uint32 n, uint32 k) -> (uint64 result);
 
 // ================= 0.1新增：数组范数与距离 =================

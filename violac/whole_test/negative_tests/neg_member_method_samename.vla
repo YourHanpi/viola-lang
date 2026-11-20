@@ -1,0 +1,23 @@
+// 成员与方法同名（见开发疑问记录225）：同一个类里既有成员`value`又有方法`value()`时，
+// 成员遮蔽同名方法、方法不可达（原先在调用点报 Method not found: <类型>.__call__()，
+// 看不出真实原因）。现在在**第二处声明**处报冲突。
+// 期望报错：declares both a member 'value' and a method 'value()'
+from viola.io import *;
+
+class Inner {
+    public fn twice(int x) -> (int r) {
+        r = x * 2;
+    }
+}
+
+class Outer {
+    public Inner value;
+
+    public fn value() -> (Inner result) {
+        result = this.value;
+    }
+}
+
+sq main() -> () {
+    print("unreachable\n");
+}

@@ -1,0 +1,9 @@
+// 负数下标不改变元素类型：int[]的元素仍不能赋给string（见开发疑问记录205）：
+// 期望报错：cannot be assigned to string
+from viola.io import *;
+
+sq main() -> () {
+    int[] a = [1, 2, 3];
+    string s = a[-1];
+    print(s);
+}

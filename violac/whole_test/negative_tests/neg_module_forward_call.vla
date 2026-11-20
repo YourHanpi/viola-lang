@@ -1,0 +1,10 @@
+// 模块级语句不得调用"本模块声明在本处之后"的函数（56.txt二.5的答复
+// "考虑禁止模块级的前向调用"）：模块级语句在__global__中按源码顺序执行，
+// 而被调方的默认形参初始化文本插在声明所在位置，前向调用读到的是默认参数
+// 存储的零值（55.txt二.10的场景）。现在在调用处给出定向错误。
+// 期望报错：Module-level call to function laterNeg before its declaration
+int32 NegFwd = laterNeg();
+
+sq laterNeg(int32 x = 5) -> (int32 r) { r = x; }
+
+sq main() -> () { }

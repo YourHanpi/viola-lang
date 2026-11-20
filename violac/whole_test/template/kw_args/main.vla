@@ -1,0 +1,195 @@
+// 系统覆盖"按关键字传参"的五条路径（函数/方法/构造函数/函数值/异步）
+// × 位置与关键字混用，并覆盖跨模块调用各种重载（见开发疑问记录202二.5、二.13）。
+from viola.io import *;
+import viola.os;
+from viola.os import exit;
+import helpers as h;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 供函数值调用
+fn bump${PID}(int v) -> (int r) {
+    r = v + 1;
+}
+
+sq main() -> () {
+    // ---- 函数调用 ----
+    check(h.describe${PID}(a = ${A}) == "one", "keyword argument of a function");
+    check(h.describe${PID}(${A}, b = ${B}) == "${EXPECT_SUM}",
+          "positional and keyword arguments mixed");
+    check(h.kindOf${PID}(v = "${TAG}") == "string", "overload selected by keyword argument type");
+    check(h.padTo${PID}("t") == "t-${W}", "defaulted parameter omitted");
+    check(h.padTo${PID}(width = ${H}, text = "z") == "z-${H}", "keyword arguments out of order");
+    check(h.padTo${PID}("q", ${B}) == "q-${B}", "positional then defaulted parameter");
+
+    // ---- 泛型函数 ----
+    check(h.idOf${PID}::<int>(v = ${A}) == ${A}, "keyword argument of a generic function");
+    check(h.firstOf${PID}::<int, string>(a = ${A}, b = "${TAG}") == ${A},
+          "keyword arguments of a two-parameter generic function");
+    check(h.idOf${PID}::<string>("${TAG}") == "${TAG}", "positional argument of a generic function");
+
+    // ---- 构造函数 ----
+    h.Pair${PID} p(second = ${B}, first = ${A});
+    check(p.first == ${A} && p.second == ${B}, "keyword arguments of a constructor");
+    h.Pair${PID} q(only = ${A});
+    check(q.first == ${A} && q.second == ${A} * ${MUL}, "constructor overload selected by argument count");
+    h.Box${PID}::<int> boxed(value = ${B});
+    check(boxed.value == ${B}, "keyword argument of a generic class constructor");
+
+    // ---- 方法调用 ----
+    h.Shape${PID} s(${A});
+    check(s.area${PID}(a = ${A}) == ${A} * 2, "keyword argument of a method");
+    check(s.area${PID}(b = ${B}, a = ${A}) == ${A} * ${B}, "method overload with keyword arguments out of order");
+
+    // ---- 关键字实参的其余路径（见开发疑问记录239）----
+    // 负字面量作关键字实参的值（改前一元负号未被改写为NEG、报Unexpected token: -）
+    check(h.describe${PID}(a = -${A}, b = ${B}) == "two:" + (${B} - ${A}).toString(),
+          "negative literal as a keyword argument value");
+    // 关键字实参传函数名（改前函数值包装入口输出两遍、C报redefinition）
+    check(h.applyTwice${PID}(f = bump${PID}, v = ${A}) == ${A} + 2,
+          "function name as a keyword argument value");
+    // 数值重载的关键字形式与位置形式选中同一重载（单实参的形状在位置形式下同样
+    // 报歧义——没有"两个操作数相遇"的折算，故这里只测两个实参的形状）
+    check(h.pickPair${PID}(v = 1.5, w = 2) == "float64",
+          "keyword numeric overload promoted like the positional form");
+    check(h.pickPair${PID}(w = 2, v = (as int64)3) == "int64",
+          "keyword numeric overload out of order with an exact int64 argument");
+    // ---- 关键字实参的转换方向与位置实参一致（见开发疑问记录239/43.txt二.7） ----
+    h.Dog${PID} dog();
+    check(h.legCount${PID}(a = dog) == 4, "subclass via keyword argument to a base parameter");
+    check(h.kindOfLegs${PID}(a = dog) == "animal",
+          "overloaded function picks the base-parameter overload for a subclass keyword argument");
+    h.Keeper${PID} keeper();
+    check(keeper.count${PID}(a = dog) == 4,
+          "subclass via keyword argument to a base method parameter");
+
+    // ---- 具名实参的值本身是调用（前代码/头声明只能收集一次，见开发疑问记录234五） ----
+    // 改前：set_func把具名实参同一个表达式对象**既折进_arg_list又留在_kwarg_dict**，
+    // 而front_text/head_text两处都收集一遍——实参的前代码（含临时量声明与
+    // `$$exc_before`快照声明）在同一个C作用域输出两次，生成的C报redefinition；
+    // 实参是字面量的形状能编过但同一临时量被分配两次（静默泄漏）。
+    check(h.describe${PID}(a = ${A}, b = bump${PID}(${B})) == "two:" + (${A} + ${B} + 1).toString(),
+          "keyword argument whose value is a call");
+    check(h.describe${PID}(b = bump${PID}(${B}), a = ${A}) == "two:" + (${A} + ${B} + 1).toString(),
+          "call-valued keyword arguments out of order");
+    h.Pair${PID} called(second = bump${PID}(${B}), first = bump${PID}(${A}));
+    check(called.first == ${A} + 1 && called.second == ${B} + 1,
+          "constructor keyword arguments whose values are calls");
+    check(s.area${PID}(a = bump${PID}(${A})) == (${A} + 1) * 2,
+          "method keyword argument whose value is a call");
+
+    // ---- 函数值调用 ----
+    (int) -> (int) fa = h.bump${PID};
+    check(fa(v = ${A}) == ${A} + 1, "keyword argument of a function value call");
+    (int) -> (int) fb = bump${PID};
+    check(fb(v = ${B}) == ${B} + 1, "keyword argument of a closure call");
+
+    // ---- 异步调用 ----
+    async int awaited = h.idOf${PID}::<int>(v = ${B});
+    check(awaited == ${B}, "keyword argument of an async call");
+    async h.note${PID}(v = ${A});
+    check(true, "statement form async call with keyword argument");
+
+    // ---- 关键字实参的值是与形参同名的变量（`f(kw = kw)`，见开发疑问记录47二.2）----
+    // 三条路径都要按该名字在外层作用域取到变量（而不是当成别的东西静默丢参）
+    int a = ${A};
+    int b = ${B};
+    check(h.describe${PID}(a = a, b = b) == "${EXPECT_SUM}", "f(kw = kw) on a function");
+    check(h.describe${PID}(b = b, a = a) == "${EXPECT_SUM}", "f(kw = kw) out of order");
+    auto fk = h.bump${PID};
+    int v = ${A};
+    check(fk(v = v) == ${A} + 1, "f(kw = kw) on a function value");
+    h.Shape${PID} sk(${B});
+    check(sk.area${PID}(a = a) == a * 2, "f(kw = kw) on a method");
+    int first = ${A};
+    int second = ${B};
+    h.Pair${PID} pk(first = first, second = second);
+    check(pk.first == first && pk.second == second, "f(kw = kw) on a constructor");
+    string text = "${TAG}";
+    check(h.padTo${PID}(text = text, width = ${W}) == text + "-${W}",
+          "f(kw = kw) beside a defaulted parameter");
+    async int kwAwait = h.idOf${PID}::<int>(v = v);
+    check(kwAwait == ${A}, "f(kw = kw) on an async call");
+
+    // ---- 关键字实参按书写顺序求值（见开发疑问记录244二.2）----
+    // 两个实参各带一次可观察的副作用（序号递增，由wrapper类的unsafe成员承载）：
+    // 书写顺序下"先写的先取号"。参数按**声明位置**传（a在前），故写
+    // `(b = …, a = …)`时a拿到第二个号(2)、b拿到1，结果=2*10+1=21；
+    // 改前按声明顺序求值（a先取号）会给12。
+    h.OrderProbe${PID} eo();
+    check(h.orderPair${PID}(b = eo.next(), a = eo.next()) == 21,
+          "keyword arguments of a function evaluate in written order");
+    h.OrderProbe${PID} eo2();
+    check(h.orderPair${PID}(a = eo2.next(), b = eo2.next()) == 12,
+          "written order equals the declaration order when written in order");
+    h.OrderHost${PID} oh(100);
+    h.OrderProbe${PID} eo3();
+    check(oh.orderPair${PID}(b = eo3.next(), a = eo3.next()) == 121,
+          "keyword arguments of a method evaluate in written order");
+    h.OrderProbe${PID} eo4();
+    async int asyncPair = h.orderPair${PID}(b = eo4.next(), a = eo4.next());
+    check(asyncPair == 21, "keyword arguments of an async call evaluate in written order");
+
+    // ---- 无前代码的关键字实参也按书写顺序**读取**（见开发疑问记录245二.4的答复
+    // "可以物化到临时量"）：`b = ro.seq`是纯成员读、没有前代码，改前它的读取落在
+    // 调用点、按**声明顺序**进行（`b = ro.seq`会被排到`a = ro.next()`之后，先取号
+    // 的反而是next()，结果=11）。现在每个关键字实参的值都在其书写位置落到临时量，
+    // 读序=书写序：b先读到0、a的next()取到1，结果=1*10+0=10
+    h.OrderProbe${PID} ro();
+    check(h.orderPair${PID}(b = ro.seq, a = ro.next()) == 10,
+          "prelude-less keyword argument (member read) reads in written order");
+    h.OrderProbe${PID} ro2();
+    h.OrderHost${PID} roh(100);
+    check(roh.orderPair${PID}(b = ro2.seq, a = ro2.next()) == 110,
+          "prelude-less keyword argument of a method reads in written order");
+    h.OrderProbe${PID} ro3();
+    async int32 roAsyncPair = h.orderPair${PID}(b = ro3.seq, a = ro3.next());
+    check(roAsyncPair == 10,
+          "prelude-less keyword argument of an async call reads in written order");
+
+    // ---- 位置实参也按书写顺序**读取**（见开发疑问记录246二.1的答复"可以"）：
+    // 物化推广到全部实参。`po.seq`是无前代码的位置实参读，改前它落在调用点、被
+    // 写在后面的关键字实参前代码越过（先取号的是next()，结果=11）；现在读序=
+    // 书写序：先读seq=0、再next()=1，结果=0*10+1=1。
+    h.OrderProbe${PID} po();
+    check(h.orderPair${PID}(po.seq, b = po.next()) == 1,
+          "prelude-less positional argument reads in written order");
+    h.OrderProbe${PID} po2();
+    h.OrderHost${PID} poh(100);
+    check(poh.orderPair${PID}(po2.seq, b = po2.next()) == 101,
+          "prelude-less positional argument of a method reads in written order");
+    h.OrderProbe${PID} po3();
+    async int32 poAsyncPair = h.orderPair${PID}(po3.seq, b = po3.next());
+    check(poAsyncPair == 1,
+          "prelude-less positional argument of an async call reads in written order");
+    // 位置实参自身带前代码时两条口径一致（不回退）
+    h.OrderProbe${PID} po4();
+    check(h.orderPair${PID}(po4.next(), b = po4.seq) == 11,
+          "positional prelude then keyword read stays in order");
+
+    // ---- 函数值/闭包调用的实参同样按书写顺序读取（见开发疑问记录246二.2的答复
+    // "可以"）：`fv(b = ro.seq, a = ro.next())`改前在打包时按打包顺序读（seq读到
+    // 新值1，与变量有关的两条路径得到的结果与CPython不一致）；现在与同步调用一致：
+    // b先读0、a的next()取1 → 1*10+0=10。
+    (int32, int32) -> (int32) fv = h.orderPair${PID};
+    h.OrderProbe${PID} fo();
+    check(fv(b = fo.seq, a = fo.next()) == 10,
+          "prelude-less keyword argument of a function value call reads in written order");
+    (int32, int32) -> (int32) fw = h.orderPair${PID};
+    h.OrderProbe${PID} fo2();
+    check(fw(fo2.seq, b = fo2.next()) == 1,
+          "prelude-less positional argument of a function value call reads in written order");
+    h.OrderProbe${PID} fo3();
+    async int32 fvAsyncPair = fv(b = fo3.seq, a = fo3.next());
+    check(fvAsyncPair == 10,
+          "prelude-less keyword argument of an async function value call reads in written order");
+
+    print("kw_args test #${PID} completed\n");
+}

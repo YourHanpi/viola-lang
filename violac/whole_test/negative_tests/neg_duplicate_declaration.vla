@@ -1,0 +1,11 @@
+// 同一作用域内重复声明同名局部变量必须报**编译期**错误（见开发疑问记录214二.12）：
+// 报错位置指向**本次声明处**，消息里附上先前那次声明的位置。
+// 期望报错：Variable x is already declared...(it is declared at
+from viola.io import *;
+
+sq main() -> () {
+    int32 x = 1;
+    print(x.toString());
+    int32 x = 2;
+    print(x.toString());
+}

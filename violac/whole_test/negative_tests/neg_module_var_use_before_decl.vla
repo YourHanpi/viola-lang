@@ -1,0 +1,15 @@
+// 模块级语句与类静态属性的初值在模块初始化时按源码顺序求值：读到"声明在本处之后"
+// 的模块级变量时，读到的还是零值（CPython对读未绑定的模块名报NameError），
+// 属静默错误。219起在编译期报错（见开发疑问记录218一.15/五.6、219二.1）。
+// 期望报错：Module-level variable b is used before its declaration
+from viola.io import *;
+
+int a = b;
+int b = 2;
+
+sq main() -> () {
+    print(a.toString());
+    print("\n");
+    print(b.toString());
+    print("\n");
+}

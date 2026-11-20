@@ -1,0 +1,577 @@
+from viola.io import *;
+import viola.lang.exception;
+import viola.os;
+from viola.os import exit;
+// Viola 0.1 运行期检查测试模板（见开发疑问记录214二.5）
+//
+// 覆盖"对空对象调用方法"的运行期检查：生成的方法调用点在取接收者虚表（或把接收者
+// 作为_this传给被调方）之前判空，为空时抛出**可捕获**的
+// viola.lang.exception.RuntimeException（改前按空指针解引用直接崩溃，Windows实测
+// 0xC0000005；异常类型在本轮按开发疑问记录215二.9统一为RuntimeException，与转换失败
+// 同族，基类catch同样能接住——两条都有断言）。本模板逐条断言：
+//   · 非空接收者：同步/异步/无返回值/接口/子类/toString 的调用照常工作；
+//   · 空接收者（运行期才变空：工厂函数只在某个分支里赋值，零值对象即NULL）：
+//     同步、异步、无返回值方法、接口类型、继承链上的方法、闭包捕获量、toString
+//     各自抛出异常，文本给出"null receiver"与被调方法名；
+//   · 异常被catch之后程序继续可用（后续调用不受影响）。
+// 另：模板不触碰"声明了对象变量但从不赋值"的写法——那种写法由编译期检查
+// （见开发疑问记录213二.3）拒绝，此处测的是**运行期**才变空的对象。
+//
+// 断言都放在try之外：每个"本应抛出"的用例由一个**探针函数**执行，它把"是否抛出"
+// 与异常文本返回给调用方。这样即使某次回归让异常被推迟到块末，调用方的check仍会
+// 走到并exit(1)——若把断言写在try体里，异常挂起时exit可能不生效，测试会假通过
+// （见开发疑问记录214五记录的实测现象）。
+
+// 断言：条件不成立时打印并以致非零退出码结束（供测试脚本判定）
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+interface ${IFACE} {
+    fn ${IFACE_METHOD}() -> (int32 result);
+}
+
+class ${BASE} {
+    public int32 amount;
+
+    public sq __new__(int32 value) -> (this) {
+        this.amount = value;
+    }
+
+    public fn ${METHOD}() -> (int32 result) {
+        result = this.amount + ${DELTA};
+    }
+
+    public fn ${TEXT_METHOD}() -> (string result) {
+        result = "${BASE}:" + this.amount.toString();
+    }
+
+    public sq ${BUMP}() -> () {
+        cpart {
+            _this->amount = _this->amount + 1;
+        }
+    }
+}
+
+class ${DERIVED} extends ${BASE} impl ${IFACE} {
+    public sq __new__(int32 value) -> (this) {
+        super = ${BASE}(value);
+    }
+
+    public fn ${IFACE_METHOD}() -> (int32 result) {
+        result = this.amount * 2;
+    }
+}
+
+// 可能给出零值（即NULL）对象的工厂：只在ok为真时赋值
+fn maybeBase(bool ok, int32 value) -> (${BASE} result) {
+    if (ok) {
+        result = ${BASE}(value);
+    }
+}
+
+fn maybeDerived(bool ok, int32 value) -> (${DERIVED} result) {
+    if (ok) {
+        result = ${DERIVED}(value);
+    }
+}
+
+fn maybeIface(bool ok, int32 value) -> (${IFACE} result) {
+    if (ok) {
+        result = ${DERIVED}(value);
+    }
+}
+
+// 运行期才为空的零值slice（见开发疑问记录238二.3）：分支不进入时返回槽位保持零值
+fn maybeSlice(bool ok) -> (slice result) {
+    if (ok) {
+        result = 1:3;
+    }
+}
+
+// ================= 探针：在给定（可能为空的）接收者上调用，报告是否抛出 =================
+
+sq probe${METHOD_U}(${BASE} target) -> (bool threw, string message) {
+    try {
+        int32 probe = target.${METHOD}();
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+sq probe${TEXT_METHOD_U}(${BASE} target) -> (bool threw, string message) {
+    try {
+        string probe = target.${TEXT_METHOD}();
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+sq probe${BUMP_U}(${BASE} target) -> (bool threw, string message) {
+    try {
+        target.${BUMP}();
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+sq probeToString(${BASE} target) -> (bool threw, string message) {
+    try {
+        string probe = target.toString();
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+sq probe${IFACE_METHOD_U}Iface(${IFACE} target) -> (bool threw, string message) {
+    try {
+        int32 probe = target.${IFACE_METHOD}();
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+sq probe${METHOD_U}Derived(${DERIVED} target) -> (bool threw, string message) {
+    try {
+        int32 probe = target.${METHOD}();
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+sq probe${METHOD_U}Async(${BASE} target) -> (bool threw, string message) {
+    try {
+        async int32 probe = target.${METHOD}();
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+// 按**基类**catch：RuntimeException继承自Exception（catch按$parent链判断子类型），
+// 故本轮把检查的异常类型统一为RuntimeException（见开发疑问记录215二.9）之后，
+// 原先写catch (Exception e)的用户代码照旧能捕获
+sq probe${METHOD_U}BaseCatch(${BASE} target) -> (bool threw, string message) {
+    try {
+        int32 probe = target.${METHOD}();
+        threw = false;
+        message = "";
+    } catch (Exception e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+// 闭包捕获量里的接收者同样被检查（捕获结构体里的对象为空时）
+sq probe${METHOD_U}Closure(${BASE} captured) -> (bool threw, string message) {
+    auto capturedCall = sq(int32 x) -> (int32 r) {
+        r = captured.${METHOD}() + x;
+    };
+    try {
+        int32 probe = capturedCall(${DELTA});
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+// ---- 空对象**字段读**（见开发疑问记录237五·D3a与42.txt二.1）：改前按NULL解引用
+// 崩溃；现抛可捕获的RuntimeException，报文用答复定下的"cannot get"
+sq probeFieldRead(${BASE} target) -> (bool threw, string message) {
+    try {
+        int32 probe = target.amount;
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+// ---- 零值slice作数组/字符串下标（见开发疑问记录238二.3，42.txt的答复"应当抛异常"）：
+// 改前归一到空切片、静默给空结果；现抛可捕获的RuntimeException
+sq probeNullSliceArray(slice z, int32[] a) -> (bool threw, string message) {
+    try {
+        int32[] probe = a[z];
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+sq probeNullSliceString(slice z, string s) -> (bool threw, string message) {
+    try {
+        string probe = s[z];
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+// 零值slice作切片**赋值**的下标（对象更新式里的`[z] = ...`，走__setitem__$_1）
+sq probeNullSliceUpdate(slice z, int32[] a) -> (bool threw, string message) {
+    try {
+        int32[] probe = a => { [z] = [9, 9]; };
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+// 零值slice读字段（`z.start`）：编译器侧上报（带源位置行，见238二.3）
+sq probeNullSliceField(slice z) -> (bool threw, string message) {
+    try {
+        size_t probe = z.start;
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+// 零值slice的**方法调用**（见开发疑问记录239/43.txt二.9的答复"应当抛异常"）：
+// 改前slice在_NullReceiverType的排除名单里（"NULL即合法空值"一族），
+// `z.toString()`打印`(object@0)`；现与字段读/下标同一口径抛可捕获异常
+sq probeNullSliceMethod(slice z) -> (bool threw, string message) {
+    try {
+        string probe = z.toString();
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+// ---- 零值作下标（见开发疑问记录239/43.txt二.3的答复"需要统一口径"）：
+// 下标实参是**用户类**的零值（NULL）时，下标调用点上报可捕获异常并跳过调用；
+// 改前"由用户方法自己处置"（方法体读到NULL会按各自的行为继续）
+class NullIndexKey {
+    public int32 tag;
+    public sq __new__(int32 t) -> (this) {
+        this.tag = t;
+    }
+}
+
+class NullIndexBox {
+    public int32 value;
+    public sq __new__() -> (this) {
+        this.value = 0;
+    }
+    public fn __getitem__(NullIndexKey k) -> (int32 r) {
+        r = k.tag;
+    }
+    public fn __setitem__(NullIndexKey k, int32 v) -> (NullIndexBox b) {
+        NullIndexBox n = NullIndexBox();
+        b = n => { .value = v };
+    }
+}
+
+// 运行期才为零值的键（分支不进入时返回槽位保持零值）
+fn maybeKey(bool ok, int32 t) -> (NullIndexKey k) {
+    if (ok) {
+        k = NullIndexKey(t);
+    }
+}
+
+// 运行期才为零值的接收者（见开发疑问记录240：接收者与下标同时为零值时统一报接收者那条）
+fn maybeNullIndexBox(bool ok) -> (NullIndexBox b) {
+    if (ok) {
+        b = NullIndexBox();
+    }
+}
+
+sq probeNullIndexGet(NullIndexBox box, NullIndexKey k) -> (bool threw, string message) {
+    try {
+        int32 probe = box[k];
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+sq probeNullIndexSet(NullIndexBox box, NullIndexKey k) -> (bool threw, string message) {
+    try {
+        NullIndexBox probe = box => { [k] = 7 };
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+sq probeNullIndexAsync(NullIndexBox box, NullIndexKey k) -> (bool threw, string message) {
+    try {
+        async int32 probe = box[k];
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+// 多更新项的链：某项上报后其余项不再求值、结果槽位不得被陈旧值覆盖
+// （见开发疑问记录239五：改前零值下标在非末项时堆破坏0xC0000374）
+sq probeNullIndexChain(NullIndexBox box, NullIndexKey ok, NullIndexKey zk) -> (bool threw, string message) {
+    try {
+        NullIndexBox probe = box => { [ok] = 1, [zk] = 2 };
+        threw = false;
+        message = "";
+    } catch (viola.lang.exception.RuntimeException e) {
+        threw = true;
+        message = e.what();
+    }
+}
+
+// 空异常实例（零值，运行期才没有赋值）：默认toString必须抛可捕获异常
+// （见开发疑问记录246二.8的答复"可以按照你的建议定口径"）
+fn maybeNullException(bool ok) -> (Exception e) {
+    if (ok) {
+        e = viola.lang.exception.ValueError("boom");
+    }
+}
+
+fn probeNullExceptionToString(Exception e) -> (bool threw, string message) {
+    try {
+        string probe = e.toString();
+        threw = false;
+        message = "no-throw:" + probe;
+    } catch (viola.lang.exception.RuntimeException ex) {
+        threw = true;
+        message = ex.what();
+    }
+}
+
+fn probeNullExceptionWhat(Exception e) -> (string message) {
+    message = e.what();
+}
+
+sq main() -> () {
+    // ---- 1. 非空接收者：各类调用照常 ----
+    ${BASE} alive = maybeBase(true, ${VALUE_A});
+    check(alive.${METHOD}() == ${VALUE_A} + ${DELTA}, "positive-method");
+    check(alive.${TEXT_METHOD}() == "${BASE}:${VALUE_A}", "positive-string-method");
+    alive.${BUMP}();
+    check(alive.amount == ${VALUE_A} + 1, "positive-void-method");
+
+    ${DERIVED} liveDerived = maybeDerived(true, ${VALUE_B});
+    check(liveDerived.${METHOD}() == ${VALUE_B} + ${DELTA}, "positive-derived");
+
+    ${IFACE} liveIface = maybeIface(true, ${VALUE_A});
+    check(liveIface.${IFACE_METHOD}() == ${VALUE_A} * 2, "positive-interface");
+
+    async int32 asyncOk = alive.${METHOD}();
+    check(asyncOk == ${VALUE_A} + 1 + ${DELTA}, "positive-async");
+
+    ${BASE} capturedOk = maybeBase(true, ${VALUE_A});
+    auto okCall = sq(int32 x) -> (int32 r) {
+        r = capturedOk.${METHOD}() + x;
+    };
+    check(okCall(${DELTA}) == ${VALUE_A} + 2 * ${DELTA}, "positive-closure");
+
+    // 探针在非空接收者上也必须给出"未抛出"（证明探针本身有效）
+    bool okThrew, string okMessage = probe${METHOD_U}(alive);
+    check(!okThrew, "probe-on-non-null-does-not-throw");
+
+    // ---- 2. 空接收者（运行期才变空）：逐类调用都必须抛出可捕获异常 ----
+    ${BASE} dead = maybeBase(false, 0);
+    bool threwSync, string messageSync = probe${METHOD_U}(dead);
+    check(threwSync, "null-receiver-sync-must-throw");
+    check(messageSync.find("null receiver") != 0xFFFFFFFF, "null-receiver-sync-message");
+    check(messageSync.find("${METHOD}") != 0xFFFFFFFF, "null-receiver-sync-method-name");
+    // 第216轮起空接收者检查由编译器插入时带"抛出位置"（见开发疑问记录216二.6）：
+    // what()在文本末尾追加"\n\tat 文件 line 行号"，这里验证文件名确实出现
+    check(messageSync.find("runtime_check.vla line") != 0xFFFFFFFF, "null-receiver-sync-has-source-location");
+
+    bool threwVoid, string messageVoid = probe${BUMP_U}(dead);
+    check(threwVoid, "null-receiver-void-must-throw");
+    check(messageVoid.find("${BUMP}") != 0xFFFFFFFF, "null-receiver-void-method-name");
+
+    bool threwText, string messageText = probe${TEXT_METHOD_U}(dead);
+    check(threwText, "null-receiver-text-must-throw");
+    check(messageText.find("null receiver") != 0xFFFFFFFF, "null-receiver-text-message");
+
+    bool threwToString, string messageToString = probeToString(dead);
+    check(threwToString, "null-receiver-tostring-must-throw");
+    check(messageToString.find("null receiver") != 0xFFFFFFFF, "null-receiver-tostring-message");
+
+    ${IFACE} deadIface = maybeIface(false, 0);
+    bool threwIface, string messageIface = probe${IFACE_METHOD_U}Iface(deadIface);
+    check(threwIface, "null-interface-must-throw");
+    check(messageIface.find("null receiver") != 0xFFFFFFFF, "null-interface-message");
+    check(messageIface.find("${IFACE_METHOD}") != 0xFFFFFFFF, "null-interface-method-name");
+
+    ${DERIVED} deadDerived = maybeDerived(false, 0);
+    bool threwDerived, string messageDerived = probe${METHOD_U}Derived(deadDerived);
+    check(threwDerived, "null-derived-must-throw");
+    check(messageDerived.find("${METHOD}") != 0xFFFFFFFF, "null-derived-method-name");
+
+    bool threwAsync, string messageAsync = probe${METHOD_U}Async(dead);
+    check(threwAsync, "null-receiver-async-must-throw");
+    check(messageAsync.find("null receiver") != 0xFFFFFFFF, "null-receiver-async-message");
+
+    ${BASE} capturedDead = maybeBase(false, 0);
+    bool threwClosure, string messageClosure = probe${METHOD_U}Closure(capturedDead);
+    check(threwClosure, "null-receiver-closure-must-throw");
+    check(messageClosure.find("null receiver") != 0xFFFFFFFF, "null-receiver-closure-message");
+
+    // 基类catch照旧可捕获（开发疑问记录215二.9：异常类型统一为RuntimeException）
+    bool threwBaseCatch, string messageBaseCatch = probe${METHOD_U}BaseCatch(dead);
+    check(threwBaseCatch, "null-receiver-base-catch-still-works");
+    check(messageBaseCatch.find("null receiver") != 0xFFFFFFFF, "null-receiver-base-catch-message");
+
+    // ---- 3. 捕获之后程序与对象都继续可用 ----
+    ${BASE} again = maybeBase(true, ${VALUE_B});
+    check(again.${METHOD}() == ${VALUE_B} + ${DELTA}, "after-catch-still-works");
+    check(alive.amount == ${VALUE_A} + 1, "positive-void-method-still-works");
+
+    // ---- 4. 空对象字段读（见开发疑问记录237五·D3a与42.txt二.1） ----
+    bool threwField, string messageField = probeFieldRead(dead);
+    check(threwField, "null-object-field-read-must-throw");
+    check(messageField.find("null receiver: cannot get") != 0xFFFFFFFF, "null-object-field-read-message");
+    check(messageField.find(".amount") != 0xFFFFFFFF, "null-object-field-read-member-name");
+    check(messageField.find("runtime_check.vla line") != 0xFFFFFFFF, "null-object-field-read-has-source-location");
+
+    // ---- 5. 零值slice（见开发疑问记录238二.3，42.txt的答复"应当抛异常"） ----
+    // 探针在非空slice上先证明有效（合法切片照常给结果）
+    slice liveSlice = maybeSlice(true);
+    int32[] sliceArr = [11, 22, 33, 44];
+    check(sliceArr[liveSlice].length() == 2, "positive-slice-subscript");
+    // 探针在 NULL 接收者/下标上不崩溃 —— 只在探针体内用，见上
+    slice deadSlice = maybeSlice(false);
+    bool threwSliceArr, string messageSliceArr = probeNullSliceArray(deadSlice, sliceArr);
+    check(threwSliceArr, "null-slice-array-subscript-must-throw");
+    check(messageSliceArr.find("null slice") != 0xFFFFFFFF, "null-slice-array-subscript-message");
+    // 下标一族（运行库上报点）不带源位置行，字段读一族带（238二.3定案）：
+    // 与字段读的三元形成对照，防止以后把位置行加到下标路径上
+    check(messageSliceArr.find(" line ") == 0xFFFFFFFF, "null-slice-subscript-has-no-source-location");
+    bool threwSliceStr, string messageSliceStr = probeNullSliceString(deadSlice, "abcd");
+    check(threwSliceStr, "null-slice-string-subscript-must-throw");
+    check(messageSliceStr.find("null slice") != 0xFFFFFFFF, "null-slice-string-subscript-message");
+    bool threwSliceUpd, string messageSliceUpd = probeNullSliceUpdate(deadSlice, sliceArr);
+    check(threwSliceUpd, "null-slice-update-subscript-must-throw");
+    check(messageSliceUpd.find("null slice") != 0xFFFFFFFF, "null-slice-update-subscript-message");
+    bool threwSliceField, string messageSliceField = probeNullSliceField(deadSlice);
+    check(threwSliceField, "null-slice-field-read-must-throw");
+    check(messageSliceField.find("null slice") != 0xFFFFFFFF, "null-slice-field-read-message");
+    check(messageSliceField.find("'start'") != 0xFFFFFFFF, "null-slice-field-read-member-name");
+    check(messageSliceField.find("runtime_check.vla line") != 0xFFFFFFFF, "null-slice-field-read-has-source-location");
+    // 零值slice的方法调用（见开发疑问记录239/43.txt二.9）：
+    // `z.toString()`与字段读同一口径——抛可捕获异常，报文用"null receiver"句式、
+    // 方法名按源码写法（toString，不是内部的_objectToString）
+    bool threwSliceMethod, string messageSliceMethod = probeNullSliceMethod(deadSlice);
+    check(threwSliceMethod, "null-slice-method-call-must-throw");
+    check(messageSliceMethod.find("null receiver") != 0xFFFFFFFF, "null-slice-method-call-message");
+    check(messageSliceMethod.find("slice.toString") != 0xFFFFFFFF, "null-slice-method-call-name");
+
+    // ---- 6. 零值作下标（见开发疑问记录239/43.txt二.3的答复"需要统一口径"） ----
+    NullIndexBox idxBox = NullIndexBox();
+    NullIndexKey liveKey = maybeKey(true, 42);
+    check(idxBox[liveKey] == 42, "positive-null-index-get");
+    NullIndexKey deadKey = maybeKey(false, 0);
+    bool threwIdxGet, string messageIdxGet = probeNullIndexGet(idxBox, deadKey);
+    check(threwIdxGet, "null-index-get-must-throw");
+    check(messageIdxGet.find("null NullIndexKey: cannot use a null NullIndexKey as a subscript") != 0xFFFFFFFF,
+          "null-index-get-message");
+    // 下标调用点的上报与内置容器的运行库上报同一口径：不带位置行
+    check(messageIdxGet.find(" line ") == 0xFFFFFFFF, "null-index-get-has-no-source-location");
+    bool threwIdxSet, string messageIdxSet = probeNullIndexSet(idxBox, deadKey);
+    check(threwIdxSet, "null-index-set-must-throw");
+    check(messageIdxSet.find("null NullIndexKey: cannot use a null NullIndexKey as a subscript") != 0xFFFFFFFF,
+          "null-index-set-message");
+    bool threwIdxAsync, string messageIdxAsync = probeNullIndexAsync(idxBox, deadKey);
+    check(threwIdxAsync, "null-index-async-must-throw");
+    check(messageIdxAsync.find("null NullIndexKey: cannot use a null NullIndexKey as a subscript") != 0xFFFFFFFF,
+          "null-index-async-message");
+    // 多更新项的链（见开发疑问记录239五）：零值下标在非末项时改前堆破坏，
+    // 现在报同一条异常；全合法的多更新项仍照常执行
+    bool threwIdxChain, string messageIdxChain = probeNullIndexChain(idxBox, liveKey, deadKey);
+    check(threwIdxChain, "null-index-chain-must-throw");
+    check(messageIdxChain.find("null NullIndexKey") != 0xFFFFFFFF, "null-index-chain-message");
+    NullIndexBox chainOk = idxBox => { [liveKey] = 1, .value = 2 };
+    check(chainOk.value == 2, "legal-multi-item-chain-still-works");
+    // ---- 7. 接收者与下标同时为零值：统一报接收者那条（见开发疑问记录240/44.txt二.7的
+    // 答复"可以统一为后者"）。改前普通下标报下标那条（`null NullIndexKey: ...`），
+    // 而更新式报接收者那条，两条路径的检查顺序不同；现在两条都是"接收者先报"。
+    NullIndexBox deadBox2 = maybeNullIndexBox(false);
+    bool threwBoth, string messageBoth = probeNullIndexGet(deadBox2, deadKey);
+    check(threwBoth, "both-null-get-must-throw");
+    check(messageBoth.startsWith("null receiver: cannot call 'NullIndexBox.__getitem__' on a null NullIndexBox"),
+          "both-null-get-message-is-receiver");
+    check(messageBoth.find(" line ") != 0xFFFFFFFF, "both-null-get-has-source-location");
+    bool threwBothSet, string messageBothSet = probeNullIndexSet(deadBox2, deadKey);
+    check(threwBothSet, "both-null-set-must-throw");
+    // 更新式的接收者报文是更新式那条（与普通调用式措辞不同、同为"null receiver"族，
+    // 见开发疑问记录240二.7的"最小统一口径"说明）
+    check(messageBothSet.startsWith("null receiver: cannot apply the object update form"),
+          "both-null-set-message-is-receiver");
+    bool threwBothAsync, string messageBothAsync = probeNullIndexAsync(deadBox2, deadKey);
+    check(threwBothAsync, "both-null-async-must-throw");
+    check(messageBothAsync.startsWith("null receiver: cannot call 'NullIndexBox.__getitem__' on a null NullIndexBox"),
+          "both-null-async-message-is-receiver");
+    // 接收者与下标同时为零值的更新式：本来就是接收者那条（保持）
+    bool threwBothChain, string messageBothChain = probeNullIndexChain(deadBox2, liveKey, deadKey);
+    check(threwBothChain, "both-null-chain-must-throw");
+    check(messageBothChain.find("null receiver") != 0xFFFFFFFF, "both-null-chain-message-is-receiver");
+    // 合法切片与合法对象在以上用例之后仍可用（异常没有污染后续求值）
+    check(sliceArr[liveSlice].length() == 2, "legal-slice-after-catch-still-works");
+    check(sliceArr[1:3].length() == 2, "legal-literal-slice-still-works");
+
+    // ---- 8. 空异常实例的默认toString（见开发疑问记录246二.8的答复"可以按照你的
+    // 建议定口径"）：异常族的what()是原生实现、NULL的自判返回空串（口径照旧），
+    // 但toString()解析到string上的默认转换_objectToString——改前按NULL打印
+    // `(object@0000000000000000)`，既不报错也不抛（与244五·30把Stat的同一形状
+    // 改判为缺陷的口径不一致）。现在对"接收者静态类型是异常族、被调是默认
+    // toString"的形状照常生成非空检查，报出的是可捕获的RuntimeException。
+    Exception liveExc = maybeNullException(true);
+    check(liveExc.toString().find("ValueError") != 0xFFFFFFFF,
+          "live-exception-tostring-still-works");
+    Exception deadExc = maybeNullException(false);
+    bool threwExcToStr, string messageExcToStr = probeNullExceptionToString(deadExc);
+    check(threwExcToStr, "null-exception-tostring-must-throw");
+    check(messageExcToStr.startsWith(
+              "null receiver: cannot call 'viola.lang.exception.Exception.toString' on a null viola.lang.exception.Exception"),
+          "null-exception-tostring-message");
+    check(messageExcToStr.find(" line ") != 0xFFFFFFFF, "null-exception-tostring-has-source-location");
+    check(probeNullExceptionWhat(deadExc) == "", "null-exception-what-stays-empty");
+
+    print("runtime_check #${PID} done\n");
+}

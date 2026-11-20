@@ -1,50 +1,567 @@
 // Viola 0.1 viola.os.path 综合测试
 // 测试：pathsep、abspath、basename、commonpath、commonprefix、dirname、
 //       exists、getatime、getctime、getmtime、getsize、isabs、isdir、
-//       isfile、islink、ismount、join、normpath、realpath、samefile、
-//       sameopenfile、split、splitext
+//       isfile、islink、isjunction、ismount、join、normpath、realpath、
+//       samefile、sameopenfile、split、splitext
+// 216轮新增（开发疑问记录216，20.txt五.3"其余结论"）：isjunction（3.12新增接口，
+// 改前本库没有；POSIX恒false且不访问文件系统）、islink对junction给false
+// （bpo-37834）、realpath解析重解析点并还原大小写（改前Windows上等效abspath）、
+// realpath在POSIX上改为CPython逐分量lstat的移植（改前直接调realpath(3)：把
+// ENOTDIR/ELOOP/ENAMETOOLONG上报成异常、"链接前缀+缺失尾段"给未解析的abspath，
+// 而非strict的CPython一次也不抛）。
+// 断言见文件末尾"216轮"一节，两平台分支的期望值都是CPython实测值。
+//
+// 失败上报（2026-09-25，开发疑问记录212二.9/二.10，213二.10/二.13；
+// 210一.7/二.7的口径已修订）：需要访问文件系统的函数按CPython口径**分族**——
+//   ① 谓词族（exists/isdir/isfile/islink/ismount）**吞掉一切失败**、一律返回
+//      false，不抛异常（含内嵌'\0'的路径、空串、权限失败、非法字符等）。
+//      例外只有ismount，且**只限Windows**：NUL路径（213二.10起抛异常，CPython的
+//      ntpath.ismount在那里抛ValueError）与驱动器不存在（224二.8起）。POSIX侧
+//      连NUL也给false（225二.5起，同posixpath.ismount；改前两侧都抛）；
+//   ② 取值族（getsize/getatime/getmtime/getctime/realpath/samefile/
+//      sameopenfile）任何失败都抛可被try/catch捕获的
+//      viola.lang.exception.Exception，文本形如
+//      "<函数> failed: <动作> '<路径>': <strerror(errno)>"
+//      （NUL路径的原因文本末尾带"(path contains a NUL character)"）。
+//      自213二.13起**"目标不存在"（ENOENT）也上报**——CPython在getsize/
+//      getatime/getmtime/getctime/samefile对缺失路径抛FileNotFoundError
+//      （212轮曾给0/false）；唯一的保留是realpath（CPython的strict=False
+//      对缺失路径返回规范化路径、不抛异常）。
+//   纯字符串运算（join/normpath/dirname/basename/abspath/commonpath/
+//   commonprefix/split/splitext/isabs）不访问文件系统，不上报。
+// 各被测函数的result槽位在异常路径上仍写与旧口径相同的哨兵值
+// （0/false/空串），本模板只断言"抛没抛"与异常文本。
+//
+// 本模板只断言**两个平台一致**的形状（成功、ENOENT、内嵌NUL、无效描述符、
+// 空串）与212新增的"被CRT折叠的两种形状"（把文件当目录用、过长路径；见本文件
+// 末尾一节——Windows上由运行库自己识别，CPython本身在Windows上把它们报成
+// errno 2，本库有意报成POSIX的Not a directory/Filename too long，
+// 逐形状实测见 scratch_projects/p212os_shape 与 p212os_probe/crtprobe/）。
+// 失败即打印 got/want 并以非0退出（与 slice_matrix/stdlib_hunt 同一约定）。
+import viola.os;
+import viola.lang.exception;
 import viola.os.path;
+from viola.os import exit;
 from viola.io import *;
 
+sq report(bool condition, string got, string want, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + ": got |" + got + "| want |" + want + "|\n");
+        exit(1);
+    }
+}
+
+sq check(bool condition, string label) -> () {
+    report(condition, "false", "true", label);
+}
+
+sq checkStr(string got, string want, string label) -> () {
+    report(got == want, got, want, label);
+}
+
+sq checkHas(string text, string needle, string label) -> () {
+    report(text.find(needle) != 0xFFFFFFFF, text, "contains |" + needle + "|", label);
+}
+
+// 清理用：路径可能不存在（上次运行没留下残留，或残留不是当初那种东西），
+// 而 remove/rmdir 现在会抛可捕获异常（见开发疑问记录209二.6），故清理调用吞掉异常
+sq removeQuiet(string path) -> () {
+    try {
+        viola.os.remove(path);
+    } catch (Exception exQuietRemove) {
+    }
+}
+
+sq rmdirQuiet(string path) -> () {
+    try {
+        viola.os.rmdir(path);
+    } catch (Exception exQuietRmdir) {
+    }
+}
+
+fn probeFile() -> (string result) { result = "ospath_${PID}_file.txt"; }
+fn probeDir() -> (string result) { result = "ospath_${PID}_dir"; }
+fn probeMissing() -> (string result) { result = "ospath_${PID}_no_such_zz"; }
+
 sq main() -> () {
+    string filePath = probeFile();
+    string dirPath = probeDir();
+    string missingPath = probeMissing();
+    removeQuiet(filePath);
+    removeQuiet(missingPath);
+    rmdirQuiet(dirPath);
+
     // 路径分隔符
     string ps = viola.os.path.pathsep;
-    print("os.path: pathsep ok");
+    check(ps == ";" || ps == ":", "os.path: pathsep is ';' or ':'");
+    // 平台开关（本模板多处按平台分支断言；定义在后文的第一次使用之前）。
+    // 判据是pathsep：Windows为";"、POSIX为":"（见225二.5起ismount的NUL口径分支）
+    bool isWinPath = (ps == ";");
 
     // 纯字符串操作
     string base = viola.os.path.basename("dir/sub/file.txt");
+    checkStr(base, "file.txt", "os.path.basename");
     string dir = viola.os.path.dirname("dir/sub/file.txt");
+    checkStr(dir, "dir/sub", "os.path.dirname");
     string[] sp = viola.os.path.split("dir/sub/file.txt");
+    check(sp.length() == 2, "os.path.split length");
+    checkStr(sp[1], "file.txt", "os.path.split tail");
     string[] se = viola.os.path.splitext("dir/sub/file.txt");
+    checkStr(se[1], ".txt", "os.path.splitext ext");
     bool absCheck = viola.os.path.isabs("dir/sub");
+    check(absCheck == false, "os.path.isabs relative");
     string norm = viola.os.path.normpath("dir/./sub/../sub/file.txt");
+    checkStr(norm, viola.os.path.join(["dir", "sub", "file.txt"]), "os.path.normpath folds");
     string[] joinPaths = ["dir", "sub", "file.txt"];
     string joined = viola.os.path.join(joinPaths);
+    checkStr(viola.os.path.basename(joined), "file.txt", "os.path.join basename");
     string absPath = viola.os.path.abspath(".");
-    string realPath = viola.os.path.realpath(".");
-    print("os.path: string ops ok");
+    check(viola.os.path.isabs(absPath), "os.path.abspath is absolute");
+    print("os.path: string ops ok\n");
 
-    // 文件系统查询
-    bool exists = viola.os.path.exists(".");
-    bool isDir = viola.os.path.isdir(".");
-    bool isFile = viola.os.path.isfile(".");
-    bool isLink = viola.os.path.islink(".");
-    bool isMount = viola.os.path.ismount(".");
-    uint64 size = viola.os.path.getsize(".");
-    uint64 atime = viola.os.path.getatime(".");
-    uint64 mtime = viola.os.path.getmtime(".");
-    uint64 ctime = viola.os.path.getctime(".");
-    bool same = viola.os.path.samefile(".", ".");
-    print("os.path: fs queries ok");
+    // ---- 241轮新增：normcase / expanduser / expandvars（见开发疑问记录241二.4）----
+    // 这里只断言**两平台一致**的形状；平台特有的期望值（Windows按不变区域小写、
+    // POSIX恒等）由 scratch_M241/agStd241 的差分探针覆盖（对位CPython 3.14的
+    // ntpath/posixpath，139用例×6/5个环境变体逐字节一致）。
+    checkStr(viola.os.path.normcase(""), "", "os.path.normcase empty string");
+    checkStr(viola.os.path.expanduser("no tilde here"), "no tilde here",
+             "os.path.expanduser leaves non-tilde paths");
+    checkStr(viola.os.path.expanduser("a~/b"), "a~/b",
+             "os.path.expanduser only expands a leading tilde");
+    string home = viola.os.path.expanduser("~");
+    check(home.length() > 0, "os.path.expanduser(~) resolves a home directory");
+    checkStr(viola.os.path.expanduser("~/x"), home + "/x",
+             "os.path.expanduser joins the tail after ~");
+    checkStr(viola.os.path.expandvars("$__VIOLA_NO_SUCH_VAR__"), "$__VIOLA_NO_SUCH_VAR__",
+             "os.path.expandvars keeps unknown $VAR");
+    checkStr(viola.os.path.expandvars("$PATH"), viola.os.getEnv("PATH"),
+             "os.path.expandvars expands $PATH (both platforms)");
+    print("os.path: 241 normcase/expanduser/expandvars ok\n");
+
+    // 文件系统查询：成功路径
+    int32 fdW = viola.os.open(filePath, viola.os.O_WRONLY | viola.os.O_CREAT | viola.os.O_TRUNC, 0o666);
+    viola.os.write(fdW, "hello");
+    viola.os.close(fdW);
+    viola.os.mkdir(dirPath);
+    // 局部变量名不与 viola.os.path 的成员同名：同名局部变量会让限定名
+    // `viola.os.path.exists` 解析到该局部变量（实测报
+    // "The value of type viola.lang.bool is not callable"，与运行库无关，
+    // 见 scratch_projects/p211B_shadow 与 p211B_report.md 的残余疑问）
+    bool fileExists = viola.os.path.exists(filePath);
+    check(fileExists, "os.path.exists(file)");
+    bool dirIsDir = viola.os.path.isdir(dirPath);
+    check(dirIsDir, "os.path.isdir(dir)");
+    bool fileIsFile = viola.os.path.isfile(filePath);
+    check(fileIsFile, "os.path.isfile(file)");
+    bool fileIsLink = viola.os.path.islink(filePath);
+    check(fileIsLink == false, "os.path.islink(file) is false");
+    bool subdirIsMount = viola.os.path.ismount(dirPath);
+    check(subdirIsMount == false, "os.path.ismount(subdir) is false");
+    uint64 size = viola.os.path.getsize(filePath);
+    checkStr(size.toString(), "5", "os.path.getsize(file)");
+    uint64 atime = viola.os.path.getatime(filePath);
+    check(atime > 0, "os.path.getatime(file)");
+    uint64 mtime = viola.os.path.getmtime(filePath);
+    check(mtime > 0, "os.path.getmtime(file)");
+    uint64 ctime = viola.os.path.getctime(filePath);
+    check(ctime > 0, "os.path.getctime(file)");
+    string realPath = viola.os.path.realpath(filePath);
+    check(viola.os.path.isabs(realPath), "os.path.realpath(file) is absolute");
+    bool samePair = viola.os.path.samefile(filePath, filePath);
+    check(samePair, "os.path.samefile(file,file)");
+    print("os.path: fs queries ok\n");
 
     // 公共前缀
     string[] commonPaths = ["a/b/c", "a/b/d", "a/b/e"];
     string commonDir = viola.os.path.commonpath(commonPaths);
+    checkStr(commonDir, viola.os.path.join(["a", "b"]), "os.path.commonpath");
     string commonPre = viola.os.path.commonprefix(commonPaths);
-    print("os.path: common ok");
+    checkStr(commonPre, "a/b/", "os.path.commonprefix");
+    print("os.path: common ok\n");
 
     // sameopenfile（经viola.os打开两个fd指向同一文件）
-    int32 fd1 = 0;
-    int32 fd2 = 0;
-    print("os.path: 0.1 os.path module test completed");
+    int32 fd1 = viola.os.open(filePath, viola.os.O_RDONLY, 0o666);
+    int32 fd2 = viola.os.open(filePath, viola.os.O_RDONLY, 0o666);
+    bool sameFd = viola.os.path.sameopenfile(fd1, fd2);
+    check(sameFd, "os.path.sameopenfile(two fds of one file)");
+    viola.os.close(fd1);
+    viola.os.close(fd2);
+    print("os.path: sameopenfile ok\n");
+
+    // 目标不存在（ENOENT）：谓词族仍是false；取值族自213二.13起改为抛异常
+    // （CPython在getsize/getatime/getmtime/getctime/samefile对缺失路径抛
+    // FileNotFoundError；212轮曾是"给0/false"）
+    check(viola.os.path.exists(missingPath) == false, "os.path.exists(missing) is false");
+    check(viola.os.path.isfile(missingPath) == false, "os.path.isfile(missing) is false");
+    check(viola.os.path.isdir(missingPath) == false, "os.path.isdir(missing) is false");
+    check(viola.os.path.islink(missingPath) == false, "os.path.islink(missing) is false");
+    check(viola.os.path.ismount(missingPath) == false, "os.path.ismount(missing) is false");
+    try {
+        uint64 sizeMissing = viola.os.path.getsize(missingPath);
+        report(false, "no exception, size=" + sizeMissing.toString(), "exception",
+               "os.path.getsize(missing) raises");
+    } catch (Exception exSizeMissing) {
+        checkHas(exSizeMissing.what(), "getsize failed: cannot stat", "getsize(missing) names the function");
+        checkHas(exSizeMissing.what(), "No such file or directory", "getsize(missing) reports ENOENT");
+    }
+    try {
+        uint64 mtimeMissing = viola.os.path.getmtime(missingPath);
+        report(false, "no exception, mtime=" + mtimeMissing.toString(), "exception",
+               "os.path.getmtime(missing) raises");
+    } catch (Exception exMtimeMissing) {
+        checkHas(exMtimeMissing.what(), "getmtime failed: cannot stat", "getmtime(missing) names the function");
+    }
+    try {
+        uint64 atimeMissing = viola.os.path.getatime(missingPath);
+        report(false, "no exception, atime=" + atimeMissing.toString(), "exception",
+               "os.path.getatime(missing) raises");
+    } catch (Exception exAtimeMissing) {
+        checkHas(exAtimeMissing.what(), "getatime failed: cannot stat", "getatime(missing) names the function");
+    }
+    try {
+        uint64 ctimeMissing = viola.os.path.getctime(missingPath);
+        report(false, "no exception, ctime=" + ctimeMissing.toString(), "exception",
+               "os.path.getctime(missing) raises");
+    } catch (Exception exCtimeMissing) {
+        checkHas(exCtimeMissing.what(), "getctime failed: cannot stat", "getctime(missing) names the function");
+    }
+    try {
+        bool sameMissing = viola.os.path.samefile(missingPath, missingPath);
+        report(false, "no exception", "exception", "os.path.samefile(missing) raises");
+    } catch (Exception exSameMissing) {
+        checkHas(exSameMissing.what(), "samefile failed: cannot compare", "samefile(missing) names the function");
+        checkHas(exSameMissing.what(), "No such file or directory", "samefile(missing) reports ENOENT");
+    }
+    try {
+        bool sameMissing2 = viola.os.path.samefile(dirPath, missingPath);
+        report(false, "no exception", "exception", "os.path.samefile(existing, missing) raises");
+    } catch (Exception exSameMissing2) {
+        checkHas(exSameMissing2.what(), "samefile failed: cannot compare",
+                 "samefile(existing, missing) names the function");
+    }
+    try {
+        string realMissing = viola.os.path.realpath(missingPath);
+        check(viola.os.path.isabs(realMissing), "os.path.realpath(missing) falls back to an absolute path");
+    } catch (Exception exRealMissing) {
+        report(false, exRealMissing.what(), "no exception", "os.path.realpath(missing) does not raise");
+    }
+    check(viola.os.path.exists("") == false, "os.path.exists(\"\") is false");
+    print("os.path: ENOENT (predicates keep false, value family raises)\n");
+
+    // 内嵌NUL（见开发疑问记录212二.10）：**谓词族吞掉、取值族上报**
+    string nulExisting = "ospath_${PID}_file.txt\0tail";
+    string nulMissing = "ospath_${PID}_no_such_zz\0tail";
+    // 谓词族：一切失败都给false，不抛。存在的真实文件也不能给true——NUL之后
+    // 的部分在转宽字符串时会被截断，系统调用会命中NUL前那个真实文件
+    // （改前实测exists("真实文件\0尾巴")为true，见p212os_probe/crtprobe/nul_before.txt）
+    try {
+        bool nulPred = viola.os.path.exists(nulExisting);
+        check(nulPred == false, "exists(NUL) is false (predicate family swallows)");
+    } catch (Exception exNulExists) {
+        report(false, exNulExists.what(), "no exception", "exists(NUL) does not raise");
+    }
+    try {
+        bool nulPred2 = viola.os.path.isdir(nulMissing);
+        check(nulPred2 == false, "isdir(NUL) is false (predicate family swallows)");
+    } catch (Exception exNulIsdir) {
+        report(false, exNulIsdir.what(), "no exception", "isdir(NUL) does not raise");
+    }
+    try {
+        bool nulPred3 = viola.os.path.isfile(nulExisting);
+        check(nulPred3 == false, "isfile(NUL) is false (predicate family swallows)");
+    } catch (Exception exNulIsfile) {
+        report(false, exNulIsfile.what(), "no exception", "isfile(NUL) does not raise");
+    }
+    try {
+        bool nulPred4 = viola.os.path.islink(nulExisting);
+        check(nulPred4 == false, "islink(NUL) is false (predicate family swallows)");
+    } catch (Exception exNulIslink) {
+        report(false, exNulIslink.what(), "no exception", "islink(NUL) does not raise");
+    }
+    // ismount：谓词族里**按平台分口径**的例外（见开发疑问记录225二.5的答复
+    // "按平台拆分：POSIX侧给false、Windows侧维持抛异常"）——
+    //   · Windows：含内嵌NUL时抛异常（自213二.10起；CPython的ntpath.ismount
+    //     走_getvolumepathname，在那里抛ValueError）；
+    //   · POSIX：含内嵌NUL时与其余谓词一样给false、不抛（posixpath.ismount把
+    //     os.lstat的OSError/ValueError全吞掉；自225二.5起与posixpath对齐，
+    //     改前POSIX侧也抛，是当时记录在案的"残留差异"）。
+    try {
+        bool nulPred5 = viola.os.path.ismount(nulExisting);
+        if (isWinPath) {
+            report(false, "no exception", "exception", "os.path.ismount(NUL) raises on Windows");
+        } else {
+            check(nulPred5 == false,
+                  "os.path.ismount(NUL) is false on POSIX (posixpath swallows ValueError)");
+        }
+    } catch (Exception exNulIsmount) {
+        if (isWinPath) {
+            checkHas(exNulIsmount.what(), "ismount failed: cannot check", "ismount(NUL) names the function");
+            checkHas(exNulIsmount.what(), "path contains a NUL character", "ismount(NUL) explains the NUL");
+        } else {
+            report(false, exNulIsmount.what(), "no exception",
+                   "os.path.ismount(NUL) does not raise on POSIX");
+        }
+    }
+    // 取值族：含内嵌NUL一律上报（无论目标是否存在）
+    try {
+        uint64 v = viola.os.path.getsize(nulExisting);
+        report(false, "no exception", "exception", "os.path.getsize(NUL) raises");
+    } catch (Exception exNulSize) {
+        checkHas(exNulSize.what(), "getsize failed: cannot stat", "getsize(NUL) names the function");
+        checkHas(exNulSize.what(), "ospath_${PID}_file.txt", "getsize(NUL) names the path");
+        checkHas(exNulSize.what(), "path contains a NUL character", "getsize(NUL) explains the NUL");
+    }
+    try {
+        uint64 v2 = viola.os.path.getmtime(nulMissing);
+        report(false, "no exception", "exception", "os.path.getmtime(NUL) raises");
+    } catch (Exception exNulMtime) {
+        checkHas(exNulMtime.what(), "getmtime failed: cannot stat", "getmtime(NUL) names the function");
+    }
+    try {
+        string v3 = viola.os.path.realpath(nulExisting);
+        report(false, "no exception", "exception", "os.path.realpath(NUL) raises");
+    } catch (Exception exNulReal) {
+        checkHas(exNulReal.what(), "realpath failed: cannot resolve", "realpath(NUL) names the function");
+    }
+    try {
+        bool v4 = viola.os.path.samefile(filePath, nulExisting);
+        report(false, "no exception", "exception", "os.path.samefile(_,NUL) raises");
+    } catch (Exception exNulSame) {
+        checkHas(exNulSame.what(), "samefile failed: cannot compare", "samefile(NUL) names the function");
+    }
+    print("os.path: NUL paths (predicates swallow, value family raises)\n");
+
+    // 空串（见开发疑问记录212二.10的CPython对照；213二.13起取值族的空串也抛）：
+    // exists("")为false；getsize("")在CPython里是FileNotFoundError
+    // （实测Windows Python 3.14.7：[WinError 3]），故本库也抛；
+    // realpath("")是当前目录的绝对路径（CPython同），不抛
+    try {
+        uint64 sizeEmpty = viola.os.path.getsize("");
+        report(false, "no exception, size=" + sizeEmpty.toString(), "exception",
+               "os.path.getsize(\"\") raises");
+    } catch (Exception exSizeEmpty) {
+        checkHas(exSizeEmpty.what(), "getsize failed: cannot stat", "getsize(\"\") names the function");
+        checkHas(exSizeEmpty.what(), "No such file or directory", "getsize(\"\") reports ENOENT");
+    }
+    try {
+        string realEmpty = viola.os.path.realpath("");
+        check(viola.os.path.isabs(realEmpty), "os.path.realpath(\"\") is an absolute path");
+    } catch (Exception exRealEmpty) {
+        report(false, exRealEmpty.what(), "no exception", "os.path.realpath(\"\") does not raise");
+    }
+
+    // 无效描述符：真正的失败，上报（CPython的sameopenfile抛OSError(EBADF)）
+    try {
+        bool v = viola.os.path.sameopenfile(-1, -1);
+        report(false, "no exception", "exception", "os.path.sameopenfile(-1,-1) raises");
+    } catch (Exception exBadFd) {
+        checkHas(exBadFd.what(), "sameopenfile failed: cannot compare", "sameopenfile(-1,-1) names the function");
+        checkHas(exBadFd.what(), "Bad file descriptor", "sameopenfile(-1,-1) reports EBADF");
+    }
+    print("os.path: non-ENOENT failures raise\n");
+
+    // 异步形式：异常在 async 的取用点被捕获
+    try {
+        async bool asyncMissing = viola.os.path.exists(missingPath);
+        bool gotMissing = asyncMissing;
+        check(gotMissing == false, "async exists(missing) is false");
+    } catch (Exception exAsyncMissing) {
+        report(false, exAsyncMissing.what(), "no exception", "async exists(missing) does not raise");
+    }
+    try {
+        async bool asyncNul = viola.os.path.exists(nulExisting);
+        bool gotNul = asyncNul;
+        check(gotNul == false, "async exists(NUL) is false (predicate family swallows)");
+    } catch (Exception exAsyncNul) {
+        report(false, exAsyncNul.what(), "no exception", "async exists(NUL) does not raise");
+    }
+    print("os.path: async forms ok\n");
+
+    // ---- 212二.9：Windows上被CRT折叠成"目标不存在"的形状 ----
+    // 运行库在errno之外再用GetFullPathNameW（长度规则）与GetFileAttributesW
+    // （尾随分隔符）判一次，把过长路径报成"Filename too long"。**非尾随**的
+    // "把文件当目录用"（file/sub）CPython在Windows上给FileNotFoundError
+    // （errno 2/winerror 3）——只有尾随分隔符形状（file/）才是NotADirectoryError
+    // （见开发疑问记录254五·255.14）；POSIX上file/sub本来就是ENOTDIR。
+    // isWinPath 在 main 开头（pathsep 断言之后）定义，这里直接复用
+    string shapeFileAsDir = filePath + "/sub";
+    try {
+        uint64 v = viola.os.path.getsize(shapeFileAsDir);
+        report(false, "no exception, size=" + v.toString(), "exception",
+               "os.path.getsize(file/sub) raises");
+    } catch (Exception exShapeDir) {
+        checkHas(exShapeDir.what(), "getsize failed: cannot stat",
+                 "getsize(file/sub) names the function");
+        if (isWinPath) {
+            checkHas(exShapeDir.what(), "No such file or directory",
+                     "getsize(file/sub) matches CPython (ENOENT on Windows)");
+        } else {
+            checkHas(exShapeDir.what(), "Not a directory",
+                     "getsize(file/sub) reports ENOTDIR (POSIX)");
+        }
+    }
+    try {
+        uint64 v2 = viola.os.path.getsize(filePath + "/");
+        report(false, "no exception, size=" + v2.toString(), "exception",
+               "os.path.getsize(file/) is identified as Not a directory");
+    } catch (Exception exShapeDirSlash) {
+        checkHas(exShapeDirSlash.what(), "Not a directory",
+                 "getsize(file/) reports ENOTDIR");
+    }
+    check(viola.os.path.exists(shapeFileAsDir) == false,
+          "exists(file/sub) is false (predicate family swallows the shape)");
+    // realpath不参与形状判别：ENOENT对它是正常答案，CPython的strict=False对
+    // "把文件当目录用"同样返回规范化路径、一次也不抛（实测见报告对照表）
+    try {
+        string realShapeDir = viola.os.path.realpath(shapeFileAsDir);
+        check(viola.os.path.isabs(realShapeDir),
+              "realpath(file/sub) falls back to an absolute path (CPython non-strict)");
+    } catch (Exception exRealShapeDir) {
+        report(false, exRealShapeDir.what(), "no exception",
+               "realpath(file/sub) does not raise (CPython non-strict)");
+    }
+    // 长路径：这里拼出299字符（>=MAX_PATH）——**只有Windows**才"过长"：CRT把它
+    // 折叠成ENOENT，本库再按GetFullPathNameW的长规则判成"Filename too long"。
+    // POSIX上~1.2k字符没到PATH_MAX(4096)、每个分量74字符也没到NAME_MAX(255)，
+    // 这是一条**合法但不存在**的路径，CPython 3.14.4同样给FileNotFoundError
+    // （WSL实测；本条原先只在Windows上跑过，见报告"平台口径"一节）
+    string shapeSeg = "ospath_${PID}_L01234567890123456789012345678901234567890123456789012345";
+    string shapeLong = shapeSeg + "/" + shapeSeg + "/" + shapeSeg + "/" + shapeSeg;
+    check(shapeLong.length() >= 260, "the constructed long path is at/over MAX_PATH");
+    try {
+        uint64 v = viola.os.path.getsize(shapeLong);
+        report(false, "no exception, size=" + v.toString(), "exception",
+               "os.path.getsize(long path) is identified as File name too long");
+    } catch (Exception exShapeLong) {
+        checkHas(exShapeLong.what(), "getsize failed: cannot stat",
+                 "getsize(long path) names the function");
+        if (isWinPath) {
+            checkHas(exShapeLong.what(), "Filename too long",
+                     "getsize(long path) reports ENAMETOOLONG");
+        } else {
+            checkHas(exShapeLong.what(), "No such file or directory",
+                     "getsize(long path) is ENOENT on POSIX (the path is legal there)");
+        }
+    }
+    check(viola.os.path.exists(shapeLong) == false,
+          "exists(long path) is false (predicate family swallows the shape)");
+    // 相邻情形不能被误判：缺失目录下的缺失文件仍是ENOENT（不是"Not a directory"），
+    // 自213二.13起按ENOENT抛异常（CPython同样抛FileNotFoundError）
+    try {
+        uint64 sizeMissingSub = viola.os.path.getsize(missingPath + "/sub");
+        report(false, "no exception, size=" + sizeMissingSub.toString(), "exception",
+               "os.path.getsize(missing/sub) raises");
+    } catch (Exception exSizeMissingSub) {
+        checkHas(exSizeMissingSub.what(), "No such file or directory",
+                 "getsize(missing/sub) is still ENOENT, not Not a directory");
+    }
+    print("os.path: folded shapes are identified\n");
+
+    // ---- 216轮：isjunction / islink(junction) / realpath ----
+    // 三条CPython 3.14.7实测口径（见报告对照表）：
+    //   · os.path.isjunction（3.12新增）语义是lstat（不跟随重解析点）读到的
+    //     重解析点标签==IO_REPARSE_TAG_MOUNT_POINT：junction给true，
+    //     **符号链接给false**；islink正好相反（符号链接true、junction false，
+    //     bpo-37834），普通文件/目录/缺失路径两边都给false；
+    //   · POSIX上posixpath.isjunction就是"os.fspath(path); return False"——
+    //     恒false且**不访问文件系统**（故含内嵌NUL的路径也给false、不抛）；
+    //   · realpath要解析junction/符号链接并**还原磁盘上的真实大小写**，
+    //     不再是abspath的别名（Windows侧按ntpath.realpath重写）。
+    check(viola.os.path.isjunction(filePath) == false, "os.path.isjunction(file) is false");
+    check(viola.os.path.isjunction(dirPath) == false, "os.path.isjunction(dir) is false");
+    check(viola.os.path.isjunction(missingPath) == false, "os.path.isjunction(missing) is false");
+    try {
+        bool nulJunction = viola.os.path.isjunction(nulExisting);
+        check(nulJunction == false,
+              "os.path.isjunction(NUL) is false (no ismount-style exception)");
+    } catch (Exception exNulJunction) {
+        report(false, exNulJunction.what(), "no exception", "os.path.isjunction(NUL) does not raise");
+    }
+    string dirAbs = viola.os.path.abspath(dirPath);
+    string dirAbsUpper = dirAbs.upper();
+    if (isWinPath) {
+        // 系统自带的两种重解析点（Windows安装时创建）：
+        //   "C:\Documents and Settings"是junction（→C:\Users）
+        //   "C:\Users\All Users"是符号链接（→C:\ProgramData）
+        // 用exists守卫：万一机器上没有就走不到（不假报错）
+        string sysJunction = "C:\\Documents and Settings";
+        if (viola.os.path.exists(sysJunction)) {
+            check(viola.os.path.isjunction(sysJunction),
+                  "os.path.isjunction(C:\\Documents and Settings) is true");
+            // 253五·253.8：含内嵌NUL的路径不能按NUL之前截断后的路径判定——
+            // 原先Windows处理器用截断路径读重解析点，真实junction+NUL会误报true
+            check(viola.os.path.isjunction(sysJunction + "\0tail") == false,
+                  "os.path.isjunction(junction + NUL) is false (does not follow the truncated path)");
+            check(viola.os.path.islink(sysJunction) == false,
+                  "os.path.islink(junction) is false (bpo-37834)");
+            check(viola.os.path.isdir(sysJunction), "os.path.isdir(junction) is true");
+            check(viola.os.path.isfile(sysJunction) == false, "os.path.isfile(junction) is false");
+            checkStr(viola.os.path.realpath(sysJunction), "C:\\Users",
+                     "os.path.realpath(junction) resolves to its target");
+        }
+        string sysLink = "C:\\Users\\All Users";
+        if (viola.os.path.exists(sysLink)) {
+            check(viola.os.path.islink(sysLink), "os.path.islink(C:\\Users\\All Users) is true");
+            check(viola.os.path.isjunction(sysLink) == false, "os.path.isjunction(symlink) is false");
+            checkStr(viola.os.path.realpath(sysLink), "C:\\ProgramData",
+                     "os.path.realpath(symlink) resolves to its target");
+            checkStr(viola.os.path.realpath("C:\\USERS\\ALL USERS"), "C:\\ProgramData",
+                     "os.path.realpath restores the case of every component");
+        }
+        // 大小写还原：全大写的测试目录在NTFS上仍指同一目录，realpath必须把
+        // 每个分量还原成磁盘上的写法（改前只做GetFullPathNameW，会原样回给大写）
+        checkStr(viola.os.path.realpath(dirAbsUpper), viola.os.path.realpath(dirAbs),
+                 "os.path.realpath(upper-cased path) restores the on-disk case");
+    } else {
+        // POSIX：isjunction恒false且不访问文件系统；realpath按大小写敏感处理，
+        // 全大写路径不存在→原样返回（CPython的strict=False同样不抛）
+        check(viola.os.path.isjunction("/") == false, "os.path.isjunction(\"/\") is false on POSIX");
+        checkStr(viola.os.path.realpath(dirAbsUpper), dirAbsUpper,
+                 "os.path.realpath keeps a non-existent path as given on POSIX");
+        // 216轮：POSIX侧realpath改为CPython逐分量lstat的移植（非strict把循环里的
+        // OSError**全部吞掉**）。改前直接调realpath(3)：ENOTDIR/ELOOP/ENAMETOOLONG
+        // 上报成异常、"把文件当目录用"与"链接前缀+缺失尾段"给错值
+        // （WSL实测CPython 3.14.4对照，见报告"平台口径"一节）。
+        // 链接夹具用发行版固定布局/bin→usr/bin：本库还没有os.symlink，模板自己
+        // 建不了链接（链接环同样没有夹具，只在报告对照表里实测）；没有就跳过、
+        // 不假报错。
+        if (viola.os.path.islink("/bin")) {
+            string binTarget = viola.os.readlink("/bin");        // 形如 "usr/bin"
+            string binReal = viola.os.path.realpath("/bin");
+            check(binReal != "/bin",
+                  "os.path.realpath resolves a symlink on POSIX (no longer an abspath alias)");
+            checkHas(binReal, binTarget,
+                     "os.path.realpath(/bin) lands on the link target");
+            checkStr(viola.os.path.realpath("/bin/nope_${PID}_zz"), binReal + "/nope_${PID}_zz",
+                     "os.path.realpath(link/missing) resolves the link prefix and keeps the tail");
+        }
+    }
+    // path.c 的 stat 族必须与 os.stat 同口径：ntpath 的谓词与取值族全部落在
+    // os.stat/os.lstat 上（isdir/isfile看类型位、islink看lstat的S_IFLNK、
+    // getsize/getatime族比字段），而 path.c 改前走CRT的_wstat64、os.c 走句柄——
+    // 目录大小（Windows上C:\Windows实测16384、CRT给0）与"junction指向文件"这一格
+    // 都会不一致。这里只断言"两边给同一个值"，不硬编码机器相关的数字。
+    string sysDir = "C:\\Windows";
+    if (viola.os.access(sysDir, 0)) {
+        checkStr(viola.os.path.getsize(sysDir).toString(),
+                 viola.os.stat(sysDir).st_size.toString(),
+                 "os.path.getsize(C:\\Windows) agrees with os.stat(C:\\Windows).st_size");
+    }
+    checkStr(viola.os.path.getsize(dirPath).toString(),
+             viola.os.stat(dirPath).st_size.toString(),
+             "os.path.getsize(dir) agrees with os.stat(dir).st_size");
+    checkStr(viola.os.path.getmtime(filePath).toString(),
+             viola.os.stat(filePath).st_mtime.toString(),
+             "os.path.getmtime(file) agrees with os.stat(file).st_mtime");
+    checkStr(viola.os.path.getctime(filePath).toString(),
+             viola.os.stat(filePath).st_ctime.toString(),
+             "os.path.getctime(file) agrees with os.stat(file).st_ctime");
+    print("os.path: 216 isjunction/islink/realpath ok\n");
+
+    // 清理
+    removeQuiet(filePath);
+    rmdirQuiet(dirPath);
+    print("os.path: 0.1 os.path module test completed\n");
 }

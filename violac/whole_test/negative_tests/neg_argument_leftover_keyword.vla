@@ -1,0 +1,11 @@
+// 实参位置上相邻的两个关键字字面量（`f(true false)`）必须报错：`false`是FALSE
+// 记号而非标识符，原先的检查放行、整段被静默丢弃，实参按`true`计算（见开发疑问
+// 记录209一.4(g)）。
+// 期望报错：Unexpected token: false
+from viola.io import *;
+
+fn f(bool v) -> (bool r) { r = v; }
+
+sq main() -> () {
+    print(f(true false).toString() + "\n");
+}

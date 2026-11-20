@@ -1,113 +1,65 @@
 # -*- coding: utf-8 -*-
-"""Viola运行时库构建脚本。
+"""Viola运行库的提前编译脚本（把运行库C源文件预编译成对象文件并缓存）。
 
-用法：
-    python build.py <项目目录> [-i 入口文件] [-o 输出目录] [--run] [--clean]
+用法（可在任意cwd下运行）：
+    python <仓库>/viola_libs/build.py
+        默认动作：把运行库的12个C源文件预编译到缓存目录（已是最新则秒过）。
+    python <仓库>/viola_libs/build.py --clean
+        删除缓存目录后退出。
+    python <仓库>/viola_libs/build.py --print-link-args
+        确保已构建，并在stdout打印可直接用于链接的完整参数：12个对象文件路径、
+        -lpthread、以及POSIX上的-lm；每行一个（供命令替换/脚本消费），
+        进度信息走stderr。调用方另需自行加 `-I<viola_libs>/viola`、
+        `-I<生成的C所在目录>`、`-include <viola_libs>/viola/runtime.h`。
+    python <仓库>/viola_libs/build.py --force
+        忽略缓存强制重建。
+    python <仓库>/viola_libs/build.py --cc="zig cc"
+        指定C编译器命令（默认取环境变量VIOLA_CC，再默认gcc）。
+    python <仓库>/viola_libs/build.py --jobs=4
+        并行编译的对象数（默认CPU核数）。
+    python <仓库>/viola_libs/build.py -h
+        显示本帮助。
 
-流程：
-    1. 使用violac将项目（.vla）编译为C代码；
-    2. 使用gcc将生成的C代码与本运行库的C源文件一起编译、链接为可执行文件；
-    3. 可选执行生成的可执行文件。
+缓存口径：缓存键 = 各源文件内容哈希 + C编译器命令 + 编译flags（另含缓存格式
+版本号）；源文件或编译器/选项变了才重建，命中时一个C编译进程都不起。缓存目录
+为 `viola_libs/build/`（已在.gitignore中忽略），对象文件与manifest都先写临时
+文件再改名发布，故多进程同时构建也不会读到半成品。
+
+实现见 `violac/src/maker/runtime_cache.py`；编译器的 `build`/`run` 子命令
+（`violac/src/maker/build_driver.py`）链接时直接取这里的对象文件，不再重复
+编译运行库。本脚本不再承担"编译用户项目"的职责——那是编译器入口
+`violac/src/main.py compile|build|run` 的事。
 """
+import importlib.util
 import os
-import shutil
-import subprocess
 import sys
 
-# 本脚本所在目录（viola_libs）
-VIOLA_LIBS_DIR = os.path.dirname(os.path.abspath(__file__))
-# violac编译器入口
-VIOLAC_DIR = os.path.join(os.path.dirname(VIOLA_LIBS_DIR), "violac")
-VIOLAC_MAIN = os.path.join(VIOLAC_DIR, "src", "main.py")
-# 运行库C源文件
-RUNTIME_SOURCES = [
-    os.path.join("viola", "runtime.c"),
-    os.path.join("viola", "threads.c"),
-    os.path.join("viola", "lang", "global_resource_manager.c"),
-    os.path.join("viola", "lang", "string.c"),
-    os.path.join("viola", "lang", "exception.c"),
-    os.path.join("viola", "io", "print.c"),
-    os.path.join("viola", "io", "file.c"),
-    os.path.join("viola", "math.c"),
-    # 原生函数的异步包装（由build_tools/lib_tools/gen_async_wrappers.py生成，见开发疑问记录106）
-    os.path.join("viola", "native_async.c"),
-    os.path.join("viola", "os.c"),
-    os.path.join("viola", "os", "path.c"),
-    os.path.join("viola", "stat.c"),
-]
-GCC_FLAGS = ["-std=gnu99", "-Wall", "-Wextra", "-O2"]
+# 本脚本所在目录（viola_libs；realpath使经符号链接启动也定位正确）
+_VIOLA_LIBS_DIR: str = os.path.dirname(os.path.realpath(__file__))
+# 预编译实现（与编译器build/run子命令共用同一份；按路径加载，不引入编译器的
+# 导入链，使预编译只依赖标准库）
+_RUNTIME_CACHE_PY: str = os.path.join(
+    os.path.dirname(_VIOLA_LIBS_DIR), "violac", "src", "maker", "runtime_cache.py")
 
 
-def get_c_sources(output_dir: str) -> list[str]:
-    """收集输出目录中所有生成的.c文件（__main__.c与各模块的.c）。"""
-    sources: list[str] = []
-    for root, _, files in os.walk(output_dir):
-        for f in files:
-            if f.endswith(".c"):
-                sources.append(os.path.join(root, f))
-    return sources
+def _load_runtime_cache():
+    """按路径加载runtime_cache模块，返回模块对象。"""
+    spec = importlib.util.spec_from_file_location("viola_runtime_cache", _RUNTIME_CACHE_PY)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"找不到运行库预编译实现: {_RUNTIME_CACHE_PY}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def main() -> None:
     args: list[str] = sys.argv[1:]
-    if len(args) < 1:
+    runtime_cache = _load_runtime_cache()
+    runtime_cache.use_utf8_streams()   # 重定向到文件/管道时也按UTF-8写（见205五.13）
+    if any(arg in ("-h", "--help") for arg in args):
         print(__doc__)
         return
-    project_dir: str = os.path.abspath(args[0])
-    entry: str = ""
-    output_dir: str = os.path.join(project_dir, "viola-compiled")
-    do_run: bool = "--run" in args
-    clean: bool = "--clean" in args
-    for i, arg in enumerate(args):
-        if arg.startswith("-i="):
-            entry = arg[3:]
-        elif arg.startswith("-o="):
-            output_dir = os.path.abspath(arg[3:])
-    if entry == "":
-        # 默认入口：项目目录中的main.vla
-        entry = os.path.join(project_dir, "main.vla")
-    if clean and os.path.exists(output_dir):
-        shutil.rmtree(output_dir)
-    os.makedirs(output_dir, exist_ok=True)
-    # 设置库搜索路径，使 import viola.xxx 可用
-    env = dict(os.environ)
-    env["VIOLA_HOME"] = VIOLA_LIBS_DIR + (";" if os.name == "nt" else ":") + env.get("VIOLA_HOME", "")
-    # 1. viola -> C
-    compile_cmd = [
-        sys.executable, VIOLAC_MAIN, "compile", project_dir,
-        f"-i={entry}", f"-o={output_dir}", "-j=4",
-        "--clear-cache", "--clear-output", "--clear-log"
-    ]
-    print(" ".join(compile_cmd))
-    result = subprocess.run(compile_cmd, env=env, text=True)
-    if result.returncode != 0:
-        print("violac编译失败", file=sys.stderr)
-        sys.exit(1)
-    # 2. gcc 编译链接
-    sources: list[str] = get_c_sources(output_dir)
-    sources.extend(os.path.join(VIOLA_LIBS_DIR, s) for s in RUNTIME_SOURCES)
-    executable = os.path.join(output_dir, "main")
-    if os.name == "nt":
-        executable += ".exe"
-    gcc_cmd = ["gcc", *GCC_FLAGS,
-               f"-I{os.path.join(VIOLA_LIBS_DIR, 'viola')}",
-               # 嵌套模块（如viola/os.vla.h）以"viola/io.vla.h"形式包含其他
-               # 模块头文件，需将输出目录加入头文件搜索路径
-               f"-I{output_dir}",
-               f"-include{os.path.join(VIOLA_LIBS_DIR, 'viola', 'runtime.h')}",
-               "-o", executable, *sources, "-lpthread"]
-    print("gcc", " ".join(GCC_FLAGS), "-o", executable, "<N个源文件>")
-    result = subprocess.run(gcc_cmd, text=True)
-    if result.returncode != 0:
-        print("gcc编译失败", file=sys.stderr)
-        sys.exit(1)
-    print(f"构建成功: {executable}")
-    # 3. 可选运行
-    if do_run:
-        print("=== 运行输出 ===")
-        result = subprocess.run([executable])
-        print("=== 退出码:", result.returncode, "===")
-        sys.exit(result.returncode)
+    sys.exit(runtime_cache.main(args, _VIOLA_LIBS_DIR))
 
 
 if __name__ == "__main__":

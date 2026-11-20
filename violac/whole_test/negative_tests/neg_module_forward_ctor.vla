@@ -1,0 +1,18 @@
+// 模块级初始化不得调用声明在本处之后的类的构造函数（57.txt二.1(a)的答复
+// "可以按(a)(b)进行"，开发疑问记录253二.1）：类的静态成员与构造默认值在类
+// 声明位置求值，之前的构造读到零值。
+// 期望报错：Module-level call to constructor of class LaterCls before its declaration
+from viola.io import *;
+
+LaterCls g(3);
+int32 V = g.v;
+
+class LaterCls {
+    public int32 v;
+
+    public sq __new__(int32 x) -> (this) {
+        this.v = x;
+    }
+}
+
+sq main() -> () { }

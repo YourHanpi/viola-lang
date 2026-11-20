@@ -1,0 +1,9 @@
+// 入口名必须是sq：`fn main()` 的函数体只保留返回值计算所需的语句、会被整条丢空，
+// 程序会静默什么都不做（编译链接运行、退出码0、零输出，原先只有一条
+// UnreachableWarning）。本轮（223二.15）改为编译错误，位置指向main的函数声明处。
+// 期望报错：The function main must be a "sq" function, not "fn"
+from viola.io import *;
+
+fn main() -> () {
+    print("BODY-RAN\n");
+}

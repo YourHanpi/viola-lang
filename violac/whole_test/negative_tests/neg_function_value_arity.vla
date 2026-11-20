@@ -1,0 +1,16 @@
+// 函数值调用的实参个数必须与函数类型的形参个数一致（见开发疑问记录228五.2）：
+// 函数值不携带默认形参表（Function结构体只有argNames/argTypes），"少传"没有可用的
+// 默认值、"多传"会越界写入实参元组；改前两种情况都生成参数个数不符的C调用，
+// 由C编译器报"too many/too few arguments to function call"（无源位置）。
+// 期望报错：The called function value expects 2 argument(s), but 3 given
+from viola.io import *;
+
+fn addPair(int left, int right) -> (int result) {
+    result = left + right;
+}
+
+sq main() -> () {
+    (int, int) -> (int) adder = addPair;
+    int x = adder(1, 2, 3);
+    print("x=" + x.toString() + "\n");
+}

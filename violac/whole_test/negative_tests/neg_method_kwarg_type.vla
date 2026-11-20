@@ -1,0 +1,22 @@
+// 方法调用的关键字实参**类型**不符（见开发疑问记录239/43.txt二.10的答复"可以这么做"）：
+// 改前方法侧的关键字类型过滤在解析阶段就把候选整条剔除，只剩
+// `Method not found: C.scale(int32)`——看不出是哪个实参、什么类型不符；
+// 现在与函数路径同款：按候选重载找到"形参名能容纳全部关键字实参"的那个，
+// 报第一条转换失败（序号按源码书写的形参表给出）。
+// 期望报错：Argument 2 (v) of C.scale: string cannot be converted to int32.
+import viola.io;
+
+class C {
+    public sq __new__() -> (this) {
+    }
+
+    public fn scale(int32 a, int32 v) -> (int32 r) {
+        r = a * v;
+    }
+}
+
+sq main() -> () {
+    C c = C();
+    int32 x = c.scale(2, v = "s");
+    print(x.toString() + "\n");
+}

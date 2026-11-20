@@ -1,0 +1,14 @@
+// 模块级初始化不得调用声明在本处之后的类的静态方法（57.txt二.1(a)的答复，
+// 开发疑问记录253二.1）。
+// 期望报错：Module-level call to static method LaterStat.stat before the declaration of class LaterStat
+from viola.io import *;
+
+int32 V = LaterStat.stat(4);
+
+class LaterStat {
+    public static fn stat(int32 x) -> (int32 r) {
+        r = x + 1;
+    }
+}
+
+sq main() -> () { }

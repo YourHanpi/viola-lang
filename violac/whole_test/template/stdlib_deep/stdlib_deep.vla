@@ -1,0 +1,259 @@
+// stdlib_deep 模板：标准库广度覆盖（与 stdlib_full、regression 互补）
+//
+// 覆盖范围：
+//   viola.math      常量 pi/e/tau/inf/nan 与 isnan/isinf/isfinite、
+//                   gcd/lcm/comb/perm/factorial、dist/hypot、radians/degrees、
+//                   frexp/modf/ldexp/remainder/erf（多返回值）
+//   viola.os        getcwd、mkdir、access、listdir、rename、remove/unlink、rmdir、
+//                   stat（配合 viola.stat 的 S_ISREG/S_ISDIR/filemode）
+//   viola.os.path   exists/isfile/isdir/getsize/basename/dirname/splitext/normpath/isabs
+//   viola.io        open/write/read（文本）与 writeBytes/readBytes（二进制）往返
+//   viola.util.array      Array::<int32> 的 __getitem__/切片/append/insert/__setitem__/concat/length
+//   viola.util.functools  reduce
+//   viola.threads   getThreadsNum/addThread/delThread
+//
+// 生成：template_runner/stdlib_deep.py（random.seed(project_id)）
+//
+// 已知缺陷（本模板不触发，最小复现见对应工程）：
+//   - viola.math.log(x, base) 缺少重载声明：scratch_projects/deep_bug_log_overload
+//   - viola.util.functools.expand/expandWithCut 生成的C代码参数重名：
+//     scratch_projects/deep_bug_expand
+//   - viola.os.makedirs 只创建路径的第一段：scratch_projects/deep_bug_makedirs
+//     （故此处逐层调用 viola.os.mkdir）
+//   - `!` 运算符（本模板统一用 `== false` 代替）：scratch_projects/deep_bug_not_call
+
+from viola.io import *;
+import viola.math;
+import viola.os;
+import viola.os.path;
+import viola.stat;
+from viola.os import exit;
+import viola.util.array as array;
+import viola.util.functools;
+from viola.threads import *;
+import viola.lang.exception;
+
+// unittest断言的同款写法：失败即打印 FAILED 并以非零码退出
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 清理用：路径可能不存在（上次运行没留下残留，或残留不是当初那种东西），
+// 而 remove/rmdir 现在会抛可捕获异常（见开发疑问记录209二.6），故清理调用吞掉异常
+sq removeQuiet(string path) -> () {
+    try {
+        viola.os.remove(path);
+    } catch (Exception exQuiet) {
+    }
+}
+
+sq rmdirQuiet(string path) -> () {
+    try {
+        viola.os.rmdir(path);
+    } catch (Exception exQuiet) {
+    }
+}
+
+// functools.reduce 的分块归并函数：两块相加，块内只有一个元素时直接返回
+fn sumChunk(int[] chunk) -> (int result) {
+    if (chunk.length() > 1) {
+        result = chunk[0] + chunk[1];
+    } else {
+        result = chunk[0];
+    }
+}
+
+sq main() -> () {
+    // ===================== viola.math：常量 =====================
+    check(viola.math.pi > 3.14159 && viola.math.pi < 3.1416, "math.pi");
+    check(viola.math.tau > 6.2831 && viola.math.tau < 6.2832, "math.tau");
+    check(viola.math.tau == viola.math.pi * 2.0, "math.tau is twice math.pi");
+    check(viola.math.e > 2.7182 && viola.math.e < 2.7183, "math.e");
+    check(viola.math.isinf(viola.math.inf), "math.inf is infinite");
+    check(viola.math.isnan(viola.math.nan), "math.nan is nan");
+    check(viola.math.isfinite(viola.math.inf) == false, "math.inf is not finite");
+    check(viola.math.isfinite(viola.math.e), "math.e is finite");
+    check(viola.math.isnan(1.5) == false, "1.5 is not nan");
+
+    // ===================== viola.math：整数与组合 =====================
+    check(viola.math.gcd(${G1}, ${G2}) == ${GCD}, "math.gcd");
+    check(viola.math.lcm(${G1}, ${G2}) == ${LCM}, "math.lcm");
+    check(viola.math.comb(${N}, ${K}) == ${COMB}, "math.comb");
+    check(viola.math.perm(${N}, ${K}) == ${PERM}, "math.perm");
+    check(viola.math.factorial(${F}) == ${FACT}, "math.factorial");
+    check(viola.math.comb(${N}, ${K}) * viola.math.factorial(${K}) * viola.math.factorial(${N} - ${K}) == viola.math.factorial(${N}), "comb and perm agree with factorial");
+    // viola.math.log(x, base) 见 scratch_projects/deep_bug_log_overload
+
+    // ===================== viola.math：三角与距离 =====================
+    check(viola.math.radians(180.0) == viola.math.pi, "math.radians(180) is pi");
+    check(viola.math.degrees(viola.math.pi) == 180.0, "math.degrees(pi) is 180");
+    check(viola.math.fabs(viola.math.radians(${DEG}.0) - viola.math.pi * ${DEG}.0 / 180.0) < 1e-9, "math.radians matches the linear formula");
+    check(viola.math.fabs(viola.math.degrees(${DEG}.0) - ${DEG}.0 * 180.0 / viola.math.pi) < 1e-9, "math.degrees matches the linear formula");
+
+    double[] origin = [0.0, 0.0];
+    double[] corner = [${SX}.0, ${SY}.0];
+    check(viola.math.dist(origin, corner) == ${DIST}.0, "math.dist");
+    check(viola.math.hypot(corner) == ${DIST}.0, "math.hypot");
+    check(viola.math.hypot([${SX}.0]) == ${SX}.0, "math.hypot of a single component");
+
+    // ===================== viola.math：多返回值 =====================
+    double mantissa;
+    int32 exponent;
+    mantissa, exponent = viola.math.frexp(${FREXP_X});
+    check(mantissa == ${FREXP_MANTISSA} && exponent == ${FREXP_EXPONENT}, "math.frexp");
+    check(viola.math.ldexp(mantissa, exponent) == ${FREXP_X}, "math.ldexp inverts frexp");
+
+    double fraction;
+    double integral;
+    fraction, integral = viola.math.modf(${MODF_X});
+    check(fraction == ${MODF_FRAC} && integral == ${MODF_INT}, "math.modf");
+
+    check(viola.math.remainder(${REM_X}, 2.0) == ${REM}, "math.remainder");
+    check(viola.math.erf(0.0) == 0.0, "math.erf at zero");
+    check(viola.math.erf(-0.0) == 0.0, "math.erf at negative zero");
+
+    // ===================== viola.os：目录与文件 =====================
+    string root = "deep_work_${PID}";
+    string leaf = "deep_work_${PID}/sub";
+    string textFile = "deep_work_${PID}/sub/deep_file.txt";
+    string renamedFile = "deep_work_${PID}/sub/renamed.txt";
+    string binaryFile = "deep_work_${PID}/binary.bin";
+    string copyFile = "deep_work_${PID}/copy.txt";
+
+    string cwd = viola.os.getcwd();
+    check(cwd.length() > 0, "os.getcwd returns a non-empty path");
+
+    // 清掉上次运行可能留下的残留，保证断言与运行次数无关
+    // （文件操作族失败即抛，故清理一律走 removeQuiet/rmdirQuiet；unlink 自
+    // 开发疑问记录213二.5起也抛异常，不能再用它当"静默清理"）
+    removeQuiet(textFile);
+    removeQuiet(renamedFile);
+    removeQuiet(copyFile);
+    removeQuiet(binaryFile);
+    rmdirQuiet(leaf);
+    rmdirQuiet(root);
+    check(viola.os.path.exists(root) == false, "os.rmdir cleans up the previous run");
+
+    // viola.os.makedirs 只创建第一段路径（见 deep_bug_makedirs），逐层 mkdir 代替
+    viola.os.mkdir(root);
+    viola.os.mkdir(leaf);
+    check(viola.os.access(leaf, 0), "os.mkdir + os.access");
+    check(viola.os.path.isdir(leaf), "os.path.isdir of a created directory");
+    check(viola.os.path.isdir(textFile) == false, "a missing path is not a directory");
+
+    file made = open(textFile, "w", "utf-8");
+    write(made, "${TEXT}");
+    check(viola.os.access(textFile, 0), "os.access of a written file");
+    check(viola.os.path.isfile(textFile), "os.path.isfile");
+    check(viola.os.path.exists(textFile), "os.path.exists");
+    check(viola.os.path.isfile(leaf) == false, "a directory is not a file");
+    check(viola.os.path.getsize(textFile) == ${TEXT_LEN}, "os.path.getsize");
+    check(viola.os.path.basename(textFile) == "deep_file.txt", "os.path.basename");
+    check(viola.os.path.dirname(textFile).length() > 0, "os.path.dirname is not empty");
+    check(viola.os.path.splitext("deep_file.txt")[1] == ".txt", "os.path.splitext");
+    check(viola.os.path.normpath(root + "/./sub") == viola.os.path.normpath(leaf), "os.path.normpath resolves '.'");
+    check(viola.os.path.normpath(root + "/sub/../sub") == viola.os.path.normpath(leaf), "os.path.normpath resolves '..'");
+    check(viola.os.path.isabs(leaf) == false, "a relative path is not absolute");
+
+    string[] entries = viola.os.listdir(leaf);
+    check(entries.length() == 1, "os.listdir sees exactly the one written file");
+    check(entries[0] == "deep_file.txt", "os.listdir entry name");
+
+    viola.os.rename(textFile, renamedFile);
+    check(viola.os.path.exists(renamedFile), "os.rename creates the new name");
+    check(viola.os.path.exists(textFile) == false, "os.rename removes the old name");
+    check(viola.os.listdir(leaf).length() == 1, "os.listdir after rename");
+
+    viola.os.Stat st = viola.os.stat(renamedFile);
+    check(st.st_size == ${TEXT_LEN}, "os.stat st_size");
+    check(viola.stat.S_ISREG(st.st_mode), "viola.stat.S_ISREG of a regular file");
+    check(viola.stat.S_ISDIR(st.st_mode) == false, "viola.stat.S_ISDIR is false for a file");
+    string mode = viola.stat.filemode(st.st_mode);
+    check(mode.length() == 10, "viola.stat.filemode length");
+    check(mode[0:1] == "-", "viola.stat.filemode starts with '-' for a regular file");
+
+    viola.os.Stat dirSt = viola.os.stat(leaf);
+    check(viola.stat.S_ISDIR(dirSt.st_mode), "viola.stat.S_ISDIR of a directory");
+    check(viola.stat.S_ISREG(dirSt.st_mode) == false, "viola.stat.S_ISREG is false for a directory");
+
+    // ===================== viola.io：文本读写往返 =====================
+    file reader = open(renamedFile, "r", "utf-8");
+    string readBack = read(reader);
+    check(readBack == "${TEXT}", "io read matches what write wrote");
+    check(readBack.length() == ${TEXT_LEN}, "io read length");
+
+    file copyOut = open(copyFile, "w", "utf-8");
+    write(copyOut, readBack);
+    check(viola.os.path.getsize(copyFile) == ${TEXT_LEN}, "io copied file size");
+    check(viola.os.path.exists(copyFile), "io copy exists");
+
+    // ===================== viola.io：二进制往返 =====================
+    file binaryOut = open(binaryFile, "wb");
+    uint8[] payload = [${B0}, ${B1}, ${B2}, ${B3}];
+    writeBytes(binaryOut, payload);
+    check(viola.os.path.getsize(binaryFile) == 4, "io binary file size");
+
+    file binaryIn = open(binaryFile, "rb");
+    uint8[] roundTrip = readBytes(binaryIn);
+    check(roundTrip.length() == 4, "io readBytes length");
+    check(roundTrip[0] == ${B0} && roundTrip[3] == ${B3}, "io binary round trip endpoints");
+    check(roundTrip[1] == ${B1} && roundTrip[2] == ${B2}, "io binary round trip middle bytes");
+
+    // ===================== viola.util.array =====================
+    int32[] raw = [${A0}, ${A1}, ${A2}, ${A3}];
+    array.Array::<int32> wrapped(raw);
+    check(wrapped.length() == 4, "Array.length");
+    check(wrapped.__getitem__(0) == ${A0}, "Array.__getitem__");
+    check(wrapped[3] == ${A3}, "Array indexing syntax");
+    check(wrapped[1:3].length() == 2, "Array slice length");
+    check(wrapped[1:3][0] == ${A1}, "Array slice element");
+    check(wrapped.__setitem__(0, ${SET_V}).__getitem__(0) == ${SET_V}, "Array.__setitem__");
+    check(wrapped[0] == ${A0}, "Array.__setitem__ does not mutate the receiver");
+    array.Array::<int32> appended = wrapped.append(${APPEND_V});
+    check(appended.length() == 5 && appended[4] == ${APPEND_V}, "Array.append");
+    array.Array::<int32> inserted = wrapped.insert(0, ${INSERT_V});
+    check(inserted.length() == 5 && inserted[0] == ${INSERT_V}, "Array.insert");
+    check(inserted[1] == ${A0}, "Array.insert shifts the rest");
+    array.Array::<int32> other([${SET_V}, ${APPEND_V}]);
+    array.Array::<int32> joined = wrapped.concat(other);
+    check(joined.length() == 6, "Array.concat length");
+    check(joined[5] == ${APPEND_V}, "Array.concat tail element");
+    check(joined[4] == ${SET_V}, "Array.concat head element");
+
+    // ===================== viola.util.functools =====================
+    int[] numbers = [${A0}, ${A1}, ${A2}, ${A3}];
+    check(viola.util.functools.reduce::<int>(numbers, sumChunk, 2) == ${ARR_SUM}, "functools.reduce");
+    int[] pair = [${A0}, ${A1}];
+    check(viola.util.functools.reduce::<int>(pair, sumChunk, 2) == ${A0} + ${A1}, "functools.reduce of two elements");
+    check(viola.util.functools.reduce::<int>([${A2}, ${A3}], sumChunk, 2) == ${A2} + ${A3}, "functools.reduce of an array literal");
+    int[] single = [${A0}];
+    check(viola.util.functools.reduce::<int>(single, sumChunk, 2) == ${A0}, "functools.reduce of a single element");
+    // functools.expand / expandWithCut 见 scratch_projects/deep_bug_expand
+
+    // ===================== viola.threads =====================
+    uint32 base = getThreadsNum();
+    check(base >= 1, "threads.getThreadsNum");
+    addThread(${THREADS});
+    check(getThreadsNum() == base + ${THREADS}, "threads.addThread");
+    delThread(${THREADS});
+    check(getThreadsNum() == base, "threads.delThread");
+
+    // ===================== 清理 =====================
+    viola.os.remove(renamedFile);
+    viola.os.unlink(binaryFile);
+    viola.os.remove(copyFile);
+    check(viola.os.path.exists(renamedFile) == false, "os.remove");
+    check(viola.os.path.exists(binaryFile) == false, "os.unlink");
+    check(viola.os.listdir(leaf).length() == 0, "the work directory is empty again");
+    viola.os.rmdir(leaf);
+    viola.os.rmdir(root);
+    check(viola.os.path.exists(leaf) == false, "os.rmdir of the leaf directory");
+    check(viola.os.path.exists(root) == false, "os.rmdir of the root directory");
+
+    print("stdlib_deep ${PID} done\n");
+}

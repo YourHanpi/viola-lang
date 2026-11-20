@@ -1,0 +1,23 @@
+// 两侧数组的嵌套层数不一致时，数组转换必须保持不变（见开发疑问记录203一.12）。
+// 元素根本对不上（此处源元素是数组、目标元素是类），转换永远不可能成功；逐元素
+// 检查按下探到最内层的对象进行，层数不同时也无法生成（原先会生成按类读取数组
+// 结构体的代码：把$refCount当$$vtable用）。0.1起数组实例自身有$$vtable（见开发
+// 疑问记录216），但"按数组自身类型信息检查"只覆盖目标元素是可判别的类、两侧
+// 形状对得上的情形（见CastOp.__check_array_cast），故仍在编译期报错。
+// 期望报错：Cannot cast ...Cat[][] to ...Cat[]: the array element types must be identical unless they are classes whose runtime type is known
+class Animal {
+    public sq __new__() -> (this) {
+    }
+}
+
+class Cat extends Animal {
+    public sq __new__() -> (this) {
+        super = Animal();
+    }
+}
+
+sq main() -> () {
+    Cat[] row = [Cat()];
+    Cat[][] rows = [row];
+    Cat[] flat = (as Cat[])rows;
+}

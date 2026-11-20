@@ -1,0 +1,14 @@
+// 默认形参不在末尾（见开发疑问记录246二.4的答复"应当改成编译错误"）：CPython的语法
+// 在参数表解析处直接拒绝（SyntaxError: non-default argument follows default
+// argument），手册也写"默认参数必须位于参数表末尾"，而改前本编译器接受
+// `fn bad2(int64 a = 1, int64 b)`（省略b的调用报Missing argument、`bad2(b = 5)`
+// 反而可用）。本轮起按编译错误拒绝，报出的是无默认值的那个形参名。
+// 期望报错：Non-default argument follows default argument: 'b' has no default value
+fn bad2(int64 a = 1, int64 b) -> (int64 r) {
+    r = a + b;
+}
+
+sq main() -> () {
+    int64 v = bad2(b = 5);
+    print(v.toString() + "\n");
+}

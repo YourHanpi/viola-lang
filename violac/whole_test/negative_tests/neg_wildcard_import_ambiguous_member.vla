@@ -1,0 +1,10 @@
+// 249五·A1：成员/调用链的首段是歧义裸名时也必须报名字歧义（改前静默取
+// 先导入者，导入顺序会改变结果）。
+// 期望报错：The name 'WildName' is ambiguous: it is exported by both 'helper_mods.wild_a' and 'helper_mods.wild_b'
+from viola.io import *;
+from helper_mods.wild_a import *;
+from helper_mods.wild_b import *;
+
+sq main() -> () {
+    print(WildName().tag() + "\n");
+}

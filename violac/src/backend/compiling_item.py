@@ -44,6 +44,15 @@ class CompilingItem(ABC):
         """
         self._parent_item = parent_item
 
+    @property
+    def parent_item(self) -> Optional["CompilingItem"]:
+        """
+        获取父级编译时对象（未绑定时为None）。
+
+        供"沿父级链查找所属定义"使用（见statement.find_function_scope_names）。
+        """
+        return self._parent_item
+
     @abstractmethod
     def optimize(self) -> "CompilingItem":
         """

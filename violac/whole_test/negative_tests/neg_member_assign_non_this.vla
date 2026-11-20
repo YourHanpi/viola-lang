@@ -1,0 +1,19 @@
+// 语句形式的成员赋值只支持`this.成员 = 值;`这一形状（后端的成员赋值只认`this.成员`）。
+// 非this接收者的成员赋值（如`slice s = 1:3; s.step = -1;`）原先在语句分派处落到
+// "类型-名称段计数"、被当成声明语句（`s.step`被读作限定类型名），于是在`=`处报出
+// `Unexpected token: =`——用户看不出真实原因（"Viola里不能写`对象.成员 = 值;`"），
+// 也不知道该改用对象更新形式（见开发疑问记录209二.4的附带发现，本用例锁定该诊断）。
+//
+// 该诊断只替换报错文本、不改变判定：能编译的写法（`this.成员 = ...`与对象更新形式
+// `s => { .成员 = 值; }`）不经过这条分支（见global_parser的__member_assign_target与
+// _parse_decl_assign_op_stmt里的调用点）。注意对本例的slice来说`.step`是只读成员，
+// 改用对象更新形式时会由后端报出"Cannot assign to read-only member ..."——那是另一条
+// 更明确的报错；本用例断言的是"`=`不是问题所在"这条诊断。
+// 期望报错：Member assignment outside 'this' is not supported ... use the object update form
+from viola.io import *;
+
+sq main() -> () {
+    slice s = 1:3;
+    s.step = -1;
+    print("ok\n");
+}

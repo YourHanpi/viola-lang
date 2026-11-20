@@ -1,0 +1,9 @@
+// 249二.12：两个通配导入导出同名函数，以**裸名**使用时报名字歧义（导入处不报）。
+// 期望报错：The name 'wildFn' is ambiguous: it is exported by both 'helper_mods.wild_a' and 'helper_mods.wild_b'
+from viola.io import *;
+from helper_mods.wild_a import *;
+from helper_mods.wild_b import *;
+
+sq main() -> () {
+    print(wildFn().toString() + "\n");
+}

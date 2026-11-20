@@ -13,6 +13,8 @@
 typedef struct viola$lang$string$$array {
     viola$lang$atomic_uint32 $refCount;
     viola$lang$ptr $parent;
+    /* 指向viola$lang$string$$array$$tag（定义见runtime.c，见开发疑问记录216） */
+    viola$lang$ptr $$vtable;
     viola$lang$string **data;
     viola$lang$uint64 size;
 } viola$lang$string$$array;
@@ -23,6 +25,7 @@ typedef struct viola$lang$string$$array {
 typedef struct viola$lang$uint16$$array {
     viola$lang$atomic_uint32 $refCount;
     viola$lang$ptr $parent;
+    viola$lang$ptr $$vtable;
     viola$lang$uint16 *data;
     viola$lang$uint64 size;
 } viola$lang$uint16$$array;
@@ -30,6 +33,16 @@ typedef struct viola$lang$uint16$$array {
 
 /* 字符串相等比较（供编译器生成的按参数名传参代码使用） */
 int viola$lang$string$equals(const viola$lang$string *a, const viola$lang$string *b);
+
+/* 按"字节缓冲区+字节数"构造字符串（长度不依赖strlen，故内容可含U+0000）。
+   读文件等已知道真实长度的场合用它，不能用fromCharString（strlen在第一个
+   0字节处停下，字符串被截断，见开发疑问记录205）。 */
+viola$lang$string *viola$lang$string$fromCharStringN(const char *str, size_t len);
+
+/* 由静态存储的UTF-16码元数组构造字符串（见开发疑问记录205）：不复制数据，
+   data直接指向传入的数组（length为0时data=NULL），析构时不释放该数组。
+   编译器生成的字符串字面量用它（数据放在static数组里）。 */
+viola$lang$string *viola$lang$string$fromStaticData(const viola$lang$uint16 *data, size_t length);
 
 /* 字符串方法（实现于string.c） */
 void viola$lang$string$__new__$_0(viola$lang$ptr data, viola$lang$string **this,
@@ -39,10 +52,18 @@ void viola$lang$string$__add__$_0(viola$lang$string *_this, viola$lang$string *s
                                   viola$lang$string **result, viola$threads$Listener *listener);
 void viola$lang$string$__eq__$_0(viola$lang$string *_this, viola$lang$string *s,
                                  viola$lang$bool *result, viola$threads$Listener *listener);
+void viola$lang$string$__ge__$_0(viola$lang$string *_this, viola$lang$string *s,
+                                 viola$lang$bool *result, viola$threads$Listener *listener);
 void viola$lang$string$__getitem__$_0(viola$lang$string *_this, viola$lang$int64 index,
                                       viola$lang$string **ch, viola$threads$Listener *listener);
 void viola$lang$string$__getitem__$_1(viola$lang$string *_this, viola$lang$slice *s,
                                       viola$lang$string **result, viola$threads$Listener *listener);
+void viola$lang$string$__gt__$_0(viola$lang$string *_this, viola$lang$string *s,
+                                 viola$lang$bool *result, viola$threads$Listener *listener);
+void viola$lang$string$__le__$_0(viola$lang$string *_this, viola$lang$string *s,
+                                 viola$lang$bool *result, viola$threads$Listener *listener);
+void viola$lang$string$__lt__$_0(viola$lang$string *_this, viola$lang$string *s,
+                                 viola$lang$bool *result, viola$threads$Listener *listener);
 void viola$lang$string$__mul__$_0(viola$lang$string *_this, viola$lang$uint64 times,
                                   viola$lang$string **result, viola$threads$Listener *listener);
 void viola$lang$string$__ne__$_0(viola$lang$string *_this, viola$lang$string *s,
@@ -177,5 +198,24 @@ void viola$lang$string$_boolToString$_0(viola$lang$bool value, viola$lang$string
                                         viola$threads$Listener *listener);
 void viola$lang$string$_stringToString$_0(viola$lang$string *value, viola$lang$string **result,
                                           viola$threads$Listener *listener);
+/* 未定义toString的类的默认转换（形参为对象的void *，见开发疑问记录175(b)/196） */
+void viola$lang$string$_objectToString$_0(viola$lang$ptr value, viola$lang$string **result,
+                                          viola$threads$Listener *listener);
+
+/* 空串单例：NULL即空串（手册把null列为string的合法值、口径是空串）的归一目标。
+   定义见string.c；该对象永不释放（析构只递减它$parent指向的静态计数）。 */
+extern viola$lang$string *viola$lang$string$empty;
+/* 把可能是NULL的string归一为非空：NULL按空串口径参与运算（见开发疑问记录234）。
+   各入口在函数体开头对本函数收到的string参数做一次归一，之后按空串的既有逻辑
+   执行；非NULL值时本宏是恒等（编译后无开销）。 */
+#define VIOLA_STRING_NONNULL(s) ((s) == NULL ? viola$lang$string$empty : (s))
+/* 失败报文里嵌入字符串参数的C文本（调用方free）。NULL归一来的空串
+   （viola$lang$string$empty）显示为"<NULL>"，与用户显式给出的空串（''）区分开
+   （见开发疑问记录235二.6：39.txt的答复"考虑把其中的'显式空串'（''）替换为
+   <NULL>或类似"）；其余与toCharString一致（NULL先经其归一为空串、不返回NULL）。
+   empty单例只由
+   VIOLA_STRING_NONNULL产出，故指针相等即"来自NULL"。仅用于**报文**：参与运算
+   与系统调用的路径仍用toCharString，空路径的行为不变。 */
+char *viola$lang$string$toDisplayCharString(const viola$lang$string *str);
 
 #endif /* VIOLA_LANG_STRING_H */

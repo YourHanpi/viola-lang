@@ -2,7 +2,10 @@
 //
 // 命名空间：viola.util.array
 // 数组本身是编译器内置类型（T[]），本类提供面向对象的泛型包装接口。
-// 使用方法：import viola.util.array; 然后使用 array.Array::<T>。
+// 使用方法：import viola.util.array as array; 然后使用 array.Array::<T>。
+// （不带as的`import viola.util.array;`只引入模块本身，`array.Array::<T>`会报
+//  Name array is not defined；也可以不写别名、直接用全限定名
+//  viola.util.array.Array::<T>。）
 
 class Array::<T> {
     T[] data;

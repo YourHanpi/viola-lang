@@ -1,0 +1,16 @@
+// 模块级嵌套块（if体）里声明的闭包同样纳入前向调用检查（58.txt二.3的
+// 答复"可以"，开发疑问记录253二.3）：原先只扫描模块级ConstDef顶层语句的
+// value_expression，块内DeclStmt里的闭包声明看不到。
+// 期望报错：Module-level initialization at line 7 calls function late, which is declared later
+from viola.io import *;
+
+if (true) {
+    auto F = sq() -> (int32 r) { r = late(); };
+    int32 V = F();
+}
+
+sq late() -> (int32 r) {
+    r = 9;
+}
+
+sq main() -> () { }

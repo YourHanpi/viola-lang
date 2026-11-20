@@ -7,8 +7,10 @@ import cpart "${C_HEADER_1}";
 import cpart <${C_HEADER_2}>;
 
 // C-style function using cpart sq
+// 函数体是C代码：返回值写在返回槽（与返回槽同名的指针形参）上，
+// 生成的C函数形如 void f(int a, int b, int *result, ...)
 cpart sq ${CPART_FUNC_NAME}(int a, int b) -> (int result) {
-    return a ${CPART_OP} b;
+    *result = a ${CPART_OP} b;
 }
 
 sq main() -> () {

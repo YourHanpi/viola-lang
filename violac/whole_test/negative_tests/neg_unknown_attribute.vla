@@ -1,0 +1,18 @@
+// 访问不存在的属性/字段名（打错字、或经接口读取字段）应为清晰的编译错误，
+// 不得以Python回溯崩溃（见216轮D1）。
+// 期望报错：Unknown attribute
+from viola.io import *;
+
+class Holder {
+    public int value;
+
+    public sq __new__(int v) -> (this) {
+        this.value = v;
+    }
+}
+
+sq main() -> () {
+    Holder h = Holder(3);
+    int v = h.vlaue;
+    print(v.toString() + "\n");
+}

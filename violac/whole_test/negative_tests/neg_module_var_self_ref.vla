@@ -1,0 +1,12 @@
+// 模块级变量的自引用（`int a = a;`）：初值在本变量定值之前求值，C层读到的就是
+// 零初始化的存储；CPython对`a = a`同样报NameError。219起按"本语句声明的变量
+// 对本语句的读取算声明在后"报错（见开发疑问记录219二.1）。
+// 期望报错：Module-level variable a is used before its declaration
+from viola.io import *;
+
+int a = a;
+
+sq main() -> () {
+    print(a.toString());
+    print("\n");
+}

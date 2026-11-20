@@ -1,0 +1,15 @@
+// 泛型函数的类型实参不能省略（见开发疑问记录196、203二.6）：
+// 实参中含函数值时，名称的查找（VariableRef）失败，报错由后端
+// compiler_vm 的泛型回退分支给出，与 expression.py 中的同文本报错
+// （见neg_generic_typeargs_omitted）必须逐字一致、且带源码位置。
+// 期望报错：Function viola.util.control_flow.forEach is generic: explicit type arguments are required (write viola.util.control_flow.forEach::<T>(...)).
+from viola.io import *;
+from viola.util.control_flow import *;
+
+sq printIt(int x) -> () {
+    print("v = " + x.toString() + "\n");
+}
+
+sq main() -> () {
+    forEach([1, 2], printIt);
+}

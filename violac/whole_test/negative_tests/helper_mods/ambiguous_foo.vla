@@ -1,0 +1,6 @@
+class Foo {
+    public int32 v;
+    public sq __new__(int32 k) -> (this) {
+        this.v = k;
+    }
+}

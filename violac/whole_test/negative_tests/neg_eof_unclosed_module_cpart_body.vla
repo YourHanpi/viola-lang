@@ -1,0 +1,8 @@
+// 模块级cpart块的`{`没有配对的`}`（文件在C代码中途结束）必须报出编译错误。
+// 221二.12(b)：cpart体原先只报裸`Unexpected EOF`。
+// 期望报错：Unexpected EOF: expected '}'
+import cpart <stdio.h>;
+
+cpart {
+    static int counter = 0;
+    static void bump(void) { counter = counter + 1; }

@@ -1,0 +1,19 @@
+// 调用的实参个数不得超过被调方的形参个数（见开发疑问记录197一.6；228起改为
+// "必须恰好相等"）：
+// 函数值调用的形参名只在运行期可得，个数则由函数类型给出，可以静态校验；
+// 带关键字实参的函数值调用会把实参打包进按形参类型构造的元组，实参过多时
+// 原先会越界写入元组结构体（破坏内存）。
+// 期望报错：The called function value expects 2 argument(s), but 3 given
+from viola.io import *;
+
+fn add(int a, int b) -> (int r) {
+    r = a + b;
+}
+
+fn callIt((int, int) -> (int) f) -> (int r) {
+    r = f(1, 2, b = 3);
+}
+
+sq main() -> () {
+    print(callIt(add).toString());
+}

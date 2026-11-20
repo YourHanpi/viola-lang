@@ -79,7 +79,70 @@ fn extraOf(${IFACE_2} value) -> (string result) {
     result = value.${IFACE_METHOD_3}();
 }
 
+// 泛型接口（249二.11）：接口声明、类实现、接口变量/形参/继承都按类型实参替换。
+interface GBox${PID}::<T> {
+    fn gval() -> (T r);
+}
+
+interface GBox2${PID}::<T> extends GBox${PID}::<T> {
+    fn gextra() -> (T r);
+}
+
+class GIntBox${PID} impl GBox${PID}::<int32> {
+    public sq __new__() -> (this) {
+    }
+
+    public fn gval() -> (int32 r) {
+        r = ${G_INT};
+    }
+}
+
+class GStrBox${PID} impl GBox${PID}::<string> {
+    public sq __new__() -> (this) {
+    }
+
+    public fn gval() -> (string r) {
+        r = "${G_STR}";
+    }
+}
+
+class GIntBox2${PID} impl GBox2${PID}::<int32> {
+    public sq __new__() -> (this) {
+    }
+
+    public fn gval() -> (int32 r) {
+        r = ${G_INT2};
+    }
+
+    public fn gextra() -> (int32 r) {
+        r = ${G_EXTRA};
+    }
+}
+
+fn gUse${PID}(GBox${PID}::<int32> value) -> (int32 r) {
+    r = value.gval();
+}
+
 sq main() -> () {
+    // 泛型接口：不同类型实参各有自己的实现，经接口类型分派
+    GBox${PID}::<int32> gInt = GIntBox${PID}();
+    GBox${PID}::<string> gStr = GStrBox${PID}();
+    if (gInt.gval() == ${G_INT} && gStr.gval() == "${G_STR}"
+            && gUse${PID}(GIntBox${PID}()) == ${G_INT}) {
+        print("iface-generic-ok");
+    } else {
+        print("iface-generic-FAIL");
+    }
+    // 泛型接口继承：派生接口类型可赋给基接口类型
+    GBox2${PID}::<int32> gDerived = GIntBox2${PID}();
+    GBox${PID}::<int32> gBase = gDerived;
+    if (gDerived.gval() == ${G_INT2} && gDerived.gextra() == ${G_EXTRA}
+            && gBase.gval() == ${G_INT2}) {
+        print("iface-generic-inherit-ok");
+    } else {
+        print("iface-generic-inherit-FAIL");
+    }
+
     // 接口类型的变量
     ${IFACE_2} v = ${CLS_2}();
     if (v.${IFACE_METHOD_1}() == "${CLS_2}-1") {

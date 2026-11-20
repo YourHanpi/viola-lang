@@ -1,5 +1,8 @@
 // 泛型函数的类型实参不能省略（见开发疑问记录196）：
-// 期望报错：Generic function map requires explicit type arguments: write map::<type, ...>(...).
+// 期望报错：Function viola.util.functools.map is generic: explicit type arguments are required
+// (write viola.util.functools.map::<T>(...)).
+// （函数名自221二.8起按源码名给出——原先这一处手工去掉了命名空间，另一处
+//   同文本的报错保留限定名，两处不一致；现在统一保留限定名。）
 from viola.io import *;
 from viola.util.functools import map;
 
