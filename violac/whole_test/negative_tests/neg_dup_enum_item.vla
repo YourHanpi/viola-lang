@@ -1,6 +1,6 @@
 // 重复的枚举项（开发疑问记录247五·D12）：手册"重复声明即错误"，而改前
-// `enum E { A, A }` 被接受且 E.A 得 1。
+// `enum E { A; A }` 被接受且 E.A 得 1。
 // 期望报错：Enum item A already exists
-enum NegDupEnum247 { A, A }
+enum NegDupEnum247 { A; A }
 
 sq main() -> () { }

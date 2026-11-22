@@ -1953,10 +1953,16 @@ class VariableName(NamedSymbol):
         异步调用构造返回元组时填入的"旧值"（等待后其值才被复制回来，
         见开发疑问记录199一.6）、以及异常跳转路径上的读取。读未初始化的
         栈值是C层的未定义行为（clang的-Wsometimes-uninitialized据此告警，
-        见开发疑问记录206二.9(c)）。C结构体（cpart）类型除外：它没有单记号
-        的零初值写法，且按借用处理（见is_object），保持原样。
+        见开发疑问记录206二.9(c)）。
+
+        **cpart类**（C结构体，按借用处理、不参与引用计数，见is_object）的变量
+        在C层同样是**指针**（`<C名> *`），故按指针给NULL初值（第256轮起，见
+        开发疑问记录256二.6的答复"请修复"）：改前落入最后一条"裸声明"分支，
+        `Cp c = maybeCp(false);`（被调方没有写返回槽）里的c保留栈上垃圾值，
+        随后的更新式/成员读按垃圾指针解引用（实测c12探针0xC0000005）。其余
+        类型名仍是**值类型**（泛型占位符等），没有单记号的零初值写法，保持裸声明。
         """
-        if self.is_object or isinstance(self._type, PointerTypeName):
+        if self.is_object or isinstance(self._type, (PointerTypeName, ClassName)):
             return f"{self.type_name_pair_calling} = NULL;"
         if type_is_fully_concrete(self._type) and not type_is_borrowed(self._type):
             return f"{self.type_name_pair_calling} = 0;"
@@ -2604,11 +2610,27 @@ class ClassName(TypeName):
         # 手写结构体的wrapper类（Stat/StatVFS）与cpart类由mark_fixed_field_layout
         # 置位；其余（含用户wrapper类与泛型实例）的字段名一律带`$f`
         self._fixed_field_layout: bool = False
+        # 本类是否由**别的模块**声明（读入的是导入模块的CLASS条目，见
+        # _read_class_decl与_is_foreign）。模块级前向调用检查用它区分"本模块
+        # 之后才声明的类"与"导入模块的类"：后者的初始化由导入模块的
+        # `__global__`先完成，且其src_info指向读入方的源文件（共享的
+        # SourceInfo会被后续条目覆盖行号），按行号比较会误报
+        # （开发疑问记录258五·258.6）。
+        self._is_foreign: bool = False
 
     @property
     def has_fixed_field_layout(self) -> bool:
         """本类实例字段的C名是否保持源码名（见_fixed_field_layout）。"""
         return self._fixed_field_layout
+
+    @property
+    def is_foreign(self) -> bool:
+        """本类是否由别的模块声明（见_is_foreign与开发疑问记录258五·258.6）。"""
+        return self._is_foreign
+
+    def mark_foreign(self) -> None:
+        """记下"本类由别的模块声明"（只由_read_class_decl在读取导入条目时调用）。"""
+        self._is_foreign = True
 
     def mark_fixed_field_layout(self) -> None:
         """记下"本类字段的C名不由编译器决定"（只由内部类型构造处/读取类声明处调用）。"""
@@ -2893,10 +2915,16 @@ class ClassName(TypeName):
         generic_arg_count: 方法自身声明的泛型参数个数（调用点由`::<...>`给出）。
         return: 模板方法，没有匹配时返回None。
         """
-        for method in self._generic_methods.keys():
-            if method.bare_name == name and len(method._own_generic_args) == generic_arg_count:
+        matches: list[MethodName] = [
+            method for method in self._generic_methods.keys()
+            if method.bare_name == name and len(method._own_generic_args) == generic_arg_count]
+        # 本类自己声明的模板优先于从父类复制的模板（见开发疑问记录256五·D2）：
+        # 派生类重写一个与父类同名、同类型参数个数的泛型方法时，调用应落到派生
+        # 类的声明上
+        for method in matches:
+            if method.cls is self or method.cls.name == self.name:
                 return method
-        return None
+        return matches[0] if len(matches) > 0 else None
 
     def generic_method_arg_counts(self, name: str) -> list[int]:
         """获取本类上名为name的泛型方法各自声明的类型参数个数（升序）。
@@ -3104,6 +3132,24 @@ class ClassName(TypeName):
                     # 直接写入方法表：add_method会把方法重命名为本类的名字
                     # （set_cls），而继承来的方法其实现与C名都属于父类
                     result._methods[name, tuple(inherited.type.args)] = inherited
+                    if inherited.is_generic:
+                        # 继承来的**泛型**方法模板同样要在实例类上可见，否则
+                        # `Derived::<T>`接收者上调用它报"is not generic"
+                        # （见开发疑问记录256五·D2）。模板与父类实例共用实例
+                        # 缓存：泛型方法实例的C名由模板类与类型实参决定
+                        # 取**父类实例上**的模板对象：instantiation为副本保留了
+                        # _generic_template的指向（仍指模板类的声明），以它为键
+                        # 会把父类模板（类型参数还是T、U）搬进实例，生成实例时
+                        # 报"expects 2 type arguments, but 1 given"
+                        template_key: MethodName = next(
+                            (k for k in parent._generic_methods
+                             if k is inherited or (
+                                 inherited._generic_template is not None
+                                 and k._generic_template is inherited._generic_template)),
+                            inherited)
+                        parent_cache: dict[tuple[TypeName, ...], MethodName] = \
+                            parent._generic_methods.get(template_key, {})
+                        result._generic_methods[template_key] = parent_cache
                     continue
             if method.is_pseudo_generic_method:
                 # 泛型方法的伪实例（模板体内调用点的占位，见get_pseudo_generic_method）：
@@ -6299,7 +6345,23 @@ class FunctionTypeName(TypeName):
         new_args = list(map(lambda t: t.instantiation(real_types), self._args))
         new_returns = list(map(lambda t: t.instantiation(real_types), self._returns))
         if new_args == self._args and new_returns == self._returns:
-            return self
+            # 形参/返回类型里没有出现被替换的泛型参数时，参数本身不变，但**类型
+            # 参数表**仍要去掉已替换的项：泛型类的**静态**泛型方法只用到方法
+            # 自身的参数（`static fn make::<U>(U x) -> (U r)`），类参数T不在签名
+            # 里，原先这里直接返回self，实例模板的类型参数表仍是[T, U]——生成
+            # 实例时按"U一个实参"调用报`expects 2 type arguments, but 1 given`
+            # （见开发疑问记录256五·D3）。非静态方法因接收者随类替换而走到下面
+            # 的新建分支，故只有静态方法命中。
+            if self._generic_args is None:
+                return self
+            real_type_names: list[str] = list(map(lambda t: t.name, real_types))
+            remaining: list[str] = list(
+                filter(lambda t: t not in real_type_names, self._generic_args))
+            if remaining == self._generic_args:
+                return self
+            result = FunctionTypeName(self._src_info, new_args, new_returns)
+            result._generic_args = remaining
+            return result
         result = FunctionTypeName(self._src_info, new_args, new_returns)
         if self._generic_args is not None:
             real_type_names: list[str] = list(map(lambda t: t.name, real_types))
@@ -6846,11 +6908,18 @@ class FunctionName(GlobalVariableName):
         new_type: FunctionTypeName = self.type.instantiation(t)
         # 声明处的源码名透传（见source_qualified_name）：实例化会改name（加实例序号），
         # 不带过去会让实例的诊断文本退回内部名（见开发疑问记录221二.8）
+        # "是方法"与"实现由运行库/C给出"的标记随之保留（第258轮补齐）：原先
+        # 新构造的FunctionName一律按普通函数处理，泛型类实例上的方法因此丢掉
+        # is_method——模块级前向调用检查把它当成普通函数（可能误报），方法入口
+        # 的线程所有权检查同样认不出它是实例方法（泛型wrapper实例的方法因而
+        # 没有所有权守卫，探针probe_owner2实测）。
         result: FunctionName = FunctionName(self._src_info, self._namespace,
                                             self._unqualified_name(new_name),
                                             new_type, self._arg_names, self._ret_names, self._export,
+                                            is_method=self._is_method, is_native=self._is_native,
                                             source_namespace=self._source_namespace,
-                                            source_self_name=self._source_self_name)
+                                            source_self_name=self._source_self_name,
+                                            is_c_part_body=self._is_c_part_body)
         self._rebuild_default_params_for_instance(result)
         return result
 
@@ -6916,6 +6985,7 @@ class FunctionName(GlobalVariableName):
         # 声明处的源码名透传（同instantiation，见source_qualified_name与开发疑问记录221二.8）
         result: FunctionName = FunctionName(self._src_info, self._namespace, new_name,
                                             new_type, self._arg_names, self._ret_names, self._export,
+                                            is_method=self._is_method, is_native=self._is_native,
                                             source_namespace=self._source_namespace,
                                             source_self_name=self._source_self_name,
                                             is_c_part_body=self._is_c_part_body)
@@ -7136,10 +7206,25 @@ class MethodName(PropertyVariableName):
         # ClassDef据此区分"用户书写的__del__"与"编译器补出的"——只有前者才不
         # 生成编译器实现
         self.is_auto_generated_destructor: bool = False
+        def _merge_generic_args(c_args: list[str], t_args: list[str]) -> list[str]:
+            """把类的泛型参数并入方法类型的泛型参数表（不重复计入）。
+
+            `set_cls`对**静态方法**直接复用已有的类型（见该处"static分支"），
+            而那个类型在上一次构造时已经并入了类的泛型参数；再次并入会得到
+            "类参数 + 类参数 + 自身参数"（2C+U）。静态泛型方法的调用点只给
+            自身参数，于是报"expects 3 type arguments, but 1 given"——类泛型
+            参数被数了两遍（见开发疑问记录256五·D3）。类型参数表以类参数为
+            前缀时视为已并入，原样保留。
+            """
+            if len(c_args) > 0 and t_args[:len(c_args)] == c_args:
+                return list(t_args)
+            return c_args + t_args
+
         is_static = is_static or name == "__new__" or name.startswith("__new__$")
         if not is_static:
             arg_types: list[TypeName] = [cls] + t.args
-            t = FunctionTypeName(src_info, arg_types, t.returns, cls_generic_args + t_generic_args)
+            t = FunctionTypeName(src_info, arg_types, t.returns,
+                                 _merge_generic_args(cls_generic_args, t_generic_args))
             arg_names: list[str] = ["_this"] + arg_names
         elif len(cls_generic_args) > 0:
             # 泛型类的**静态方法**（含被强制为静态的`__new__`）的形参/返回类型同样
@@ -7149,7 +7234,8 @@ class MethodName(PropertyVariableName):
             # 看不到`T`——泛型类里**构造函数写在其它成员之后**时报`Name T is not
             # defined.`（写在最前时定义处的类泛型参数查找走SqDef的另一个分支而侥幸
             # 可用，与成员顺序本应无关，见开发疑问记录238五）。
-            t = FunctionTypeName(src_info, t.args, t.returns, cls_generic_args + t_generic_args)
+            t = FunctionTypeName(src_info, t.args, t.returns,
+                                 _merge_generic_args(cls_generic_args, t_generic_args))
         function_name: FunctionName = FunctionName(src_info, [], name, t, arg_names,
                                                    ret_names, export, True, is_native,
                                                    is_c_part_body=is_c_part_body)
@@ -7766,6 +7852,93 @@ def _get_tuple_to_string_method(tuple_type: "TupleTypeName") -> Optional[MethodN
 Object.add_property(VIOLA_INIT, "$refCount", UINT32, Modifier.PRIVATE, False)
 Object.add_property(VIOLA_INIT, "$parent", VOID_PTR, Modifier.PRIVATE, False)
 Object.add_method("__del__", object_destructor)
+
+# wrapper/unsafe类实例的"创建线程令牌"字段（见开发疑问记录258二·1的答复：
+# "将wrapper对象绑定到创建它的线程上，所有该对象的方法必须由该线程完成，即
+# 该对象由创建它的线程持有"）。
+#   - 编译器为**可跟踪的**wrapper/unsafe类（及其源码子类）生成的C结构体在
+#     $$vtable之后插入本字段；构造函数（__new__，含泛型实例的构造）在分配后
+#     写入viola$threads$currentThreadToken()。字段名以$开头，用户标识符不可能
+#     与之同名。
+#   - 方法入口（SqDef._ownership_guard_text）比较它与"当前线程的令牌"，不同则
+#     按RuntimeException上报可捕获异常并跳过方法体——对象由创建它的线程持有，
+#     其它线程不得调用它的方法（线程号会被复用，令牌不会，故不能用线程号）。
+#   - **不可跟踪**的类：cpart类（结构体由用户C给出）、布局由运行库固定的类
+#     （string/file/异常族/Stat等，见has_fixed_field_layout——运行库按自己的
+#     结构体分配对象，多一个字段会越界）及其后代（如RuntimeException，运行库
+#     可能按基类大小分配却挂上子类虚表）。这些类型的跨线程使用不在本口径内，
+#     运行时串行化判据（isUnsafeManagedObject）照旧覆盖它们。
+#   - __new__/__del__不做入口检查：前者定义所有权；后者可能在任意线程的释放点
+#     执行（成员归还是引用计数的职责，检查只会让清理路径抛异常）。
+OWNER_THREAD_FIELD_NAME: str = "$ownerThread"
+
+
+def is_owner_tracked_class(cls: "ClassName") -> bool:
+    """判断类的实例是否带"创建线程"字段、方法入口是否做所有权检查。
+
+    判据（见OWNER_THREAD_FIELD_NAME）：
+      - 结构体由编译器生成：有$$vtable字段、不是cpart类、布局不受运行库固定；
+      - 自身或某个**源码**祖先以`wrapper`/`unsafe`声明（is_source_wrapper /
+        is_unsafe；编译器内置类的wrapper声明标记也算，但它们都因布局固定被排除）；
+      - 祖先链上（除根object的公共前缀外）不得出现布局固定的类：那些类的
+        对象由运行库按自己的结构体分配，子类字段之外的读写会越界
+        （RuntimeException等异常类因此不跟踪——异常对象本就跨线程传播）。
+    泛型实例按其模板判定（is_source_wrapper已按模板给出，固定的布局也查模板）。
+    """
+    if cls.is_c_part or cls.has_fixed_field_layout or not cls.has_vtable_property:
+        return False
+    origin: Optional["ClassName"] = cls._generic_origin
+    if origin is not None and (origin.is_c_part or origin.has_fixed_field_layout):
+        return False
+    found: bool = False
+    cursor: Optional["ClassName"] = cls
+    while cursor is not None and cursor.parent is not None:
+        # 根（object）的固定布局是所有类共有的三字段前缀，不算"运行库自有布局"
+        if cursor.has_fixed_field_layout:
+            return False
+        # is_source_wrapper对泛型实例已按模板给出；is_unsafe没有这一委托，
+        # 故泛型unsafe实例要再看模板（否则`unsafe class U::<T>`的实例
+        # 会被漏判成"非受管"）
+        local: "ClassName" = cursor._generic_origin or cursor
+        if cursor.is_source_wrapper or cursor.is_unsafe \
+                or local.is_source_wrapper or local.is_unsafe:
+            found = True
+        cursor = cursor.parent
+    return found
+
+
+def may_have_tracked_dynamic_type(cls: "ClassName") -> bool:
+    """判断类的实例方法入口是否要按**动态类型**检查线程所有权（见is_owner_tracked_class）。
+
+    定义在**普通基类**上的方法（如`class P { sq inc() {...} }` +
+    `wrapper class W extends P`）自己的静态接收者没有`$ownerThread`字段，但
+    运行期的对象可能是受管的wrapper/unsafe实例（W）——方法入口于是改问对象的
+    类型信息（见runtime.h的viola$lang$objectOwnerToken），跨线程时照样拒绝
+    （开发疑问记录258五·258.2）。
+
+    判据：结构体由编译器生成、不是接口、布局不固定（含祖先链上的非根固定类——
+    受管子类因此不可能存在）、**非final**（final类不可被继承，动态类型就是
+    自身；自身不受管时无需检查）。自身或祖先受管的类走上一条**静态**检查，
+    不在此列。抽象类要算：它的方法会被具体子类继承，子类可能是受管类。
+    """
+    if cls.is_c_part or not cls.has_vtable_property or cls.is_interface:
+        return False
+    if cls.has_fixed_field_layout or cls.is_final:
+        return False
+    origin: Optional["ClassName"] = cls._generic_origin
+    if origin is not None and (origin.is_c_part or origin.has_fixed_field_layout):
+        return False
+    cursor: Optional["ClassName"] = cls
+    while cursor is not None and cursor.parent is not None:
+        if cursor.has_fixed_field_layout:
+            return False
+        local: "ClassName" = cursor._generic_origin or cursor
+        if cursor.is_source_wrapper or cursor.is_unsafe \
+                or local.is_source_wrapper or local.is_unsafe:
+            # 静态类型自身受管：由_ownership_guard_text的静态分支处理
+            return False
+        cursor = cursor.parent
+    return True
 
 # 切片类型名称
 # start/end/step为**只读**成员（见开发疑问记录209二.4）：区间值只能经`:`字面量
@@ -12794,6 +12967,33 @@ class SymbolTable:
             del_method.is_auto_generated_destructor = True
             cls.add_method("__del__", del_method)
             self.add(del_method, key_name + ".__del__", [cls])
+            # 本趟之前已建好的泛型实例也要有它：.vlasymtab由前端写出，前端不知道
+            # 编译器补出的析构，实例的成员表是"当时模板方法表"的快照。典型形状：
+            # 库模块声明`wrapper class Box::<T>`，使用方模块先读到库里某个函数的
+            # 签名`-> (Box::<int32> r)`（成员表复制发生在此，模板已读完但析构
+            # 尚未补出），之后在该模块里释放一个`Box::<int32>`局部量就报
+            # `Method not found: lib.Box::<int32>.__del__()`（HEAD实测可复现，
+            # 见开发疑问记录258五）。用**注册后**的方法补（add_method经set_cls
+            # 重建、自身名已带重载序号`__del__$_0`）：实例方法的C名由"自身名+
+            # 追加序号"拼出（如`Box__0$__del__$_0$_0`），用注册前的原始对象会
+            # 少一层序号，与定义模块生成的析构名不符（链接/声明找不到）。
+            registered_del: Optional[MethodName] = next(
+                (m for (n, _), m in cls.methods.items() if n == "__del__"), None)
+            if registered_del is not None:
+                self._add_auto_destructor_to_instances(cls, registered_del)
+
+    def _add_auto_destructor_to_instances(self, cls: ClassName, del_method: "MethodName") -> None:
+        """把编译器补出的`__del__`补到早于本趟建好的泛型实例上（见_register_auto_destructors）。"""
+        instances: dict[tuple[TypeName, ...], ClassName] = \
+            self._generic_table._class_instances.get(cls, {})
+        for type_args, instance in instances.items():
+            if any(name == "__del__" for name, _ in instance._methods.keys()):
+                continue
+            generic_dict: dict[GenericArgument, TypeName] = {
+                GenericArgument(self._src_info, name): arg
+                for name, arg in zip(cls._generic_args or [], type_args)}
+            instance.add_method("__del__", del_method.instantiation(
+                f"{instance.name}${del_method.name}", generic_dict))
 
     def remove(self, name: str) -> None:
         """
@@ -13665,6 +13865,12 @@ class SymbolTable:
                             generic_args, is_final, is_wrapper, is_unsafe, is_interface)
         cls._export = "export" in modifiers
         cls.modifier = self.__get_modifier(modifiers)
+        if not self._reading_own_entry and not cls.is_foreign:
+            # 导入模块声明的类（见_is_foreign与开发疑问记录258五·258.6）：
+            # 模块级前向调用检查按类的src_info行号判定，而导入类的src_info
+            # 指向**本模块**的共享SourceInfo（后续条目会覆盖行号），必须据此
+            # 区分，否则`import lib; Lib g(1);`会被误报成"类声明在后面"。
+            cls.mark_foreign()
         # 字段C名保持源码名的类（见PropertyVariableName.c_self_name与开发疑问记录
         # 253二.1）：cpart类的结构体由用户C头文件定义；Stat/StatVFS的结构体由
         # runtime.h定义（编译器也发一份镜像定义，但include guard使runtime.h的
@@ -13727,12 +13933,32 @@ class SymbolTable:
                 if shadowed:
                     continue
                 cls._methods[key] = method
+            # 泛型方法模板同样随继承可见（见开发疑问记录256五·D2）：方法表里
+            # 它们以空元组登记，但调用点按"方法名+自身泛型参数个数"查的是
+            # _generic_methods，原先只复制 methods，派生类接收者上调用继承来的
+            # 泛型方法报"Method <派生类>.<名> is not generic"。模板对象与实例
+            # 缓存表按引用共用：泛型方法的实例C名由模板类与类型实参决定，父子
+            # 类取到同一实例。派生类自己声明的同形泛型方法在find_generic_method
+            # 里优先（按'self.name'判定），不被父模板遮蔽。
+            for generic_template, generic_instances in parent._generic_methods.items():
+                if generic_template not in cls._generic_methods:
+                    cls._generic_methods[generic_template] = generic_instances
             vtable: ClassName = ClassName(self._src_info, [], cls.name + "$$vtable", None, False,
                                           False)
             self.add(vtable, self.clean_namespace(cls.raw_name) + ".$$vtable", None)
             # 实例中保存其类型的TypeInfo指针，供catch与动态转换使用（由构造函数赋值）
             if "$$vtable" not in cls.properties:
                 cls.add_property(self._src_info, "$$vtable", VOID_PTR, Modifier.PUBLIC, False)
+            # wrapper/unsafe类（及其源码子类）的创建线程令牌字段（见
+            # OWNER_THREAD_FIELD_NAME与is_owner_tracked_class）。在此处（类体解析
+            # 之前）加入：字段因此位于$$vtable之后、本类成员之前；父类的同名
+            # 字段已由末尾的"父类属性复制"带进来时不再添加（继承来的字段位置
+            # 以父类为准，布局在各模块、各子类间保持一致）。判据只依赖类自身与
+            # 祖先的标记，每个模块读同一条CLASS条目得到同一结果（.vlasymtab由
+            # 前端写出，编译期加的字段不会出现在里面，故必须在这里统一补）。
+            if is_owner_tracked_class(cls) and OWNER_THREAD_FIELD_NAME not in cls.properties:
+                cls.add_property(self._src_info, OWNER_THREAD_FIELD_NAME, UINT64,
+                                 Modifier.PRIVATE, False)
         item_loc: int = 2
         while not item[item_loc] == "END CLASS":
             item_text: list[str] = item[item_loc].split(" ")

@@ -1,0 +1,8 @@
+// 枚举体：不允许连续分号（空项）（第257轮起，见开发疑问记录257二.4的答复）。
+// 期望报错：two separators in a row
+enum NegEnumConsecutive {
+    A = 1;; B = 2
+}
+
+sq main() -> () {
+}

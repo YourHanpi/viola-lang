@@ -158,14 +158,14 @@ class Applier {
 
 // ===================== 枚举 =====================
 enum Color {
-    RED,
-    GREEN = ${ENUM_G},
+    RED;
+    GREEN = ${ENUM_G};
     BLUE
 }
 
 enum Flags extends uint32 {
-    A = ${FLAG_A},
-    B = ${FLAG_B},
+    A = ${FLAG_A};
+    B = ${FLAG_B};
     C = ${FLAG_C}
 }
 

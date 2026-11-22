@@ -1,0 +1,10 @@
+// 枚举体：枚举项只用分号分隔（第257轮起，见开发疑问记录257二.4的答复）。
+// 逗号分隔不再是等价写法。
+// 期望报错：The enum body separates its items with ';', not ','
+enum NegEnumComma {
+    A = 1,
+    B = 2
+}
+
+sq main() -> () {
+}

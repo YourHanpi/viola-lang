@@ -169,6 +169,13 @@ sq main() -> () {
     check(ctime > 0, "os.path.getctime(file)");
     string realPath = viola.os.path.realpath(filePath);
     check(viola.os.path.isabs(realPath), "os.path.realpath(file) is absolute");
+    if (isWinPath) {
+        // 设备名前缀 + 缺失尾段：CPython 的 ntpath.realpath 会解析到卷根再去前缀，
+        // 给 C:\x（见开发疑问记录256五·D2）。改前给 \\.\C:\x（原样保留前缀）
+        string devMissingReal = viola.os.path.realpath("\\\\.\\C:\\os_path_dev_missing256");
+        checkStr(devMissingReal, "C:\\os_path_dev_missing256",
+                 "os.path.realpath strips the \\.\\ device prefix");
+    }
     bool samePair = viola.os.path.samefile(filePath, filePath);
     check(samePair, "os.path.samefile(file,file)");
     print("os.path: fs queries ok\n");

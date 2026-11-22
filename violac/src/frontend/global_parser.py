@@ -3138,7 +3138,9 @@ class GlobalParser:
                          enum_name: str) -> Optional[tuple[list[str], list[str]]]:
         """解析枚举体（枚举项列表）。
 
-        项之间以逗号或分号分隔，允许尾随分隔符；省略取值的项按递增取值生成。
+        项之间只允许**分号**（见开发疑问记录257二.4的答复：与对象更新项
+        256二.9的口径统一）：最后一项后的分号可省略，尾随分号合法；逗号、
+        前导分号与连续分号都是**编译错误**。省略取值的项按递增取值生成。
 
         body_open_info为本枚举体左花括号的位置：记号耗尽（枚举体没有配对的
         `}`、或是`}`被未终止的块注释吞掉）时按它报错，用户据此定位到"从这个
@@ -3153,6 +3155,10 @@ class GlobalParser:
         command: list[str] = []
         symbol: list[str] = []
         next_value: Optional[int] = 0
+        # 自上一项/块开始以来是否已经写入过一项（用于区分前导/连续分隔符）
+        item_count: int = 0
+        # 刚写完一项、尚未消费其后的分隔符
+        after_item: bool = False
         while True:
             if self._match_type("R_CURLY_BRACKET"):
                 break
@@ -3163,6 +3169,31 @@ class GlobalParser:
                 self._src_info.set_text(body_open_info.src_text)
                 self._raise(f"Unexpected EOF: expected '{_END_TOKEN_TEXTS['R_CURLY_BRACKET']}'")
                 return None
+            if self._match_type("SEMICOLON"):
+                if item_count == 0:
+                    self._raise("Enum items can not start with ';': write the first item "
+                                "directly after '{' (the enum body separates items with ';', "
+                                "and the last item needs no separator)")
+                    return None
+                if not after_item:
+                    self._raise("Unexpected ';' in the enum body: two separators in a row "
+                                "(or a trailing one is fine, but an empty item is not)")
+                    return None
+                self._next()
+                after_item = False
+                continue
+            if self._match_type("COMMA"):
+                self._raise("The enum body separates its items with ';', not ',': "
+                            "write 'A = 1; B = 2' (the last item needs no separator)")
+                return None
+            if after_item and self._match_type("IDENTIFIER"):
+                # 上一项之后既没有分号也不是'}':只允许分号作分隔符（第257轮起，
+                # 见开发疑问记录257二.4的答复）。改前换行/空白即可分隔，
+                # `enum E { A B }`被静默接受
+                self._raise(f"The enum body separates its items with ';': "
+                            f"'{self._get_current().text}' follows the previous item "
+                            f"without a separator (the last item needs no separator)")
+                return None
             if not self._match_type("IDENTIFIER"):
                 self._raise_unexpected_token()
                 return None
@@ -3171,11 +3202,29 @@ class GlobalParser:
             self._next()
             if self._match_type("ASSIGN"):
                 self._next()
-                value_tokens: Optional[list[Token]] = self._collect_until(["COMMA", "SEMICOLON", "R_CURLY_BRACKET"])
+                # track_nesting：取值表达式里的逗号/分号可能是函数实参分隔符或
+                # 对象更新项分隔符（`A = f(1, 2)`），只有顶层的那一个是枚举项
+                # 的分隔符（见开发疑问记录257二.4；原先不跟踪嵌套，逗号一律
+                # 结束取值，合法实参被当成枚举项分隔符）
+                value_tokens: Optional[list[Token]] = self._collect_until(
+                    ["COMMA", "SEMICOLON", "R_CURLY_BRACKET"], track_nesting=True)
                 if value_tokens is None:
                     return None
                 if len(list(filter(lambda t: not t.type[0].startswith("_"), value_tokens))) == 0:
                     self._raise("Expected a value for the enum item.")
+                    return None
+                # 漏写分隔符的带取值形状：`A = 1`换行`B = 2`——值记号一直收到`}`
+                # 或分隔符，`B = 2`被整段收进A的值表达式，后端只会报无关的
+                # `Unexpected token: B`。表达式里不允许赋值（命名实参的`=`在
+                # 括号内），故值记号中**深度0**的ASSIGN说明下一项没有分隔符，
+                # 按项名给出定向诊断（第257轮起，见开发疑问记录257二.4的答复）
+                missing_prev: Optional[Token] = self._enum_value_missing_separator(value_tokens)
+                if missing_prev is not None:
+                    self._src_info.set_loc(*missing_prev.src_info.location_tuple)
+                    self._src_info.set_text(missing_prev.src_info.src_text)
+                    self._raise(f"The enum body separates its items with ';': "
+                                f"'{missing_prev.text}' follows '{item_name}' without a "
+                                f"separator (the last item needs no separator)")
                     return None
                 command.append(self._add_parsing_slice(value_tokens))
                 command.append(f"CALL ADD_ENUM {item_name}")
@@ -3191,10 +3240,68 @@ class GlobalParser:
                     [Token(str(next_value), ["INT32"], self._src_info)]))
                 command.append(f"CALL ADD_ENUM {item_name}")
                 next_value += 1
-            if self._match_type("COMMA") or self._match_type("SEMICOLON"):
-                self._next()
+            item_count += 1
+            after_item = True
             symbol.append(f"{item_line}:{item_col}:{item_line}:{item_col} {enum_name}%{item_name} ")
         return command, symbol
+
+    @staticmethod
+    def _enum_value_missing_separator(tokens: list[Token]) -> Optional[Token]:
+        """在枚举项的值记号里找"下一项漏写分号"的迹象（见_parse_enum_body）。
+
+        返回下一项的项名记号；找不到时返回None。两种迹象：
+          1. **深度0的赋值号**（`A = 1`换行`B = 2`）：赋值号之前的标识符就是
+             下一项的项名。括号内的赋值号（命名实参`f(kw = 1)`）不算。
+          2. **相邻原子**（`A = 1`换行`B }`，下一项没有取值，见开发疑问记录
+             258二·2的答复"可以做"）：一个标识符直接跟在"能结束值表达式的记号"
+             （字面量、标识符、`)`/`]`/`}`）之后，中间只有空白/注释。Viola的
+             表达式没有并置语法，`1 B`、`f(1) B`都不是合法表达式；报文按项名
+             给出（`'B' follows 'A'`），数据仍然来自后端。
+             **类型转换不误报**：`)`前面若是`(as ...)`转换的左括号，它结束的是
+             类型而不是值，后面的标识符是转换的操作数（`(as int32) x`）——
+             括号栈据此区分。数组/元组/对象更新的右括号之后出现标识符仍是
+             非法形状，照常报告。
+        """
+        # 能作为一个值的末尾的记号：字面量、标识符与右括号
+        value_end_types: set[str] = {
+            "IDENTIFIER", "INT32", "UINT32", "INT_N", "UINT_N", "SIZE_T",
+            "FLOAT", "DOUBLE", "STRING", "LONG_STRING", "RAW_STRING", "TRUE", "FALSE",
+            "R_BRACKET", "R_SQUARE_BRACKET", "R_CURLY_BRACKET",
+        }
+        meaningful: list[Token] = [
+            token for token in tokens if not token.type[0].startswith("_")]
+        depth: int = 0
+        previous: Optional[Token] = None
+        # 上一个有效记号能否结束一个值表达式，以及它是否是"(as ...)"的右括号
+        previous_ends_value: bool = False
+        previous_closes_cast: bool = False
+        # 左括号是否为类型转换的括号（`(as ...)`），与右括号配对弹出
+        cast_parens: list[bool] = []
+        for index, token in enumerate(meaningful):
+            token_type: str = token.type[0]
+            if token_type == "ASSIGN" and depth == 0 and previous is not None \
+                    and previous.type[0] == "IDENTIFIER":
+                return previous
+            if token_type == "IDENTIFIER" and previous_ends_value and not previous_closes_cast:
+                return token
+            if token_type in ("L_BRACKET", "L_SQUARE_BRACKET", "L_CURLY_BRACKET"):
+                if token_type == "L_BRACKET":
+                    following: Optional[Token] = meaningful[index + 1] \
+                        if index + 1 < len(meaningful) else None
+                    cast_parens.append(following is not None and "AS" in following.type)
+                depth += 1
+                previous_ends_value = False
+                previous_closes_cast = False
+            elif token_type in ("R_BRACKET", "R_SQUARE_BRACKET", "R_CURLY_BRACKET"):
+                depth = max(0, depth - 1)
+                previous_closes_cast = token_type == "R_BRACKET" \
+                    and len(cast_parens) > 0 and cast_parens.pop()
+                previous_ends_value = True
+            else:
+                previous_ends_value = token_type in value_end_types
+                previous_closes_cast = False
+            previous = token
+        return None
 
     @staticmethod
     def _literal_int_value(tokens: list[Token]) -> Optional[int]:

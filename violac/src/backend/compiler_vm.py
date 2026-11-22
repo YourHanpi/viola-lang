@@ -1112,6 +1112,11 @@ class CompilerVM:
         # 不一定是类声明行）
         origin: Optional[symbol.ClassName] = getattr(cls, "_generic_origin", None)
         cls_decl: symbol.ClassName = origin if isinstance(origin, symbol.ClassName) else cls
+        if getattr(cls_decl, "is_foreign", False):
+            # 导入模块声明的类：初始化在导入模块的__global__里已完成；且它的
+            # src_info指向**本模块**的共享SourceInfo（行号会被后续条目覆盖），
+            # 按行号比较会误报（开发疑问记录258五·258.6）
+            return
         decl_info: Optional[SourceInfo] = getattr(cls_decl, "src_info", None)
         if decl_info is None:
             return

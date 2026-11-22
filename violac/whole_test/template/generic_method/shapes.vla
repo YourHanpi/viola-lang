@@ -70,3 +70,66 @@ class ${CLASS_TWO}::<${TB}, ${TC}> {
 fn relayOuter::<${TB}, ${TC}>(${CLASS_TWO}::<${TB}, ${TC}> pair, ${TB} v) -> (${TB} r) {
     r = pair.identityOf::<${TB}>(v);
 }
+
+// 同名泛型方法按自身类型参数个数重载（见开发疑问记录256五·D1）：
+// 两个声明的自身类型参数名不同（P与P、Q），定义处必须按形参表选对声明，
+// 否则第二个方法体会按第一个的泛型参数名登记、报`Name Q is not defined`
+class GmOverload {
+    public sq __new__() -> (this) { }
+
+    public fn gm::<P>(P x) -> (string r) {
+        r = "one";
+    }
+
+    public fn gm::<P, Q>(P x, Q y) -> (string r) {
+        r = "two";
+    }
+}
+
+// 继承的泛型方法（见开发疑问记录256五·D2）：base与generic base各一条
+class GmBase {
+    public sq __new__() -> (this) { }
+
+    public fn inherit::<P>(P x) -> (P r) {
+        r = x;
+    }
+}
+
+class GmDerived extends GmBase {
+    public sq __new__(int32 m) -> (this) {
+        super = GmBase();
+    }
+}
+
+class GmGenBase::<${TB}> {
+    public ${TB} v;
+
+    public sq __new__(${TB} v) -> (this) {
+        this.v = v;
+    }
+
+    public fn grab::<P>(P x) -> (${TB} r, P echo) {
+        r = this.v;
+        echo = x;
+    }
+}
+
+class GmGenDerived::<${TB}> extends GmGenBase::<${TB}> {
+    public sq __new__(${TB} v) -> (this) {
+        super = GmGenBase::<${TB}>(v);
+    }
+}
+
+// 泛型类的**静态**泛型方法（见开发疑问记录256五·D3）：类参数不能出现在
+// 调用点的类型实参里（由接收者/类名给出），类型参数表不得把类参数数两遍
+class GmStatic::<${TB}> {
+    public ${TB} v;
+
+    public sq __new__(${TB} v) -> (this) {
+        this.v = v;
+    }
+
+    public static fn pick::<P>(P x) -> (P r) {
+        r = x;
+    }
+}

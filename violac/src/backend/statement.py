@@ -2,7 +2,8 @@
 from . import symbol as symbol_module
 from .compiling_item import CompilingItem
 from .expression import Expression, VariableRef, AttrOp, CallOp, DeferredOverloadRef, UnpackExpr, CONVERTIBLE_TO_FUNC, TypeRef, ClassRef, \
-    StringLiteral, TupleRef, CExpr, ArrayRef, convert_array_argument, needs_array_conversion, \
+    StringLiteral, TupleRef, CExpr, ArrayRef, TupleConvertExpr, convert_array_argument, needs_array_conversion, \
+    needs_tuple_conversion, \
     too_few_unpack_targets_error, explicit_unpack_required_error, auto_tuple_literal_error, implicit_cast_prefix, implicit_cast_text, \
     float_int_convert_text, const_float_value, float_int_constant_error, Operator, \
     render_sync_arg_texts, \
@@ -38,6 +39,7 @@ from .symbol import (
     LISTENER_T,
     FUNCTION_DEL_FUNC,
     type_is_fully_concrete,
+    type_is_borrowed,
     runtime_type_tag_expression,
     REFCOUNT_DEC_FUNC,
     BOOL,
@@ -589,6 +591,14 @@ def _recheck_assignable_types(vars_: list[VariableName], value: Optional["Expres
     expr_type: TypeName = value.return_type
     whole_tuple: bool = _is_whole_tuple_assign(vars_, expr_type, symbol_table, value)
     if isinstance(expr_type, TupleTypeName) and not whole_tuple:
+        if len(vars_) == 1 and isinstance(vars_[0].type, TupleTypeName) and \
+                len(vars_[0].type.types) == len(expr_type.types):
+            # 整体赋值在模板上因含泛型参数被推迟、实例化后按具体类型不可转换：
+            # 按"整个元组不能赋给目标元组"报出（与同步声明的口径一致；
+            # 见开发疑问记录257五·D2）。模板上这一形状不曾进入解包分支
+            # （_is_whole_tuple_assign对含泛型的同元数元组返回真）
+            _check_assignable_type(expr_type, vars_[0].type, vars_, symbol_table, src_info)
+            return
         if len(vars_) != len(expr_type.types):
             return
         for i, (var, member_type) in enumerate(zip(vars_, expr_type.types)):
@@ -625,7 +635,83 @@ def _is_whole_tuple_assign(vars_: list[VariableName], expr_type: TypeName,
         # 异步多返回值调用的单目标形状另行设计（见_is_async_multi_return_call）：
         # 保持原行为，交给解包分支报"目标个数少于返回值个数"
         return False
-    return expr_type.convertible_to(vars_[0].type, symbol_table.symbols)
+    if expr_type.convertible_to(vars_[0].type, symbol_table.symbols):
+        return True
+    # 类型含泛型占位符时模板上无从判定可转换性（同_check_assignable_type）：
+    # 两侧都是同元数的元组即按整体赋值处理，实例化副本上按具体类型复查
+    # （见_recheck_assignable_types）。否则`async (T, int32) d =
+    # pairIntDouble(...)`（T实例化为int32时合法、string时非法）在模板上就被
+    # 当成解包、报"目标个数少于返回值个数"（见开发疑问记录257五·D2）
+    return isinstance(expr_type, TupleTypeName) \
+        and len(expr_type.types) == len(vars_[0].type.types) \
+        and (not type_is_fully_concrete(expr_type) or not type_is_fully_concrete(vars_[0].type))
+
+
+def _convert_instantiated_whole_tuple(value: Optional["Expression"],
+                                      vars_: list[VariableName],
+                                      symbol_table: SymbolTable) -> Optional["Expression"]:
+    """在实例化副本上为整元组赋值补逐成员转换（见开发疑问记录257五·D2）。
+
+    模板上含泛型占位符的整元组赋值（`(T,int32) d = pairIntDouble(...)`）无从
+    判定可转换性，`finish`里的`convert_array_value`因而没有包上TupleConvertExpr；
+    实例化后类型具体，这里按同样的入口补包（同步值）。异步调用不在此列：它的
+    逐成员转换由等待点文本按实例重建（见_defer_async_tuple_conversion与
+    ListenerWaitStmt）。
+    """
+    if value is None or len(vars_) != 1 or not isinstance(vars_[0].type, TupleTypeName):
+        return value
+    if getattr(value, "_is_async", False):
+        return value
+    try:
+        source: TypeName = value.return_type
+    except CompilerException:
+        return value
+    if not isinstance(source, TupleTypeName) or not needs_tuple_conversion(source, vars_[0].type):
+        return value
+    if not _is_whole_tuple_assign(vars_, source, symbol_table, value):
+        return value
+    return convert_array_argument(value, vars_[0].type, symbol_table)
+
+
+def _defer_async_tuple_conversion(value: Optional["Expression"],
+                                  vars_: list[VariableName]) -> Optional["Expression"]:
+    """把"异步调用的整元组结果 + 逐成员转换"的包装拆掉（见开发疑问记录256二.2）。
+
+    `async (int32, int32) d = pairFirst(9.0, 0.0);`（pairFirst返回double）在
+    finish阶段按目标类型把调用包成TupleConvertExpr（同步路径的逐成员转换）。
+    该表达式的front_text在求值时立即等待异步任务——于是等待点落在**声明处**，
+    任务异常逃出了包围首次使用的try；预先有值的整元组目标在任务失败时也丢掉
+    任务已写入的成员（转换写回被"本语句求值未新增异常"的守卫跳过）。
+
+    按60.txt二.2"尽快修"的答复：异步调用的转换一律推迟到等待点（由
+    CallOp._async_tuple_target_restore_text完成），故这里把值换回被调用的
+    CallOp本身。调用方（DeclStmt/AssignStmt.as_async）在as_async之后调用本函数
+    ——此时FINISH已完成、包装已建立；之后set_returns按整元组目标重新建立返回
+    元组，等待点由块按"首次使用"落位。
+
+    只拆"值为异步调用、且调用返回元组"的包装：同步调用的转换仍在原处。
+    单返回值本身是元组的调用（`f() -> ((T, U) p)`）同样适用。
+    """
+    if not isinstance(value, TupleConvertExpr) or len(vars_) != 1:
+        return value
+    source: Optional["Expression"] = value.source
+    if not isinstance(source, CallOp) or not getattr(source, "_is_async", False):
+        return value
+    if not isinstance(vars_[0].type, TupleTypeName):
+        return value
+    try:
+        source_type: TypeName = source.return_type
+    except CompilerException:
+        return value
+    if not isinstance(source_type, TupleTypeName) or \
+            len(source_type.types) != len(vars_[0].type.types):
+        return value
+    # 源/目标元组类型仍含泛型占位符（泛型函数/类模板体里调用）时同样拆掉：
+    # 等待语句的文本自257轮起在实例化时按实例类型重建（见ListenerWaitStmt与
+    # 开发疑问记录257二.2），逐成员转换在实例的等待点生成。改前这里保留急切
+    # 转换，转换与等待一起落在声明处，任务异常逃出了包围首次使用的try（用户
+    # 答复"尽快修"）。
+    return source
 
 
 class FunctionScopeNames:
@@ -1745,6 +1831,10 @@ class DeclStmt(Statement):
         new_stmt = super().as_async()
         if self._var_value is not None:
             new_stmt._var_value = self._var_value.as_async()
+            # 异步调用的逐成员转换推迟到等待点（见_defer_async_tuple_conversion
+            # 与开发疑问记录256二.2(a)）
+            new_stmt._var_value = _defer_async_tuple_conversion(
+                new_stmt._var_value, new_stmt._var)
             self._var_states.set_async_assigned(self._var, self._src_info)
         return new_stmt
 
@@ -2007,6 +2097,10 @@ class DeclStmt(Statement):
         # 不实例化会把模板的变量名输出到实例里（见开发疑问记录221）
         new_stmt._tco_pre_jump_stmts = [
             s.instantiation(type_args) for s in self._tco_pre_jump_stmts]
+        # 同步值的整元组赋值：模板上因含泛型参数没有包上的逐成员转换在此补上
+        # （见开发疑问记录257五·D2与_convert_instantiated_whole_tuple）
+        new_stmt._var_value = _convert_instantiated_whole_tuple(
+            new_stmt._var_value, new_stmt._var, new_stmt._symbol_table)
         # 模板上因类型含泛型参数而跳过的初值类型检查在此按具体类型补做
         # （见开发疑问记录222二.1与_recheck_assignable_types）
         _recheck_assignable_types(new_stmt._var, new_stmt._var_value,
@@ -2498,6 +2592,10 @@ class AssignStmt(Statement):
             return self
         new_stmt = super().as_async()
         new_stmt._var_value = self._var_value.as_async()
+        # 异步调用的逐成员转换推迟到等待点（见_defer_async_tuple_conversion
+        # 与开发疑问记录256二.2(a)/(b)）
+        new_stmt._var_value = _defer_async_tuple_conversion(
+            new_stmt._var_value, new_stmt._var)
         new_stmt._is_async = True
         return new_stmt
 
@@ -2711,6 +2809,11 @@ class AssignStmt(Statement):
         # 回跳前的附加语句同样实例化（见DeclStmt.instantiation的说明）
         new_stmt._tco_pre_jump_stmts = [
             s.instantiation(type_args) for s in self._tco_pre_jump_stmts]
+        # 同步值的整元组赋值：模板上因含泛型参数没有包上的逐成员转换在此补上
+        # （见开发疑问记录257五·D2与_convert_instantiated_whole_tuple）
+        if not new_stmt._is_void_assign:
+            new_stmt._var_value = _convert_instantiated_whole_tuple(
+                new_stmt._var_value, new_stmt._var, new_stmt._symbol_table)
         # 模板上因类型含泛型参数而跳过的类型检查在此按具体类型补做；赋值语句只检查
         # 纳入检查的那些目标（函数类型的槽位、返回槽位、成员槽位，见
         # _is_checked_assign_target与开发疑问记录222二.1、220五、223二.10与
@@ -4308,17 +4411,26 @@ def _contains_c_identifier(text: str, name: str) -> bool:
     return False
 
 
-def _c_identifier_usage(text: str, name: str) -> tuple[int, int]:
-    """统计标识符name在C文本里作为成员名与裸名出现的次数：(成员次数, 裸名次数)。
+def _c_identifier_usage(text: str, name: str) -> tuple[int, int, list[Optional[str]]]:
+    """统计标识符name在C文本里作为成员名与裸名出现的次数，并给出成员访问的接收者。
 
-    "成员名"指紧跟`->`或`.`之后（中间允许空白与注释）的标识符，其余为裸名。
-    字符串/字符字面量与注释里的文本不计。cpart的字段宏只能安全地用于**只作
-    成员名**的标识符：若同一个名字也以裸名出现（局部量、导入类型名、库函数等），
-    `#define`会把那处一起改写（见开发疑问记录254五·255.1~255.4）。
+    返回值：(成员次数, 裸名次数, 成员访问的接收者标识符列表)。"成员名"指紧跟
+    `->`或`.`之后（中间允许空白与注释）的标识符，其余为裸名。字符串/字符字面量
+    与注释里的文本不计。cpart的字段宏只能安全地用于**只作成员名**的标识符：若
+    同一个名字也以裸名出现（局部量、导入类型名、库函数等），`#define`会把那处
+    一起改写（见开发疑问记录254五·255.1~255.4）。
+
+    接收者只取**简单标识符**（`b->x`、`_this->x`）：`(*r)->x`、`f()->x`、
+    `arr[i]->x`等表达式里的成员访问记为None（未知），调用方据此保守处理
+    ——字段宏按接收者的静态类型发出，未知接收者不猜（见开发疑问记录256五·D256-1：
+    全局字段表曾把cpart类/C结构体的`c->x`也改写成`c->x$f`，而它们的成员
+    按源码名命名）。
     """
     member: int = 0
     bare: int = 0
+    receivers: list[Optional[str]] = []
     member_next: bool = False
+    last_ident: Optional[str] = None
     index: int = 0
     length: int = len(text)
     while index < length:
@@ -4335,6 +4447,7 @@ def _c_identifier_usage(text: str, name: str) -> tuple[int, int]:
                     break
                 index += 1
             member_next = False
+            last_ident = None
             continue
         if char == "/" and index + 1 < length:
             if text[index + 1] == "/":
@@ -4358,17 +4471,22 @@ def _c_identifier_usage(text: str, name: str) -> tuple[int, int]:
             start: int = index
             while index < length and _is_c_identifier_part(text[index]):
                 index += 1
-            if text[start:index] == name:
+            ident: str = text[start:index]
+            if ident == name:
                 if member_next:
                     member += 1
+                    receivers.append(last_ident)
                 else:
                     bare += 1
+            last_ident = ident
             member_next = False
             continue
         if not char.isspace():
             member_next = False
+            # 表达式/分隔符打断"简单标识符接收者"：`(*r)->x`的接收者不是`r`
+            last_ident = None
         index += 1
-    return member, bare
+    return member, bare, receivers
 
 
 def _statements_before(block: "BlockStmt", child: Optional[Statement]) -> list[Statement]:
@@ -4535,6 +4653,81 @@ class CStmt(Statement):
             self._function_slot_vars.update(args)
         return result
 
+    def _cpart_receiver_types(self) -> dict[str, TypeName]:
+        """获取cpart文本里"简单标识符接收者 -> 其静态类型"的表（见开发疑问记录256五·D256-1）。
+
+        覆盖三类可静态确定类型的接收者：
+        - 本处的局部变量与形参（按cpart里的书写名索引）；
+        - 模块级变量（符号表里的全局变量）；
+        - 方法体内的`_this`（所属方法的声明类，见SqDef._method_decl）。
+
+        其余接收者（C代码里自己声明的变量、外部C结构体、表达式）不在表中：
+        它们指向的类型编译器无从得知，字段宏不能按全局并集乱发。
+        """
+        result: dict[str, TypeName] = {}
+        for var in self._scope_vars:
+            written: str = mangle_c_keyword(var.raw_name)
+            if _is_c_identifier(written):
+                result.setdefault(written, var.type)
+        try:
+            # 模块级变量的`raw_name`带命名空间（`main.g`），而cpart里写的是源码
+            # 末段（生成C在文件作用域给出`#define g main$g`把两者接起来），
+            # 故按最后一个`.`之后的名称登记。本模块的全局优先于导入模块的同名
+            # 全局（setdefault的先后顺序）：两遍扫描，第一遍只收本模块。
+            module_ns: str = ".".join(
+                n.name for n in getattr(self._symbol_table, "namespace", []))
+            globals_list: list[symbol_module.VariableName] = []
+            for sym in self._symbol_table.symbols.values():
+                if isinstance(sym, symbol_module.GlobalVariableName) \
+                        and not isinstance(sym, symbol_module.FunctionName) \
+                        and sym.is_global and not sym.is_return:
+                    globals_list.append(sym)
+            for own_only in (True, False):
+                for sym in globals_list:
+                    if own_only and module_ns != "" \
+                            and not sym.raw_name.startswith(module_ns + "."):
+                        continue
+                    written = mangle_c_keyword(sym.raw_name.rsplit(".", 1)[-1])
+                    if _is_c_identifier(written):
+                        result.setdefault(written, sym.type)
+        except Exception:
+            pass
+        item: Optional[CompilingItem] = self._parent_item
+        depth: int = 0
+        while isinstance(item, Statement) and depth < 1024:
+            item = item.parent_item
+            depth += 1
+        method_decl = getattr(item, "_method_decl", None)
+        cls: Optional[TypeName] = getattr(method_decl, "cls", None)
+        if isinstance(cls, ClassName):
+            # 方法/析构函数体里的接收者是`_this`，构造函数（`__new__`）里是
+            # `_thisObj`（见手册"C语言兼容"）；两者都登记为所属类的类型，
+            # 具体哪一个在C文本里出现由用户代码决定
+            result.setdefault("_this", cls)
+            result.setdefault("_thisObj", cls)
+        return result
+
+    @staticmethod
+    def _field_macro_receiver_kind(receiver: Optional[str],
+                                   receiver_types: dict[str, TypeName]) -> Optional[bool]:
+        """判断一个成员访问的接收者是否持有"编译器生成布局"的字段。
+
+        True：接收者的静态类型是编译器生成布局的类（字段C名带`$f`，宏适用）；
+        False：类型已知但不是这种类（cpart类、C结构体、接口、内置借用类型等，
+        字段按源码名命名，**不能**发宏）；
+        None：接收者类型未知（表达式、C里声明的变量等），不猜。
+        """
+        if receiver is None:
+            return None
+        receiver_type: Optional[TypeName] = receiver_types.get(receiver)
+        if receiver_type is None:
+            return None
+        if isinstance(receiver_type, ClassName) and not receiver_type.is_c_part \
+                and not receiver_type.is_interface \
+                and not type_is_borrowed(receiver_type):
+            return True
+        return False
+
     @property
     def c_part_name_mapping(self) -> list[tuple[str, str]]:
         """获取本语句的"cpart里书写的名字 -> C名"映射（按名字排序，见finish）。
@@ -4601,12 +4794,38 @@ class CStmt(Statement):
             # 字段表查询失败不应让cpart无法生成：退回"没有字段映射"的旧口径
             field_mapping = {}
         text: str = self._text if self._text is not None else ""
+        receiver_types: dict[str, TypeName] = self._cpart_receiver_types()
         for source_name, c_name in field_mapping.items():
             if not _is_c_identifier(source_name) or not _is_c_identifier(c_name):
                 continue
-            member_count, bare_count = _c_identifier_usage(text, source_name)
+            member_count, bare_count, receivers = _c_identifier_usage(text, source_name)
             if member_count == 0:
                 # 本块没按成员名用到该字段：不发宏
+                continue
+            # 按接收者的静态类型决定是否发宏（见开发疑问记录256五·D256-1）：
+            # 字段表是整张符号表的并集，名字相同的字段可能属于cpart类/C结构体
+            # （成员按源码名命名，发宏会把`c->x`改写成不存在的`c->x$f`）。
+            # 所有成员访问的接收者都必须静态确定为"编译器生成布局的类"才发宏；
+            # 任一接收者确定不是这种类时不发（该访问按源码名本来就正确）；
+            # 同时存在两种确定接收者时宏无法两全，报定向错误让管理类的访问写
+            # `$f`。接收者类型未知（表达式等）时同样不发，宁可在C阶段要求用户
+            # 写`$f`，也不改写外部C结构体。
+            kinds: list[Optional[bool]] = [
+                self._field_macro_receiver_kind(receiver, receiver_types)
+                for receiver in receivers]
+            if any(kind is False for kind in kinds):
+                if any(kind is True for kind in kinds):
+                    raise CompilerException(
+                        f"The cpart block uses member '{source_name}' on both a "
+                        f"compiler-generated class (whose field C name is '{c_name}') "
+                        f"and another type (whose member keeps the source name). "
+                        f"'#define {source_name} {c_name}' can not serve both: write "
+                        f"the compiler-generated class access as '{c_name}' (for "
+                        f"example '_this->{c_name}') and keep the other access as "
+                        f"'{source_name}'.", self._src_info)
+                continue
+            if not all(kind is True for kind in kinds):
+                # 接收者类型未知：不发宏（见上）
                 continue
             local_c_name: Optional[str] = mapping.get(source_name)
             if bare_count > 0 or (source_name in occupied and local_c_name != c_name):
@@ -4768,6 +4987,91 @@ class CStmt(Statement):
             parts.append(f'#pragma pop_macro("{name}")')
         parts.append(DIAGNOSTIC_SUPPRESSION_BEGIN_TEXT)
         return "\n".join(parts)
+
+
+class _WaitOwnerRef:
+    """等待语句的所属块反向引用（见ListenerWaitStmt）。
+
+    不能把BlockStmt直接存成语句字段：调试期不变量（unit_test的
+    test_debug_invariants）按"语句字段引用的Statement都是子节点"遍历，
+    反向引用会被当成子节点、要求父语句的outer_text包含整块文本。与
+    _parent_item同一性质的反向引用放在这个非Statement的容器里，遍历时
+    自然跳过（开发疑问记录257二.2的等待文本重渲染）。
+    """
+
+    __slots__ = ("block",)
+
+    def __init__(self, block: "BlockStmt") -> None:
+        self.block: "BlockStmt" = block
+
+
+class ListenerWaitStmt(CStmt):
+    """异步等待语句，文本按所属块**当前**的监听器表重建（见开发疑问记录257二.2）。
+
+    泛型函数/泛型方法体在模板上只会完成一次构建：等待语句的C文本（返回值复制、
+    等待之后的释放、以及整元组目标在等待点的逐成员转换）按模板上的类型生成，
+    而实例化副本的返回元组与目标类型要到实例化后才具体。CStmt.instantiation
+    原先返回自身、文本原样保留，实例只能沿用模板文本——逐成员转换因而无法在
+    等待点建立，源/目标含泛型占位符的异步整元组转换被迫退回声明处的急切转换
+    （61.txt二.2"尽快修"：任务异常逃出了包围首次使用的try）。
+
+    本类记录所属块、监听器名与文本种类（normal=首次使用处/块末的正常等待，
+    cleanup=清理路径与退出路径的等待），实例化时由BlockStmt.instantiation在
+    重建监听器表之后调用refresh_text按实例类型重算文本。
+
+    实例化返回自身（与CStmt一致）：泛型实例化先deepcopy整个定义，同一实例的
+    语句树共享同一批等待对象；owner在实例化时改指实例块。
+    """
+
+    def __init__(self, src_info: SourceInfo, symbol_table: SymbolTable,
+                 var_states: VariableStateTable) -> None:
+        super().__init__(src_info, symbol_table, var_states)
+        # 所属语句块的反向引用（等待文本由它生成）。用容器包一层，不直接
+        # 引用Statement（见_WaitOwnerRef）
+        self._wait_owner_ref: Optional[_WaitOwnerRef] = None
+        # 监听器名
+        self._wait_listener: str = ""
+        # 文本种类：normal（首次使用处/块末）或cleanup（清理/退出路径）
+        self._wait_kind: str = "normal"
+
+    @property
+    def _wait_owner(self) -> Optional["BlockStmt"]:
+        """获取所属语句块（见_WaitOwnerRef）。"""
+        ref: Optional[_WaitOwnerRef] = self._wait_owner_ref
+        return ref.block if ref is not None else None
+
+    @_wait_owner.setter
+    def _wait_owner(self, block: "BlockStmt") -> None:
+        if self._wait_owner_ref is None:
+            self._wait_owner_ref = _WaitOwnerRef(block)
+        else:
+            self._wait_owner_ref.block = block
+
+    def refresh_text(self) -> None:
+        """按所属块当前的监听器表重建文本（见类说明）。"""
+        owner: Optional["BlockStmt"] = self._wait_owner
+        if owner is None or self._wait_listener == "":
+            return
+        if self._wait_kind == "cleanup":
+            self.set_text(owner._cleanup_wait_text_for(self._wait_listener))
+        else:
+            self.set_text(owner._listener_wait_text(self._wait_listener))
+
+    def instantiation(self, type_args: dict[GenericArgument, TypeName]) -> "Statement":
+        return self
+
+    def as_async(self) -> "Statement":
+        # 编译器生成的等待语句没有"异步版本"可言：文本已按监听器生成。
+        # 返回自身而不是副本，使块副本（as_async/as_inline）里的等待对象
+        # 仍是所属块_wait_stmts里的那些，泛型实例化得以按实例重建文本
+        # （见开发疑问记录257二.2）
+        return self
+
+    def as_inline(self, inline_mapping: dict[str, str]) -> "Statement":
+        return self
+
+    def check_tail_recursive(self, func_name: str) -> "Statement":
+        return self
 
 
 class DeferredReleaseStmt(Statement):
@@ -6356,6 +6660,14 @@ class TryStmt(Statement):
         new_stmt._try_stmt = self._try_stmt.instantiation(type_args)
         new_stmt._except_stmt = [
             except_stmt.instantiation(type_args) for except_stmt in self._except_stmt]
+        # finally体原先**没有**参与实例化：泛型函数体里finally内声明的局部量
+        # 保留着占位类型T，声明文本按占位符生成时被跳过（`declaration_text`对
+        # 未完全实例化的类型给不出声明），生成的C里只剩赋值、C阶段报
+        # `use of undeclared identifier 'x$$$_14'`；体内的类型渲染（异步整元组
+        # 目标、返回值槽位等）还会直接报`Generic argument is not instantiated.`
+        # （见开发疑问记录256五·AG256-D3）。
+        if new_stmt._finally_stmt is not None:
+            new_stmt._finally_stmt = new_stmt._finally_stmt.instantiation(type_args)
         return new_stmt
 
     @property
@@ -7183,6 +7495,9 @@ class BlockStmt(Statement):
         # （return/throw）上需要逐一等待尚未等待过的监听器，故不能只记剩余的
         # _listeners（它随首次使用而被移除，见开发疑问记录136）
         self._block_listeners: list[str] = []
+        # 本块创建的全部等待语句（见ListenerWaitStmt）：泛型实例化时按实例化
+        # 后的监听器表重建它们的文本（见开发疑问记录257二.2）
+        self._wait_stmts: list[ListenerWaitStmt] = []
         # try语句加入本块时登记、待其catch/finally子句全部挂上后再落位的等待
         # （见_place_pending_listener_waits与_finalize_deferred_listener_waits）
         self._deferred_listener_waits: list[tuple[VariableName, Statement]] = []
@@ -7360,11 +7675,14 @@ class BlockStmt(Statement):
         self._input_variables -= set(
             k for k, v in self._outer_variables.items() if v == VariableState.ASSIGNED)
 
-    def _listener_wait_text(self, listener_name: str) -> str:
+    def _normal_wait_text(self, listener_name: str, restores: list[str], releases: list[str],
+                          success_texts: list[str]) -> str:
         """生成"等待某个监听器"的C文本（含返回值复制）。
 
         正常路径（首次使用处）、清理路径与退出路径三处的等待共用同一形状，
-        只在跳转标记与是否取回异常上不同（见add_stmt与finish）。
+        只在跳转标记、是否取回异常与所取的表上不同（见add_stmt与finish）。
+        参数显式给出返回值复制/释放/旧值归还文本：finish在生成清理文本时已把
+        这些表从self上弹出（见BlockStmt.finish），实例化重建时则直接取当前表。
         """
         # "本次调用已执行"（已入队/已就地执行）记进按监听器命名的标志：返回值
         # 复制只在该标志为真时执行。与任务成败无关（开发疑问记录253二.2：
@@ -7395,24 +7713,86 @@ class BlockStmt(Statement):
             f"\t{listener_name}$$_call = NULL;",
             "}"
         ]
-        # restores在此不消费（get而非pop）：首次使用处的这次等待可能被更早
-        # 的异常跳转绕过——块内语句末尾的`if ($$exc) goto $$N;`直接进入块
-        # 的清理路径，那时清理路径上的等待是该监听器唯一一次等待，它同样
-        # 要执行这些restores（见finish里的补取）。否则异步调用的返回值元组
-        # 只在正常路径上释放，异常路径上每轮泄漏一个（元组结构体40字节，
-        # 见开发疑问记录206一）。restores自带守卫、末尾把元组置空，两处都
-        # 执行是空操作（与清理路径/退出路径共用同一文本的既有做法一致）。
-        restores: list[str] = self._listener_restores.get(listener_name, [])
         # 调用已执行时还要归还目标的旧值（见success_listeners）：必须在写入之后
         # 执行（归还条件看"槽位已不再指向旧值"）
-        success_texts: list[str] = self._listener_success_restores.get(listener_name, [])
         if len(restores) > 0 or len(success_texts) > 0:
             lines.append(f"if ({executed_name}) {{")
             lines.extend("\t" + line for line in restores + success_texts)
             lines.append("}")
         # 元组释放不受调用是否执行/任务成败影响：未入队与失败路径同样要归还
-        lines.extend(self._listener_releases.get(listener_name, []))
+        lines.extend(releases)
         return "\n".join(lines)
+
+    def _listener_wait_text(self, listener_name: str) -> str:
+        """生成"等待某个监听器"的C文本（取本块当前的监听器表）。
+
+        restores在此不消费（get而非pop）：首次使用处的这次等待可能被更早
+        的异常跳转绕过——块内语句末尾的`if ($$exc) goto $$N;`直接进入块
+        的清理路径，那时清理路径上的等待是该监听器唯一一次等待，它同样
+        要执行这些restores（见finish里的补取）。否则异步调用的返回值元组
+        只在正常路径上释放，异常路径上每轮泄漏一个（元组结构体40字节，
+        见开发疑问记录206一）。restores自带守卫、末尾把元组置空，两处都
+        执行是空操作（与清理路径/退出路径共用同一文本的既有做法一致）。
+        """
+        return self._normal_wait_text(
+            listener_name,
+            self._listener_restores.get(listener_name, []),
+            self._listener_releases.get(listener_name, []),
+            self._listener_success_restores.get(listener_name, []))
+
+    def _cleanup_wait_text(self, listener_name: str, restores: list[str], releases: list[str],
+                           success_texts: list[str]) -> str:
+        """生成清理路径/退出路径上的等待文本（见BlockStmt.finish）。"""
+        # 取回的任务异常若被挂到被抑制异常链上，本语句持有的那一次计数要归还
+        # （先递减、归零才析构；见开发疑问记录206一）
+        waited_release_text: str = release_text(
+            "$$waited_exc", f"{destructor_name(ExceptionTypeName)}($$waited_exc, listener);")
+        wait_body: list[str] = [
+            # 只等待尚未等待过的监听器：正常路径的等待会把调用结构体置空，
+            # 不做判断会重复waitListener并重复free结构体
+            f"if ({listener_name}$$_call != NULL) {{",
+            # 任务自身的异常不能顶掉正在传播的异常（否则本块的异常会被
+            # 吞掉、catch不再执行），只在无待传播异常时采用——与同步调用
+            # 之后刷新异常缓存的写法一致
+            f"\t{EXCEPTION_T} *$$waited_exc = {LISTENER_WAIT_FUNC}({listener_name});",
+            f"\tfree({listener_name}$$_call);",
+            f"\t{listener_name}$$_call = NULL;",
+            # 取回的任务异常同样发布到本函数的listener，使其在
+            # "本函数未捕获而退出"时被调用方感知（见开发疑问记录139）。
+            # 已有异常正在传播时不丢弃任务异常，而是把它挂到该异常的被抑制
+            # 异常链上（见开发疑问记录196）：丢弃会使它既不被报告、也不被
+            # 释放（异常对象的内存泄漏）
+            "\tif ($$waited_exc != NULL) {",
+            "\t\tif ($$exc == NULL) { $$exc = $$waited_exc; listener->exception = $$exc; }",
+            "\t\telse {",
+            # 取回的任务异常挂到正在传播者的被抑制异常链上（见上）：suppress
+            # 为链表计了一次数，而本语句不再持有取回的那一次计数，故归还之
+            # ——不归还的话这次计数永远留着，被抑制的任务异常连同它的message
+            # 随链一起泄漏（见开发疑问记录206一）。两者恰是同一对象时suppress
+            # 直接返回、链表并没有多出一次计数，故此时不归还。
+            f"\t\t\tif ($$exc != $$waited_exc) {{",
+            f"\t\t\t\t{SUPPRESS_EXC_FUNC}($$exc, $$waited_exc);",
+            *map(lambda line: "\t\t\t\t" + line, waited_release_text.split("\n")),
+            "\t\t\t}",
+            "\t\t}",
+            "\t}",
+            # 调用已执行标志（见_listener_wait_text）：取回照常进行，
+            # 与任务成败无关（开发疑问记录253二.2）
+            f"\t{listener_name}$$_executed = 1;",
+            "}"]
+        restore_guard: list[str] = []
+        if len(restores) > 0 or len(success_texts) > 0:
+            restore_guard = [f"if ({listener_name}$$_executed) {{"] + \
+                            ["\t" + line for line in restores + success_texts] + ["}"]
+        return "\n".join(wait_body + restore_guard + releases)
+
+    def _cleanup_wait_text_for(self, listener_name: str) -> str:
+        """按本块当前的监听器表生成清理等待文本（实例化重渲染用）。"""
+        return self._cleanup_wait_text(
+            listener_name,
+            self._listener_restores.get(listener_name, []),
+            self._listener_releases.get(listener_name, []),
+            self._listener_success_restores.get(listener_name, []))
 
     def _listener_wait_factory(self, listener_name: str,
                                src_info: SourceInfo) -> Callable[[], Statement]:
@@ -7424,10 +7804,16 @@ class BlockStmt(Statement):
             raise InternalCompilerException(f"Listener {listener_name} is not registered in this block.", src_info)
 
         def make_wait() -> Statement:
-            wait_stmt = CStmt(src_info, self._symbol_table, self._var_states)
+            # 等待语句记录所属块与监听器名：泛型实例化时按实例类型重算文本
+            # （见ListenerWaitStmt与开发疑问记录257二.2）
+            wait_stmt = ListenerWaitStmt(src_info, self._symbol_table, self._var_states)
             # 编译器为异步等待生成的语句（见_GENERATED_STMT_TYPES）
             wait_stmt._is_generated = True
+            wait_stmt._wait_owner = self
+            wait_stmt._wait_listener = listener_name
+            wait_stmt._wait_kind = "normal"
             wait_stmt.set_text(self._listener_wait_text(listener_name))
+            self._wait_stmts.append(wait_stmt)
             return wait_stmt
 
         return make_wait
@@ -7881,7 +8267,6 @@ class BlockStmt(Statement):
         for stmt in self._stmt:
             refreshed_success.update(stmt.success_listeners)
         self._listener_success_restores = refreshed_success
-        wait_texts: dict[str, str] = {}
         # 清理路径/退出路径上的等待文本：只在调用结构体仍存在时才等待
         # （正常路径已等待过的监听器其结构体已置空、监听器已释放）。正常路径的
         # 等待自235轮起用同一守卫（见开发疑问记录235二.3：实参求值失败时调用
@@ -7896,7 +8281,7 @@ class BlockStmt(Statement):
         releases_of: dict[str, list[str]] = {}
         success_of: dict[str, list[str]] = {}
         for listener in dict.fromkeys(list(self._listeners.values()) + self._deferred_listeners):
-            wait_stmt = CStmt(self.src_info, self._symbol_table, self._var_states)
+            wait_stmt = ListenerWaitStmt(self.src_info, self._symbol_table, self._var_states)
             # 编译器为异步等待生成的语句（见_GENERATED_STMT_TYPES）
             wait_stmt._is_generated = True
             restores: list[str] = self._listener_restores.pop(listener, [])
@@ -7905,38 +8290,15 @@ class BlockStmt(Statement):
             restores_of[listener] = restores
             releases_of[listener] = releases
             success_of[listener] = success_texts
-            executed_name: str = f"{listener}$$_executed"
-            restore_guard: list[str] = []
-            if len(restores) > 0 or len(success_texts) > 0:
-                restore_guard = [f"if ({executed_name}) {{"] + \
-                                ["\t" + line for line in restores + success_texts] + ["}"]
-            wait_text = "\n".join(
-                [# 与清理路径/退出路径同一守卫（见开发疑问记录235二.3）：实参
-                 # 求值失败时任务未入队、结构体保持NULL，等待须跳过——监听器
-                 # 已由调用点就地释放，waitListener在listener->done为假时死等
-                 f"if ({listener}$$_call != NULL) {{",
-                 # 等待、取回任务异常并合并槽位上已有的异常（见async_wait_exc_text
-                 # 与开发疑问记录228五.5）；取回的任务异常与throw语句一样发布到
-                 # 本函数的listener：本函数若不捕获而退出，调用方据此感知
-                 # （见开发疑问记录139）。调用已执行标志（见开发疑问记录
-                 # 253二.2）：调用没执行时下面的返回值复制跳过（目标保留旧值）
-                 "\t" + async_wait_exc_text(
-                     f"{LISTENER_WAIT_FUNC}({listener})", executed_name).replace("\n", "\n\t"),
-                 # 任务已完成，调用结构体不再被引用：释放之（与
-                 # BlockStmt.add_stmt的等待路径一致，避免语句形式的异步调用
-                 # 在循环中每次泄漏一个结构体）
-                 f"\tfree({listener}$$_call);",
-                 # 置空调用结构体：取回的异常会使本语句跳到清理标签$$N，而清理
-                 # 路径据该指针判断是否已等待过——不置空则那里会对已释放的监听器
-                 # 再次waitListener并重复free其结构体（见开发疑问记录136）
-                 f"\t{listener}$$_call = NULL;",
-                 "}"] + restore_guard + releases)
-            wait_texts[listener] = wait_text
-            wait_stmt.set_text(wait_text)
+            wait_stmt._wait_owner = self
+            wait_stmt._wait_listener = listener
+            wait_stmt._wait_kind = "normal"
+            wait_stmt.set_text(self._normal_wait_text(listener, restores, releases, success_texts))
             # 等待语句在finish中追加，未经过上面统一设置跳转标记的循环；
             # 若不设置，取回异常后会跳到函数级$$cleanup，绕过本块所属try的
             # catch分发标签（见开发疑问记录84）
             wait_stmt.set_jump_mark(self._cleanup_mark_name)
+            self._wait_stmts.append(wait_stmt)
             self._stmt.append(wait_stmt)
         # 已在首次使用处等待过的监听器（其变量已从_listeners移除、故不在上面的
         # 循环里）：其restores还要用于清理路径与退出路径——首次使用处的等待可能
@@ -7958,58 +8320,19 @@ class BlockStmt(Statement):
             restores: list[str] = restores_of.get(listener, [])
             releases: list[str] = releases_of.get(listener, [])
             success_texts: list[str] = success_of.get(listener, [])
-            # 取回的任务异常若被挂到被抑制异常链上，本语句持有的那一次计数要归还
-            # （先递减、归零才析构；见开发疑问记录206一）
-            waited_release_text: str = release_text(
-                "$$waited_exc", f"{destructor_name(ExceptionTypeName)}($$waited_exc, listener);")
-            wait_body: list[str] = [
-                # 只等待尚未等待过的监听器：正常路径的等待会把调用结构体置空，
-                # 不做判断会重复waitListener并重复free结构体
-                f"if ({listener}$$_call != NULL) {{",
-                # 任务自身的异常不能顶掉正在传播的异常（否则本块的异常会被
-                # 吞掉、catch不再执行），只在无待传播异常时采用——与同步调用
-                # 之后刷新异常缓存的写法一致
-                f"\t{EXCEPTION_T} *$$waited_exc = {LISTENER_WAIT_FUNC}({listener});",
-                f"\tfree({listener}$$_call);",
-                f"\t{listener}$$_call = NULL;",
-                # 取回的任务异常同样发布到本函数的listener，使其在
-                # "本函数未捕获而退出"时被调用方感知（见开发疑问记录139）。
-                # 已有异常正在传播时不丢弃任务异常，而是把它挂到该异常的被抑制
-                # 异常链上（见开发疑问记录196）：丢弃会使它既不被报告、也不被
-                # 释放（异常对象的内存泄漏）
-                "\tif ($$waited_exc != NULL) {",
-                "\t\tif ($$exc == NULL) { $$exc = $$waited_exc; listener->exception = $$exc; }",
-                "\t\telse {",
-                # 取回的任务异常挂到正在传播者的被抑制异常链上（见上）：suppress
-                # 为链表计了一次数，而本语句不再持有取回的那一次计数，故归还之
-                # ——不归还的话这次计数永远留着，被抑制的任务异常连同它的message
-                # 随链一起泄漏（见开发疑问记录206一）。两者恰是同一对象时suppress
-                # 直接返回、链表并没有多出一次计数，故此时不归还。
-                f"\t\t\tif ($$exc != $$waited_exc) {{",
-                f"\t\t\t\t{SUPPRESS_EXC_FUNC}($$exc, $$waited_exc);",
-                *map(lambda line: "\t\t\t\t" + line, waited_release_text.split("\n")),
-                "\t\t\t}",
-                "\t\t}",
-                "\t}",
-                # 调用已执行标志（见_listener_wait_text）：取回照常进行，
-                # 与任务成败无关（开发疑问记录253二.2）
-                f"\t{listener}$$_executed = 1;",
-                "}"]
-            restore_guard: list[str] = []
-            if len(restores) > 0 or len(success_texts) > 0:
-                restore_guard = [f"if ({listener}$$_executed) {{"] + \
-                                ["\t" + line for line in restores + success_texts] + ["}"]
-            cleanup_wait_texts[listener] = "\n".join(wait_body + restore_guard + releases)
+            cleanup_wait_texts[listener] = self._cleanup_wait_text(
+                listener, restores, releases, success_texts)
             # 不含返回值复制的同一等待：尾递归函数的循环回跳清理使用（见
             # BlockStmt.loop_listener_wait_texts）
-            no_restore_wait_texts[listener] = "\n".join(wait_body)
+            no_restore_wait_texts[listener] = self._cleanup_wait_text(
+                listener, [], [], [])
         # 块内的return/throw会直接退出函数，绕过块末尾的等待语句（return是C的
         # return，既不经过块末尾的等待，也不经过本块的清理路径），故把同一等待
         # 插到块内各退出语句之前，否则入队的任务可能无人等待
         # （见开发疑问记录130）；按变量等待的监听器同样如此——它在变量的首次
         # 使用处等待，若退出语句早于该处，等待被绕过（见开发疑问记录136）
         for listener in block_listeners:
-            exit_wait_stmt = CStmt(self.src_info, self._symbol_table, self._var_states)
+            exit_wait_stmt = ListenerWaitStmt(self.src_info, self._symbol_table, self._var_states)
             # 编译器为异步等待生成的语句（见_GENERATED_STMT_TYPES）
             exit_wait_stmt._is_generated = True
             # 标记为"退出路径的等待"：ThrowStmt不接受它（见其insert_finally_stmt
@@ -8017,12 +8340,16 @@ class BlockStmt(Statement):
             # 子句里的首次使用处该有自己的等待点；把等待提前到throw之前会消费掉
             # 变量与任务异常（catch里读到0、任务异常被suppress成用户异常的上下文）
             exit_wait_stmt._is_exit_wait = True
+            exit_wait_stmt._wait_owner = self
+            exit_wait_stmt._wait_listener = listener
+            exit_wait_stmt._wait_kind = "cleanup"
             exit_wait_stmt.set_text(cleanup_wait_texts[listener])
             # 等待后直接执行退出语句自身：不取回异常、不跳转（退出路径上函数级
             # 清理代码同样不执行，与既有的按变量等待行为一致）
             exit_wait_stmt.remove_jump_mark()
             # 同一等待被插入块内每条退出语句，带调试标记会重复输出标记声明
             exit_wait_stmt.remove_mark()
+            self._wait_stmts.append(exit_wait_stmt)
             self.insert_finally_stmt(exit_wait_stmt)
         # 退出路径上的等待之后，还要释放"异步声明且从未被读取"的变量：其值由
         # 退出路径的等待写入，而退出路径原先只执行等待与返回值复制，这些对象在
@@ -8065,14 +8392,18 @@ class BlockStmt(Statement):
         # 跳转时同样被绕过，故一并补上（见开发疑问记录136）。等待须位于释放语句
         # 之前——异步任务可能仍在使用这些局部对象
         for listener in block_listeners:
-            cleanup_wait_stmt = CStmt(self.src_info, self._symbol_table, self._var_states)
+            cleanup_wait_stmt = ListenerWaitStmt(self.src_info, self._symbol_table, self._var_states)
             # 编译器为异步等待生成的语句（见_GENERATED_STMT_TYPES）
             cleanup_wait_stmt._is_generated = True
+            cleanup_wait_stmt._wait_owner = self
+            cleanup_wait_stmt._wait_listener = listener
+            cleanup_wait_stmt._wait_kind = "cleanup"
             cleanup_wait_stmt.set_text(cleanup_wait_texts[listener])
             # 已在异常路径上：等待自身不再跳转（否则取回异常后又跳回$$N），
             # 也不带调试标记（与退出路径上的等待一致）
             cleanup_wait_stmt.remove_jump_mark()
             cleanup_wait_stmt.remove_mark()
+            self._wait_stmts.append(cleanup_wait_stmt)
             self._stmt.append(cleanup_wait_stmt)
         # 调用结果临时变量的清理路径释放：位于块末，复用各语句渲染出的释放文本
         # （见CleanupTempReleaseStmt）。放在其余清理语句之后：这些变量由其所属
@@ -8233,6 +8564,17 @@ class BlockStmt(Statement):
         new_stmt._listener_success_restores = {}
         for stmt in new_stmt._stmt:
             new_stmt._listener_success_restores.update(stmt.success_listeners)
+        # 等待点的"返回值复制"与"等待之后释放"文本同样按实例化后的语句重建
+        # （见开发疑问记录256五·N）：模板上渲染一次时建立的文本引用了模板那份
+        # 异步调用的返回元组临时量名（如$$_179）；实例化副本上的set_returns会按
+        # 实例的返回值目标重建返回元组（新名字$$_272），而copy只复制引用使实例
+        # 沿用模板文本——生成的C里取回/释放引用未声明的标识符。整元组单目标与
+        # 其余异步形状（多返回值、单返回值）都经这条路径，故一并重建
+        new_stmt._listener_restores = {}
+        new_stmt._listener_releases = {}
+        for stmt in new_stmt._stmt:
+            new_stmt._listener_restores.update(stmt.restore_listeners)
+            new_stmt._listener_releases.update(stmt.release_listeners)
         # 清理路径的语句同样实例化：与_stmt共享（copy只复制引用）会使模板与本实例
         # 共用同一批语句对象，一方渲染时改写其状态会波及另一方
         new_stmt._release_stmt_list = [stmt.instantiation(type_args) for stmt in self._release_stmt_list]
@@ -8246,6 +8588,30 @@ class BlockStmt(Statement):
                                    for var in self._released_vars]
         new_stmt._restore_target_vars = [var.instantiation(var.name, type_args)
                                          for var in self._restore_target_vars]
+        # 等待语句的文本按实例化后的监听器表重建（见ListenerWaitStmt与开发
+        # 疑问记录257二.2）：模板上生成的文本按占位类型/模板临时量名渲染，
+        # 源或目标元组类型含泛型参数的逐成员转换在模板上无从建立，实例只能
+        # 沿用"直接赋值"的旧文本（值会按错误的布局重解释）。本块的
+        # _wait_stmts记录它创建的全部等待对象（含插进嵌套块与退出路径的），
+        # 实例化后这些对象即实例语句树里的那些（ListenerWaitStmt.instantiation
+        # 返回自身），把它们的归属改为本实例并重算文本。
+        new_stmt._wait_stmts = list(self._wait_stmts)
+        for wait_stmt in new_stmt._wait_stmts:
+            wait_stmt._wait_owner = new_stmt
+        # 清理路径/循环回跳的文本字典同样按实例化后的表重建：文本在模板
+        # finish时生成，引用了模板的返回元组临时量名与占位类型
+        new_stmt._cleanup_wait_texts = {}
+        new_stmt._no_restore_wait_texts = {}
+        for listener in dict.fromkeys(new_stmt._block_listeners):
+            new_stmt._cleanup_wait_texts[listener] = new_stmt._cleanup_wait_text(
+                listener,
+                new_stmt._listener_restores.get(listener, []),
+                new_stmt._listener_releases.get(listener, []),
+                new_stmt._listener_success_restores.get(listener, []))
+            new_stmt._no_restore_wait_texts[listener] = new_stmt._cleanup_wait_text(
+                listener, [], [], [])
+        for wait_stmt in new_stmt._wait_stmts:
+            wait_stmt.refresh_text()
         return new_stmt
 
     def substitute(self, const_vars: dict[VariableName, Expression]) -> "Statement":

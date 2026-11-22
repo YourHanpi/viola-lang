@@ -102,11 +102,16 @@ _OPERAND_START_TYPES: set[str] = {
     "POS", "NEG", "NOT", "INVERSE", "UNPACK", "SCOPE",
 }
 
-# 对象更新块（`src => { ... }`）中条目之间的分隔记号。手册"对象更新操作符"一节的
-# 示范用逗号（`.prop1 = val1,`），而数组一节与切片赋值的示范用分号
-# （`[1] = 10;`，见manual_zh.md的数组部分），故两种都接受：分号与逗号等价，
-# 都允许尾随（`{ [1] = 10; }`）与省略（`{ [1] = 10 }`），见开发疑问记录207五.6
-_UPDATE_ITEM_SEPARATORS: list[str] = ["COMMA", "SEMICOLON"]
+# 对象更新块（`src => { ... }`）中条目之间的分隔记号。第256轮按60.txt二.9的
+# 答复"考虑严格化为只允许分号形式"收紧为**只允许分号**（见开发疑问记录
+# 256三.x）：逗号分隔不再是等价写法，报定向错误；尾随分号仍可写、最后一项后的
+# 分号可省略；空块合法。前导与连续分号同样拒绝（改前二者都被静默接受，
+# 见开发疑问记录207五.6与255三.6）。
+_UPDATE_ITEM_SEPARATORS: list[str] = ["SEMICOLON"]
+# 更新项的值表达式在此结束：除条目分隔符外，**逗号**也要结束值——这样
+# `{ .x = 1, .y = 2 }` 的逗号留给_parse_update报"只允许分号"的定向错误，
+# 而不是被当作值表达式的一部分（原先逗号是合法分隔符，不需要这条）。
+_UPDATE_VALUE_ENDS: list[str] = _UPDATE_ITEM_SEPARATORS + ["COMMA", "R_CURLY_BRACKET"]
 
 _BLANK_TOKEN: Token = Token("", ["_BLANK"])
 
@@ -1682,7 +1687,13 @@ class ExprParser(GlobalParser):
 
     @_set_loc_command
     def _parse_update(self) -> Optional[list[str]]:
-        """解析对象更新表达式（花括号内的属性和索引更新）。"""
+        """解析对象更新表达式（花括号内的属性和索引更新）。
+
+        分隔符只允许**分号**（见开发疑问记录256二.9的答复与_UPDATE_ITEM_SEPARATORS）：
+        空块合法；最后一项后的分号可省略；尾随分号合法。逗号、前导分号与
+        连续分号都是**编译错误**（改前逗号是等价分隔符、前导/连续分隔符被静默
+        接受，见开发疑问记录207五.6与255三.6）。
+        """
         command: list[str] = []
         if not self._match_type("L_CURLY_BRACKET"):
             self._raise_unexpected_token()
@@ -1690,22 +1701,42 @@ class ExprParser(GlobalParser):
         # 块起始位置：块没有配对的`}`时用它报错（见下方的记号耗尽处）
         start_line, start_col, _, _ = self._src_info.location_tuple
         self._next()
+        # 自上一项/块开始以来是否已经写入过一项（用于区分前导/连续分隔符）
+        item_count: int = 0
+        # 刚写完一项、尚未消费其后的分隔符
+        after_item: bool = False
         while self._current < self._tokens_num:
-            if self._match_types(_UPDATE_ITEM_SEPARATORS):
-                # 条目分隔符：`,`与`;`等价，且允许空块、尾随分隔符与连写的分隔符
-                # （见开发疑问记录207五.6）
+            if self._match_type("SEMICOLON"):
+                if item_count == 0:
+                    self._raise("Object update items can not start with ';': write the first "
+                                "item directly after '{' (the block separates items with ';', "
+                                "and the last item needs no separator)")
+                    return None
+                if not after_item:
+                    self._raise("Unexpected ';' in the object update block: two separators in "
+                                "a row (or a trailing one is fine, but an empty item is not)")
+                    return None
                 self._next()
+                after_item = False
+            elif self._match_type("COMMA"):
+                self._raise("The object update block separates its items with ';', not ',': "
+                            "write '.x = 1; .y = 2' (the last item needs no separator)")
+                return None
             elif self._match_type("L_SQUARE_BRACKET"):
                 self._next()
                 result = self._parse_update_item()
                 if result is None:
                     return None
                 command += result
+                item_count += 1
+                after_item = True
             elif self._match_type("DOT"):
                 result = self._parse_update_prop()
                 if result is None:
                     return None
                 command += result
+                item_count += 1
+                after_item = True
             elif self._match_type("R_CURLY_BRACKET"):
                 command.append("CALL FINISH")
                 self._next()
@@ -1774,6 +1805,19 @@ class ExprParser(GlobalParser):
             return None
         return result[0]
 
+    def _reject_closure_value(self) -> None:
+        """更新项的值位置遇到闭包字面量时给出定向错误（见开发疑问记录256五·D256-4）。
+
+        闭包只能以`auto 名 = sq/fn(...) -> (...) { ... };`的**声明语句**引入，
+        表达式位置不支持。语句扫描器在花括号外会先行识别并拒绝；更新块内
+        （花括号内）绕过那条检查，落到表达式解析器继承来的函数声明解析路径，
+        以Python TypeError（`can only concatenate list ... to list`）收场。
+        """
+        if self._match_types(["SQ", "FN"]):
+            self._raise("An object update item value can not be a closure literal: "
+                        "declare it first with 'auto name = sq(...) -> (...) { ... };' "
+                        "and use the variable as the value")
+
     @_set_loc_command
     def _parse_update_item(self) -> Optional[list[str]]:
         """解析对象更新中的索引项。[expr] = value。"""
@@ -1787,7 +1831,10 @@ class ExprParser(GlobalParser):
         if not self._match_type("ASSIGN"):
             self._raise(f"Expected \"=\", but got unexpected token: {self._get_current().text}")
         self._next()
-        value = self._parse_expr_ends_with(_UPDATE_ITEM_SEPARATORS + ["R_CURLY_BRACKET"], self._parse_expr)
+        self._reject_closure_value()
+        if self._error_count > 0:
+            return None
+        value = self._parse_expr_ends_with(_UPDATE_VALUE_ENDS, self._parse_expr)
         if value is None:
             return None
         command += value + [f"CALL ADD_ITEM {expr_count}"]
@@ -1807,7 +1854,10 @@ class ExprParser(GlobalParser):
             self._raise(f"Expected '=', but got unexpected token: {self._get_current().text}")
             return None
         self._next()
-        value = self._parse_expr_ends_with(_UPDATE_ITEM_SEPARATORS + ["R_CURLY_BRACKET"], self._parse_expr)
+        self._reject_closure_value()
+        if self._error_count > 0:
+            return None
+        value = self._parse_expr_ends_with(_UPDATE_VALUE_ENDS, self._parse_expr)
         if value is None:
             return None
         command += value

@@ -419,8 +419,8 @@ fn isEven${PID}(int x) -> (bool c) {
 
 // ===== 枚举与类型别名 =====
 enum Color${PID} extends uint32 {
-    RED,
-    GREEN = 5,
+    RED;
+    GREEN = 5;
     BLUE
 }
 

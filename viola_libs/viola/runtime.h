@@ -140,6 +140,13 @@ typedef struct viola$dynamic$ClassTypeInfo {
    Function）。wrapper类可以派生子类，子类实例的内存管理与任何祖先同为
    手动管理，故按祖先链传播——由编译器写进各类型的类型信息常量。 */
 #define VIOLA_CLASS_FLAG_UNSAFE_MANAGED ((viola$lang$uint32)1)
+/* 第258轮：$flags的高位（从第8位起）编码"创建线程令牌字段在实例结构体中的
+   偏移/8"，供**定义在普通基类上的方法**在入口判断"动态类型是不是受管的
+   wrapper/unsafe类"——那些方法自己的静态接收者没有该字段，无法按静态布局
+   读取（见开发疑问记录258五·258.1与viola$lang$objectOwnerToken）。
+   0表示"受管但不跟踪本字段"（如异常族：运行库按基类大小分配对象，类型信息
+   里只置UNSAFE_MANAGED位）；字节偏移按8对齐（uint64字段）。 */
+#define VIOLA_CLASS_FLAG_OWNER_OFFSET_SHIFT ((viola$lang$uint32)8)
 
 /* ================= 类型信息（TypeInfo）与类型标签 ================= */
 /* 类型信息描述"一个类型"。它有两个用途：
@@ -457,6 +464,41 @@ static inline viola$lang$bool viola$lang$isUnsafeManagedObject(viola$lang$ptr ob
     }
     return (((const viola$dynamic$ClassTypeInfo *)vtable)->$flags
             & VIOLA_CLASS_FLAG_UNSAFE_MANAGED) != 0;
+}
+
+/* 取对象**动态类型**记录的"创建线程令牌"（见开发疑问记录258五·258.1与
+   manual_zh的"unsafe与wrapper"）。返回0表示"该对象的动态类型不跟踪创建线程"
+   ——不受管，或受管但布局由运行库固定（异常族、string/file/Stat等：它们的
+   类型信息只置UNSAFE_MANAGED位，偏移位为0）。编译器为**定义在普通基类上的
+   实例方法**生成入口检查调用本函数：普通基类自身没有$ownerThread字段，但其
+   普通子类可能被wrapper/unsafe类继承，动态类型到运行期才知道；受管类型的
+   类型信息里记着该字段的偏移（$flags高位，见VIOLA_CLASS_FLAG_OWNER_OFFSET_SHIFT）。
+   偏移按8字节为单位编码，字段是uint64故天然8对齐。 */
+static inline viola$lang$uint64 viola$lang$objectOwnerToken(const void *object) {
+    const viola$dynamic$TypeInfo *vtable = NULL;
+    viola$lang$uint32 flags;
+    viola$lang$uint32 offset;
+    if (object == NULL) {
+        return 0;
+    }
+    vtable = (const viola$dynamic$TypeInfo *)
+        ((const viola$lang$object *)object)->$$vtable;
+    if (vtable == NULL) {
+        return 0;
+    }
+    if (vtable->$kind != VIOLA_TYPE_KIND_CLASS &&
+            vtable->$kind != VIOLA_TYPE_KIND_INTERFACE) {
+        return 0;
+    }
+    flags = ((const viola$dynamic$ClassTypeInfo *)vtable)->$flags;
+    if ((flags & VIOLA_CLASS_FLAG_UNSAFE_MANAGED) == 0) {
+        return 0;
+    }
+    offset = flags >> VIOLA_CLASS_FLAG_OWNER_OFFSET_SHIFT;
+    if (offset == 0) {
+        return 0;
+    }
+    return *(const viola$lang$uint64 *)((const char *)object + (offset << 3));
 }
 
 /* 按对象的实际类克隆一份（对象更新式经基类/接口静态类型复制时用，见

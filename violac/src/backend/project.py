@@ -431,6 +431,10 @@ class SourceFile(CompilingItem):
         origin: Optional[ClassName] = getattr(cls, "_generic_origin", None)
         if isinstance(origin, ClassName):
             cls = origin
+        if getattr(cls, "is_foreign", False):
+            # 导入模块声明的类：初始化由导入模块完成；其src_info指向本模块的
+            # 共享SourceInfo，行号不可信（开发疑问记录258五·258.6）
+            return None
         return getattr(cls, "src_info", None)
 
     @staticmethod

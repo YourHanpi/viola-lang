@@ -840,7 +840,7 @@ sq main() -> () {
     // 1. 对象更新运算符：源对象不变、副本取新值、复制的成员保持可用
     Config${PID} orig(${W}, ${H}, "orig${PID}");
     Config${PID} upd = orig => {
-        .width = 9,
+        .width = 9;
         .label = "upd${PID}"
     };
     check(orig.width == ${W}, "object update keeps the source width");

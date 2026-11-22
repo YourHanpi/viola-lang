@@ -4,14 +4,14 @@ from viola.io import *;
 // comparisons and conversion to the based type
 
 enum ${ENUM_1} {
-    ${ITEM_1},
-    ${ITEM_2},
+    ${ITEM_1};
+    ${ITEM_2};
     ${ITEM_3}
 }
 
 enum ${ENUM_2} {
-    ${ITEM_4} = ${BASE},
-    ${ITEM_5},
+    ${ITEM_4} = ${BASE};
+    ${ITEM_5};
     ${ITEM_6}
 }
 
@@ -30,13 +30,31 @@ fn enumEarlyFn(${ENUM_3} v = ${ENUM_3}.${LATE_ITEM_2}) -> (int32 r) {
 }
 
 enum ${ENUM_3} {
-    ${LATE_ITEM_1} = ${LATE_BASE},
-    ${LATE_ITEM_2},
+    ${LATE_ITEM_1} = ${LATE_BASE};
+    ${LATE_ITEM_2};
     ${LATE_ITEM_3} = ${ENUM_3}.${LATE_ITEM_1}
 }
 
 enum ${ENUM_4} {
     ${DEP_ITEM} = ${ENUM_3}.${LATE_ITEM_1}
+}
+
+// 取值表达式里含函数调用（开发疑问记录257五·D3）：按**值**渲染、调用拿到
+// 返回值目标。改前生成的C是`f(...); A = NULL;`，成员恒为零值。
+sq enumValueHash(int32 a) -> (int32 r) {
+    r = (a * 31 + 7) % 1000;
+}
+
+int32 enumValueBase = 5;
+
+enum Computed {
+    FIRST = enumValueHash(3);
+    SECOND = enumValueHash(4) + enumValueBase;
+    THIRD = (enumValueHash(5));
+    // 类型转换后的操作数：`)`结束的是类型而不是值，后面的字面量是操作数。
+    // 第258轮的"相邻原子"缺失分隔符诊断不得把它误报成漏写分号。
+    FOURTH = (as int32) 7;
+    FIFTH = enumValueHash(6) - 1
 }
 
 sq main() -> () {
@@ -157,6 +175,16 @@ sq main() -> () {
         print("enum-late-dep-ok");
     } else {
         print("enum-late-dep-FAIL");
+    }
+
+    // 取值表达式里的函数调用按值接收（开发疑问记录257五·D3）：
+    // (3*31+7)%1000=100、(4*31+7+5)=136、(5*31+7)=162、(6*31+7)-1=192；
+    // 类型转换后的操作数（(as int32) 7）同样是合法取值（258轮起）
+    if (Computed.FIRST == 100 && Computed.SECOND == 136 && Computed.THIRD == 162
+            && Computed.FOURTH == 7 && Computed.FIFTH == 192) {
+        print("enum-call-value-ok");
+    } else {
+        print("enum-call-value-FAIL");
     }
 }
 

@@ -3,8 +3,8 @@ from viola.io import *;
 // 类具体类型实参拒绝判据的负向用例材料（开发疑问记录253二.5）：
 // 枚举、导入类的as别名在声明位置也要解析成类型。
 enum NegColor {
-    RED = 1,
-    GREEN = 2,
+    RED = 1;
+    GREEN = 2;
 }
 
 class NegFoo {

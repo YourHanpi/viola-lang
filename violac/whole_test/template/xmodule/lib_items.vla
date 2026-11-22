@@ -3,8 +3,8 @@
 from viola.io import *;
 
 enum Color extends int32 {
-    RED = 1,
-    GREEN = 2,
+    RED = 1;
+    GREEN = 2;
     BLUE = 3
 }
 
@@ -20,6 +20,21 @@ fn xmRead${PID}() -> (int32 r) { r = xmAsync${PID}; }
 // 泛型**函数**实例的默认形参初始化文本同样是延迟初始化文本（非类实例，
 // 整段追加在模块初始化末尾），读取 xmAsync 时等待同样要前置（250二.1）。
 fn xmGen${PID}::<T>(int32 x = xmAsync${PID}) -> (int32 r) { r = x; }
+
+// 普通类（非泛型）：模块级构造导入模块的类曾是误报的典型形状
+// （开发疑问记录258五·258.6：导入类的src_info指向读入方文件、行号被后续
+// 条目覆盖，模块级前向调用检查因而误拒）。
+class XmPlain${PID} {
+    public int32 v;
+
+    public sq __new__(int32 x) -> (this) {
+        this.v = x;
+    }
+
+    public fn get() -> (int32 r) {
+        r = this.v;
+    }
+}
 
 class GB::<T> {
     public static int32 S = xmRead${PID}() + 1;

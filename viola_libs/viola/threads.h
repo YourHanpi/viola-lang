@@ -213,6 +213,20 @@ viola$lang$uint32 viola$threads$currentThreadId(void);
    主线程**只做纯计算**（不调用任何线程接口）时也能在此顺手兑现待处理的增删请求
    （见开发疑问记录209）。代价是一次原子读，无锁、不阻塞。 */
 void viola$threads$popStackA(viola$lang$uint32 threadId);
+/* 取**当前执行线程**的身份令牌（运行库内部接口，不提供Viola接口）：
+   主线程恒为1；每个工作线程在创建时从全局计数器分配一个**永不复用**的令牌
+   （0保留给"未知线程"——既不是主线程、也不是工作线程的C线程，与
+   viola$threads$currentThreadId的0回退同口径）。
+   与currentThreadId的区别：线程号（槽位号）在线程退役、新增后会**被复用**，
+   令牌不会。wrapper/unsafe类实例在构造时把本令牌写进`$ownerThread`（见
+   manual_zh的"unsafe与wrapper"一节），方法入口据此判定"调用方是不是创建
+   该对象的线程"；线程号复用因此不会让一个新线程冒充旧对象的所有者。
+
+   实现细节：工作线程在workerMain入口把自己的令牌写进TLS，之后每次调用只读
+   TLS、不取任何锁；主线程首次调用时经isMainThreadFast判定（一次
+   pthread_equal）。未知线程每次返回0（不缓存：0表示"没有身份"而不是身份，
+   缓存会让"尚未登记"的线程永久停在0）。 */
+viola$lang$uint64 viola$threads$currentThreadToken(void);
 /* 对相应线程的B栈进行退栈。 */
 void viola$threads$popStackB(viola$lang$uint32 threadId);
 /* 对相应线程的A栈进行压栈。 */

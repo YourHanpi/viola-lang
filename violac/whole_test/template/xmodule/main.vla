@@ -49,6 +49,12 @@ int32 xmStatic${PID} = lib_items.GB::<int32>.S;
 int32 xmDefault${PID} = lib_items.GB::<int32>.withDefault();
 int32 xmGenDefault${PID} = lib_items.xmGen${PID}::<int32>();
 
+// 模块级构造**导入模块**的类/泛型实例（第258轮修复的误报，见开发疑问记录
+// 258五·258.6）：导入类的初始化由被导入模块的__global__先完成，不能按
+// 本模块的源码行号判定"声明在后"。
+lib_items.XmPlain${PID} xmPlainObj${PID}(${GV});
+lib_items.GB::<int32> xmModuleObj${PID}(lib_items.GB::<int32>.S);
+
 sq main() -> () {
     GX::<int32> g(${GV});
     check(g.get() == ${GV}, "generic derived get");
@@ -73,5 +79,10 @@ sq main() -> () {
           "cross-module generic default parameter waits for module-level async");
     check(xmGenDefault${PID} == ${GV},
           "cross-module generic function default parameter waits for module-level async");
+    // 模块级构造导入模块的普通类/泛型实例（第258轮修复的误报，见开发疑问记录
+    // 258五·258.6）：两类对象都在本模块的__global__里构造，值来自被导入模块
+    // 已完成的初始化。
+    check(xmPlainObj${PID}.get() == ${GV}, "module-level construction of an imported class");
+    check(xmModuleObj${PID}.get() == ${GV} + 1, "module-level construction of an imported generic instance");
     print("xmodule ${PID} ok\n");
 }

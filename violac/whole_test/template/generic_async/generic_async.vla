@@ -1,0 +1,319 @@
+// 泛型函数/泛型方法体内的异步整元组转换（开发疑问记录257二.2）：
+// 源或目标元组类型含泛型占位符时，等待语句的C文本按实例化后的具体类型重建，
+// 逐成员转换落在首次使用处的等待点。
+//
+// 覆盖形状（每个形状一个sq函数，失败即exit(1)）：
+//   1 声明目标 `async (T,int32) d = pair::<T>(...)`：成功转换（string/对象）；
+//   2 任务失败：首次使用处的try接住，按部分写入取回；
+//   3 赋值目标（预先有值，try/finally里的块末等待）：失败取回部分写入；
+//   4 转换自身失败（NaN）：目标保留旧元组；
+//   5 单返回值本身是元组（`-> ((T,double) p)`）；
+//   6 泛型类方法体；
+//   7 首次使用之前提前return：退出路径的等待按实例重建；
+//   8 只在catch里使用（任务成功）：等待点在catch子句内；
+//   9 finally体里使用：任务异常从finally向外传播、可被外层try接住；
+//  10 泛型函数体内的闭包（闭包随外层实参实例化）；
+//  11 泛型返回值槽位作整元组目标（`-> ((T,int32) r)`）；
+//  12 源类型完全具体、目标含泛型成员（异步与同步；模板上按同元数元组整体
+//     赋值，可转换性推迟到实例化复查）；
+//  13 同一函数里两个异步整元组监听器；
+//  14 对象成员的引用计数在成功/失败/转换失败路径上平衡。
+//
+// 变体（project_id）只影响随机后缀与对象id，断言集合不随变体变化；8个变体都应PASS。
+
+from viola.io import *;
+from viola.os import exit;
+import viola.lang.exception;
+
+cpart {
+    static long long ga_news = 0;
+    static long long ga_dels = 0;
+}
+
+wrapper class GaBox {
+    public int32 id;
+    public sq __new__(int32 i) -> (this) {
+        this.id = i;
+        cpart { ga_news = ga_news + 1; }
+    }
+    public sq __del__() -> () { cpart { ga_dels = ga_dels + 1; } }
+}
+
+sq gaPair::<T>(T a, double x) -> (T o, double d) {
+    o = a;
+    d = x;
+}
+
+sq gaFail::<T>(T a, double x) -> (T o, double d) {
+    o = a;
+    d = x;
+    throw Exception("ga-boom");
+}
+
+sq gaNan::<T>(T a, double x) -> (T o, double d) {
+    o = a;
+    d = 0.0 / 0.0;
+}
+
+sq gaOne::<T>(T a, double x) -> ((T, double) p) {
+    p = (a, x);
+}
+
+sq gaIntDouble(int32 a, double x) -> (int32 o, double d) {
+    o = a;
+    d = x;
+}
+
+sq gaCheck(bool c, string label) -> () {
+    if (!c) { print("FAILED " + label + "\n"); exit(1); }
+}
+
+sq gaDecl::<T>(T a, double x) -> (T o, int32 n) {
+    async (T, int32) d = gaPair::<T>(a, x);
+    o = d[0];
+    n = d[1];
+}
+
+sq gaCaught::<T>(T a, double x) -> (T o, int32 n, bool caught) {
+    async (T, int32) d = gaFail::<T>(a, x);
+    try {
+        o = d[0];
+        n = d[1];
+        caught = false;
+    } catch (Exception e) {
+        caught = e.what().startsWith("ga-boom");
+        o = d[0];
+        n = d[1];
+    }
+}
+
+sq gaAssign::<T>(T a, double x) -> (T o, int32 n, bool caught) {
+    (T, int32) d;
+    bool inner;
+    try {
+        try {
+            d = (a, 99);
+        } finally {
+            async d = gaFail::<T>(a, x);
+        }
+        inner = false;
+    } catch (Exception e) {
+        inner = true;
+    }
+    o = d[0];
+    n = d[1];
+    caught = inner;
+}
+
+sq gaNanKeep::<T>(T a) -> (T o, int32 n, bool caught) {
+    (T, int32) d;
+    bool inner;
+    try {
+        try {
+            d = (a, 77);
+        } finally {
+            async d = gaNan::<T>(a, 0.0);
+        }
+        inner = false;
+    } catch (Exception e) {
+        inner = true;
+    }
+    n = d[1];
+    o = d[0];
+    caught = inner;
+}
+
+sq gaSingle::<T>(T a, double x) -> (T o, int32 n) {
+    async (T, int32) d = gaOne::<T>(a, x);
+    o = d[0];
+    n = d[1];
+}
+
+sq gaEarly::<T>(T a, double x, bool leave) -> (T o, int32 n, bool caught) {
+    async (T, int32) d = gaFail::<T>(a, x);
+    if (leave) {
+        caught = false;
+        return;
+    }
+    try {
+        o = d[0];
+        n = d[1];
+        caught = false;
+    } catch (Exception e) {
+        caught = true;
+        o = d[0];
+        n = d[1];
+    }
+}
+
+sq gaCatch::<T>(T a, double x) -> (T o, int32 n, bool direct) {
+    async (T, int32) d = gaPair::<T>(a, x);
+    try {
+        throw Exception("ga-direct");
+    } catch (Exception e) {
+        direct = e.what().startsWith("ga-direct");
+        o = d[0];
+        n = d[1];
+    }
+}
+
+sq gaFinally::<T>(T a, double x) -> (T o, int32 n) {
+    try {
+        throw Exception("ga-finally");
+    } finally {
+        async (T, int32) d = gaPair::<T>(a, x);
+        o = d[0];
+        n = d[1];
+    }
+}
+
+sq gaClosure::<T>(T a, double x) -> (T o, int32 n) {
+    auto f = sq(T v) -> (T ro, int32 rn) {
+        async (T, int32) d = gaPair::<T>(v, x);
+        ro = d[0];
+        rn = d[1];
+    };
+    o, n = f(a);
+}
+
+sq gaReturnSlot::<T>(T a, double x) -> ((T, int32) r) {
+    async (T, int32) d = gaPair::<T>(a, x);
+    r = d;
+}
+
+sq gaConcrete::<T>(double x) -> (T o, int32 n) {
+    async (T, int32) d = gaIntDouble(5, x);
+    o = d[0];
+    n = d[1];
+}
+
+sq gaSyncConcrete::<T>(double x) -> (T o, int32 n) {
+    (T, int32) d = gaIntDouble(6, x);
+    o = d[0];
+    n = d[1];
+}
+
+sq gaTwo::<T>(T a, T b, double x) -> (T o1, int32 n1, T o2, int32 n2) {
+    async (T, int32) d1 = gaPair::<T>(a, x);
+    async (T, int32) d2 = gaPair::<T>(b, x + 1.0);
+    o1 = d1[0];
+    n1 = d1[1];
+    o2 = d2[0];
+    n2 = d2[1];
+}
+
+class GaBoxClass::<T> {
+    public T seed;
+    public sq __new__(T v) -> (this) { this.seed = v; }
+    public sq run(double x) -> (T o, int32 n) {
+        async (T, int32) d = gaPair::<T>(this.seed, x);
+        o = d[0];
+        n = d[1];
+    }
+}
+
+sq gaEarlyCaller(bool leave) -> (bool caught) {
+    string o; int32 n; bool c;
+    try {
+        o, n, c = gaEarly::<string>("early", 3.5, leave);
+    } catch (Exception e) {
+        caught = true;
+        return;
+    }
+    caught = c;
+}
+
+sq gaFinallyCaller() -> (bool caught) {
+    string o; int32 n;
+    try {
+        o, n = gaFinally::<string>("fin", 4.5);
+    } catch (Exception e) {
+        caught = true;
+        return;
+    }
+    caught = false;
+}
+
+sq main() -> () {
+    {
+        string o, int32 n = gaDecl::<string>("s${PID}", 7.9);
+        gaCheck(o == "s${PID}" && n == 7, "decl string conversion");
+    }
+    {
+        GaBox o, int32 n = gaDecl::<GaBox>(GaBox(3), 2.9);
+        gaCheck(o.id == 3 && n == 2, "decl wrapper object conversion");
+    }
+    {
+        string o, int32 n, bool caught = gaCaught::<string>("t${PID}", 5.5);
+        gaCheck(caught && o == "t${PID}" && n == 5, "task failure caught at first use");
+    }
+    {
+        GaBox o, int32 n, bool caught = gaCaught::<GaBox>(GaBox(4), 6.5);
+        gaCheck(caught && o.id == 4 && n == 6, "task failure partial object retrieval");
+    }
+    {
+        string o, int32 n, bool caught = gaAssign::<string>("a${PID}", 4.5);
+        gaCheck(caught && o == "a${PID}" && n == 4, "prefilled assignment partial retrieval");
+    }
+    {
+        string o, int32 n, bool caught = gaNanKeep::<string>("n${PID}");
+        gaCheck(caught && o == "n${PID}" && n == 77, "conversion failure keeps old tuple");
+    }
+    {
+        GaBox seed = GaBox(12);
+        GaBox o, int32 n, bool caught = gaNanKeep::<GaBox>(seed);
+        gaCheck(caught && o.id == 12 && n == 77, "conversion failure keeps old object tuple");
+    }
+    {
+        string o, int32 n = gaSingle::<string>("u${PID}", 3.9);
+        gaCheck(o == "u${PID}" && n == 3, "single tuple-return conversion");
+    }
+    {
+        GaBoxClass::<string> g = GaBoxClass::<string>("g${PID}");
+        string o, int32 n = g.run(8.9);
+        gaCheck(o == "g${PID}" && n == 8, "generic class method conversion");
+    }
+    {
+        bool caught = gaEarlyCaller(true);
+        gaCheck(caught, "early return exit wait reports task exception");
+    }
+    {
+        bool caught = gaEarlyCaller(false);
+        gaCheck(caught, "normal path catches at first use");
+    }
+    {
+        string o, int32 n, bool direct = gaCatch::<string>("c${PID}", 2.9);
+        gaCheck(direct && o == "c${PID}" && n == 2, "catch-only use converts at catch wait");
+    }
+    {
+        bool caught = gaFinallyCaller();
+        gaCheck(caught, "finally body task exception is catchable");
+    }
+    {
+        string o, int32 n = gaClosure::<string>("cl${PID}", 5.9);
+        gaCheck(o == "cl${PID}" && n == 5, "closure in generic body converts");
+    }
+    {
+        (string, int32) r = gaReturnSlot::<string>("r${PID}", 6.9);
+        gaCheck(r[0] == "r${PID}" && r[1] == 6, "return slot tuple target converts");
+    }
+    {
+        int64 o, int32 n = gaConcrete::<int64>(6.9);
+        int32 o2, int32 n2 = gaConcrete::<int32>(7.9);
+        gaCheck(o == 5 && n == 6 && o2 == 5 && n2 == 7, "concrete source, generic target (async)");
+    }
+    {
+        int64 o, int32 n = gaSyncConcrete::<int64>(8.9);
+        int32 o2, int32 n2 = gaSyncConcrete::<int32>(9.9);
+        gaCheck(o == 6 && n == 8 && o2 == 6 && n2 == 9, "concrete source, generic target (sync)");
+    }
+    {
+        string o1, int32 n1, string o2, int32 n2 = gaTwo::<string>("p${PID}", "q${PID}", 1.9);
+        gaCheck(o1 == "p${PID}" && n1 == 1 && o2 == "q${PID}" && n2 == 2, "two listeners convert");
+    }
+    int64 news1; int64 dels1;
+    cpart { news1 = (viola$lang$int64)ga_news; dels1 = (viola$lang$int64)ga_dels; }
+    print("ga news=" + news1.toString() + " dels=" + dels1.toString() + "\n");
+    gaCheck(news1 == dels1, "refcount balance");
+    print("generic_async 变体${PID} 全部断言通过\n");
+}

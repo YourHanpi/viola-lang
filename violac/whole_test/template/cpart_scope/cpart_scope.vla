@@ -68,6 +68,41 @@ export cpart sq cp_scope_ext_set(CpScopeBox b, int32 v) -> () {
     b->value$f = v;
 }
 
+// 构造函数里的cpart块按源码名写 `_thisObj->成员`（手册"C语言兼容"）：
+// 字段宏按接收者 `_thisObj` 的静态类型（本类）发出（见开发疑问记录256五·D256-1）
+class CpScopeCtor {
+    public int32 flag;
+
+    public sq __new__() -> (this) {
+        cpart { _thisObj->flag = 31; }
+    }
+}
+
+// 模块级变量的接收者同样按静态类型识别（raw_name带命名空间，cpart里写末段；
+// 生成C在文件作用域给出 `#define 名 模块$名`）
+class CpScopeGlob {
+    public int32 v;
+
+    public sq __new__(int32 x) -> (this) { this.v = x; }
+}
+
+CpScopeGlob cpScopeGlob(17);
+
+// 不写返回槽的cpart函数：调用方的cpart类局部量/返回槽按NULL初始化
+// （见开发疑问记录256二.6）。改前槽位保留栈上垃圾值，随后的更新式按垃圾
+// 指针解引用（0xC0000005）。
+export cpart sq cp_scope_maybe_impl(bool ok, int32 v) -> (CpScopeImpl r) {
+    if (ok) {
+        cpart_scope$CpScopeImpl *p = (cpart_scope$CpScopeImpl *)malloc(sizeof(cpart_scope$CpScopeImpl));
+        p->$refCount = 1;
+        p->$parent = NULL;
+        p->$$vtable = (viola$lang$ptr)&cpart_scope$CpScopeImpl$$vtable;
+        p->x = v;
+        p->y = v + 1;
+        *r = p;
+    }
+}
+
 // 模块级cpart块：其中的C代码插入到生成文件的**文件作用域**，
 // 故可以定义供本模块其它cpart块使用的C函数与C变量。
 // cpart块以未转义的`}`结束，块内C代码的花括号须转义为`\{`与`\}`
@@ -236,6 +271,54 @@ sq main() -> () {
     cpart {
         printf("[cpart] empty update of cpart object via interface: iface_v=%d\n", iface_v);
         if (iface_v != 41) exit(1);
+    }
+    // cpart类局部量/返回槽的零值＝NULL（见开发疑问记录256二.6）：未写返回槽的
+    // 调用之后做空更新、再把指针与NULL比较——改前槽位是栈上垃圾值
+    CpScopeImpl missing = cp_scope_maybe_impl(false, 9);
+    CpScopeImpl missing_upd = missing => {};
+    cpart {
+        if (missing != NULL || missing_upd != NULL) {
+            printf("[cpart] FAILED: unwritten return slot is not NULL\n");
+            exit(1);
+        }
+        printf("[cpart] zero-value cpart slot is NULL\n");
+    }
+    CpScopeImpl declared_only;
+    cpart {
+        if (declared_only != NULL) {
+            printf("[cpart] FAILED: uninitialized cpart local is not NULL\n");
+            exit(1);
+        }
+        printf("[cpart] uninitialized cpart local is NULL\n");
+    }
+    // 构造函数里 `_thisObj->成员` 的字段宏
+    CpScopeCtor ctorObj();
+    cpart {
+        printf("[cpart] constructor _thisObj field: flag=%d\n", ctorObj->flag$f);
+        if (ctorObj->flag$f != 31) exit(1);
+    }
+    // 模块级编译器生成类对象作接收者：字段宏按类型发出
+    cpart {
+        cpScopeGlob->v = 23;
+        printf("[cpart] module-level class receiver: v=%d\n", cpScopeGlob->v$f);
+        if (cpScopeGlob->v$f != 23) exit(1);
+    }
+    // cpart类接收者的绑定方法值（见开发疑问记录256五·D256-2）：借用类型
+    // 不持有接收者、也不生成捕获释放入口（改前引用不存在的析构名，C阶段
+    // 报`call to undeclared function '...$__del__$_0'`）
+    auto impl_fn = impl_obj.cp_scope_get;
+    int bound_v = impl_fn();
+    cpart {
+        printf("[cpart] bound method value on cpart receiver: bound_v=%d\n", bound_v);
+        if (bound_v != 41) exit(1);
+    }
+    // 括号包裹的更新源（见开发疑问记录256五·D256-3）：与不带括号的写法同义，
+    // 改前源临时量从未赋值、空源上报null receiver
+    CpScopeImpl paren_copy = (impl_obj) => {};
+    int paren_v = paren_copy.cp_scope_get();
+    cpart {
+        printf("[cpart] parenthesized update source: paren_v=%d\n", paren_v);
+        if (paren_v != 41) exit(1);
     }
     print("${PRINT_MESSAGE}");
 }

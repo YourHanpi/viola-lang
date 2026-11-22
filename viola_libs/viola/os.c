@@ -1044,7 +1044,8 @@ static int errnoFromWindowsError(DWORD code) {
    里就归EINVAL、CRT侧（stat/lstat的_wstat64）也在处理器内改写（见statFromHandle），
    故进到本函数时已是EINVAL，本函数不再对它做改写（除下面两条规则另有命中）。 */
 static int refinePathError(const viola$lang$string *path, int errorNumber,
-                           viola$lang$bool targetMustBeDir) {
+                           viola$lang$bool targetMustBeDir,
+                           viola$lang$bool trailingSeparatorIsNotDir) {
     if (path == NULL || path->length == 0) {
         return errorNumber;
     }
@@ -1091,11 +1092,16 @@ static int refinePathError(const viola$lang$string *path, int errorNumber,
         /* 写回ENOTDIR的条件：errno为ENOENT（stat/getsize/lstat一族：CRT对
            "file\"给ENOENT），或本入口是"目标必须是目录"的形态（targetMustBeDir
            ——chdir/rmdir/listdir等；`_wchdir("file\")`给的是EINVAL，
-           CPython同样给NotADirectoryError，见开发疑问记录245五·F6的补修）。
-           **打开/截断族**（os.open/os.truncate，targetMustBeDir为假）不在此列：
+           CPython同样给NotADirectoryError，见开发疑问记录245五·F6的补修），
+           或本入口对"尾随分隔符指向文件"的CPython口径是NotADirectoryError
+           （trailingSeparatorIsNotDir——remove/unlink/chmod/lchmod/rename：
+           CRT给EINVAL，CPython 3.14.7给NotADirectoryError(267)，见开发疑问
+           记录256五·D1）。
+           **打开/截断族**（os.open/os.truncate，两者都为假）不在此列：
            CPython对open("file\")/truncate("file\")给EINVAL(22)，实测一致 */
         if (stripped > 0 && stripped < end
-                && (errorNumber == ENOENT || targetMustBeDir)) {
+                && (errorNumber == ENOENT || targetMustBeDir
+                    || trailingSeparatorIsNotDir)) {
             wchar_t saved = wide[stripped];
             wide[stripped] = L'\0';
             DWORD attrs = GetFileAttributesW(wide);
@@ -1148,7 +1154,7 @@ static void handleChdir(viola$lang$global_resource_manager$Request *base) {
            （`file`/`file/`这类"不是目录"的形状给ENOTDIR，与CPython的
            winerror 267同口径；见开发疑问记录245五·F6与refinePathError） */
         int chdirError = errno;
-        req->errorNumber = refinePathError(req->path, chdirError, true);
+        req->errorNumber = refinePathError(req->path, chdirError, true, false);
     }
     free(wide);
     req->done = 1;
@@ -1217,7 +1223,11 @@ static void handleClose(viola$lang$global_resource_manager$Request *base) {
 
 static void handleCloseRange(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    for (viola$lang$int32 fd = req->fd; fd <= req->fd2; fd++) {
+    /* 上界**不含**（CPython的os.closerange(fd_low, fd_high)关闭
+       [fd_low, fd_high)）：原先写成fd <= fd2，每个区间都多关一个描述符
+       （closerange(91, 92)连92一起关；closerange(93, 93)会关掉93），
+       见开发疑问记录258五·258.8。 */
+    for (viola$lang$int32 fd = req->fd; fd < req->fd2; fd++) {
         _close(fd);
     }
     req->done = 1;
@@ -2545,9 +2555,11 @@ static void handleUnsupported(viola$lang$global_resource_manager$Request *base) 
 /* POSIX侧errno不折叠：ENOENT/ENOTDIR/ENAMETOOLONG由内核直接给出，无需识别
    （与Windows分支的同名函数同签名，见开发疑问记录212二.9）。 */
 static int refinePathError(const viola$lang$string *path, int errorNumber,
-                           viola$lang$bool targetMustBeDir) {
+                           viola$lang$bool targetMustBeDir,
+                           viola$lang$bool trailingSeparatorIsNotDir) {
     (void)path;
     (void)targetMustBeDir;
+    (void)trailingSeparatorIsNotDir;
     return errorNumber;
 }
 
@@ -2634,7 +2646,9 @@ static void handleClose(viola$lang$global_resource_manager$Request *base) {
 
 static void handleCloseRange(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    for (viola$lang$int32 fd = req->fd; fd <= req->fd2; fd++) {
+    /* 上界**不含**（CPython的os.closerange(fd_low, fd_high)关闭
+       [fd_low, fd_high)），理由同Windows分支的说明（开发疑问记录258五·258.8）。 */
+    for (viola$lang$int32 fd = req->fd; fd < req->fd2; fd++) {
         close(fd);
     }
     req->done = 1;
@@ -3748,7 +3762,7 @@ void viola$os$chdir(viola$lang$string *path, viola$threads$Listener *listener) {
            refinePathError把CRT折叠掉的两种形状（"把文件当目录用"、过长路径）
            识别成ENOTDIR/ENAMETOOLONG（见开发疑问记录212二.9）。 */
         raisePathError(listener, "chdir", "cannot change directory to", path,
-                       refinePathError(path, req->errorNumber, true));
+                       refinePathError(path, req->errorNumber, true, false));
     }
     free(req);
 }
@@ -3781,7 +3795,7 @@ void viola$os$chmod(viola$lang$string *path, viola$lang$uint32 mode,
     if (req->errorNumber != 0) {
         /* 失败上报为可捕获异常（见开发疑问记录209二.6；形状识别见212二.9） */
         raisePathError(listener, "chmod", "cannot change mode of", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, true));
     }
     free(req);
 }
@@ -3803,7 +3817,7 @@ void viola$os$chown(viola$lang$string *path, viola$lang$uint32 uid, viola$lang$u
            返回值，路径不存在时静默"成功"（CPython抛FileNotFoundError）。
            本平台差异：Windows上注册的是handleNoop，errorNumber恒为0、不上报。 */
         raisePathError(listener, "chown", "cannot change owner of", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, false));
     }
     free(req);
 }
@@ -3821,7 +3835,7 @@ void viola$os$chroot(viola$lang$string *path, viola$threads$Listener *listener) 
         /* 失败上报为可捕获异常（见开发疑问记录214二.14）：同chown。
            Windows上注册的是handleNoop，不上报。 */
         raisePathError(listener, "chroot", "cannot change root to", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, false));
     }
     free(req);
 }
@@ -4146,7 +4160,7 @@ void viola$os$lchmod(viola$lang$string *path, viola$lang$uint32 mode,
                                   req->errorNumber);
 #else
         raisePathError(listener, "lchmod", "cannot change mode of", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, true));
 #endif
     }
     free(req);
@@ -4168,7 +4182,7 @@ void viola$os$lchown(viola$lang$string *path, viola$lang$uint32 uid, viola$lang$
         /* 失败上报为可捕获异常（见开发疑问记录214二.14）：同chown
            （CPython抛FileNotFoundError）。Windows上是handleNoop，不上报。 */
         raisePathError(listener, "lchown", "cannot change owner of", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, false));
     }
     free(req);
 }
@@ -4262,7 +4276,7 @@ void viola$os$listdir(viola$lang$string *path, viola$lang$string$$array **result
        空路径的ENOENT由处理器给出，ENOTDIR/ENAMETOOLONG由refinePathError
        识别（见212二.9）。result槽位仍是空数组——异常路径上生成的代码不会用它。 */
     {
-        int refined = refinePathError(path, req->errorNumber, true);
+        int refined = refinePathError(path, req->errorNumber, true, false);
         if (refined != 0) {
             raisePathError(listener, "listdir", "cannot list directory", path, refined);
         }
@@ -4307,7 +4321,7 @@ void viola$os$lstat(viola$lang$string *path, viola$os$Stat **result,
            result槽位仍是原口径的零Stat（不是NULL）：异常路径上生成的代码不会用它，
            而成功路径的值与改动前逐字节相同。形状识别见212二.9。 */
         raisePathError(listener, "lstat", "cannot stat", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, false));
     }
     free(req);
 }
@@ -4348,7 +4362,7 @@ void viola$os$makedirs(viola$lang$string *path, viola$lang$uint32 mode,
            处理器不上报（CPython的makedirs口径），故这里只处理真正的失败。
            形状识别见212二.9。 */
         raisePathError(listener, "makedirs", "cannot create directory", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, false));
     }
     free(req);
 }
@@ -4378,7 +4392,7 @@ void viola$os$mkdir(viola$lang$string *path, viola$lang$uint32 mode,
         /* 失败上报为可捕获异常（见开发疑问记录209二.6；已存在时CPython为
            FileExistsError，父目录不存在时为FileNotFoundError）。形状识别见212二.9。 */
         raisePathError(listener, "mkdir", "cannot create directory", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, false));
     }
     free(req);
 }
@@ -4432,7 +4446,7 @@ void viola$os$open(viola$lang$string *path, viola$lang$uint32 flags, viola$lang$
            用户已明确要求统一为抛出（CPython抛FileNotFoundError/OSError）。
            fd槽位保持处理器写入的-1——异常路径上生成的代码不会用它。 */
         raisePathError(listener, "open", "cannot open", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, false));
     }
     free(req);
 }
@@ -4563,7 +4577,7 @@ void viola$os$readlink(viola$lang$string *path, viola$lang$string **result,
            另：CPython对"是重解析点但tag不是符号链接/junction"抛ValueError
            ("not a symbolic link")，本库没有ValueError可抛，折成EINVAL的文本。 */
         raisePathError(listener, "readlink", "cannot read link", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, false));
     }
     free(req);
 }
@@ -4581,7 +4595,7 @@ void viola$os$remove(viola$lang$string *path, viola$threads$Listener *listener) 
         /* 失败上报为可捕获异常（见开发疑问记录209二.6；路径不存在时CPython为
            FileNotFoundError）。形状识别见212二.9。 */
         raisePathError(listener, "remove", "cannot remove", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, true));
     }
     free(req);
 }
@@ -4602,7 +4616,7 @@ void viola$os$removedirs(viola$lang$string *path, viola$threads$Listener *listen
            注：上溯父目录时的"遇到非空目录即停止"仍不算失败、不上报
            （与CPython一致，见handleRemovedirs）。 */
         raisePathError(listener, "removedirs", "cannot remove directory", path,
-                       refinePathError(path, req->errorNumber, true));
+                       refinePathError(path, req->errorNumber, true, false));
     }
     free(req);
 }
@@ -4623,7 +4637,7 @@ void viola$os$rename(viola$lang$string *oldPath, viola$lang$string *newPath,
         /* 失败上报为可捕获异常（见开发疑问记录209二.6；源路径不存在时CPython为
            FileNotFoundError）。形状识别只针对源路径（见212二.9）。 */
         raiseTwoPathError(listener, "rename", "cannot rename", oldPath, newPath,
-                          refinePathError(oldPath, req->errorNumber, false));
+                          refinePathError(oldPath, req->errorNumber, false, true));
     }
     free(req);
 }
@@ -4665,7 +4679,7 @@ void viola$os$rmdir(viola$lang$string *path, viola$threads$Listener *listener) {
            CRT给EINVAL（实测），refinePathError识别成ENOTDIR——CPython这里也是
            NotADirectoryError(errno=20)（见212二.9）。 */
         raisePathError(listener, "rmdir", "cannot remove directory", path,
-                       refinePathError(path, req->errorNumber, true));
+                       refinePathError(path, req->errorNumber, true, false));
     }
     free(req);
 }
@@ -4700,7 +4714,7 @@ void viola$os$rmtree(viola$lang$string *path, viola$lang$bool ignoreErrors,
         }
     } else if (req->errorNumber != 0 && !ignoreErrors) {
         raisePathError(listener, "rmtree", "cannot remove directory", path,
-                       refinePathError(path, req->errorNumber, true));
+                       refinePathError(path, req->errorNumber, true, false));
     }
     free(req);
 }
@@ -4728,7 +4742,7 @@ void viola$os$stat(viola$lang$string *path, viola$os$Stat **result,
            result槽位仍是原口径的零Stat（不是NULL）：异常路径上生成的代码不会用它，
            而成功路径的值与改动前逐字节相同。形状识别见212二.9。 */
         raisePathError(listener, "stat", "cannot stat", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, false));
     }
     free(req);
 }
@@ -4757,7 +4771,7 @@ void viola$os$statvfs(viola$lang$string *path, viola$os$StatVFS **result,
            StatVFS，与"容量为0"无从区分。result槽位仍是全零StatVFS（不是NULL）
            ——异常路径上生成的代码不会用它。形状识别见212二.9。 */
         raisePathError(listener, "statvfs", "cannot stat filesystem", path,
-                       refinePathError(path, req->errorNumber, true));
+                       refinePathError(path, req->errorNumber, true, false));
     }
     free(req);
 }
@@ -4806,7 +4820,7 @@ void viola$os$truncate(viola$lang$string *path, viola$lang$int64 length,
         /* 失败上报为可捕获异常（见开发疑问记录216；CPython为
            FileNotFoundError/PermissionError/OSError，形状识别见212二.9）。 */
         raisePathError(listener, "truncate", "cannot truncate", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, false));
     }
     free(req);
 }
@@ -4843,7 +4857,7 @@ void viola$os$unlink(viola$lang$string *path, viola$threads$Listener *listener) 
            errorNumber（本处理器与remove共用），删除不存在的文件静默无操作
            （CPython抛FileNotFoundError）。形状识别见212二.9。 */
         raisePathError(listener, "unlink", "cannot remove", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, true));
     }
     free(req);
 }
@@ -4864,7 +4878,7 @@ void viola$os$utime(viola$lang$string *path, viola$lang$uint32 atime, viola$lang
         /* 失败上报为可捕获异常（见开发疑问记录209二.6；路径不存在时CPython为
            FileNotFoundError）。形状识别见212二.9。 */
         raisePathError(listener, "utime", "cannot set times of", path,
-                       refinePathError(path, req->errorNumber, false));
+                       refinePathError(path, req->errorNumber, false, false));
     }
     free(req);
 }

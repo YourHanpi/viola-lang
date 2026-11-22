@@ -158,14 +158,14 @@ sq main() -> () {
 
     // Object update - change multiple properties
     ${CLASS_NAME} ${UPDATED_OBJ_2} = ${ORIG_OBJ} => {
-        .${PROP_NAME_1} = ${NEW_VAL_1},
+        .${PROP_NAME_1} = ${NEW_VAL_1};
         .${PROP_NAME_2} = ${NEW_VAL_2}
     };
 
     // Object update - change all properties
     ${CLASS_NAME} ${UPDATED_OBJ_3} = ${ORIG_OBJ} => {
-        .${PROP_NAME_1} = ${NEW_VAL_1},
-        .${PROP_NAME_2} = ${NEW_VAL_2},
+        .${PROP_NAME_1} = ${NEW_VAL_1};
+        .${PROP_NAME_2} = ${NEW_VAL_2};
         .${PROP_NAME_3} = ${NEW_VAL_3}
     };
 
@@ -177,7 +177,7 @@ sq main() -> () {
 
     // Array object update - multiple indices
     int[] ${UPDATED_ARR_2} = ${ORIG_ARR} => {
-        [${ARR_IDX_1}] = ${ARR_NEW_VAL_1},
+        [${ARR_IDX_1}] = ${ARR_NEW_VAL_1};
         [${ARR_IDX_2}] = ${ARR_NEW_VAL_2}
     };
 
@@ -216,6 +216,16 @@ sq main() -> () {
     check(chainBase.n == 1, "chained update leaves the source unchanged");
     OUChain chainParen = (chainBase => { .n = 4; }) => { .n = 5; };
     check(chainParen.n == 5, "parenthesized chained update applies both steps");
+    // 括号包裹的**源**本身（见开发疑问记录256五·D256-3）：与不带括号同义。
+    // 改前括号内的直接值被当作需要物化，源临时量从未赋值，空源上报null receiver
+    OUChain parenSrcBase(6);
+    OUChain parenSrc = (parenSrcBase) => { .n = 7; };
+    check(parenSrc.n == 7, "parenthesized update source applies the update");
+    check(parenSrcBase.n == 6, "parenthesized update source is not modified");
+    int32 parenFirst = ${ORIG_ARR}[0];
+    int[] parenArr = (${ORIG_ARR}) => { [0] = ${ARR_NEW_VAL_1}; };
+    check(parenArr[0] == ${ARR_NEW_VAL_1}, "parenthesized array update source applies");
+    check(${ORIG_ARR}[0] == parenFirst, "parenthesized array source is not modified");
 
     // ---- 重复执行的净增（见开发疑问记录243五·5/6）----
     // 预热一轮（首轮的堆段增长不算泄漏），再测两次读数的差

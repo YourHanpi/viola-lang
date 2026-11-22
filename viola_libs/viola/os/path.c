@@ -3135,7 +3135,28 @@ static wchar_t *finalPathNameNonstrictAlloc(const wchar_t *wide, DWORD *error) {
         wideSplit(current, &headLength, &nameOffset);
         const wchar_t *name = current + nameOffset;
         if (headLength > 0 && name[0] == L'\0') {
-            /* 只剩根了（如"C:\"）：返回"根+tail"（CPython的`if path and not name`） */
+            /* 只剩根了（如"C:\"）：返回"根+tail"（CPython的`if path and not
+               name`）。设备形式的根可能少了尾分隔符（`\\.\C:`）——补一个再问
+               系统一次，否则得到的是"原样前缀+尾段"（`\\.\C:\x`），而CPython
+               对`\\.\C:\`求规范名得`\\?\C:\`、去前缀后给`C:\x`（见开发疑问
+               记录256五·D2）。补反斜杠只影响这个"根无尾分隔符"的形状。 */
+            size_t rootLength = wcslen(current);
+            if (rootLength > 0 && current[rootLength - 1] != L'\\'
+                    && current[rootLength - 1] != L'/') {
+                wchar_t *rootWithSep = (wchar_t *)viola$mallocArray(
+                    rootLength + 2, sizeof(wchar_t));
+                memcpy(rootWithSep, current, sizeof(wchar_t) * rootLength);
+                rootWithSep[rootLength] = L'\\';
+                rootWithSep[rootLength + 1] = L'\0';
+                DWORD rootError = 0;
+                wchar_t *resolvedRoot = finalPathNameAlloc(rootWithSep, &rootError);
+                free(rootWithSep);
+                if (resolvedRoot != NULL) {
+                    result = joinResolvedAndTail(resolvedRoot, tail, tailLength);
+                    free(resolvedRoot);
+                    break;
+                }
+            }
             result = joinResolvedAndTail(current, tail, tailLength);
             break;
         }

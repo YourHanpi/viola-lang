@@ -114,6 +114,11 @@ static pthread_cond_t s_queueCond = PTHREAD_COND_INITIALIZER;
 typedef struct WorkerSlot {
     pthread_t thread;
     viola$lang$uint32 id;       /* 对应的viola$threads$threads下标 */
+    /* 本线程的**身份令牌**（见viola$threads$currentThreadToken）：创建时从
+       s_nextThreadToken分配，永不复用。wrapper/unsafe类实例的$ownerThread
+       记的就是它；线程号会被复用、令牌不会，故所有权判定用它。主线程没有
+       槽位、令牌恒为1。 */
+    viola$lang$uint64 token;
     volatile int shouldExit;    /* 请求该工作线程在完成当前任务后退出 */
     int started;
     int pause;                  /* 已被删除方选为目标：完成当前任务后**暂时**不再领取
@@ -138,6 +143,11 @@ typedef struct WorkerSlot {
 
 static WorkerSlot **s_workers = NULL;
 static viola$lang$uint32 s_workerNum = 0;
+
+/* 身份令牌分配器（见WorkerSlot的token与viola$threads$currentThreadToken）：
+   0=未知线程，1=主线程（保留常量），工作线程序号从2起，只增不减、**永不复用**。
+   任意线程在addWorker里取号（addWorker只在主线程执行，但用原子加法不依赖该前提）。 */
+static viola$lang$uint64 s_nextThreadToken = 2;
 
 /* 工作线程槽的增删与退役（s_workers/s_workerNum、槽位的pause，以及槽位本身的
    分配与释放）由本锁串行化。
@@ -315,6 +325,14 @@ static void registryChanged(void) {
 static VIOLA_THREAD_LOCAL viola$threads$Thread *tlsLookupThread = NULL;
 static VIOLA_THREAD_LOCAL viola$lang$uint32 tlsLookupId = 0;
 static VIOLA_THREAD_LOCAL viola$lang$uint64 tlsLookupEpoch = 0;
+
+/* 本线程身份令牌的TLS缓存（见viola$threads$currentThreadToken）。
+   known为1表示tlsToken已是本线程的正式身份：工作线程在workerMain入口写入，
+   主线程在首次调用时写入（1）。值为0的是**未知线程**（C代码直接创建的线程），
+   每次调用重新判定、不置known——"未知"不是身份，缓存它没有意义，还可能让
+   一个之后登记为工作线程（实际不会发生）的线程停在旧值上。 */
+static VIOLA_THREAD_LOCAL viola$lang$uint64 tlsThreadToken = 0;
+static VIOLA_THREAD_LOCAL int tlsThreadTokenKnown = 0;
 
 /* 尚未被等待的监听器登记表（见开发疑问记录197二.9）。
 
@@ -684,6 +702,12 @@ static viola$lang$bool isMainThreadFast(void);
    删除方据此判断"能否安全退役"（它只退役"已暂停且已空闲"的线程）。 */
 static void *workerMain(void *arg) {
     WorkerSlot *slot = (WorkerSlot *)arg;
+    /* 本线程的身份令牌在第一条指令就落进TLS（见viola$threads$currentThreadToken）：
+       不能等首次调用时再查s_workers——新线程可能在本线程被登记进s_workers之前
+       就开始执行任务，那一次查不到会退回0，而0是"未知线程"的身份，随后创建的
+       wrapper/unsafe对象会被错误地归到"未知线程"名下。 */
+    tlsThreadToken = slot->token;
+    tlsThreadTokenKnown = 1;
     for (;;) {
         viola$threads$FuncCall *call = NULL;
         int exiting = 0;
@@ -1244,6 +1268,7 @@ static int addWorker(void) {
     }
     s_workers = workers;
     slot->id = id;
+    slot->token = __atomic_add_fetch(&s_nextThreadToken, 1, __ATOMIC_SEQ_CST);
     slot->shouldExit = 0;
     slot->started = 0;
     slot->pause = 0;
@@ -1879,6 +1904,23 @@ viola$lang$uint32 viola$threads$currentThreadId(void) {
     /* 未知线程（既不是主线程、也不在s_workers里，如刚创建尚未登记的线程）
        回退0：它们没有自己的A/B栈，与主线程同号是既有的安全回退口径。 */
     return my == NULL ? 0 : my->id;
+}
+
+viola$lang$uint64 viola$threads$currentThreadToken(void) {
+    if (tlsThreadTokenKnown) {
+        /* 热路径（每次wrapper/unsafe方法调用经过一次）：只读TLS，不取锁 */
+        return tlsThreadToken;
+    }
+    if (isMainThreadFast()) {
+        tlsThreadToken = 1;   /* 主线程的令牌是保留常量（见WorkerSlot的token） */
+        tlsThreadTokenKnown = 1;
+        return 1;
+    }
+    ensureRuntime();
+    /* 工作线程的令牌已在workerMain入口写入TLS（见那里），走到这里的非主线程
+       都是**未知线程**（C代码直接创建、不经过workerMain）——回退0且不缓存：
+       0表示"没有身份"，每次重新判定（见tlsThreadTokenKnown的说明）。 */
+    return 0;
 }
 
 viola$lang$exception$Exception *viola$threads$waitListener(viola$threads$Listener *listener) {

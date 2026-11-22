@@ -675,6 +675,279 @@ sq sec38caller() -> (bool ok) {
     ok = caught && got == 0 && side == 0;
 }
 
+// 39: 单目标整元组 + 逐成员转换（见开发疑问记录256二.2）：转换必须与等待一起
+// 推迟到首次使用处。改前转换表达式包着异步调用、在声明处立即等待，任务异常
+// 逃出了包围首次使用的try；预先有值的整元组目标还会丢掉任务已写入的成员。
+sq sec39Pair${PID}(double x, double y) -> (double a, double b) {
+    a = x;
+    throw Exception("sec39-partial-${PID}");
+}
+
+sq sec39Ok${PID}(double x, double y) -> (double a, double b) {
+    a = x;
+    b = y;
+}
+
+sq sec39Nan${PID}(double x, double y) -> (double a, double b) {
+    a = x;
+    b = y;
+}
+
+sq sec39Tuple${PID}(double x) -> ((double, double) p) {
+    p = (x, 0.0);
+    throw Exception("sec39-tuple-${PID}");
+}
+
+sq sec39Decl() -> (bool ok) {
+    async (int32, int32) d = sec39Pair${PID}(7.0, 0.0);
+    bool caught;
+    try {
+        int32 a, int32 b = d;
+        caught = false;
+    } catch (Exception e) {
+        caught = true;
+    }
+    int32 a2, int32 b2 = d;
+    ok = caught && a2 == 7 && b2 == 0;
+}
+
+sq sec39TupleReturn() -> (bool ok) {
+    async (int32, int32) d = sec39Tuple${PID}(5.0);
+    bool caught;
+    try {
+        int32 a, int32 b = d;
+        caught = false;
+    } catch (Exception e) {
+        caught = true;
+    }
+    int32 a2, int32 b2 = d;
+    ok = caught && a2 == 5 && b2 == 0;
+}
+
+sq sec39Prefilled() -> (bool ok) {
+    (int32, int32) t;
+    bool caught;
+    try {
+        try {
+            t = (13, 14);
+        } finally {
+            async t = sec39Pair${PID}(9.0, 0.0);
+        }
+        caught = false;
+    } catch (Exception e) {
+        caught = true;
+    }
+    int32 a, int32 b = t;
+    ok = caught && a == 9 && b == 0;
+}
+
+sq sec39ConversionFails() -> (bool ok) {
+    (int32, int32) t;
+    bool caught;
+    try {
+        try {
+            t = (3, 4);
+        } finally {
+            async t = sec39Nan${PID}(1.0 / 0.0, 0.0);
+        }
+        caught = false;
+    } catch (Exception e) {
+        caught = true;
+    }
+    int32 a, int32 b = t;
+    ok = caught && a == 3 && b == 4;
+}
+
+sq sec39Success() -> (bool ok) {
+    async (int64, int64) d = sec39Ok${PID}(8.0, 2.0);
+    int64 a, int64 b = d;
+    ok = a == 8 && b == 2;
+}
+
+// 39e: 预先有值的整元组目标（成员是对象）被异步整元组赋值替换：旧元组的
+// 归还只能发生一次（见开发疑问记录256五·N——取回文本与success_listeners
+// 各归还一次时，旧元组析构后第二次在已释放内存上读引用计数）。
+sq sec39PairBox${PID}() -> (Sec37Probe${PID} a, Sec37Probe${PID} b) {
+    a = Sec37Probe${PID}();
+    b = Sec37Probe${PID}();
+}
+
+sq sec39BoxPrefillFn() -> () {
+    (Sec37Probe${PID}, Sec37Probe${PID}) t;
+    try {
+        try {
+            t = (Sec37Probe${PID}(), Sec37Probe${PID}());
+        } finally {
+            async t = sec39PairBox${PID}();
+        }
+    } catch (Exception e) {
+    }
+}
+
+// 39d: 转换失败后声明目标保持NULL（旧值为零值），随后把该元组解包——空元组
+// 按下标越界报可捕获异常，而不是空指针解引用（见开发疑问记录256五·AG256-D4）
+sq sec39NullUnpack() -> (bool ok) {
+    async (int32, int32) d = sec39Nan${PID}(1.0 / 0.0, 0.0);
+    bool firstCaught;
+    try {
+        int32 x = d[0];
+        firstCaught = false;
+    } catch (Exception e) {
+        firstCaught = true;
+    }
+    bool unpackCaught;
+    try {
+        int32 a, int32 b = d;
+        unpackCaught = false;
+    } catch (Exception e) {
+        unpackCaught = true;
+    }
+    ok = firstCaught && unpackCaught;
+}
+
+sq sec39BoxPrefill() -> (bool ok) {
+    cpart { sec37_del = 0; }
+    sec39BoxPrefillFn();
+    int64 deleted;
+    cpart { deleted = (viola$lang$int64)sec37_del; }
+    ok = deleted == 4;
+}
+
+// 40: 泛型函数/泛型方法体内、源或目标元组类型仍含泛型占位符的异步整元组
+// 转换（开发疑问记录257二.2：等待语句按实例重渲染，转换落在首次使用处的
+// 等待点，任务异常由包围首次使用的try接住）。改前这里保留声明处的急切
+// 转换，任务异常在声明处就逃出了try（探针p56）。
+sq sec40Pair${PID}::<T>(T a, double x) -> (T o, double d) {
+    o = a;
+    d = x;
+}
+
+sq sec40Fail${PID}::<T>(T a, double x) -> (T o, double d) {
+    o = a;
+    d = x;
+    throw Exception("sec40-boom-${PID}");
+}
+
+sq sec40Nan${PID}::<T>(T a, double x) -> (T o, double d) {
+    o = a;
+    d = 0.0 / 0.0;
+}
+
+sq sec40One${PID}::<T>(T a, double x) -> ((T, double) p) {
+    p = (a, x);
+}
+
+sq sec40Given${PID}::<T>(T a, double x) -> (T o, int32 n) {
+    async (T, int32) d = sec40Pair${PID}::<T>(a, x);
+    o = d[0];
+    n = d[1];
+}
+
+sq sec40Caught${PID}::<T>(T a, double x) -> (T o, int32 n, bool caught) {
+    async (T, int32) d = sec40Fail${PID}::<T>(a, x);
+    try {
+        o = d[0];
+        n = d[1];
+        caught = false;
+    } catch (Exception e) {
+        caught = true;
+        o = d[0];
+        n = d[1];
+    }
+}
+
+sq sec40Assign${PID}::<T>(T a, double x) -> (T o, int32 n, bool caught) {
+    (T, int32) d;
+    bool caughtInner;
+    try {
+        try {
+            d = (a, 99);
+        } finally {
+            // 预先有值的整元组目标：等待点在finally体的块末（该监听器在体内
+            // 没有使用），任务异常由外层try接住；失败时照常取回任务已写入的成员
+            async d = sec40Fail${PID}::<T>(a, x);
+        }
+        caughtInner = false;
+    } catch (Exception e) {
+        caughtInner = true;
+    }
+    o = d[0];
+    n = d[1];
+    caught = caughtInner;
+}
+
+sq sec40NanKeep${PID}::<T>(T a) -> (T o, int32 n, bool caught) {
+    (T, int32) d;
+    bool caughtInner;
+    try {
+        try {
+            d = (a, 77);
+        } finally {
+            // 转换自身失败（NaN）：等待点不写回，目标保留旧元组
+            async d = sec40Nan${PID}::<T>(a, 0.0);
+        }
+        caughtInner = false;
+    } catch (Exception e) {
+        caughtInner = true;
+    }
+    n = d[1];
+    o = d[0];
+    caught = caughtInner;
+}
+
+sq sec40Single${PID}::<T>(T a, double x) -> (T o, int32 n) {
+    async (T, int32) d = sec40One${PID}::<T>(a, x);
+    o = d[0];
+    n = d[1];
+}
+
+// 源类型完全具体、目标含泛型成员：模板上按同元数元组整体赋值、可转换性
+// 推迟到实例化复查（见开发疑问记录257五·D2）
+sq sec40IntDouble${PID}(int32 a, double x) -> (int32 o, double d) {
+    o = a;
+    d = x;
+}
+
+sq sec40Concrete${PID}::<T>(double x) -> (T o, int32 n) {
+    async (T, int32) d = sec40IntDouble${PID}(5, x);
+    o = d[0];
+    n = d[1];
+}
+
+class Sec40GC${PID}::<T> {
+    public T seed;
+    public sq __new__(T v) -> (this) { this.seed = v; }
+    public sq run(double x) -> (T o, int32 n) {
+        async (T, int32) d = sec40Pair${PID}::<T>(this.seed, x);
+        o = d[0];
+        n = d[1];
+    }
+}
+
+sq sec40GenericTuple() -> (bool ok) {
+    string o, int32 n = sec40Given${PID}::<string>("g", 7.9);
+    Sec37Probe${PID} box, int32 m = sec40Given${PID}::<Sec37Probe${PID}>(Sec37Probe${PID}(), 2.9);
+    string o2, int32 n2, bool caught = sec40Caught${PID}::<string>("h", 5.5);
+    string o3, int32 n3, bool caught3 = sec40Assign${PID}::<string>("i", 4.5);
+    string o4, int32 n4 = sec40Single${PID}::<string>("j", 3.9);
+    Sec40GC${PID}::<string> gc = Sec40GC${PID}::<string>("k");
+    string o5, int32 n5 = gc.run(8.9);
+    string o6, int32 n6, bool caught6 = sec40NanKeep${PID}::<string>("z");
+    int64 o7, int32 n7 = sec40Concrete${PID}::<int64>(6.9);
+    int32 o8, int32 n8 = sec40Concrete${PID}::<int32>(7.9);
+    bool all = o == "g" && n == 7
+        && m == 2
+        && caught && o2 == "h" && n2 == 5
+        && caught3 && o3 == "i" && n3 == 4
+        && o4 == "j" && n4 == 3
+        && o5 == "k" && n5 == 8
+        // 转换失败时目标保留旧元组（成员未写入）
+        && caught6 && o6 == "z" && n6 == 77
+        // 源具体、目标含泛型成员：实例化后按具体类型转换
+        && o7 == 5 && n7 == 6 && o8 == 5 && n8 == 7;
+    ok = all;
+}
+
 public sq main() -> () {
     check(modSeen${PID} == ${V1} + ${V2},
           "sec20: module-level async waits at its first use");
@@ -723,5 +996,14 @@ public sq main() -> () {
     check(sec35(), "sec35: else-only use caught by the try inside else");
     check(modElseCaught${PID} == 1,
           "sec36: module-level try catches else-body wait exception");
+    check(sec39Decl(), "sec39: tuple conversion waits at first use");
+    check(sec39TupleReturn(), "sec39: single tuple-return conversion waits");
+    check(sec39Prefilled(), "sec39: failed task keeps written tuple members");
+    check(sec39ConversionFails(), "sec39: failed conversion keeps the old tuple");
+    check(sec39Success(), "sec39: successful tuple conversion");
+    check(sec39NullUnpack(), "sec39: unpacking a null tuple raises catchably");
+    check(sec39BoxPrefill(), "sec39: replaced tuple releases the old one once");
+    check(sec40GenericTuple(),
+          "sec40: generic-body tuple conversion waits at first use");
     print("async_wait_point 变体${PID} 全部断言通过\n");
 }

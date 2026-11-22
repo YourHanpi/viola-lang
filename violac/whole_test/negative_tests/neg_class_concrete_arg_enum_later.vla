@@ -9,6 +9,6 @@ class NegClsLaterEnum::<ColorLater> {
     public ColorLater v;
 }
 
-enum ColorLater { RED = 1, GREEN = 2 }
+enum ColorLater { RED = 1; GREEN = 2 }
 
 sq main() -> () { }

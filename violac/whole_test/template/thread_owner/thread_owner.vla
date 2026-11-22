@@ -1,0 +1,302 @@
+// wrapper/unsafe对象的线程所有权（开发疑问记录258二·1的答复：对象绑定到创建它的
+// 线程，所有方法必须由该线程完成）。
+//
+// 覆盖形状（每个形状失败即打印FAILED并以非零码结束）：
+//   1 创建线程上的同步调用（wrapper / unsafe / 泛型wrapper / 普通子类）；
+//   2 创建线程上的async语句退化为同步就地执行；
+//   3 工作线程经模块级变量间接触达wrapper：方法入口抛可捕获RuntimeException
+//     （报文含"thread ownership"与类名.方法名，带源位置），对象值不变；
+//   4 工作线程经模块级变量触达unsafe对象：同样被拒；
+//   5 工作线程经接口静态类型调用wrapper实现：动态分派到方法入口后同样被拒；
+//   6 工作线程经模块级变量触达泛型wrapper实例：同样被拒；
+//   7 工作线程经模块级变量触达普通类的实例、但其祖先含wrapper：同样被拒；
+//   8 工作线程触达"定义在**普通基类**上的方法"：动态类型是受管的wrapper子类，
+//     按对象类型信息里的字段偏移做动态检查，同样被拒；
+//   9 在任务里创建并使用（同一执行线程）的对象一切正常；
+//  10 在任务里创建、返回给主线程的对象归工作线程所有：主线程调用它的方法被拒；
+//  11 绑定方法值（wrapper接收者）经模块级函数值在工作线程上调用：同样被拒；
+//  12 合法调用与拒绝之后对象状态一致（被拒的调用没有部分写入）。
+//
+// 线程归属只影响"从别的线程调用方法"：字段的直接读写不在检查范围（见手册）；
+// 编译器内置类（string/file/异常族）不跟踪。
+//
+// 变体（project_id）只影响随机后缀与数值；8个变体都应PASS。
+
+from viola.io import *;
+from viola.os import exit, sleep;
+from viola.threads import *;
+import viola.lang.exception;
+
+wrapper class ToCounter${PID} {
+    unsafe int32 n;
+    public sq __new__(int32 start) -> (this) { this.n = start; }
+    public sq bump(int32 step) -> () { this.n = this.n + step; }
+    public fn read() -> (int32 r) { r = this.n; }
+}
+
+unsafe class ToRaw${PID} {
+    public int32 n;
+    public sq __new__(int32 start) -> (this) { this.n = start; }
+    public sq bump(int32 step) -> () { this.n = this.n + step; }
+    public fn read() -> (int32 r) { r = this.n; }
+}
+
+wrapper class ToGen${PID}::<T> {
+    unsafe T v;
+    public sq __new__(T start) -> (this) { this.v = start; }
+    public sq setv(T x) -> () { this.v = x; }
+    public fn getv() -> (T r) { r = this.v; }
+}
+
+wrapper class ToBase${PID} {
+    unsafe int32 m;
+    public sq __new__(int32 start) -> (this) { this.m = start; }
+    public sq addm(int32 d) -> () { this.m = this.m + d; }
+    public fn getm() -> (int32 r) { r = this.m; }
+}
+
+class ToPlain${PID} extends ToBase${PID} {
+    public int32 extra;
+    public sq __new__(int32 start) -> (this) { super = ToBase${PID}(start); this.extra = start; }
+    public fn total() -> (int32 r) { r = this.m + this.extra; }
+}
+
+interface ToMover${PID} {
+    sq bump(int32 step) -> ();
+    fn read() -> (int32 r);
+}
+
+wrapper class ToIface${PID} impl ToMover${PID} {
+    unsafe int32 n;
+    public sq __new__(int32 start) -> (this) { this.n = start; }
+    public sq bump(int32 step) -> () { this.n = this.n + step; }
+    public fn read() -> (int32 r) { r = this.n; }
+}
+
+// 方法值经"普通类的函数值成员"逃逸到工作线程（普通类的方法没有所有权检查，
+// 被调到的绑定方法接收者才触发检查；见形状10）。
+class ToHolder${PID} {
+    public (int32) -> () f;
+    public sq __new__((int32) -> () init) -> (this) { this.f = init; }
+    public sq call(int32 x) -> () { this.f(x); }
+}
+
+// **普通基类**的实例方法（形状8）：方法定义在普通类上，静态接收者没有
+// $ownerThread字段；但普通类可以被wrapper类继承，动态类型到运行期才知道。
+// 方法入口按对象的类型信息（$flags里的字段偏移）做动态检查，受管子类跨线程
+// 同样被拒（开发疑问记录258五·258.1）。
+class ToPlainBase${PID} {
+    public int32 pv;
+    public sq __new__(int32 start) -> (this) { this.pv = start; }
+    public sq pinc(int32 d) -> () { cpart { _this->pv$f = _this->pv$f + d; } }
+    public fn pread() -> (int32 r) { r = this.pv; }
+}
+
+wrapper class ToDerived${PID} extends ToPlainBase${PID} {
+    unsafe int32 own;
+    public sq __new__(int32 start) -> (this) {
+        super = ToPlainBase${PID}(start);
+        this.own = 0;
+    }
+    public fn oread() -> (int32 r) { r = this.own; }
+}
+
+// 模块级对象由main创建（模块级构造wrapper对象要求声明在前，见手册模块级顺序）。
+ToCounter${PID} toG${PID};
+ToRaw${PID} toRawG${PID};
+ToGen${PID}::<int32> toGenG${PID};
+ToPlain${PID} toPlainG${PID};
+ToMover${PID} toIfaceG${PID};
+ToHolder${PID} toHolder${PID};
+ToDerived${PID} toDerivedG${PID};
+
+sq toCheck(bool cond, string label) -> () {
+    if (!cond) {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// ---- 工作线程侧的触达点（不开wrapper/unsafe实参，故调用点判据看不到对象）----
+sq toTouchW(int32 d) -> (int32 r) {
+    toG${PID}.bump(d);
+    r = toG${PID}.read();
+}
+
+sq toTouchU(int32 d) -> (int32 r) {
+    toRawG${PID}.bump(d);
+    r = toRawG${PID}.read();
+}
+
+sq toTouchG(int32 d) -> (int32 r) {
+    toGenG${PID}.setv(d);
+    r = toGenG${PID}.getv();
+}
+
+sq toTouchP() -> (int32 r) {
+    r = toPlainG${PID}.total();
+}
+
+sq toTouchI(int32 d) -> (int32 r) {
+    toIfaceG${PID}.bump(d);
+    r = toIfaceG${PID}.read();
+}
+
+sq toTouchPB(int32 d) -> (int32 r) {
+    toDerivedG${PID}.pinc(d);
+    r = toDerivedG${PID}.pread();
+}
+
+sq toCallMv(int32 d) -> (int32 r) {
+    toHolder${PID}.call(d);
+    r = 0;
+}
+
+// ---- 任务内自建自用 ----
+sq toLocal(int32 start) -> (int32 r) {
+    ToCounter${PID} w(start);
+    w.bump(3);
+    r = w.read();
+}
+
+fn toMake(int32 start) -> (ToCounter${PID} r) {
+    r = ToCounter${PID}(start);
+}
+
+// wrapper实参的async调用在调用方线程就地执行
+sq toBumpValue(ToCounter${PID} w, int32 d) -> (int32 r) {
+    w.bump(d);
+    r = w.read();
+}
+
+sq main() -> () {
+    toG${PID} = ToCounter${PID}(${A});
+    toRawG${PID} = ToRaw${PID}(${B});
+    toGenG${PID} = ToGen${PID}::<int32>(${C});
+    toPlainG${PID} = ToPlain${PID}(${D});
+    toDerivedG${PID} = ToDerived${PID}(${D});
+    ToIface${PID} iface(${A});
+    toIfaceG${PID} = iface;
+
+    // 1. 创建线程上的同步调用
+    toG${PID}.bump(1);
+    toCheck(toG${PID}.read() == ${A} + 1, "wrapper same-thread call");
+    // unsafe类的局部实例不参与引用计数（手册：需作为wrapper成员持有才回收），
+    // 这里用模块级实例测同一线程上的调用，避免测试本身留下已记录的泄漏。
+    toRawG${PID}.bump(2);
+    toCheck(toRawG${PID}.read() == ${B} + 2, "unsafe same-thread call");
+    toCheck(toGenG${PID}.getv() == ${C}, "generic wrapper same-thread call");
+    toCheck(toPlainG${PID}.total() == ${D} + ${D}, "plain subclass same-thread call");
+    toCheck(toIfaceG${PID}.read() == ${A}, "interface receiver same-thread call");
+
+    // 2. 创建线程上的async语句退化为同步就地执行（紧随其后的读取必然看到结果）
+    async toG${PID}.bump(3);
+    toCheck(toG${PID}.read() == ${A} + 4, "async on the owner thread runs synchronously");
+    ToCounter${PID} local(${B});
+    async int32 inlineValue = toBumpValue(local, 2);
+    toCheck(inlineValue == ${B} + 2 && local.read() == ${B} + 2,
+            "async call with a wrapper argument runs on the owner thread");
+
+    // 3. 工作线程触达wrapper：可捕获RuntimeException，值不变
+    try {
+        async int32 w1 = toTouchW(10);
+        int32 used1 = w1;
+        _ = used1;
+        toCheck(false, "cross-thread wrapper call must raise");
+    } catch (RuntimeException e1) {
+        toCheck(e1.what().find("thread ownership") != 0xFFFFFFFF, "wrapper ownership message");
+        toCheck(e1.what().find("ToCounter${PID}.bump") != 0xFFFFFFFF, "wrapper ownership names the method");
+        toCheck(e1.what().find("line ") != 0xFFFFFFFF, "wrapper ownership carries a position");
+    }
+    toCheck(toG${PID}.read() == ${A} + 4, "rejected wrapper call wrote nothing");
+
+    // 4. unsafe对象同样被拒
+    try {
+        async int32 w2 = toTouchU(10);
+        int32 used2 = w2;
+        _ = used2;
+        toCheck(false, "cross-thread unsafe call must raise");
+    } catch (RuntimeException e2) {
+        toCheck(e2.what().find("ToRaw${PID}.bump") != 0xFFFFFFFF, "unsafe ownership names the method");
+    }
+    toCheck(toRawG${PID}.read() == ${B} + 2, "rejected unsafe call wrote nothing");
+
+    // 5. 接口静态类型、wrapper实现：动态分派到方法入口后同样被拒
+    try {
+        async int32 w3 = toTouchI(10);
+        int32 used3 = w3;
+        _ = used3;
+        toCheck(false, "cross-thread interface-to-wrapper call must raise");
+    } catch (RuntimeException e3) {
+        toCheck(e3.what().find("ToIface${PID}.bump") != 0xFFFFFFFF, "interface ownership names the implementation");
+    }
+    toCheck(toIfaceG${PID}.read() == ${A}, "rejected interface call wrote nothing");
+
+    // 6. 泛型wrapper实例同样被拒
+    try {
+        async int32 w4 = toTouchG(10);
+        int32 used4 = w4;
+        _ = used4;
+        toCheck(false, "cross-thread generic wrapper call must raise");
+    } catch (RuntimeException e4) {
+        toCheck(e4.what().find("ToGen${PID}::<int32>.setv") != 0xFFFFFFFF, "generic ownership names the instance");
+    }
+    toCheck(toGenG${PID}.getv() == ${C}, "rejected generic call wrote nothing");
+
+    // 7. 普通子类的实例（祖先含wrapper）同样被拒
+    try {
+        async int32 w5 = toTouchP();
+        int32 used5 = w5;
+        _ = used5;
+        toCheck(false, "cross-thread plain-subclass call must raise");
+    } catch (RuntimeException e5) {
+        toCheck(e5.what().find("ToPlain${PID}.total") != 0xFFFFFFFF, "plain subclass ownership names the method");
+    }
+
+    // 8. 定义在**普通基类**上的方法：动态类型是受管的wrapper子类，跨线程同样被拒
+    toDerivedG${PID}.pinc(1);
+    toCheck(toDerivedG${PID}.pread() == ${D} + 1, "plain-base method same thread");
+    try {
+        async int32 pb = toTouchPB(10);
+        int32 usedPb = pb;
+        _ = usedPb;
+        toCheck(false, "cross-thread plain-base method on a wrapper must raise");
+    } catch (RuntimeException ePb) {
+        toCheck(ePb.what().find("ToPlainBase${PID}.pinc") != 0xFFFFFFFF,
+                "plain-base method ownership names the defining class");
+    }
+    toCheck(toDerivedG${PID}.pread() == ${D} + 1,
+            "rejected plain-base method wrote nothing");
+
+    // 9. 任务内创建并使用的对象正常
+    async int32 local8 = toLocal(100);
+    toCheck(local8 == 103, "object created and used inside one task");
+
+    // 10. 任务里创建、返回给主线程的对象归工作线程所有
+    try {
+        async ToCounter${PID} escaped = toMake(7);
+        ToCounter${PID} v9 = escaped;
+        v9.bump(1);
+        _ = v9;
+        toCheck(false, "an object created in a task is owned by that task's thread");
+    } catch (RuntimeException e9) {
+        toCheck(e9.what().find("thread ownership") != 0xFFFFFFFF, "escaped object ownership message");
+    }
+
+    // 11. 绑定方法值经普通类的函数值成员逃逸，在工作线程上调用
+    toHolder${PID} = ToHolder${PID}(toG${PID}.bump);
+    try {
+        async int32 w10 = toCallMv(1);
+        int32 used10 = w10;
+        _ = used10;
+        toCheck(false, "cross-thread bound method value must raise");
+    } catch (RuntimeException e10) {
+        toCheck(e10.what().find("ToCounter${PID}.bump") != 0xFFFFFFFF, "bound method value ownership names the method");
+    }
+    toCheck(toG${PID}.read() == ${A} + 4, "rejected bound method value wrote nothing");
+
+    // 12. 之后创建线程上的调用仍然正常（所有权未被破坏）
+    toG${PID}.bump(1);
+    toCheck(toG${PID}.read() == ${A} + 5, "owner-thread calls keep working");
+    print("thread owner test #${PID} completed\n");
+}

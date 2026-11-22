@@ -559,7 +559,7 @@ sq main() -> () {
 
     // 下标更新的修改应保留，且多项更新串接到同一个副本上（源对象不变）
     int[] updatedIndex = numbers => {
-        [0] = 7,
+        [0] = 7;
         [2] = 8
     };
     check(updatedIndex.length() == 4 && updatedIndex[0] == 7 && updatedIndex[1] == 2 &&

@@ -1099,6 +1099,30 @@ def convert_array_argument(value: "Expression", target: TypeName, symbol_table: 
     return ArrayConvertExpr(value.src_info, symbol_table, value, target)
 
 
+def _is_direct_value_expression(value: "Expression") -> bool:
+    """判断表达式是否为"文本本身即有效值、无需物化"的直接值（含括号包裹）。
+
+    变量引用、字面量、数组/元组字面量等`ValueRef`的值文本独立于返回值目标；
+    括号（`BracketsOp`）只改变文本的括号层级，求值语义是透明的，故括号包裹的
+    直接值同样是直接值。只认`ValueRef`时，`(p) => { ... }`、`(a)`这类更新/转换
+    的源会被当作"需要物化的表达式"：源临时量经`set_returns`建立，而括号内的
+    变量引用的`set_returns`返回True却不产生任何写入——临时量保持NULL，更新式
+    在空源上执行（`null receiver: cannot apply the object update form to a null P`，
+    见开发疑问记录256五·D256-3）。
+    """
+    current: Expression = value
+    while True:
+        try:
+            inner: Optional["Expression"] = getattr(current, "inner_expression", None)
+        except (IndexError, CompilerException):
+            # 未完成的括号（构造中途）不按直接值处理：调用方走原有物化路径，
+            # 由既有检查报"Operator is not finished"
+            return False
+        if inner is None:
+            return isinstance(current, ValueRef)
+        current = inner
+
+
 class Expression(CompilingItem, ABC):
     """表达式抽象基类。
 
@@ -1883,6 +1907,23 @@ class UnpackExpr(Expression):
                 member_lines.extend(lines)
             if is_convert:
                 seen_converts += 1
+        if not self._whole_tuple_source and isinstance(self._to_unpack, ValueRef):
+            # 同步解包的来源是一个**值**（`*n`里的元组变量/成员读取等）：零值
+            # 元组（NULL）按"空元组"处理，逐个成员读取是空指针解引用（进程
+            # panic，退出码3）。与下标的既有口径一致：读空元组的成员按下标越界
+            # 报可捕获的IndexError（`n[0]`已如此），随后按标准同步把listener里
+            # 的异常取回$$exc，语句末尾的跳转据此分发（见开发疑问记录256五·
+            # AG256-D4）。
+            raise_text: str = "viola$lang$exception$indexErrorSigned(0, 0, listener);"
+            sync_text: str = symbol_module.sync_exc_text()
+            return "\n".join([
+                result,
+                f"if ({self._var.name} != NULL) {{",
+                *("\t" + line for line in member_lines),
+                "} else {",
+                "\t" + raise_text,
+                *("\t" + line for line in sync_text.split("\n")),
+                "}"])
         if self._whole_tuple_source:
             # 整元组来源（被调方按"一个元组类型的返回值"经返回槽交出整个元组，
             # 见_whole_tuple_source）：解包临时元组在成员全部取走之后归还。成员槽位
@@ -2895,7 +2936,12 @@ class BoundMethodValue(Expression):
         t: TypeName = self._receiver_type
         if not type_is_fully_concrete(t) or not type_holds_object(t):
             return False
-        if isinstance(t, ClassName) and (t.is_unsafe or t.is_c_part):
+        # cpart类里**声明了__del__**的按引用计数对象处理（type_holds_object为真，
+        # 与变量释放/成员持有同判据）：绑定方法值持有接收者的一份引用，否则
+        # 接收者在绑定之后最后一次使用处就被释放，方法值还活着时再调用就是
+        # UAF（见开发疑问记录256五·D256-2）。没有__del__的cpart类按借用处理，
+        # type_holds_object已为假。unsafe类仍不参与引用计数。
+        if isinstance(t, ClassName) and t.is_unsafe:
             return False
         return True
 
@@ -3325,7 +3371,12 @@ class BoundMethodValue(Expression):
 
         未绑定的值没有捕获（见_captures_receiver），没有本入口。
         """
-        if not self._is_bound:
+        if not self._is_bound or not self._captures_receiver:
+            # 不持有接收者引用的类型（借用/基本/unsafe/cpart无__del__）没有释放
+            # 入口：此时$captureDel恒为NULL（见_append_capture_del），再生成这个
+            # 死函数会引用不存在的析构名（cpart无__del__时C报
+            # `call to undeclared function 'main$M$__del__$_0'`），见开发疑问
+            # 记录256五·D256-2
             return None
         recv_type_text: str = self._receiver_type.c_calling_name
         release: str = refcount_release_text(
@@ -5005,7 +5056,7 @@ class ArrayConvertExpr(ValueRef):
 
         :return: 源临时变量的返回值列表；源表达式的值不经过源临时变量时为None。
         """
-        if isinstance(self._value, ValueRef):
+        if _is_direct_value_expression(self._value):
             return None
         if self._src_returns is None:
             self._src_temp_name = self._symbol_table.get_counter()
@@ -5296,13 +5347,36 @@ class TupleConvertExpr(ValueRef):
         # 源临时变量的名称：源表达式的值需要物化时才建立（见_materialize_src）
         self._src_temp_name: Optional[str] = None
         self._src_returns: Optional[list[VariableName]] = None
-        # 逐成员的转换计划：在构造时生成（不支持的成员类型在此报出，且head_text
-        # 需要先知道子元组的临时变量名）
-        self._plan: list[tuple] = _build_tuple_convert_plan(
-            self, self._temp_name, (), value.return_type, target_type)
+        # 逐成员的转换计划：**按需生成**（见_ensure_plan）。泛型函数/类模板体里
+        # 成员类型可能还是占位符（T），此时无法判定能否转换（`T`与目标成员
+        # 类型不同时原先在构造期就报错——同步与异步形状都因此被拒，见开发
+        # 疑问记录256五·AG256-D2）；计划推迟到实例化副本按具体类型重建
+        # （见instantiation）。具体类型的表达式在首次取文本时生成，不支持
+        # 的成员类型仍在此时报出。
+        self._plan: Optional[list[tuple]] = None
+        self._plan_built: bool = False
         # 计划里是否有成员走浮点->整型检查助手（会向listener上报）：有则成员转换
         # 之间短路、且目标元组（含子元组）按零初始化分配，见_emit_plan与_emit_alloc
-        self._reports_conversion: bool = _tuple_plan_reports_conversion(self._plan)
+        self._reports_conversion: bool = False
+        self._ensure_plan()
+
+    def _ensure_plan(self) -> None:
+        """按当前（可能尚未实例化的）成员类型生成转换计划（见__init__）。
+
+        类型里还有泛型占位符时**不生成、也不报错**：计划推迟到实例化副本
+        （TupleConvertExpr.instantiation按具体类型重建）。模板渲染时若仍无计划，
+        head_text/front_text只输出源表达式的部分（模板C不输出，见开发疑问记录
+        256五·AG256-D2）。
+        """
+        if self._plan_built:
+            return
+        source_type: TypeName = self._value.return_type
+        if not type_is_fully_concrete(source_type) or not type_is_fully_concrete(self._target_type):
+            return
+        self._plan = _build_tuple_convert_plan(
+            self, self._temp_name, (), source_type, self._target_type)
+        self._reports_conversion = _tuple_plan_reports_conversion(self._plan)
+        self._plan_built = True
 
     @property
     def source(self) -> Expression:
@@ -5353,6 +5427,9 @@ class TupleConvertExpr(ValueRef):
     def _nested_temps(self) -> list[tuple[str, TupleTypeName]]:
         """按计划顺序获取子元组的临时变量及其类型（供head_text声明）。"""
         results: list[tuple[str, TupleTypeName]] = []
+        self._ensure_plan()
+        if self._plan is None:
+            return results
 
         def collect(plan: list[tuple]) -> None:
             for op in plan:
@@ -5372,6 +5449,7 @@ class TupleConvertExpr(ValueRef):
         当作有效对象递减并调用析构（与数组元素同一问题，见ArrayConvertExpr的
         元素短路）。无转换时保持viola$malloc（生成的C与原先逐字节相同）。
         """
+        self._ensure_plan()
         alloc: str = f"viola$calloc(1, sizeof({type_name.c_alloc_name}))" \
             if self._reports_conversion else f"viola$malloc(sizeof({type_name.c_alloc_name}))"
         lines.append(f"{name} = ({type_name.c_calling_name}){alloc};")
@@ -5470,7 +5548,12 @@ class TupleConvertExpr(ValueRef):
 
     @property
     def front_text(self) -> Optional[str]:
+        self._ensure_plan()
         source_type: TypeName = self._value.return_type
+        if self._plan is None:
+            # 泛型占位符尚未实例化：模板C不输出；实例化副本上按具体类型重建
+            # 计划后再渲染完整转换（见_ensure_plan与instantiation）
+            return self._value.front_text
         src_text: str = self._src_value_text()
         lines: list[str] = list(filter(lambda x: x is not None, [self._value.front_text]))
         # 源表达式为异步调用时，其值在此立即使用，故在转换之前等待并取回
@@ -5524,6 +5607,16 @@ class TupleConvertExpr(ValueRef):
         new_expr: TupleConvertExpr = copy(self)
         new_expr._value = self._value.instantiation(type_args)
         new_expr._target_type = new_expr._target_type.instantiation(type_args)
+        # 转换计划按实例化后的具体成员类型重建：计划项里存着成员类型，原先原样
+        # 拷贝模板的计划——泛型成员（T）在实例里仍是占位符，`type_holds_object(T)`
+        # 为假使对象成员不计数（引用计数少一份、析构时提前释放），浮点->整型的
+        # 判定也按模板时的类型给出；而模板上因成员类型是占位符直接报错的形状
+        # （`T`与目标成员类型不同）在实例化后本可按具体类型判定（见开发疑问
+        # 记录256五·AG256-D2）。重建失败时按具体类型名报出转换不支持。
+        new_expr._plan = None
+        new_expr._plan_built = False
+        new_expr._reports_conversion = False
+        new_expr._ensure_plan()
         return new_expr
 
     def optimize(self) -> "Expression":
@@ -7338,7 +7431,11 @@ class AttrOp(Expression):
         is_to_string: bool = self._attr == "toString" \
             and get_to_string_method(caller_type) is not None
         if isinstance(caller_type, EnumName):
-            if self._attr not in caller_type.properties:
+            # 枚举项之外，`toString()`是合法的成员（解析到基于类型的转换，
+            # 见开发疑问记录166/256五·D4）：泛型函数体里`T.toString()`以枚举
+            # 实例化时原先在这里报"Unknown enum item"，而直接的
+            # `Mode.Fast.toString()`可以编译
+            if self._attr not in caller_type.properties and not is_to_string:
                 raise CompilerException("Unknown enum item", self._src_info)
             return
         if not isinstance(caller_type, ClassName):
@@ -7719,8 +7816,11 @@ class AttrOp(Expression):
             # `x.field` 一律编不过
             return
         if isinstance(caller_expr_type, EnumName):
-            # 枚举成员访问（如Color.RED）
-            if self._attr not in caller_expr_type.properties:
+            # 枚举成员访问（如Color.RED）。`toString()`按基于类型的转换解析，
+            # 与_deferred_recheck同一口径（见开发疑问记录256五·D4）
+            if self._attr not in caller_expr_type.properties and not (
+                    self._attr == "toString"
+                    and get_to_string_method(caller_expr_type) is not None):
                 raise CompilerException("Unknown enum item", self._src_info)
             return
         if not isinstance(caller_expr_type, ClassName):
@@ -7854,6 +7954,20 @@ class CallOp(Expression):
         # 见开发疑问记录241二.8）与按声明返回类型建立的返回槽位
         self._async_tuple_target: Optional[VariableName] = None
         self._async_tuple_slots: Optional[list[LocalVariableName]] = None
+        # 单目标整元组形状里"目标值的来源"是否是返回元组的**唯一成员**
+        # （被调方只返回一个值、且该值本身是元组，`f() -> ((T, U) p)`；
+        # 见开发疑问记录256二.2(a)）：此时目标值取 `返回元组->$0`，
+        # 多返回值调用取整个返回元组
+        self._async_tuple_source_is_member: bool = False
+        # 等待点"逐成员转换"表达式的缓存（见_async_tuple_target_restore_text
+        # 与开发疑问记录256二.2）：目标类型可能与被调方声明的返回类型不同
+        # （`async (int32, int32) d = pairFirst(...)`，pairFirst返回double）。
+        # 转换推迟到等待点，故按需建立并缓存（名字在多个等待点必须一致）。
+        # 键为目标类型的C名；实例化/内联会换掉类型，副本重置为空
+        self._async_tuple_convert: Optional[tuple[str, TupleConvertExpr]] = None
+        # 整元组目标的转换守卫名（$$exc快照、槽位快照）：取回文本可能被多次
+        # 生成（restore_listeners/restore_target_variables），名字必须一致
+        self._async_tuple_conv_guard: Optional[tuple[str, str]] = None
         # 已据此建立中转变量的返回值目标列表（按对象身份判断是否需要重建）
         self._ret_temps_source: Optional[list[VariableName]] = None
         # 被调方的类型是泛型占位符（泛型函数体里的`g(x)`，g的类型是F）：
@@ -8552,6 +8666,10 @@ class CallOp(Expression):
         for k, arg in new_expr._kwarg_dict.items():
             new_expr._kwarg_dict[k] = arg.as_inline(new_expr._inline_mapping)
             new_expr._inline_mapping.update(new_expr._kwarg_dict[k].inline_mapping)
+        # 整元组目标的延迟转换缓存引用了返回元组文本，内联后不能沿用
+        # （见开发疑问记录256二.2）
+        new_expr._async_tuple_convert = None
+        new_expr._async_tuple_conv_guard = None
         if new_expr._func_expr is not self._func_expr:
             # 与substitute同理：被调方替换为副本后恢复"本调用 ↔ 被调方"互指
             # （见is_callee与_method_value）
@@ -9999,7 +10117,10 @@ class CallOp(Expression):
         """
         if not self._is_async or self._returns_tuple is None:
             return None
-        if self._async_tuple_target is not None and var is self._async_tuple_target:
+        if self._async_tuple_target is not None and var.name == self._async_tuple_target.name:
+            # 按C名比较而不是身份：泛型实例化副本上的目标变量与模板那份是不同
+            # 对象（名字相同），身份比较会让实例的取回文本为None（见开发疑问
+            # 记录256五·N）
             # 单目标整元组形状：整个返回元组取给目标（见_ensure_async_tuple_target）
             return self._async_tuple_target_restore_text(var)
         if var not in self._returns_list:
@@ -10674,6 +10795,24 @@ class CallOp(Expression):
         # 语句树只在模板上校验一次（实例只是它的副本），这里是唯一的时机
         # （见开发疑问记录222二.1）
         new_expr._check_arg_types()
+        # 整元组单目标形状的目标与返回槽位按实例化后的类型重建（见开发疑问
+        # 记录256五·N）：模板渲染时建立的槽位类型可能是泛型占位符，实例的
+        # 声明文本必须用具体类型；目标变量按C名与语句的实例化目标对应
+        if new_expr._async_tuple_target is not None:
+            new_expr._async_tuple_target = new_expr._async_tuple_target.instantiation(
+                new_expr._async_tuple_target.name, type_args)
+            if new_expr._async_tuple_slots is not None:
+                new_expr._async_tuple_slots = [
+                    slot.instantiation(slot.name, type_args)
+                    for slot in new_expr._async_tuple_slots]
+                new_expr._value_ret_slot_decls = [
+                    f"{slot.type_name_pair_calling} = "
+                    f"{'NULL' if slot.is_object else '0'};"
+                    for slot in new_expr._async_tuple_slots]
+        # 整元组目标的延迟转换缓存按类型/文本建立：实例化换掉了类型与返回元组
+        # 名，副本上的旧缓存不能沿用（见开发疑问记录256二.2）
+        new_expr._async_tuple_convert = None
+        new_expr._async_tuple_conv_guard = None
         return new_expr
 
     def _resolve_deferred_callee(self) -> None:
@@ -11575,7 +11714,7 @@ class CallOp(Expression):
         """
         if returns is not None and len(returns) == 1 \
                 and isinstance(returns[0].type, TupleTypeName) and self._is_async \
-                and len(self._callee_return_types) > 1:
+                and (len(self._callee_return_types) > 1 or self._is_single_tuple_return_to_convert(returns[0])):
             # 异步多返回值调用的**单目标**形状（`async auto t = two(1);`与显式写出的
             # `async (int32, int32) t = two(1);`）：按整元组目标处理（见
             # _ensure_async_tuple_target与开发疑问记录241二.8）。原先这个形状报
@@ -11603,18 +11742,39 @@ class CallOp(Expression):
             self._unpack_expr.set_returns(returns)
         return True
 
-    def _ensure_async_tuple_target(self, target: VariableName) -> bool:
-        """为异步多返回值调用的单目标整元组形状建立返回元组（见开发疑问记录241二.8）。
+    def _is_single_tuple_return_to_convert(self, target: VariableName) -> bool:
+        """判断单目标整元组形状是否走"单返回值本身是元组、需逐成员转换"的路径。
 
-        `async auto t = two();`（two返回两个值）与显式写出的
-        `async (int32, string) t = two();`：目标是一个**元组变量**，被调方返回
-        多个值。同步版本已支持（见statement._is_multi_return_value_assign：
-        调用按值构造元组、由调用点整体赋值给目标），异步侧沿用同一语义——异步
-        调用的返回元组本就由调用方分配、被调方的$async包装按成员逐个写入，
-        故这里把返回元组的成员改为**按声明返回类型建立的槽位**（与
-        _ensure_tuple_value/set_discard_returns同一手法，槽位置零、无人读取其
-        初值：成员会被工作线程覆盖），等待之后由restore_text把整个返回元组
-        取给目标（与同步路径"retain + 归还临时元组"同一净额）。
+        见开发疑问记录256二.2(a)：`f() -> ((double, double) p)`这类**只返回一个
+        值、该值是元组**的调用，以更窄/更宽的元组目标接收时（
+        `async (int32, int32) d = f();`）同样需要把转换推迟到等待点。目标类型
+        与被调方声明类型一致时不走本路径（既有单返回值取回路径产物不变）。
+        """
+        if len(self._callee_return_types) != 1:
+            return False
+        declared: TypeName = self._callee_return_types[0]
+        return isinstance(declared, TupleTypeName) \
+            and needs_tuple_conversion(declared, target.type)
+
+    def _ensure_async_tuple_target(self, target: VariableName) -> bool:
+        """为异步调用"单目标整元组"形状建立返回元组（见开发疑问记录241二.8）。
+
+        `async auto t = two();`（two返回两个值）、显式写出的
+        `async (int32, string) t = two();`，以及只返回一个元组值的
+        `f() -> ((double, double) p)` 配 `async (int32, int32) d = f();`
+        （见开发疑问记录256二.2(a)）：目标是一个**元组变量**。同步版本已支持
+        （见statement._is_multi_return_value_assign：调用按值构造元组、由调用点
+        整体赋值给目标），异步侧沿用同一语义——异步调用的返回元组本就由调用方
+        分配、被调方的$async包装按成员逐个写入，故这里把返回元组的成员改为
+        **按声明返回类型建立的槽位**（与_ensure_tuple_value/set_discard_returns
+        同一手法，槽位置零、无人读取其初值：成员会被工作线程覆盖），等待之后由
+        restore_text把整个返回元组（或它在单返回值形状下的唯一成员）取给目标。
+
+        目标类型可能与声明返回类型不同（`async (int32, int32) d =
+        pairFirst(...)`，pairFirst返回double）：逐成员转换同样推迟到等待点，
+        由restore_text完成（见_async_tuple_target_restore_text与开发疑问记录
+        256二.2(a)）——改前转换表达式包着异步调用，转换在声明处立即等待，
+        任务异常逃出了包围首次使用的try。
 
         改前该形状报"Too few targets for unpacking"（见开发疑问记录226二.1的
         答复"异步多返回值调用的单目标形状另行设计"）。
@@ -11622,8 +11782,12 @@ class CallOp(Expression):
         :param target: 唯一的目标变量（其类型是元组类型）。
         :return: 恒为True（与set_returns的返回约定一致）。
         """
-        if self._async_tuple_target is target and self._async_tuple_slots is not None:
-            # 幂等：head_text与restore_listeners可能各调用一次set_returns
+        if self._async_tuple_target is not None and self._async_tuple_slots is not None \
+                and self._async_tuple_target.name == target.name:
+            # 幂等：head_text与restore_listeners可能各调用一次set_returns。
+            # 按C名比较而不是身份：泛型实例化副本上的目标变量与模板那份是不同
+            # 对象（名字相同），身份比较会让实例重建返回元组、临时量名与模板
+            # 渲染出的取回文本对不上（见开发疑问记录256五·N）
             return True
         slots: list[LocalVariableName] = []
         for ret_type in self._callee_return_types:
@@ -11632,14 +11796,76 @@ class CallOp(Expression):
             slots.append(slot)
             # 返回元组的成员先被元组填充代码读入（`$$_ret->$i = $$_slot;`），
             # 故显式给初值（对象为NULL、其余为0），避免读未初始化的栈值；
-            # 声明由head_text输出（_value_ret_slot_decls与丢弃槽位同一手法）
-            zero: str = "NULL" if slot.is_object else "0"
-            self._value_ret_slot_decls.append(f"{slot.type_name_pair_calling} = {zero};")
+            # 声明由head_text输出（_value_ret_slot_decls与丢弃槽位同一手法）。
+            # 类型尚未实例化（泛型函数体里的`async (T, T) t = ...`）时跳过：
+            # c_calling_name对泛型占位符报"Generic argument is not instantiated"，
+            # 而模板渲染只用于收集类型；实例化副本会重建槽位与声明
+            # （见CallOp.instantiation与开发疑问记录256五·N）
+            if type_is_fully_concrete(ret_type):
+                zero: str = "NULL" if slot.is_object else "0"
+                self._value_ret_slot_decls.append(
+                    f"{slot.type_name_pair_calling} = {zero};")
         self._async_tuple_target = target
         self._async_tuple_slots = slots
+        # 单返回值本身是元组时，目标值取返回元组的唯一成员
+        # （`f() -> ((T, U) p)`的返回元组是含一个元组成员的一元组）
+        self._async_tuple_source_is_member = \
+            len(self._callee_return_types) == 1 and \
+            isinstance(self._callee_return_types[0], TupleTypeName)
         # 返回元组按这些槽位构造（unpack=False：成员不逐个解包，整体取给目标）
         self.set_returns(slots, unpack=False)
         return True
+
+    def _make_tuple_convert(self, source_text: str, source_type: TypeName,
+                            target_type: TupleTypeName) -> TupleConvertExpr:
+        """建立一个按目标元组成员类型转换的表达式（见开发疑问记录256二.2）。
+
+        源值以文本（返回元组本身或它的成员）给出：构造一个指向该文本的
+        全局变量引用作为转换源，TupleConvertExpr的转换计划与分配代码与同步
+        路径完全一致（浮点->整型检查助手、对象成员计数、子元组递归）。
+        """
+        source_var: GlobalVariableName = GlobalVariableName(
+            self._src_info, [], source_text, source_type)
+        return TupleConvertExpr(
+            self._src_info, self._symbol_table,
+            VariableRef(self._src_info, self._symbol_table, source_var), target_type)
+
+    def _async_tuple_convert_expr(self) -> Optional[TupleConvertExpr]:
+        """获取（或建立）整元组目标在等待点的逐成员转换表达式（可无）。
+
+        源值：多返回值调用取整个返回元组；单返回值本身是元组时取它的唯一成员
+        （见_async_tuple_source_is_member）。返回值类型与目标类型一致时返回None
+        （取回按指针直接赋值，产物与原先逐字节相同）。
+        """
+        target: Optional[VariableName] = self._async_tuple_target
+        returns: Optional[TupleRef] = self._returns_tuple
+        if target is None or returns is None:
+            return None
+        if self._async_tuple_source_is_member:
+            if len(self._callee_return_types) != 1:
+                return None
+            source_type: TypeName = self._callee_return_types[0]
+            source_text: str = f"{returns.text}->$0"
+        else:
+            source_type = returns.return_type
+            source_text = returns.text
+        if not isinstance(source_type, TupleTypeName) or \
+                not isinstance(target.type, TupleTypeName) or \
+                not needs_tuple_conversion(source_type, target.type):
+            return None
+        if not type_is_fully_concrete(source_type) or not type_is_fully_concrete(target.type):
+            # 泛型函数体模板上渲染时类型还是占位符：转换表达式的构造会因
+            # 成员类型不可转换而报错；转换在实例化副本上重建（见
+            # CallOp.instantiation与开发疑问记录256五·N）
+            return None
+        key: str = target.type.c_calling_name
+        cached = self._async_tuple_convert
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        convert: TupleConvertExpr = self._make_tuple_convert(
+            source_text, source_type, target.type)
+        self._async_tuple_convert = (key, convert)
+        return convert
 
     def _async_tuple_target_restore_text(self, target: VariableName) -> str:
         """生成单目标整元组形状在等待之后把返回元组取给目标的C文本。
@@ -11648,21 +11874,75 @@ class CallOp(Expression):
         文本，前一个点已把它置空，见CallOp.restore_text的说明），取给目标时
         计一次数、由deferred_release_text归还返回元组那一份（净额与同步路径
         的整体赋值一致）；目标槽位的旧值同时归还（同开发疑问记录235五.5）。
+
+        目标类型与声明返回类型不同时（`async (int32, int32) d =
+        pairFirst(...)`，pairFirst返回double），逐成员转换在这里、即**等待点**
+        执行（见开发疑问记录256二.2(a)）：改前转换表达式包着异步调用，转换
+        在声明处立即等待，任务异常逃出了包围首次使用的try。转换失败（浮点->
+        整型检查助手上报）时不写回目标、转换临时元组就地归还；任务失败但转换
+        没新增异常时照常取回部分返回值（与多目标/auto形状一致，见256二.2(b)）。
+
+        单返回值本身是元组时（`f() -> ((double, double) p)`），目标值取返回
+        元组的唯一成员；取回成功后该成员的持有转移给目标，故在此归还返回元组
+        对该成员的那一份（成员置空，返回元组的析构不再归还它）。
         """
         returns_text: str = self._returns_tuple.text
         deref: str = "*" if target.is_return else ""
         name: str = deref + target.name
+        convert: Optional[TupleConvertExpr] = self._async_tuple_convert_expr()
         lines: list[str] = [f"if ({returns_text}) {{"]
-        if type_holds_object(target.type) and not target.is_unsafe_managed:
-            # 旧值归还在写入之前：此时返回元组的值已就绪（等待已完成），
-            # 且新值与旧值不可能别名（返回元组是本调用新分配的）
-            lines.append("\t" + refcount_release_text(
-                name, f"{destructor_name(target.type)}({name}, listener);"))
-        # 目标类型可能与返回元组的类型不同（如以更宽的元组类型接收）：
-        # 与DeclStmt/AssignStmt的整体赋值同一手法（见implicit_cast_text）
-        cast: str = implicit_cast_prefix(self._returns_tuple.return_type, target.type)
-        lines.append(f"\t{name} = {cast}{returns_text};")
-        lines.append("\t" + retain_text(name))
+        if convert is None:
+            # 目标旧值**不在这里归还**：赋值语句的success_listeners在等待点
+            # 之后按"槽位已不再指向旧值"统一归还（见AssignStmt._old_slot_texts
+            # 与开发疑问记录253；声明语句的目标是刚声明的零值，没有旧值）。
+            # 原先此处也归还一次，两次归还使旧元组在第一次递减后即析构、
+            # 第二次在已释放内存上再读引用计数（探针scratch_M256/probes/
+            # tuple_refcount：预填整元组目标被异步整元组赋值替换时的UAF读取）
+            # 目标类型可能与返回元组的类型不同（如以更宽的元组类型接收）：
+            # 与DeclStmt/AssignStmt的整体赋值同一手法（见implicit_cast_text）
+            cast: str = implicit_cast_prefix(self._returns_tuple.return_type, target.type)
+            lines.append(f"\t{name} = {cast}{returns_text};")
+            lines.append("\t" + retain_text(name))
+            lines.append("}")
+            return "\n".join(lines)
+        # 逐成员转换（延迟到等待点，见上）
+        if self._async_tuple_conv_guard is None:
+            self._async_tuple_conv_guard = (
+                "$$_tupCvtExc$" + str(self._symbol_table.get_counter()),
+                "$$_tupCvtLexc$" + str(self._symbol_table.get_counter()))
+        exc_name, lexc_name = self._async_tuple_conv_guard
+        head_text: str = convert.head_text or ""
+        for line in head_text.split("\n"):
+            if line.strip() != "":
+                lines.append("\t" + line)
+        # 快照取在转换**之前**：任务自身的异常已在等待时取回、此时就在缓存里，
+        # 判空会连"任务失败但转换成功"的照常写回一并跳过（256二.2(b)）。
+        # 与快照比较则只拦转换自身新增的异常（浮点->整型失败不写回退值）。
+        lines.append(f"\t{EXCEPTION_T} *{exc_name} = $$exc;")
+        lines.append(f"\t{EXCEPTION_T} *{lexc_name} = listener->exception;")
+        front_text: str = convert.front_text or ""
+        for line in front_text.split("\n"):
+            if line.strip() != "":
+                lines.append("\t" + line)
+        lines.append(f"\tif ($$exc == {exc_name} && listener->exception == {lexc_name}) {{")
+        # 目标旧值同样交由success_listeners统一归还（见上，避免二次归还）
+        # 转换结果是新分配的元组（引用计数1）且无其它持有者：目标直接接手，
+        # 不再retain（与TupleConvertExpr.transfers_ownership同一口径）
+        lines.append(f"\t\t{name} = {convert.text};")
+        if self._async_tuple_source_is_member and len(self._callee_return_types) == 1:
+            # 单返回值本身是元组：返回元组对其成员的那一份持有转移给目标
+            source_var: LocalVariableName = LocalVariableName(
+                self._src_info, f"{returns_text}->$0", self._callee_return_types[0])
+            source_release: str = source_var.free_text
+            if source_release.strip() != "":
+                lines.extend("\t\t" + line for line in source_release.split("\n"))
+        lines.append("\t} else {")
+        convert_var: LocalVariableName = LocalVariableName(
+            self._src_info, convert.text, target.type)
+        convert_free: str = convert_var.free_text
+        if convert_free.strip() != "":
+            lines.append(f"\t\tif ({convert.text}) {{ {convert_free} }}")
+        lines.append("\t}")
         lines.append("}")
         return "\n".join(lines)
 
@@ -11678,6 +11958,10 @@ class CallOp(Expression):
         result._kwarg_dict = dict(map(lambda x: (x[0], x[1].substitute(expr, memo)), result._kwarg_dict.items()))
         result._args_tuple = result._args_tuple.substitute(expr, memo) if result._args_tuple is not None else None
         result._returns_tuple = result._returns_tuple.substitute(expr, memo) if result._returns_tuple is not None else None
+        # 整元组目标的延迟转换缓存引用了返回元组文本，替换后不能沿用
+        # （见开发疑问记录256二.2）
+        result._async_tuple_convert = None
+        result._async_tuple_conv_guard = None
         if result._func_expr is not self._func_expr:
             # 被调方被替换为副本：副本沿用的_parent_item仍是**替换前的**调用，
             # "本调用 ↔ 本调用的被调方"的互指因此断裂——AttrOp按它判定被调方
@@ -14776,7 +15060,7 @@ class UpdateExpr(Expression):
 
         :return: 源临时变量的返回值列表；源表达式的值不经过源临时变量时为None。
         """
-        if isinstance(self._src_expr, ValueRef):
+        if _is_direct_value_expression(self._src_expr):
             return None
         if self._src_temp_returns is None:
             # 以全局变量名引用：内联复制时不重命名，与head_text中的声明一致

@@ -374,6 +374,49 @@ sq main() -> () {
         checkRaiseText(exShapeDirSlash.what(), "Not a directory",
                        "os.stat(file/) is identified as Not a directory");
     }
+    // remove/unlink/chmod/lchmod/rename 的同一形状（见开发疑问记录256五·D1）：
+    // 这些CRT入口原先给EINVAL、报成基类OSError("Invalid argument")，
+    // CPython 3.14.7 对 "file/" 给 NotADirectoryError(267)
+    int32 fdTrailSlash = viola.os.open("os_test_trail_slash.txt",
+                                       viola.os.O_WRONLY | viola.os.O_CREAT | viola.os.O_TRUNC,
+                                       0o666);
+    viola.os.close(fdTrailSlash);
+    string trailSlash = "os_test_trail_slash.txt/";
+    try {
+        viola.os.remove(trailSlash);
+        check(false, "os.remove(file/) raises");
+    } catch (Exception exR) {
+        checkRaiseText(exR.what(), "Not a directory", "os.remove(file/) is NotADirectoryError");
+    }
+    try {
+        viola.os.unlink(trailSlash);
+        check(false, "os.unlink(file/) raises");
+    } catch (Exception exU) {
+        checkRaiseText(exU.what(), "Not a directory", "os.unlink(file/) is NotADirectoryError");
+    }
+    try {
+        viola.os.chmod(trailSlash, 0o666);
+        check(false, "os.chmod(file/) raises");
+    } catch (Exception exC) {
+        checkRaiseText(exC.what(), "Not a directory", "os.chmod(file/) is NotADirectoryError");
+    }
+    if (isWin) {
+        try {
+            viola.os.lchmod(trailSlash, 0o666);
+            check(false, "os.lchmod(file/) raises");
+        } catch (Exception exLc) {
+            checkRaiseText(exLc.what(), "Not a directory", "os.lchmod(file/) is NotADirectoryError");
+        }
+    }
+    try {
+        viola.os.rename(trailSlash, "os_test_trail_slash2.txt");
+        check(false, "os.rename(file/, x) raises");
+    } catch (Exception exRn) {
+        checkRaiseText(exRn.what(), "Not a directory", "os.rename(file/, x) is NotADirectoryError");
+    }
+    viola.os.remove("os_test_trail_slash.txt");
+    check(!viola.os.access("os_test_trail_slash.txt", 0),
+          "the trailing-separator file is still removable by its plain name");
     string osTestSeg = "os_test_L012345678901234567890123456789012345678901234567890123456789012345";
     string osTestLong = osTestSeg + "/" + osTestSeg + "/" + osTestSeg + "/" + osTestSeg;
     check(osTestLong.length() >= 260, "the constructed long path is at/over MAX_PATH");
@@ -660,6 +703,40 @@ sq main() -> () {
     checkStr(viola.os.stat("os_test_ut_file.txt").st_mtime.toString(), "4000000",
              "os.utime sets the mtime of a file");
     print("os: 242 utime ok\n");
+
+    // os.closerange的上界**不含**（CPython的os.closerange(fd_low, fd_high)关闭
+    // [fd_low, fd_high)）：第258轮修复（开发疑问记录258五·258.8）。改前实现写成
+    // fd <= fd2，每个区间多关一个描述符（closerange(91,92)连92一起关、
+    // closerange(93,93)会关掉93）。这里用高位描述符90/91/92验证：
+    //   closerange(90, 91)只关90，91仍可fstat；closerange(92, 92)一个都不关。
+    int32 fdCrSrc = viola.os.open("os_test_cr.txt", viola.os.O_RDWR | viola.os.O_CREAT | viola.os.O_TRUNC, 0o666);
+    int32 fdCr90 = viola.os.dup2(fdCrSrc, 90);
+    int32 fdCr91 = viola.os.dup2(fdCrSrc, 91);
+    int32 fdCr92 = viola.os.dup2(fdCrSrc, 92);
+    _ = fdCr90;
+    viola.os.close(fdCrSrc);
+    viola.os.closerange(90, 91);
+    bool fd91Alive;
+    try {
+        viola.os.fstat(fdCr91);
+        fd91Alive = true;
+    } catch (Exception eCr1) {
+        fd91Alive = false;
+    }
+    check(fd91Alive, "os.closerange leaves the upper bound open");
+    viola.os.closerange(92, 92);
+    bool fd92Alive;
+    try {
+        viola.os.fstat(fdCr92);
+        fd92Alive = true;
+    } catch (Exception eCr2) {
+        fd92Alive = false;
+    }
+    check(fd92Alive, "os.closerange with an empty range closes nothing");
+    viola.os.close(fdCr91);
+    viola.os.close(fdCr92);
+    viola.os.unlink("os_test_cr.txt");
+    print("os: 258 closerange ok\n");
 
     // 清理（用确定性的rmdir/unlink逐级删除：removedirs会连空父目录一起删掉，
     // 再对父目录调用一次就会抛ENOENT）

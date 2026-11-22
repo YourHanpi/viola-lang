@@ -352,7 +352,7 @@ sq probeNullIndexAsync(NullIndexBox box, NullIndexKey k) -> (bool threw, string 
 // （见开发疑问记录239五：改前零值下标在非末项时堆破坏0xC0000374）
 sq probeNullIndexChain(NullIndexBox box, NullIndexKey ok, NullIndexKey zk) -> (bool threw, string message) {
     try {
-        NullIndexBox probe = box => { [ok] = 1, [zk] = 2 };
+        NullIndexBox probe = box => { [ok] = 1; [zk] = 2 };
         threw = false;
         message = "";
     } catch (viola.lang.exception.RuntimeException e) {
@@ -526,7 +526,7 @@ sq main() -> () {
     bool threwIdxChain, string messageIdxChain = probeNullIndexChain(idxBox, liveKey, deadKey);
     check(threwIdxChain, "null-index-chain-must-throw");
     check(messageIdxChain.find("null NullIndexKey") != 0xFFFFFFFF, "null-index-chain-message");
-    NullIndexBox chainOk = idxBox => { [liveKey] = 1, .value = 2 };
+    NullIndexBox chainOk = idxBox => { [liveKey] = 1; .value = 2 };
     check(chainOk.value == 2, "legal-multi-item-chain-still-works");
     // ---- 7. 接收者与下标同时为零值：统一报接收者那条（见开发疑问记录240/44.txt二.7的
     // 答复"可以统一为后者"）。改前普通下标报下标那条（`null NullIndexKey: ...`），

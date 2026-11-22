@@ -2,7 +2,8 @@
 from .compiling_item import CompilingItem
 from .expression import UnpackExpr, VariableRef, Expression, CallOp, AttrOp, ClassRef, TypeRef, \
     TAIL_RECURSIVE_CLEANUP_SUFFIX, _substitute_enter, float_int_convert_text, \
-    ArrayRef, convert_array_argument, IntegerLiteral
+    ArrayRef, convert_array_argument, IntegerLiteral, runtime_exception_ctor_text, \
+    NULL_VALUE_ERROR_FUNC
 from .statement import Statement, BlockStmt, DeclStmt, AssignStmt, FnBlockStmt, CStmt, TryStmt, CatchStmt, OpStmt, \
     FinallyStmt, CondStmt, IfStmt, _CondKw, \
     ReturnStmt, STACK_B_POP_FUNC, STACK_B_PUSH_FUNC, CleanupBlock, THIS_OBJ_NAME, SUPER_NEW_SUFFIX, \
@@ -20,7 +21,9 @@ from .symbol import FunctionName, VariableName, LocalVariableName, VariableState
     Modifier, \
     VIOLA_IO, VOID_PTR, release_text, class_type_def_guard_prefix, class_type_def_suffix, \
     function_arg_types_setting_text, destructor_name, strip_trailing_overload_suffix, label_text, \
-    runtime_type_tag_expression, sync_exc_text, type_holds_object, mangle_c_keyword, mangle_bare_c_name
+    runtime_type_tag_expression, sync_exc_text, type_holds_object, mangle_c_keyword, mangle_bare_c_name, \
+    OWNER_THREAD_FIELD_NAME, is_owner_tracked_class, may_have_tracked_dynamic_type, \
+    source_file_literal, c_string_literal, display_type_name
 from . import symbol as symbol_module
 from utils import CompilerException, SourceInfo, InternalCompilerException
 from utils.text_utils import sanitize_c_identifier
@@ -47,6 +50,11 @@ def _template_instantiation(f):
     return wrapper
 
 TYPE_INFO_T: str = "viola$dynamic$ClassTypeInfo"
+# 取"当前线程身份令牌"的运行库入口（见开发疑问记录258二·1的答复与
+# threads.h的viola$threads$currentThreadToken）：wrapper/unsafe类实例在构造时
+# 把令牌写进$ownerThread，方法入口比较它与当前线程的令牌（见
+# symbol.is_owner_tracked_class与SqDef._ownership_guard_text）。
+THREAD_TOKEN_FUNC: str = "viola$threads$currentThreadToken"
 # 类型信息基类型：ClassTypeInfo的公共前缀（见runtime.h）。
 # $parent与接口条目的$interface字段在运行库中的声明类型是基类型指针，
 # 而取地址得到的是ClassTypeInfo指针，故生成侧补显式转换（与runtime.c的做法一致，
@@ -516,10 +524,24 @@ class SqDef(Definition):
                 # （探针agExpl251B/g08_overload_generic_names）。
                 # 匹配按形参类型的末段名（命令流里的类型写法）对应比较；
                 # 复合类型写法（数组/元组/泛型实参）不做猜测，留到下面的兜底。
+                def _declared_args(candidate: FunctionName | MethodName) -> list[TypeName]:
+                    """取候选声明的形参表（方法去掉接收者）。
+
+                    方法的声明类型以接收者（类名）开头，而定义侧命令流里的
+                    arg_types**不含**接收者；不剥掉时逐位置比较恒因长度不符而
+                    失败，于是重载泛型方法的第二个声明会按第一个声明的泛型参数
+                    名登记，报`Name V is not defined.`（见开发疑问记录256五·D1）。
+                    """
+                    declared: list[TypeName] = list(candidate.type.args)
+                    if isinstance(candidate, MethodName) and not candidate.is_static:
+                        declared = declared[1:]
+                    return declared
+
                 def _matches_arg_names(candidate: FunctionName | MethodName) -> bool:
-                    if len(candidate.type.args) != len(arg_types):
+                    declared_args: list[TypeName] = _declared_args(candidate)
+                    if len(declared_args) != len(arg_types):
                         return False
-                    for declared_type, written in zip(candidate.type.args, arg_types):
+                    for declared_type, written in zip(declared_args, arg_types):
                         if any(mark in written for mark in ("[", "::<", "(", ")", ",")):
                             return False
                         declared_name: str = getattr(declared_type, "raw_name", declared_type.name)
@@ -539,11 +561,19 @@ class SqDef(Definition):
                     # 兜底：取第一个真正声明了泛型参数的同名声明。非泛型函数的
                     # 该字段是空串（"".split(" ")即[""]，generic_args_str非None），
                     # 若不加这一限制，泛型方法的自身泛型参数会因普通重载排在前面
-                    # 而取不到，其形参表的U随后报"Name U is not defined"
-                    for v in candidates:
-                        if len(list(filter(lambda x: x != "", v.type.generic_args_str or []))) > 0:
+                    # 而取不到，其形参表的U随后报"Name U is not defined"。
+                    # 复合类型写法（`T[]`等）上一步不做猜测，这里优先取形参个数
+                    # 与本次定义一致的候选，避免多泛型重载时取错声明
+                    generic_candidates: list[FunctionName | MethodName] = [
+                        v for v in candidates
+                        if len(list(filter(lambda x: x != "",
+                                           v.type.generic_args_str or []))) > 0]
+                    for v in generic_candidates:
+                        if len(_declared_args(v)) == len(arg_types):
                             name_decl = v
                             break
+                    if name_decl is None and len(generic_candidates) > 0:
+                        name_decl = generic_candidates[0]
         if name_decl is not None and isinstance(name_decl, (FunctionName, MethodName)) and \
                 name_decl.type.generic_args_str is not None:
             generic_names = list(filter(lambda x: x != "", name_decl.type.generic_args_str))
@@ -1710,6 +1740,79 @@ class SqDef(Definition):
         for stmt in _walk_statements(self._body):
             stmt._temp_hoist = None
 
+    def _ownership_guard_text(self) -> str:
+        """获取wrapper/unsafe类方法入口的"线程所有权"检查文本（不适用时空串）。
+
+        依据开发疑问记录258二·1的答复（把wrapper对象绑定到创建它的线程上、
+        所有方法必须由该线程完成）：编译器为受管类（见
+        symbol.is_owner_tracked_class）的实例记录了创建线程的令牌
+        （$ownerThread，由构造函数写入），实例方法在**入口**比较它与当前线程的
+        令牌，不同则按RuntimeException上报可捕获异常并直接返回（方法体不执行）。
+
+        范围与位置：
+          - 只对**实例方法**生成：方法定义侧的声明是FunctionName（见
+            MethodName.as_function），实例方法的标志是首形参由MethodName加上的
+            `_this`（静态方法没有；构造函数定义所有权、析构函数可能在任意线程
+            的释放点执行，两者都不检查）。
+          - 检查放在函数体最前（head_text之前）：此时尚未retain任何形参、
+            未压A栈，直接return不需要任何清理（返回槽位保持调用方旧值，
+            与"被调方抛异常"的赋值口径一致）。
+          - 接收者为空时跳过检查（空接收者由调用点自己的检查上报，报过之后
+            不再按NULL解引用）。
+          - 报文带方法名与类名（用户视角的名字）和调用点源位置，异常族与
+            空接收者检查相同（RuntimeException）；不跨线程的普通调用只多一次
+            令牌比较（令牌读取是TLS命中）。
+
+        已记录的口径边界：字段的直接读写（`w.n`）不是方法调用，不做检查；
+        布局由运行库固定的类型（string/file/异常族/Stat等）不跟踪（见
+        symbol.is_owner_tracked_class）。
+        """
+        self._decl: FunctionName
+        decl: FunctionName = self._decl
+        if not decl.is_method or len(decl.arg_names) == 0 or decl.arg_names[0] != "_this":
+            return ""
+        if isinstance(self, (ConstructorDef, DestructorDef)):
+            return ""
+        receiver_type: TypeName = decl.type.args[0] if len(decl.type.args) > 0 else Object
+        if not isinstance(receiver_type, ClassName):
+            return ""
+        static_guard: bool = is_owner_tracked_class(receiver_type)
+        if not static_guard and not may_have_tracked_dynamic_type(receiver_type):
+            return ""
+        receiver: str = decl.arg_names[0]
+        method_name: str = decl.name[len(receiver_type.name) + 1:] \
+            if decl.name.startswith(receiver_type.name + "$") else decl.name
+        method_name = strip_trailing_overload_suffix(method_name)
+        message: str = (f"thread ownership: '{display_type_name(receiver_type, self._symbol_table)}."
+                        f"{method_name}' can only be called from the thread that created "
+                        f"the object (wrapper/unsafe objects are owned by their creating thread)")
+        report_text: str = (
+            f"{NULL_VALUE_ERROR_FUNC}({runtime_exception_ctor_text(self._symbol_table)}, "
+            f"{c_string_literal(message)}, {source_file_literal(self._src_info)}, "
+            f"{self._src_info.lineno}, listener);")
+        if static_guard:
+            # 静态类型自身受管：字段偏移在编译期已知，直接比较（热路径）
+            return "\n".join([
+                f"if ({receiver} != NULL && {receiver}->{OWNER_THREAD_FIELD_NAME} "
+                f"!= {THREAD_TOKEN_FUNC}()) {{",
+                f"\t{report_text}",
+                "\treturn;",
+                "}"
+            ])
+        # 静态类型不受管、但动态类型可能是受管的wrapper/unsafe实例（普通基类
+        # 被wrapper类继承）：问对象的类型信息（见runtime.h的
+        # viola$lang$objectOwnerToken与开发疑问记录258五·258.2）。0表示不受管。
+        return "\n".join([
+            "{",
+            f"\tviola$lang$uint64 $$_ownerToken = viola$lang$objectOwnerToken({receiver});",
+            "\tif ($$_ownerToken != 0 && $$_ownerToken != "
+            f"{THREAD_TOKEN_FUNC}()) {{",
+            f"\t\t{report_text}",
+            "\t\treturn;",
+            "\t}",
+            "}"
+        ])
+
     def _source(self, is_native_func: bool, name_override: Optional[str] = None) -> str:
         """生成函数的 C 源代码文本。
 
@@ -1827,6 +1930,9 @@ class SqDef(Definition):
             ])
         sync_text: list[str] = [
             define_name + " {",
+            # 线程所有权检查（见_ownership_guard_text）：位于head_text之前，
+            # 早退时没有任何需要归还的持有（形参都是借用、A栈未压）
+            *filter(lambda x: x != "", [self._ownership_guard_text()]),
             head_text,
             f"\t{EXCEPTION_T_NAME} *$$exc = listener->exception;",
             frame_depth_record_text(),
@@ -2300,10 +2406,18 @@ class ConstructorDef(SqDef):
             this_vtable_stmt: CStmt = CStmt(src_info, self._symbol_table, self._var_states)
             # 编译器生成的语句（见开发疑问记录209）
             this_vtable_stmt._is_generated = True
+            # wrapper/unsafe类实例记录创建线程的令牌（见开发疑问记录258二·1
+            # 的答复与symbol.is_owner_tracked_class）：对象由创建它的线程持有，
+            # 方法入口据此拒绝跨线程调用（见SqDef._ownership_guard_text）。
+            # 只写在**入口构造函数**（本语句不进入super_init_source，见那里的
+            # 过滤），`super = 父类(...)`的初始化不重置所有权。
+            owner_line: str = f"\n{self._this_var.name}->{OWNER_THREAD_FIELD_NAME} = " \
+                              f"{THREAD_TOKEN_FUNC}();" if is_owner_tracked_class(cls) else ""
             this_vtable_stmt.set_text(
                 f"{self._this_var.name}->$refCount = 1;\n"
                 f"{self._this_var.name}->$parent = NULL;\n"
-                f"{self._this_var.name}->$$vtable = (void *)&{cls.name}$$vtable;")
+                f"{self._this_var.name}->$$vtable = (void *)&{cls.name}$$vtable;"
+                f"{owner_line}")
             self.add_stmt(this_vtable_stmt)
             self._vtable_stmt = this_vtable_stmt
             # 用户写的构造函数：父类的构造函数由编译器生成时可以自动调用它
@@ -2742,10 +2856,14 @@ class ConstructorDef(SqDef):
         this_vtable_stmt = CStmt(new_def._src_info, new_def._symbol_table, new_def._var_states)
         # 编译器生成的语句（见开发疑问记录209）
         this_vtable_stmt._is_generated = True
+        # 创建线程令牌随实例类重建（见开发疑问记录258二·1与is_owner_tracked_class）
+        owner_line: str = f"\n{new_def._this_var.name}->{OWNER_THREAD_FIELD_NAME} = " \
+                          f"{THREAD_TOKEN_FUNC}();" if is_owner_tracked_class(inst_cls) else ""
         this_vtable_stmt.set_text(
             f"{new_def._this_var.name}->$refCount = 1;\n"
             f"{new_def._this_var.name}->$parent = NULL;\n"
-            f"{new_def._this_var.name}->$$vtable = (void *)&{inst_cls.name}$$vtable;")
+            f"{new_def._this_var.name}->$$vtable = (void *)&{inst_cls.name}$$vtable;"
+            f"{owner_line}")
         new_def._body._stmt[0] = this_alloc_stmt
         new_def._body._stmt[1] = this_vtable_stmt
         # 同步更新父类构造初始化函数的排除引用（其体由_body语句生成）
@@ -4261,6 +4379,16 @@ class ClassDef(Definition):
         kind_text: str = "VIOLA_TYPE_KIND_INTERFACE" if self._decl.is_interface else "VIOLA_TYPE_KIND_CLASS"
         flags_text: str = "VIOLA_CLASS_FLAG_UNSAFE_MANAGED" \
             if self._is_unsafe_managed_class else "0"
+        if is_owner_tracked_class(self._decl):
+            # $flags高位编码$ownerThread字段的偏移/8（见runtime.h的
+            # VIOLA_CLASS_FLAG_OWNER_OFFSET_SHIFT与开发疑问记录258五·258.2）：
+            # 定义在普通基类上的方法入口据此在运行期判断动态类型是否受管并
+            # 找到该字段。offsetof是编译期常量（C99的整数常量表达式，gcc/
+            # clang/zig cc均支持用于静态初始化）。
+            offset_bits: str = (f"(((viola$lang$uint32)(offsetof({self._decl.c_alloc_name}, "
+                                f"{OWNER_THREAD_FIELD_NAME}) / 8)) "
+                                f"<< VIOLA_CLASS_FLAG_OWNER_OFFSET_SHIFT)")
+            flags_text = f"(VIOLA_CLASS_FLAG_UNSAFE_MANAGED | {offset_bits})"
         # $clone（末尾字段）在__global__里指向本类的克隆实现（见_clone_text）
         vtable_def: str = f"{TYPE_INFO_T} {self._vtable_name} = " \
                          f"{{NULL, NULL, {kind_text}, NULL, NULL, NULL, {flags_text}, NULL}};"
@@ -4991,18 +5119,26 @@ class EnumDef(Definition):
         模块级初值/静态属性/默认形参/其它枚举成员都按源码语义读到值
         （见开发疑问记录254五·255.6）；其余成员仍按源码顺序在此赋值。
         """
+        head_text: list[str] = []
         front_text: list[str] = []
         result: list[str] = []
         expr_global_text: list[str] = []
         for var, expr in self._enum:
             if _resolve_enum_constant(self._decl, var.self_name, set()) is not None:
                 continue
+            # 取值表达式按**值**渲染：内含的调用要拿到返回值目标（见
+            # CallOp._ensure_lazy_ret，由head_text触发）。原先只读front_text/
+            # text，函数调用被当成语句输出、返回值得不到接收，`A = f()`生成的C
+            # 是`f(...); A = NULL;`（成员恒为零值；见开发疑问记录257五·D3）。
+            # head_text（惰性返回临时量的声明）须先于front_text输出
+            if expr.head_text is not None:
+                head_text.append(expr.head_text)
             if expr.front_text is not None:
                 front_text.append(expr.front_text)
             if expr.global_init_text is not None:
                 expr_global_text.append(expr.global_init_text)
             result.append(f"{var.name} = {expr.text};")
-        return "\n".join(front_text + expr_global_text + result)
+        return "\n".join(head_text + front_text + expr_global_text + result)
 
     @property
     def header(self) -> str:

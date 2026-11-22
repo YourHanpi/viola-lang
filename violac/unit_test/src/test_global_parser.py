@@ -860,11 +860,11 @@ class TestGlobalParserCollectUntilNesting(unittest.TestCase):
 
 
 class TestUpdateBlockExpression(unittest.TestCase):
-    """对象更新块`src => { ... }`的表达式解析（见开发疑问记录207五.6）。
+    """对象更新块`src => { ... }`的表达式解析（见开发疑问记录207五.6、256二.9）。
 
-    手册"数组"一节的示范用分号作条目分隔符（`[1] = 10;`），"对象更新操作符"
-    一节的示范用逗号（`.prop1 = val1,`），故两者等价；并允许尾随/连续分隔符、
-    空块与只有分隔符的块。
+    第256轮起更新项**只允许分号分隔**（60.txt二.9的答复"考虑严格化为只允许
+    分号形式"）：最后一项后可不写分隔符，尾随分号合法，空块`{}`合法；
+    逗号、前导分号与连续分号都是编译错误。
     """
 
     def setUp(self):
@@ -906,13 +906,12 @@ class TestUpdateBlockExpression(unittest.TestCase):
         self.assertEqual(commands[-1], "CALL FINISH")
         self.assertEqual(commands.count("CALL SET_SRC_EXPR"), 1)
 
-    def test_comma_separated_items(self):
-        """逗号分隔的多条更新项（手册对象更新一节的写法）。"""
+    def test_comma_separator_rejected(self):
+        """逗号分隔是编译错误（第256轮起只允许分号）。"""
         command = self._parse("a => { [1] = 10, [2] = 40 }")
-        self.assertIsNotNone(command)
-        commands = self._commands(command)
-        self.assertEqual(commands.count("CALL ADD_ITEM 1"), 2)
-        self.assertEqual(commands[-1], "CALL FINISH")
+        self.assertIsNone(command)
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertIn("separates its items with ';', not ','", self._error_message())
 
     def test_single_item_without_separator(self):
         """单条更新项可以不带分隔符。"""
@@ -922,14 +921,23 @@ class TestUpdateBlockExpression(unittest.TestCase):
         self.assertEqual(commands.count("CALL ADD_ITEM 1"), 1)
         self.assertEqual(commands[-1], "CALL FINISH")
 
-    def test_trailing_separators(self):
-        """尾随分隔符（分号或逗号）与连续分隔符都允许。"""
-        for text in ("a => { [0] = 7; }", "a => { [0] = 7, }",
-                     "a => { [0] = 7;; , }"):
+    def test_trailing_semicolon(self):
+        """尾随分号合法；逗号尾随与连续分号非法（第256轮起）。"""
+        for text, expected in (("a => { [0] = 7; }", 1),
+                               ("a => { [0] = 7; [1] = 8; }", 2)):
             with self.subTest(text=text):
                 command = self._parse(text)
                 self.assertIsNotNone(command)
-                self.assertEqual(self._commands(command).count("CALL ADD_ITEM 1"), 1)
+                self.assertEqual(
+                    self._commands(command).count("CALL ADD_ITEM 1"), expected)
+        for text, fragment in (
+                ("a => { [0] = 7, }", "separates its items with ';', not ','"),
+                ("a => { [0] = 7;; }", "two separators in a row"),
+                ("a => { [0] = 7;; , }", "two separators in a row")):
+            with self.subTest(text=text):
+                self.assertIsNone(self._parse(text))
+                self.assertEqual(self.parser._error_count, 1)
+                self.assertIn(fragment, self._error_message())
 
     def test_empty_block(self):
         """空块合法：只有源表达式与收尾命令。"""
@@ -939,13 +947,12 @@ class TestUpdateBlockExpression(unittest.TestCase):
         self.assertEqual(commands, ["MAKE EXPR UPDATE", "MAKE EXPR VARIABLE_REF auto a",
                                     "CALL SET_SRC_EXPR", "CALL FINISH"])
 
-    def test_block_with_only_separators(self):
-        """只有分隔符的块等价于空块。"""
-        command = self._parse("a => { ; , ; }")
-        self.assertIsNotNone(command)
-        commands = self._commands(command)
-        self.assertNotIn("CALL ADD_ITEM 1", commands)
-        self.assertEqual(commands[-1], "CALL FINISH")
+    def test_leading_separator_rejected(self):
+        """前导分号是编译错误（第256轮起）。"""
+        command = self._parse("a => { ; [0] = 7 }")
+        self.assertIsNone(command)
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertIn("can not start with ';'", self._error_message())
 
     def test_nested_update_block_as_item_value(self):
         """更新项的值本身可以是对象更新表达式（嵌套块）。"""
@@ -966,8 +973,8 @@ class TestUpdateBlockExpression(unittest.TestCase):
         self.assertEqual(commands.count("CALL ADD_ITEM 1"), 1)
 
     def test_slice_item_and_property_item_mixed(self):
-        """切片项与属性项可以混用，分隔符可用分号或逗号。"""
-        command = self._parse("a => { [0:2] = [7, 8], .p = q.x }")
+        """切片项与属性项可以混用，分隔符用分号（第256轮起只允许分号）。"""
+        command = self._parse("a => { [0:2] = [7, 8]; .p = q.x }")
         self.assertIsNotNone(command)
         commands = self._commands(command)
         self.assertIn("MAKE EXPR SLICE_REF", commands)
