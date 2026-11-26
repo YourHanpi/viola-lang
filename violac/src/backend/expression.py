@@ -1033,6 +1033,42 @@ def needs_array_conversion(source: TypeName, target: TypeName) -> bool:
     return source.element_type != target.element_type
 
 
+def _is_untyped_empty_array(value: "Expression") -> bool:
+    """判断值是否为"元素类型未知的空数组字面量"（见开发疑问记录264五·D25）。
+
+    顶层空字面量`[]`的类型是EmptyArrayTypeName；嵌套空字面量树（`[[]]`、
+    `[[], []]`）的类型是元素为空字面量的数组。两者都没有可用来分配数据的
+    元素类型，赋给非数组目标（`ptr`/`object`）时无法生成C，须给普通编译错误。
+    """
+    # 括号透明（语言各处的括号都只表达结合方式，见开发疑问记录264五·D34）：
+    # `([])`、`(([]))`与`[]`同义
+    value = _strip_brackets_operand(value)
+    if not isinstance(value, ArrayRef):
+        return False
+    if isinstance(value.return_type, EmptyArrayTypeName):
+        return True
+    return value.is_empty_literal_tree() and not type_is_fully_concrete(value.return_type)
+
+
+def _empty_tree_array_length(value: "Expression") -> Optional[int]:
+    """空字面量树作为数组接收者时的长度（不是该形状时None，见开发疑问记录264五·D27）。
+
+    `[]`的长度为0；`[[]]`、`[[], []]`等嵌套空字面量树的外层长度就是元素个数
+    （元素本身是空数组，长度与未知的元素类型无关）。第264轮起`[].length()`折叠
+    为0，嵌套空树同理折叠为已知长度；改前`[[]].length()`在方法解析处报
+    `Element type not specified`。
+    """
+    # 括号透明：`([[], []]).length()`与该字面量本身同义（开发疑问记录264五·D34）
+    value = _strip_brackets_operand(value)
+    if not isinstance(value, ArrayRef):
+        return None
+    if isinstance(value.return_type, EmptyArrayTypeName):
+        return 0
+    if value.is_empty_literal_tree() and not type_is_fully_concrete(value.return_type):
+        return len(value._values)
+    return None
+
+
 def needs_tuple_conversion(source: TypeName, target: TypeName) -> bool:
     """判断元组值赋给目标元组类型时是否需要逐成员转换（见开发疑问记录210二.3a）。
 
@@ -1078,9 +1114,29 @@ def convert_array_argument(value: "Expression", target: TypeName, symbol_table: 
     :return: 需要转换时返回转换表达式，否则返回原表达式。
     """
     source: TypeName = value.return_type
-    if isinstance(value, TupleRef) and isinstance(target, TupleTypeName):
-        # 成员类型与目标一致时不改写，生成代码与原先逐字节相同
-        if source == target or value.set_inferred_member_types(target.types):
+    # 括号透明：`([])`、`(([[1], []]))`与字面量本身同义（开发疑问记录264五·D34）。
+    # 形状判断一律用剥掉括号的节点，推断结果写回同一个字面量对象（括号节点的
+    # return_type 委托给内层，故外层文本随之使用新类型）。
+    literal: Expression = _strip_brackets_operand(value)
+    # 数组字面量按目标元素类型推断（见开发疑问记录264五·D25）。声明/赋值/实参
+    # 各入口原先各自调用infer_array_literal_element_type，但**对象更新项**
+    # （`c => { .n = []; }`）只经本函数适配，空字面量因此保持未知元素类型、
+    # 渲染成不存在的C类型`viola$lang$empty$$array`（实测C阶段"use of undeclared
+    # identifier"）。此处统一补上（幂等）；目标不是数组时（`ptr p; p = [];`、
+    # `object o = [];`）空字面量没有可用元素类型，给出普通编译错误而不是生成
+    # 坏C。
+    if isinstance(literal, ArrayRef):
+        if isinstance(target, ArrayTypeName):
+            literal.set_inferred_element_type(target.element_type)
+        elif _is_untyped_empty_array(literal) and not isinstance(target, ArrayTypeName):
+            raise CompilerException("Element type not specified", literal.src_info)
+    if isinstance(literal, TupleRef) and isinstance(target, TupleTypeName):
+        # 成员类型与目标一致时不改写，生成代码与原先逐字节相同；但仍调用一次
+        # 推断，把期望成员类型下推给嵌套的空数组字面量（见开发疑问记录264五·D18）
+        if source == target:
+            literal.set_inferred_member_types(target.types)
+            return value
+        if literal.set_inferred_member_types(target.types):
             return value
         # 改写失败（成员不能按目标成员类型改写，如成员自身是数组而元素类型不同）：
         # 落到下面的逐成员转换，由它给出明确的结果或报错
@@ -4542,6 +4598,16 @@ def merged_array_element_type(left: TypeName, right: TypeName, src_info: SourceI
     :param src_info: 源代码信息（新建的数组类型用）。
     :return: 两者的公共类型。
     """
+    # 空数组字面量的类型（EmptyArrayTypeName）没有元素类型：与任何数组求公共
+    # 类型都应得到另一个（`[[1], []]`的外层元素类型是int32[]，`[[], []]`
+    # 仍是空数组类型）。原先两个空字面量走到下面的递归分支，读element_type
+    # 直接报"Element type not specified"（见开发疑问记录264二.3）。
+    if isinstance(left, EmptyArrayTypeName) and isinstance(right, EmptyArrayTypeName):
+        return left
+    if isinstance(left, EmptyArrayTypeName):
+        return right
+    if isinstance(right, EmptyArrayTypeName):
+        return left
     if left == right:
         return left
     if isinstance(left, ArrayTypeName) and isinstance(right, ArrayTypeName):
@@ -4690,6 +4756,20 @@ class ArrayRef(ValueRef):
         """判断类型是否为可做C指针转换的普通类类型（不含数组与元组）。"""
         return is_pointer_castable_class(t)
 
+    def is_empty_literal_tree(self) -> bool:
+        """判断本数组字面量是否是"空字面量树"（没有任何元素值，见开发疑问记录264二.3）。
+
+        `[]`、`[[], []]`、`[[[]]]`都是：任何一层都没有非空字面量提供元素类型。
+        这样的字面量没有元素需要分配，元素类型完全可以由上下文（声明/赋值/
+        实参的目标数组类型）给出；嵌套位置原先停在EmptyArrayTypeName上，外层
+        推断出int32[][]后内层仍未知，渲染时报"Element type not specified"。
+        """
+        for value in self._values:
+            inner = _strip_brackets_operand(value)
+            if not isinstance(inner, ArrayRef) or not inner.is_empty_literal_tree():
+                return False
+        return True
+
     def _can_infer_element_type(self, element_type: TypeName) -> tuple[bool, bool]:
         """判断本数组字面量能否按期望的元素类型改写（只读，不改动任何状态）。
 
@@ -4704,6 +4784,15 @@ class ArrayRef(ValueRef):
         if not self._is_finished:
             return False, False
         rewrite_members: bool = False
+        if isinstance(self._type, EmptyArrayTypeName):
+            # 顶层空字面量：任意元素类型都可（既有口径）
+            return True, False
+        if self.is_empty_literal_tree():
+            # 嵌套的空字面量树（[[], []]等）：它的元素都还是空数组，没有任何值
+            # 需要按宽度分配。目标元素类型是数组时可整体改写；不是数组时（如
+            # `object[] a = [[]];`）保持原判据，由调用方的类型检查报告
+            # （见开发疑问记录264二.3）。
+            return isinstance(element_type, ArrayTypeName), False
         if not isinstance(self._type, EmptyArrayTypeName):
             if self._element_type == element_type:
                 return False, False
@@ -4718,7 +4807,8 @@ class ArrayRef(ValueRef):
             elif self._is_castable_class(source_elem) and self._is_castable_class(element_type):
                 pass
             elif isinstance(element_type, TupleTypeName) and \
-                    all(isinstance(value, TupleRef) and value.can_be_rewritten_to(element_type)
+                    all(isinstance(_strip_brackets_operand(value), TupleRef)
+                        and _strip_brackets_operand(value).can_be_rewritten_to(element_type)
                         for value in self._values):
                 # 元素类型是元组类型：各元素都是元组字面量且能按期望的元组类型
                 # 改写时一并改写（元素写入处只是指针赋值，两侧元组类型的成员
@@ -4736,6 +4826,23 @@ class ArrayRef(ValueRef):
     def can_infer_element_type(self, element_type: TypeName) -> bool:
         """（只读）判断本数组字面量能否按期望的元素类型改写（见set_inferred_element_type）。"""
         return self._can_infer_element_type(element_type)[0]
+
+    def _push_current_element_type_into_nested_literals(self) -> None:
+        """把**当前**元素类型下推给嵌套的数组字面量（见开发疑问记录264五·D26）。
+
+        与set_inferred_element_type里的"期望类型下推"不同，这里用于期望类型
+        改写不了、外层将要走逐元素转换的情形：字面量自身必须先能渲染，嵌套的
+        空字面量按当前（源侧）元素类型定型即可，转换由外层完成。只下推一层对
+        数组类型的当前元素；元组等其它复合元素不在此处理。
+        """
+        current: Optional[TypeName] = self._element_type
+        if not isinstance(current, ArrayTypeName) or isinstance(current, EmptyArrayTypeName):
+            return
+        inner: TypeName = current.raw_element_type
+        for value in self._values:
+            inner_value = _strip_brackets_operand(value)
+            if isinstance(inner_value, ArrayRef):
+                inner_value.set_inferred_element_type(inner)
 
     def set_inferred_element_type(self, element_type: TypeName) -> bool:
         """按调用方给出的期望元素类型推断数组字面量的元素类型。
@@ -4755,17 +4862,44 @@ class ArrayRef(ValueRef):
         :return: 是否改变了元素类型。
         """
         inferable, rewrite_members = self._can_infer_element_type(element_type)
-        if not inferable:
+        # 元素类型已与期望相同时_can_infer_element_type返回False（无需改写），
+        # 但嵌套的空数组字面量仍可能等待推断（如`int32[][] a = [[1], []];`
+        # 的外层元素类型本就是int32[]，见下）。故"同类型"与"不可改写"要分开。
+        same_type: bool = not isinstance(self._type, EmptyArrayTypeName) \
+            and self._element_type == element_type
+        if not inferable and not same_type:
+            # 目标元素类型改写不了（如int32[]字面量要当int64[]、uint8[]用）：
+            # 外层由调用方按逐元素转换复制（convert_array_argument）。但字面量
+            # 自身仍要能渲染——先把**当前**元素类型下推给嵌套的空字面量，
+            # 使`int64[][] b = [[1], []];`里的`[]`成为int32[]（源侧可渲染），
+            # 再逐元素转换到int64[]（见开发疑问记录264五·D26）。
+            self._push_current_element_type_into_nested_literals()
             return False
-        self._element_type = element_type
-        self._type = ArrayTypeName(self._src_info, element_type)
-        self._temp_var = LocalVariableName(self._src_info, self._temp_var.name, self._type)
-        if rewrite_members:
-            # 元素是元组字面量：改写的只是元组自身的成员类型（见上）
+        changed: bool = False
+        if inferable and not same_type:
+            self._element_type = element_type
+            self._type = ArrayTypeName(self._src_info, element_type)
+            self._temp_var = LocalVariableName(self._src_info, self._temp_var.name, self._type)
+            if rewrite_members:
+                # 元素是元组字面量：改写的只是元组自身的成员类型（见上；括号透明）
+                for value in self._values:
+                    inner_value = _strip_brackets_operand(value)
+                    if isinstance(inner_value, TupleRef):
+                        inner_value.set_inferred_member_types(element_type.types)
+            changed = True
+        # 把期望的元素类型继续下推给嵌套的数组字面量（见开发疑问记录264二.3）：
+        # `int32[][] a = [[1], []];`的外层按元素类型int32[]确定后，内层`[]`
+        # 仍停在EmptyArrayTypeName；`[[], []]`之类整棵空树同理。只下推到字面量
+        # 元素——非字面量的数组表达式没有可改写的类型。下推是幂等的，且对
+        # 无法改写的内层字面量（元素类型宽度不同等）set_inferred_element_type
+        # 自行返回False，由后续类型检查/逐元素转换处理。
+        if isinstance(element_type, ArrayTypeName) and not isinstance(element_type, EmptyArrayTypeName):
+            inner_type: TypeName = element_type.raw_element_type
             for value in self._values:
-                if isinstance(value, TupleRef):
-                    value.set_inferred_member_types(element_type.types)
-        return True
+                inner_value = _strip_brackets_operand(value)
+                if isinstance(inner_value, ArrayRef):
+                    inner_value.set_inferred_element_type(inner_type)
+        return changed
 
     @property
     def front_text(self) -> Optional[str]:
@@ -5760,6 +5894,9 @@ def _constructed_member_release_text(value: Expression) -> Optional[str]:
     :param value: 成员表达式。
     :return: 归还计数与释放的C文本；不需要归还时为None。
     """
+    # 括号透明：`(([]), 1)` 的数组字面量成员包在括号里时同样要归还构造者的
+    # 那一份计数（见开发疑问记录264五·D37）
+    value = _strip_brackets_operand(value)
     if not isinstance(value, (ArrayRef, TupleRef)):
         return None
     temp: Optional[VariableName] = value._temp_var
@@ -5984,15 +6121,34 @@ class TupleRef(ValueRef):
                 continue
             if is_pointer_castable_class(source) and is_pointer_castable_class(target):
                 continue
-            if isinstance(value, TupleRef) and value.can_be_rewritten_to(target):
+            inner_value = _strip_brackets_operand(value)
+            if isinstance(inner_value, TupleRef) and inner_value.can_be_rewritten_to(target):
                 continue
-            if isinstance(value, ArrayRef) and isinstance(target, ArrayTypeName) and \
-                    value.can_infer_element_type(target.element_type):
+            if isinstance(inner_value, ArrayRef) and isinstance(target, ArrayTypeName) and \
+                    inner_value.can_infer_element_type(target.element_type):
                 # 成员是数组字面量、期望类型也是数组：按期望的元素类型一并改写
                 # （见set_inferred_member_types与开发疑问记录210二.3b）
                 continue
             return False
         return True
+
+    def _push_down_member_types(self, member_types: list[TypeName]) -> None:
+        """把期望的成员类型下推给成员里的字面量（见开发疑问记录264五·D18）。
+
+        成员类型已与期望一致时整体不需要改写，但成员里的**嵌套空数组字面量**
+        可能仍在等待推断：`(int32[][], int32[][]) t = ([[1], []], [[], [2]]);`
+        的元组类型与目标完全一致，原先在set_inferred_member_types的同类型
+        早退处直接返回，内层`[]`没被推断，渲染时报"Element type not specified"。
+        这里对数组字面量成员调用set_inferred_element_type（它会把期望元素类型
+        继续下推给嵌套空字面量，且是幂等的），对元组字面量成员递归下推。
+        """
+        for value, target in zip(self._values, member_types):
+            inner_value = _strip_brackets_operand(value)
+            if isinstance(inner_value, ArrayRef) and isinstance(target, ArrayTypeName) \
+                    and not isinstance(target, EmptyArrayTypeName):
+                inner_value.set_inferred_element_type(target.element_type)
+            elif isinstance(inner_value, TupleRef) and isinstance(target, TupleTypeName):
+                inner_value.set_inferred_member_types(target.types)
 
     def set_inferred_member_types(self, member_types: list[TypeName]) -> bool:
         """按调用方给出的期望成员类型改写元组字面量的成员类型（见开发疑问记录209）。
@@ -6016,20 +6172,24 @@ class TupleRef(ValueRef):
         if len(member_types) != len(self._values):
             return False
         if list(self._type.types) == list(member_types):
-            # 成员类型一致：不改写（避免无谓改动，生成代码保持不变）
+            # 成员类型一致：不改写（避免无谓改动，生成代码保持不变）；但嵌套的
+            # 空数组字面量成员仍要按目标推断（见_push_down_member_types与
+            # 开发疑问记录264五·D18）
+            self._push_down_member_types(member_types)
             return False
         if not self._can_rewrite_member_types(member_types):
             return False
         self._type = TupleTypeName(self._src_info, list(member_types))
         self._temp_var = LocalVariableName(self._src_info, self._temp_var.name, self._type)
         for value, target in zip(self._values, member_types):
-            if isinstance(value, TupleRef) and isinstance(target, TupleTypeName):
-                value.set_inferred_member_types(target.types)
-            elif isinstance(value, ArrayRef) and isinstance(target, ArrayTypeName):
+            inner_value = _strip_brackets_operand(value)
+            if isinstance(inner_value, TupleRef) and isinstance(target, TupleTypeName):
+                inner_value.set_inferred_member_types(target.types)
+            elif isinstance(inner_value, ArrayRef) and isinstance(target, ArrayTypeName):
                 # 成员是数组字面量：按期望的成员类型（数组类型）改写其元素类型
-                # （元素类型不同时按目标元素宽度重解释同一块内存会读到相邻成员
-                # 拼成的值，见开发疑问记录210二.3b）
-                value.set_inferred_element_type(target.element_type)
+                # （元素类型不同时按目标元素宽度重新解释同一块内存会读到相邻成员
+                # 拼成的值，见开发疑问记录210二.3b；括号透明）
+                inner_value.set_inferred_element_type(target.element_type)
         return True
 
     def check_member_assignability(self, member_types: list[TypeName]) -> None:
@@ -6718,6 +6878,51 @@ def _first_unexpanded_shell(t: TypeName) -> Optional[ClassName]:
     return None
 
 
+def _strip_brackets_operand(operand: Optional["Expression"]) -> Optional["Expression"]:
+    """剥掉操作数外层的括号节点（括号透明，见开发疑问记录263五·D16）。"""
+    brackets_type = globals().get("BracketsOp")
+    while brackets_type is not None and operand is not None and isinstance(operand, brackets_type):
+        operand = operand.inner_expression
+    return operand
+
+
+def _empty_literal_tree_shape(operand: Optional["Expression"]) -> Optional[tuple]:
+    """返回数组字面量的"空字面量树"形状；不是空字面量树时返回None。
+
+    空字面量树（没有任何元素值）的形状即每层的元素个数：`[]`为`()`，
+    `[[], []]`为`((), ())`，`[[[]]]`为`(((),),)`。用于两侧都是空字面量树时
+    的值相等折叠：不同形状（长度/嵌套结构不同）的数组必然不相等，同形状必然
+    相等（与CPython的`[] == [[], []]`为False、`[[], []] == [[], []]`为True
+    一致）。括号节点透明（见开发疑问记录264五·D19）。
+    """
+    expr = _strip_brackets_operand(operand)
+    if not isinstance(expr, ArrayRef):
+        return None
+    shapes: list[tuple] = []
+    for value in expr._values:
+        shape: Optional[tuple] = _empty_literal_tree_shape(value)
+        if shape is None:
+            return None
+        shapes.append(shape)
+    return tuple(shapes)
+
+
+def _both_empty_literal_trees(operands: list[Optional["Expression"]]) -> bool:
+    """判断两个操作数是否都是空字面量树（形状可以不同，见_empty_literal_tree_shape）。"""
+    if len(operands) < 2:
+        return False
+    return _empty_literal_tree_shape(operands[0]) is not None \
+        and _empty_literal_tree_shape(operands[1]) is not None
+
+
+# 空数组字面量上"结果/形参依赖元素类型"的数组方法（见开发疑问记录264二.4）：
+# length/toString/值相等之外的方法仍要求上下文给出元素类型，调用点保持既有
+# 的"Element type not specified"报错。长度与toString另行折叠（见CallOp.optimize），
+# 值相等由BinaryMathOp.optimize按两侧字面量折叠。
+_EMPTY_ARRAY_ELEMENT_DEPENDENT_METHODS: frozenset[str] = frozenset({
+    "append", "insert", "concat", "__getitem__", "__setitem__", "__del__"})
+
+
 class AttrOp(Expression):
     """属性访问 / 方法调用运算符。
 
@@ -7095,6 +7300,15 @@ class AttrOp(Expression):
         if not isinstance(caller_type, ClassName):
             raise CompilerException("Variable to get attribute is not a class type", self._src_info)
         name = self._attr
+        # 空数组字面量上依赖元素类型的方法：保持既有的定向报错（见
+        # _EMPTY_ARRAY_ELEMENT_DEPENDENT_METHODS与开发疑问记录264二.4）。
+        # 放在方法查找之前：接收者转换已放行空数组（EmptyArrayTypeName.
+        # convertible_to），这些方法的实参类型（元素类型占位"empty"）与任何
+        # 实际实参都对不上，落到后面只会报出含内部名`_$$array`的"Method not
+        # found"，看不出真正原因是元素类型未知。
+        if isinstance(self._caller.return_type, EmptyArrayTypeName) \
+                and name in _EMPTY_ARRAY_ELEMENT_DEPENDENT_METHODS:
+            raise CompilerException("Element type not specified", self._src_info)
         args = [self._symbol_table.clean_namespace(t.replace("$", ".")) for t in arg_type_list]
         cls_methods = caller_type.methods
         if self._arg_type_objs is not None and len(self._arg_type_objs) == len(args):
@@ -7863,15 +8077,28 @@ class AttrOp(Expression):
         AttrOp上，使方法查找按错误的参数类型进行（见开发疑问记录116）。
         """
         if isinstance(self._parent_item, CallOp) and self._parent_item.is_callee(self):
-            self._arg_types = list(map(lambda x: x.name, self._parent_item.arg_types))
-            self._arg_type_objs = list(self._parent_item.arg_types)
-            self._kwarg_types = dict(map(lambda x: (x[0], x[1].name), self._parent_item.kwarg_types.items()))
+            # 父调用本身的实参类型可能**含None**（外层调用已经无法确定类型，
+            # 例如把一个不存在的方法当函数值传参：`h(o.bump2)`）。此处的推断
+            # 只为内层方法查找服务，无法推断时就保持"未绑定"（下游按空参数表
+            # 处理，见_known_methods的说明）；原先对None取`.name`会抛Python
+            # AttributeError，用户拿到的是内部回溯而不是"Unknown attribute"
+            # （见开发疑问记录259五·F2）。
+            parent_arg_types: list = list(self._parent_item.arg_types)
+            parent_kwarg_types: dict = dict(self._parent_item.kwarg_types)
+            kw_nodes: list = [
+                v if isinstance(v, TypeName) else getattr(v, "return_type", None)
+                for v in parent_kwarg_types.values()
+            ]
+            if any(x is None for x in parent_arg_types) \
+                    or any(x is None for x in kw_nodes):
+                return
+            self._arg_types = [x.name for x in parent_arg_types]
+            self._arg_type_objs = parent_arg_types
+            self._kwarg_types = {k: v.name for k, v in parent_kwarg_types.items()}
             # 关键字实参的类型对象：CallOp.kwarg_types给出TypeName，而其它父节点
             # 的kwarg_types可能给出类型表达式（取其return_type），两者都要接受
             # （见开发疑问记录203二.5）
-            self._kwarg_type_objs = dict(map(
-                lambda x: (x[0], x[1] if isinstance(x[1], TypeName) else x[1].return_type),
-                self._parent_item.kwarg_types.items()))
+            self._kwarg_type_objs = dict(zip(parent_kwarg_types.keys(), kw_nodes))
 
 
 class CallOp(Expression):
@@ -8281,6 +8508,16 @@ class CallOp(Expression):
         return None
 
     def as_async(self) -> "Expression":
+        # `[].length()`是编译期常量（第264轮起折叠为0）：按**同步**调用处理，
+        # 不建立异步实参元组/监听器。异步路径会把接收者`[]`物化为元组成员并
+        # 生成其析构调用，而空数组字面量的元素类型未知、取不到析构名
+        # （实测"Element type not specified"）；折叠后该表达式就是字面量0，
+        # 与`async uint64 n = 0;`同形（见开发疑问记录264五·D20）。
+        if self._call_dynamic and self._method is not None \
+                and self._method.bare_name == "length" \
+                and len(self._arg_list) == 1 \
+                and _empty_tree_array_length(self._arg_list[0]) is not None:
+            return self
         result: CallOp = copy(self)
         result._is_async = True
         result._listener_name = self._symbol_table.get_counter()
@@ -10772,6 +11009,13 @@ class CallOp(Expression):
                     # 会按错误的方法签名查找（实测`x.toString()`实例化成string后
                     # 报`Method not found: string.toString(string)`）
                     pass
+                elif new_expr._call_struct:
+                    # 函数值**成员**的调用（`h.op(5)`，见开发疑问记录261五·D3）：
+                    # 被调方是成员里存着的函数值，不是方法，泛型实例化后不能走
+                    # _bind_method（那里按方法名查找，报
+                    # `Method not found: Holder.op(int32)`）。成员的表达式已随上面
+                    # 的instantiation按实例化后的类型更新，实参检查随后统一重做
+                    pass
                 elif isinstance(new_expr._func_expr, AttrOp):
                     # 泛型实例化后调用者类型可能变化，重新绑定方法
                     # （如T$$array$length$_0 -> int$$array$length$_0）
@@ -10923,6 +11167,35 @@ class CallOp(Expression):
             self._func_expr = self._func_expr.optimize()
         self._returns_tuple = self._returns_tuple.optimize() if self._returns_tuple is not None else None
         self._args_tuple = self._args_tuple.optimize() if self._args_tuple is not None else None
+        # `[].toString()`折叠为字符串字面量`"[]"`（67.txt二.10的答复，开发疑问
+        # 记录263）：空数组字面量推不出元素类型，走_objectToString的默认转换会
+        # 生成对未定义C类型`empty$$array`的引用（改前报"Element type not
+        # specified"）。空数组的toString结果为`[]`是确定的，直接折叠。
+        # 异步调用不折叠：其监听器/等待文本已在解析期按调用建立，换成字面量会
+        # 留下悬空的调用结构（本形状不在本轮范围内）。
+        if not self._is_async and self._method is not None and self._call_dynamic \
+                and len(self._arg_list) > 0 \
+                and self._method.cls is StringTypeName \
+                and self._method.bare_name == "_objectToString":
+            receiver_type: Optional[TypeName] = self._arg_list[0].return_type
+            if isinstance(receiver_type, EmptyArrayTypeName):
+                return StringLiteral(self._src_info, self._symbol_table, "[]")
+        # `[].length()`折叠为uint64字面量0（68.txt二.4的答复"[].length()应当
+        # 折叠为0。其他类似"）：空数组的长度与元素类型无关，恒为0。其余数组方法
+        # （append/insert/concat/__getitem__/__setitem__等）的形参或返回类型
+        # 依赖元素类型，仍需上下文给出元素类型（见开发疑问记录264二.4）。
+        # 异步调用本不应走到这里（as_async对同一形状按同步返回，见其说明）；
+        # 若某条未预料的路径仍把它标成异步，保留原样而不是折叠——异步等待/
+        # 取回文本已按调用建立，换成字面量会生成对不存在监听器的引用
+        # （见开发疑问记录264五·D20）。
+        if not self._is_async and self._method is not None and self._call_dynamic \
+                and len(self._arg_list) == 1 and self._method.bare_name == "length":
+            # 空字面量树的长度与元素类型无关：`[]`为0，`[[]]`/`[[], []]`为
+            # 元素个数（见_empty_tree_array_length与开发疑问记录264五·D27）
+            empty_length: Optional[int] = _empty_tree_array_length(self._arg_list[0])
+            if empty_length is not None:
+                return IntegerLiteral(self._src_info, self._symbol_table,
+                                      f"{empty_length}ull", "SIZE_T")
         return self
 
     @property
@@ -11215,6 +11488,15 @@ class CallOp(Expression):
         # （见CallOp.instantiation）则必须扣除（见开发疑问记录210二.12）
         receiver_count: int = 1 if self._call_dynamic and len(self._arg_list) > 0 else 0
         arg_list: list[Expression] = self._arg_list[receiver_count:]
+        # 实参表达式自己可能没有解析出类型（如把一个不存在的属性/方法当函数值
+        # 传参：`h(o.bump2)`）。原先后续对None取`.name`/`.convertible_to`会抛
+        # Python AttributeError，用户拿到内部回溯；现在在**该实参的位置**上给出
+        # 编译器诊断（根因通常由该表达式自己的检查给出，这里至少指出是哪个实参
+        # 无法确定类型，见开发疑问记录259五·F2）。
+        for arg_expr in arg_list:
+            if arg_expr.return_type is None:
+                raise CompilerException(
+                    "Cannot determine the type of this argument.", arg_expr._src_info)
         # 使用实际的类型对象（泛型实例化后的数组等方法查找需要具体类型）。
         # 字面量实参用带标记的类型对象（见开发疑问记录44二.5与Literal.
         # overload_argument_type）：单实参重载解析据此把形参类型恰等于字面量类型的
@@ -11236,9 +11518,17 @@ class CallOp(Expression):
         if to_string_method is not None:
             method: MethodName = to_string_method
         else:
+            # 实参表达式可能**没有返回类型**（它自己就解析失败了，如把一个不存在
+            # 的方法当函数值传参：`h(o.bump2)`）——此时不能对None取`.name`，
+            # 否则用户拿到Python AttributeError而不是编译器诊断。空名不会匹配
+            # 任何形参类型，方法查找会给出正常的"找不到方法/属性"报错；真正
+            # 的根因由该实参表达式自己的诊断给出（见开发疑问记录259五·F2）。
             method = attr_op.find_method(
-                list(map(lambda x: x.return_type.name, arg_list)),
-                dict(map(lambda x: (x[0], x[1].return_type.name), self._kwarg_dict.items()))
+                [(x.return_type.name if x.return_type is not None else "")
+                 for x in arg_list],
+                {k: v.return_type.name
+                 for k, v in self._kwarg_dict.items()
+                 if v is not None and v.return_type is not None}
             )
         self._func = method.as_function()
         self._method = method
@@ -11665,13 +11955,31 @@ class CallOp(Expression):
                 if i >= len(self._func.type.args):
                     break
                 expected: TypeName = self._func.type.args[i]
-                if isinstance(arg, ArrayRef) and isinstance(expected, ArrayTypeName):
-                    arg.set_inferred_element_type(expected.element_type)
+                # 形参类型本身是空数组字面量（只有方法注册在EmptyArrayTypeName
+                # 上时才会出现，如`[].length()`的接收者形参）：元素类型未知，
+                # 不能按它推断实参，也不能做逐元素转换（见开发疑问记录264二.4）
+                if isinstance(expected, ArrayTypeName) and \
+                        (isinstance(expected, EmptyArrayTypeName)
+                         or isinstance(expected.raw_element_type, EmptyArrayTypeName)):
+                    continue
+                # `[].toString()`的接收者：默认对象toString的形参是ptr，空字面量
+                # 没有元素类型、本不该转换；该调用随后由CallOp.optimize折叠为
+                # "[]"，接收者不会进入生成的C。这里跳过转换，既不报"Element
+                # type not specified"，也不生成空数组类型（见开发疑问记录264
+                # 五·D25的补充）。
+                arg_literal: Expression = _strip_brackets_operand(arg)
+                if i == 0 and self._call_dynamic and self._method is not None \
+                        and self._method.bare_name == "_objectToString" \
+                        and isinstance(arg_literal, ArrayRef) \
+                        and _is_untyped_empty_array(arg_literal):
+                    continue
+                if isinstance(arg_literal, ArrayRef) and isinstance(expected, ArrayTypeName):
+                    arg_literal.set_inferred_element_type(expected.element_type)
                     # 嵌套数组等**复合元素**的字面量不能按元素类型改写
                     # （见ArrayRef._can_infer_element_type）：落到下面的逐元素转换，
                     # 不能就此continue（原先元素类型不同的嵌套字面量实参直接按
                     # 目标元素宽度重解释，见233轮缺陷修复）
-                    if not needs_array_conversion(arg.return_type, expected):
+                    if not needs_array_conversion(arg_literal.return_type, expected):
                         continue
                 # 元素类型不同的数组实参按形参的元素类型逐个转换（见开发疑问记录158）。
                 # 动态调用的首个实参是接收者，与形参列表的首个元素（接收者）对齐
@@ -11690,10 +11998,16 @@ class CallOp(Expression):
                 if i >= len(self._convert_struct_args):
                     break
                 expected: TypeName = self._convert_struct_args[i]
-                if isinstance(arg, ArrayRef) and isinstance(expected, ArrayTypeName):
-                    arg.set_inferred_element_type(expected.element_type)
+                # 形参类型本身元素未知（空数组字面量）：不能推断/转换（同上）
+                if isinstance(expected, ArrayTypeName) and \
+                        (isinstance(expected, EmptyArrayTypeName)
+                         or isinstance(expected.raw_element_type, EmptyArrayTypeName)):
+                    continue
+                arg_literal = _strip_brackets_operand(arg)
+                if isinstance(arg_literal, ArrayRef) and isinstance(expected, ArrayTypeName):
+                    arg_literal.set_inferred_element_type(expected.element_type)
                     # 复合元素的字面量改写不了（见上）：落到逐元素转换
-                    if not needs_array_conversion(arg.return_type, expected):
+                    if not needs_array_conversion(arg_literal.return_type, expected):
                         continue
                 self._arg_list[i] = convert_array_argument(arg, expected, self._symbol_table)
         # 已收尾的元组不再收尾（TupleRef.finish二次调用是内部错误）：异步调用在
@@ -12861,6 +13175,20 @@ class BinaryMathOp(BinaryOperator):
         optimized = super().optimize()
         if self._call_op is not None:
             return optimized._call_op.optimize()
+        # 两侧都是空数组字面量树的`==`/`!=`（67.txt二.10的答复"考虑折叠为
+        # true"，开发疑问记录263；嵌套空字面量树的形状比较见开发疑问记录264
+        # 五·D19）：两侧都推断不出元素类型，但值相等语义只取决于形状——同形状
+        # 必然相等、不同形状必然不等。折叠避免了生成对未定义C类型
+        # `empty$$array`的引用（改前在validate报"element type ... can not be
+        # inferred"）。
+        if self._op in ("==", "!="):
+            operands: list[Optional[Expression]] = list(optimized._expr_list[:2])
+            if _both_empty_literal_trees(operands):
+                left_shape: Optional[tuple] = _empty_literal_tree_shape(operands[0])
+                right_shape: Optional[tuple] = _empty_literal_tree_shape(operands[1])
+                equal: bool = left_shape == right_shape
+                return BoolLiteral(self._src_info, self._symbol_table,
+                                   "true" if equal == (self._op == "==") else "false")
         if all(isinstance(expr, Literal) and expr.value is not None for expr in optimized._expr_list):
             folded: Optional[Literal] = optimized._fold()
             if folded is not None:
@@ -13404,11 +13732,43 @@ class BinaryMathOp(BinaryOperator):
         return f"($$exc == {self._div_snapshot_name} ? {value_text} : " \
                f"({self.return_type.name})0)"
 
+    def _missing_magic_message(self, left_type: TypeName, right_type: TypeName) -> str:
+        """构造"运算符两边的魔术方法都未定义"的报文。
+
+        左右操作数类型相同时（数组/元组/同一个类的两个值），两半逐字相同——
+        原先报`Method int32[].__eq__(int32[] other) and int32[].__eq__(int32[]
+        other) are not defined.`，同一签名写了两遍。此时只报一次
+        （`Method ... is not defined.`，见开发疑问记录260五·S2）。
+        """
+        left_display: str = symbol_module.display_type_name(left_type, self._symbol_table)
+        right_display: str = symbol_module.display_type_name(right_type, self._symbol_table)
+        left_sig: str = f"{left_display}.{self._left_magic_method}({right_display} other)"
+        right_sig: str = f"{right_display}.{self._right_magic_method}({left_display} other)"
+        if left_sig == right_sig:
+            return f"Method {left_sig} is not defined."
+        return f"Method {left_sig} and {right_sig} are not defined."
+
     def validate(self) -> None:
         super().validate()
         if self._deferred_magic:
             # 操作数类型里还有泛型占位符，判定推迟到实例化后（见_set_call_op）：
-            # 此时报出的"魔术方法未定义"会指向占位符（如F），既看不懂也不确定
+            # 此时报出的"魔术方法未定义"会指向占位符（如F），既看不懂也不确定。
+            # 例外：空数组字面量不是泛型占位符，它的元素类型永远不会由实例化
+            # 确定——`[] == []`原先在这里静默放行，生成的C按指针比较两个空数组
+            # 字面量（恒为false）。单侧为空时的推断见_infer_empty_array_operands；
+            # 两侧都空时，67.txt二.10的答复"考虑折叠为true"（开发疑问记录263）
+            # 让它在optimize里折叠成布尔字面量，这里不再报错（生成代码不再引用
+            # 没有元素类型的空数组）。其余形状仍无处推断，在此报出。
+            if self._op in ("==", "!=") and _both_empty_literal_trees(list(self._expr_list[:2])):
+                return
+            for operand in self._expr_list[:2]:
+                operand_type: Optional[TypeName] = operand.return_type
+                if isinstance(operand_type, EmptyArrayTypeName) \
+                        or _empty_literal_tree_shape(operand) is not None:
+                    raise CompilerException(
+                        "The element type of an empty array literal can not be inferred here: "
+                        "give one side an explicit element type (for example compare against an "
+                        "array variable of a known element type).", self._src_info)
             return
         expr_left: Expression = self._expr_list[0]
         expr_right: Expression = self._expr_list[1]
@@ -13420,17 +13780,47 @@ class BinaryMathOp(BinaryOperator):
                 isinstance(expr_right.return_type,
                            ClassName) and expr_right.return_type.has_method(self._right_magic_method))):
             raise CompilerException(
-                f"Method {symbol_module.display_type_name(expr_left.return_type, self._symbol_table)}."
-                f"{self._left_magic_method}"
-                f"({symbol_module.display_type_name(expr_right.return_type, self._symbol_table)} other) "
-                f"and {symbol_module.display_type_name(expr_right.return_type, self._symbol_table)}."
-                f"{self._right_magic_method}"
-                f"({symbol_module.display_type_name(expr_left.return_type, self._symbol_table)} other) "
-                f"are not defined.", self._src_info
+                self._missing_magic_message(expr_left.return_type, expr_right.return_type),
+                self._src_info
             )
         if _is_base_value_type(expr_left.return_type) and _is_base_value_type(expr_right.return_type) and \
                 self._op is None and getattr(self, "_c_func", None) is None:
             raise CompilerException("This operator is not defined for two base types", self._src_info)
+
+    def _infer_empty_array_operands(self) -> None:
+        """一侧是空数组字面量时，按另一侧的具体数组类型推断其元素类型。
+
+        空数组字面量的元素类型只能由上下文推断，而运算本身原先不提供上下文：
+        `a == []`（a为int32[]）与`[] == []`都让字面量停在EmptyArrayTypeName上，
+        `_set_call_op`因`type_is_fully_concrete`为假把魔术方法判定推迟（推迟
+        机制本是为泛型占位符准备的），生成的C对两个指针做比较——`[] == []`恒为
+        false、`a == []`恒为true。现在单侧为空时按另一侧的元素类型推断（与
+        赋值/实参的推断同一手法，见ArrayRef.set_inferred_element_type）；两侧
+        都空时无处推断，由validate报错（见开发疑问记录261）。
+        """
+        expr_left: Optional[Expression] = self._expr_list[0]
+        expr_right: Optional[Expression] = self._expr_list[1]
+        if expr_left is None or expr_right is None:
+            return
+        for empty, other in ((expr_left, expr_right), (expr_right, expr_left)):
+            # 括号透明：`([]) == a`、`a == ([[], []])`与不带括号同义
+            # （开发疑问记录264五·D34）
+            empty_literal: Expression = _strip_brackets_operand(empty)
+            if not isinstance(empty_literal, ArrayRef):
+                continue
+            # 空字面量**树**（`[]`、`[[], []]`、`[[[]]]`）：元素类型尚未推断
+            # 时按另一侧的具体数组类型推断（第264轮，见开发疑问记录264五·D19；
+            # 改前只认顶层`[]`，`a == [[], []]`因内层元素类型未知而编不过）。
+            # 已经具体化的字面量不再改写（按正常数组相等处理）。
+            if _empty_literal_tree_shape(empty_literal) is None:
+                continue
+            if type_is_fully_concrete(empty_literal.return_type):
+                continue
+            other_type: Optional[TypeName] = other.return_type
+            if isinstance(other_type, ArrayTypeName) \
+                    and not isinstance(other_type, EmptyArrayTypeName) \
+                    and type_is_fully_concrete(other_type):
+                empty_literal.set_inferred_element_type(other_type.element_type)
 
     def _set_call_op(self) -> None:
         """尝试将二元运算符转换为魔术方法调用（运算符重载）。
@@ -13441,6 +13831,7 @@ class BinaryMathOp(BinaryOperator):
         - 类类型定义了右侧魔术方法：转换为右侧操作数的 CallOp
         - 均不支持：抛出异常
         """
+        self._infer_empty_array_operands()
         expr_left: Expression = self._expr_list[0]
         expr_right: Expression = self._expr_list[1]
         if not type_is_fully_concrete(expr_left.return_type) \
@@ -13504,13 +13895,8 @@ class BinaryMathOp(BinaryOperator):
             self._call_op.set_returns(self._returns_list)
             return
         raise CompilerException(
-            f"Method {symbol_module.display_type_name(expr_left.return_type, self._symbol_table)}."
-            f"{self._left_magic_method}"
-            f"({symbol_module.display_type_name(expr_right.return_type, self._symbol_table)} other) "
-            f"and {symbol_module.display_type_name(expr_right.return_type, self._symbol_table)}."
-            f"{self._right_magic_method}"
-            f"({symbol_module.display_type_name(expr_left.return_type, self._symbol_table)} other) "
-            f"are not defined.", self._src_info)
+            self._missing_magic_message(expr_left.return_type, expr_right.return_type),
+            self._src_info)
 
 
 class AddOp(BinaryMathOp):
@@ -14373,6 +14759,23 @@ class BracketsOp(UnaryOperator):
     @property
     def release_text(self) -> Optional[str]:
         return None
+
+    @property
+    def transfers_ownership(self) -> bool:
+        """括号透明：所有权转交与内层表达式一致（见开发疑问记录264五·D37）。
+
+        数组字面量（ArrayRef）等把自己的临时变量所有权直接交给接收槽位；原先
+        括号节点用的是基类默认False，`int32[][] b = ([[]]);`因而按"槽位retain、
+        临时量由语句释放"处理，而字面量的临时量不在任何释放集合里——引用计数
+        停在1，ASan/LSan 报每个带括号的数组字面量泄漏40字节（probe_fix3 实测
+        484B/15个分配）。委托给内层后与不带括号的写法逐字节同口径。
+        """
+        return self._expr_list[0].transfers_ownership
+
+    @property
+    def transferred_temp(self) -> Optional[VariableName]:
+        """括号透明：转交所有权的承载临时变量取内层表达式（同上）。"""
+        return self._expr_list[0].transferred_temp
 
     @property
     def return_type(self) -> TypeName:

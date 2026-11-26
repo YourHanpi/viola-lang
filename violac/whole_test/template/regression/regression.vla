@@ -807,6 +807,21 @@ fn branchPick${PID}(int n) -> (int r) {
     }
 }
 
+// fn函数体：else分支里再嵌套if/else，内层只有else给返回值。依赖排序曾把
+// 外层else整条丢弃（内层if包装块没有new_variables、不是根），fn在c=false时
+// 静默返回零值而不是true（开发疑问记录264五·D21；sq写法正确）。
+fn branchNested${PID}(bool c) -> (bool r) {
+    if (c) {
+        r = false;
+    } else {
+        if (c) {
+            _ = 1;
+        } else {
+            r = true;
+        }
+    }
+}
+
 // 重载：int与double按实参的精确类型选择
 class OverloadPair${PID} {
     public fn pick(int x) -> (string r) {
@@ -1454,6 +1469,10 @@ sq main() -> () {
     check(branchPick${PID}(0) == 1, "the if branch returns its block local");
     check(branchPick${PID}(1) == 2, "the elif branch returns its block local");
     check(branchPick${PID}(2) == 5, "the else branch returns its nested block local");
+    // fn函数体：else里再嵌套if/else、只有内层else给返回值时不得丢分支
+    // （开发疑问记录264五·D21）
+    check(!branchNested${PID}(true), "the outer if branch of a nested fn body is kept");
+    check(branchNested${PID}(false), "the inner else branch of a nested fn body is kept");
     // 常量折叠：模块级变量在调用之后读取的是变量本身（见第50条的
     // globalCounter断言）；而局部常量仍会被折叠——两者并存时以本条与第44条
     // 的块内遮蔽为准，不额外断言折叠结果

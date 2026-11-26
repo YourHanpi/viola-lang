@@ -299,7 +299,7 @@ LOG_DIR: str = "__log__"
 # 同步变化）、链式更新与fn体源顺序变量检查、导入类绑定的前向调用数据流扩展、
 # 内置string参与async串行化——生成的C、运行库头文件与缓存的类型名文本都变了，
 # 故连同缓存一并清空。
-CACHE_VERSION: str = "viola-0.1-alpha2-cache-61"
+CACHE_VERSION: str = "viola-0.1-alpha2-cache-67"
 CACHE_VERSION_FILENAME: str = "$cache_version"
 # 泛型实例C名序号表（工作区缓存目录下）：两趟编译的第一趟得出序号分配后写入，
 # 第二趟与后续各次编译沿用，使序号只取决于实例集合而不取决于请求顺序，且

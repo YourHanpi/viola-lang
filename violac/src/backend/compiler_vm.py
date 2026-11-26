@@ -761,6 +761,7 @@ class CompilerVM:
         self.__check_type(self._stack[-1], [expression.Expression])
         self.__check_type(self._stack[-2], [definition.ClassDef])
         cls_def: definition.ClassDef = self._stack[-2]
+        static_value: expression.Expression = self._stack[-1]
         declared_prop = cls_def.decl.properties.get(cmd[0])
         if declared_prop is not None:
             # 初值按**声明的类型**推断数组字面量的元素类型（见开发疑问记录242
@@ -771,10 +772,17 @@ class CompilerVM:
             # 其它位置（变量声明/赋值、实参）的字面量由infer_array_literal_element_type
             # 按同一口径推断，静态属性初值也应一致。声明类型此刻可能仍是含泛型
             # 参数的伪实例（模板上的Box::<T>[]），无妨：实例化时初值随类型实参
-            # 替换（见ClassDef.instantiation）
-            statement.infer_array_literal_element_type(self._stack[-1], declared_prop.type)
+            # 替换（见ClassDef.instantiation）。
+            # 第264轮补：与变量声明/赋值同一入口做**值适配**（括号透明、数组/元组
+            # 字面量推断、非数组目标上的空字面量报错）——原先只调推断，`static ptr
+            # p = [];` 直接生成未定义的空数组C类型（见开发疑问记录264五·D35）。
+            # 先按目标推断（convert_array_value对元素类型相同的字面量直接原样
+            # 返回，不负责推断），再做逐元素/逐成员适配。
+            statement.infer_array_literal_element_type(static_value, declared_prop.type)
+            static_value = statement.convert_array_value(
+                static_value, declared_prop.type, self._symbol_table)
         # noinspection PyUnresolvedReferences
-        cls_def.add_static_prop(cmd[0], self._stack[-1])
+        cls_def.add_static_prop(cmd[0], static_value)
         self.__pop()
 
     def __call_add_stmt(self) -> None:
@@ -1669,9 +1677,15 @@ class CompilerVM:
                                     self._src_info, self._symbol_table, var_name, same_name)
                             self.__make(placeholder)
                             return placeholder
+                    # 实参类型按**类型对象**交给find_functions（它两者都接受）：
+                    # 原先取`.name`再查符号表，空数组字面量的类型名是内部占位
+                    # `empty`，查不到而报"Type empty not found"——`pick([])`
+                    # （pick有int32[]/string[]两个重载）连唯一可行的候选都选不出；
+                    # 数组、元组、函数类型的C名同样在符号表里没有条目
+                    # （见开发疑问记录264五·D30）。
                     funcs = self._symbol_table.find_functions(
                         var_name,
-                        [t.name for t in call.arg_types],
+                        call.arg_types,
                         call.kwarg_types,
                         # 只认"对本模块源码可见"的候选：别的模块的传递依赖
                         # （本模块没显式导入那个模块）不参与解析

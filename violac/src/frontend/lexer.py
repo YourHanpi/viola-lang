@@ -165,6 +165,30 @@ def _visible_char(char: str) -> str:
     return char.encode("unicode_escape").decode("ascii")
 
 
+# 整数字面量后缀的白名单（见grammar_zh.md附录B14与开发疑问记录68二.7的答复）：
+# 手册写的后缀正则`^[ui](8|16|32|64)?$`只允许这十种写法、且只允许小写。
+_VALID_UNSIGNED_INTEGER_SUFFIXES: frozenset[str] = frozenset({"u", "u8", "u16", "u32", "u64"})
+_VALID_SIGNED_INTEGER_SUFFIXES: frozenset[str] = frozenset({"i", "i8", "i16", "i32", "i64"})
+# 带这些输出的记号是一个完整的字符串字面量：若它的下一个字符又是引号（中间没有
+# 空白/注释），就是"无空白相邻的字符串"（见B15），词法层报错而不是继续吞。
+_STRING_LITERAL_OUTPUTS: frozenset[str] = frozenset({"STRING", "LONG_STRING", "RAW_STRING"})
+
+
+def _mark_incomplete(state: StateNode, kind: str) -> None:
+    """
+    给"文件在此处结束则记号尚未完成"的状态打标（见grammar_zh.md附录B15）。
+
+    这些状态没有输出（output为None），词法器原先在文件末尾直接丢弃已读入的文本、
+    不报错：`1e`、`1s`、未收尾的字符串都一个记号都不产生。lex()在文件末尾据本标
+    报出对应的词法错误。标在状态对象上（而不是另建"状态→种类"的映射表），是因为
+    _set_states_list可能被重新调用生成一套新状态，映射表会与FSM实际使用的旧状态
+    脱节；标在状态上则每套状态图都自描述。
+    :param state: 未完成记号的状态。
+    :param kind: 种类（number/string/long_string/raw_string/escape）。
+    """
+    state.incomplete_kind = kind
+
+
 class Lexer(FSM):
     """
     词法分析器，将源代码文本转换为记号流。
@@ -291,6 +315,20 @@ class Lexer(FSM):
                     tokens.append(Token("", ["_ERROR"], self._src_info.copy()))
                     self._is_error = True
                     lex_error = True
+                elif getattr(self._current, "incomplete_kind", None) == "number":
+                    # `1e`/`1s`这类尚未完成的数字后接无法续接的字符（如`1e;`）：
+                    # 报"数字未完成"，并把当前字符交给下面的重试路径当作新记号的
+                    # 开始（原先报的是与之无关的`Unexpected character ;`，见B15）
+                    self._src_info.set_loc(self._start_line, self._start_col, char_line, char_col)
+                    if 0 <= self._start_line - 1 < len(text_lines):
+                        self._src_info.set_text(text_lines[self._start_line - 1])
+                    self._logger.error(str(CompilerException(
+                        Lexer._incomplete_token_message("number", "".join(char_buf)),
+                        self._src_info.copy())))
+                    tokens.append(Token("", ["_ERROR"], self._src_info.copy()))
+                    self._is_error = True
+                    # 不置lex_error：当前字符本身可能也无法开始记号，由下面的
+                    # "重试仍无法转移"分支照常报出（那一分支会跳过该字符）
                 elif self._current.output is None:
                     # 字符按"看得见"的形式写进消息：换行等不可见字符原先会让消息出现
                     # 看不见的尾巴（见_visible_char与开发疑问记录221二.12(a)）
@@ -308,7 +346,41 @@ class Lexer(FSM):
                     tokens.append(Token("".join(char_buf[:-1]), ["INT32"], self._src_info.copy()))
                     tokens.append(Token(".", ["DOT"], self._src_info.copy()))
                 else:
-                    tokens.append(Token("".join(char_buf), [self._current.output], self._src_info.copy()))
+                    # 待定记号已完整、当前字符无法续接它：普通刷出路径。两条检查：
+                    # (1) 字符串记号之后**紧跟**另一个引号（中间无空白/注释）：无空白
+                    #     相邻的字符串字面量（`"a""b"`、`'a''b'`），报词法错误（B15）。
+                    #     cpart体内是原样C代码（C允许相邻字符串拼接），不在此报。
+                    # (2) UINT_N/INT_N的位宽后缀必须是8/16/32/64且小写，SIZE_T的
+                    #     s/sz后缀在手册的后缀正则里不存在：报非法后缀（B14）。
+                    #     cpart体内的`1U`/`1UL`等C后缀由_check_integer_literal_suffix放行。
+                    output: str = self._current.output
+                    token_text: str = "".join(char_buf)
+                    token_info: SourceInfo = self._src_info.copy()
+                    adjacent_col: int = -1
+                    if char in ("\"", "\'"):
+                        adjacent_col = char_col
+                    elif char == "r":
+                        # 第二个字面量带raw前缀（`"a"r"b"`、`r"a"r"b"`）：前缀与
+                        # 引号之间没有空白，同样属于"无空白相邻的字符串字面量"。
+                        # 原先只看紧随的字符是不是引号，r开头的这一形状漏过、
+                        # 两个串被表达式层拼成一个（见开发疑问记录264五·D31）。
+                        next_char: str = ""
+                        if 0 <= char_line - 1 < len(text_lines):
+                            line_text: str = text_lines[char_line - 1]
+                            if 0 <= char_col < len(line_text):
+                                next_char = line_text[char_col]
+                        if next_char in ("\"", "\'"):
+                            adjacent_col = char_col + 1
+                    if self._c_part_depth == 0 and output in _STRING_LITERAL_OUTPUTS \
+                            and adjacent_col >= 0:
+                        self._report_adjacent_string(char_line, adjacent_col, text_lines)
+                        self._is_error = True
+                    if self._check_integer_literal_suffix(token_text, output, text_lines):
+                        # 非法后缀的数字记号不交给解析器（与其它词法错误一样出_ERROR）
+                        tokens.append(Token("", ["_ERROR"], self._src_info.copy()))
+                        self._is_error = True
+                    else:
+                        tokens.append(Token(token_text, [output], token_info))
                 self._start_line = char_line
                 self._start_col = char_col
                 char_buf.clear()
@@ -360,6 +432,22 @@ class Lexer(FSM):
             self._logger.error(str(CompilerException("Unterminated block comment", self._src_info.copy())))
             self._is_error = True
             return tokens
+        incomplete_kind: Optional[str] = getattr(self._current, "incomplete_kind", None)
+        if len(char_buf) > 0 and self._current.output is None and incomplete_kind is not None \
+                and self._c_part_depth == 0:
+            # 文件在记号中途结束（见grammar_zh.md附录B15）：`1e`、`1s`、未收尾的
+            # 字符串（含`""""`这种长字符串起始状态、`r"abc`、字符串末尾的`\`）。
+            # 原先这里只处理"有输出"的状态，这些文本被整段静默丢弃、没有任何诊断。
+            # 位置取记号起点到文件末尾；cpart体内是原样C代码，不在此报。
+            self._src_info.set_loc(self._start_line, self._start_col, self._end_line, self._end_col)
+            if 0 <= self._start_line - 1 < len(text_lines):
+                self._src_info.set_text(text_lines[self._start_line - 1])
+            self._logger.error(str(CompilerException(
+                Lexer._incomplete_token_message(incomplete_kind, "".join(char_buf)),
+                self._src_info.copy())))
+            self._is_error = True
+            tokens.append(Token("", ["_ERROR"], self._src_info.copy()))
+            return tokens
         if len(char_buf) > 0 and self._current.output is not None and self._current.output != "_BLANK":
             # 文件末尾没有换行符时，刷新最后一个记号（如孤立的"}"）。位置要在这里
             # 补设：正常路径的最后一次set_loc发生在"上一个记号刷出时"，沿用_src_info
@@ -369,7 +457,13 @@ class Lexer(FSM):
             self._src_info.set_loc(self._start_line, self._start_col, self._end_line, self._end_col)
             if 0 <= self._start_line - 1 < len(text_lines):
                 self._src_info.set_text(text_lines[self._start_line - 1])
-            tokens.append(Token("".join(char_buf), [self._current.output], self._src_info.copy()))
+            # 末尾的整数字面量同样要校验后缀（如文件最后是`1u123`，见B14）
+            token_text: str = "".join(char_buf)
+            if self._check_integer_literal_suffix(token_text, self._current.output, text_lines):
+                tokens.append(Token("", ["_ERROR"], self._src_info.copy()))
+                self._is_error = True
+            else:
+                tokens.append(Token(token_text, [self._current.output], self._src_info.copy()))
         return tokens
 
     def _update_c_part_state(self, next_state: Optional[StateNode]) -> None:
@@ -496,6 +590,84 @@ class Lexer(FSM):
         :return: 停在块注释内部时为True。
         """
         return any(self._current is state for state in self._block_comment_states)
+
+    @staticmethod
+    def _incomplete_token_message(kind: str, token_text: str) -> str:
+        """按"未完成记号"的种类构造报错文本（见grammar_zh.md附录B15）。
+
+        :param kind: _mark_incomplete打上的种类。
+        :param token_text: 已读入的记号文本（只有数字种类会写进消息）。
+        :return: 报错文本。
+        """
+        if kind == "number":
+            return f"Incomplete numeric literal: '{token_text}'"
+        if kind == "string":
+            return "Unterminated string literal"
+        if kind == "long_string":
+            return "Unterminated long string literal"
+        if kind == "raw_string":
+            return "Unterminated raw string literal"
+        return "Incomplete escape sequence at end of file"
+
+    def _report_adjacent_string(self, line: int, col: int, text_lines: list[str]) -> None:
+        """报告无空白相邻的字符串字面量（见grammar_zh.md附录B15）。
+
+        触发点是"一个完整的字符串记号之后紧跟另一个引号"（`"a""b"`、`'a''b'`）：
+        两个字面量之间必须有空白或注释，否则词法层报错，而不是像原先那样被长字符串
+        起始状态吞掉、一个记号都不产生。位置取第二个字面量的开引号（与
+        _report_bad_identifier_char同一"指向出错字符自身"的口径）。
+        :param line: 第二个字面量开引号所在行。
+        :param col: 该引号所在列。
+        :param text_lines: 源文件按行拆分的文本。
+        """
+        self._src_info.set_loc(line, col, line, col + 1)
+        if 0 <= line - 1 < len(text_lines):
+            self._src_info.set_text(text_lines[line - 1])
+        self._logger.error(str(CompilerException(
+            "Adjacent string literals must be separated by whitespace", self._src_info.copy())))
+
+    def _check_integer_literal_suffix(self, text: str, output: str, text_lines: list[str]) -> bool:
+        """校验整数字面量的类型后缀（见grammar_zh.md附录B14与68.txt二.7的答复）。
+
+        手册的后缀正则`^[ui](8|16|32|64)?$`只允许`u`/`i`（小写）加可选的
+        8/16/32/64；词法器原先照单全收`1u123`、`1u128`、`1U`、`1I32`，以及手册里
+        根本没有的`1sz`/`0b1s`（SIZE_T）。这里在记号完整时按输出类型校验，非法时
+        报`Invalid integer literal suffix: '...'`并返回True。cpart体内是原样C代码
+        （`1U`、`1UL`、`0xFFULL`等C后缀都合法，由解析器拼回），一律放行。
+        :param text: 记号文本。
+        :param output: 记号的词法输出类型（INT32/UINT_N/INT_N/SIZE_T/...）。
+        :param text_lines: 源文件按行拆分的文本。
+        :return: 已报错（后缀非法）时为True。
+        """
+        if output not in ("UINT_N", "INT_N", "SIZE_T"):
+            return False
+        if self._c_part_depth > 0:
+            # cpart体内：C代码里的`1U`/`1UL`等照旧按一段记号文本拼回，不按Viola校验
+            return False
+        if output == "SIZE_T":
+            # SIZE_T只可能来自`<数字>s`（二进制）或`<数字>sz`（其它进制）
+            suffix_start: int = len(text) - (2 if text[-1] in "zZ" else 1)
+        else:
+            # 进制数字的字母只有A-F，故u/U/i/I只可能出现在后缀处
+            suffix_start = max(text.rfind(mark) for mark in "uUiI")
+        suffix: str = text[suffix_start:]
+        if output == "UINT_N":
+            valid: bool = suffix in _VALID_UNSIGNED_INTEGER_SUFFIXES
+        elif output == "INT_N":
+            valid = suffix in _VALID_SIGNED_INTEGER_SUFFIXES
+        else:
+            valid = False
+        if valid:
+            return False
+        # 位置指向后缀本身（数字字面量不可能跨行；起点列加上后缀在记号内的偏移）
+        line: int = self._start_line
+        col: int = self._start_col + suffix_start
+        self._src_info.set_loc(line, col, line, col + len(suffix))
+        if 0 <= line - 1 < len(text_lines):
+            self._src_info.set_text(text_lines[line - 1])
+        self._logger.error(str(CompilerException(f"Invalid integer literal suffix: '{suffix}'",
+                                                 self._src_info.copy())))
+        return True
 
     def _report_bad_identifier_char(self, char: str, text_lines: list[str]) -> None:
         """报告"该字符不能用在标识符里"（见开发疑问记录205）。
@@ -717,6 +889,8 @@ class Lexer(FSM):
         first.add_transfer("\\", escape)
         escape.add_transfer("{", escaped_curly_bracket)
         escape.add_transfer("}", escaped_curly_bracket)
+        # 文件以孤立的`\`结束时该状态没有输出，文本原先被静默丢弃（见B15）
+        _mark_incomplete(escape, "escape")
         escaped_curly_bracket.set_output("ESCAPED_CURLY_BRACKET")
         l_bracket.set_output("L_BRACKET")
         r_bracket.set_output("R_BRACKET")
@@ -885,6 +1059,8 @@ class Lexer(FSM):
                 r_state.add_transfer(quote, raw_body)
                 raw_body.add_transfer("CHAR", raw_body)
                 raw_body.add_transfer(quote, raw_end)
+                # `r"abc`在文件末尾没有收尾引号：原先零记号、零诊断（见B15）
+                _mark_incomplete(raw_body, "raw_string")
                 raw_end.set_output("RAW_STRING")
         return first
 
@@ -924,6 +1100,7 @@ class Lexer(FSM):
         double_float_state: StateNode = StateNode()
         exponential_state1: StateNode = StateNode()
         exponential_state2: StateNode = StateNode()
+        exponential_sign_state: StateNode = StateNode()
         hex_state: StateNode = StateNode()
         oct_state: StateNode = StateNode()
         bin_state: StateNode = StateNode()
@@ -962,8 +1139,20 @@ class Lexer(FSM):
         double_float_state.set_output("DOUBLE")
         long_float_state.set_output("DOUBLE")
         exponential_state1.add_transfer("DIGIT", exponential_state2)
-        exponential_state1.add_transfer("+", exponential_state2)
-        exponential_state1.add_transfer("-", exponential_state2)
+        # 指数符号之后必须至少有一位数字：`1e+`/`1e-`原先由exponential_state1直接
+        # 转到有输出的exponential_state2，于是产生一个DOUBLE记号、值非法，后端
+        # float("1e+")抛裸的Python ValueError（无源位置、无[ERROR]行的内部错误）。
+        # 现在符号先到无输出的exponential_sign_state，只有再接数字才完整；文件末尾
+        # 或无法续接时由B15的"未完成数字"分支报错。
+        exponential_state1.add_transfer("+", exponential_sign_state)
+        exponential_state1.add_transfer("-", exponential_sign_state)
+        exponential_sign_state.add_transfer("DIGIT", exponential_state2)
+        # `1e`尚未读到指数数字：文件末尾/遇到无法继续的字符时原先零记号、零诊断
+        # （见B15）。同类的还有exponential_sign_state（`1e+`）与下面的size_state1
+        # （`1s`、`0x1s`）。
+        _mark_incomplete(exponential_state1, "number")
+        _mark_incomplete(exponential_sign_state, "number")
+        _mark_incomplete(size_state1, "number")
         exponential_state2.add_transfer("DIGIT", exponential_state2)
         exponential_state2.add_transfer("CHAR_F", float_state)
         # 指数形式的长双精度后缀`1e3l`/`1E3L`（见开发疑问记录254五·255.9）：
@@ -1043,8 +1232,18 @@ class Lexer(FSM):
         :return: 更新后的起始状态结点。
         """
         quote: str = "\"" if double_quote else "\'"
+        # 刚读到开引号：其后若还是同种引号，既可能是空短字符串`""`、也可能是长字符
+        # 串`"""`的开头（由second_empty继续判定）；否则进first_body读内容。
         first: StateNode = StateNode()
-        second: StateNode = StateNode()
+        # 空短字符串（`""`，输出STRING）：仍保留到长字符串起始状态third的同种引号
+        # 转移——第三个引号把`""`与后续内容连成长字符串。
+        second_empty: StateNode = StateNode()
+        # 已读到内容（first_body）与它收尾的状态（second_body）。second_body**没有**
+        # 同种引号转移：紧跟着再来一个引号是"无空白相邻的字符串"（`"a""b"`），由
+        # lex()报词法错误（见B15）。原先first自环后无法区分"空串"与"有内容的串"，
+        # `"a""b"`被`"a""`+长字符串起始状态吞掉，一个记号都不产生。
+        first_body: StateNode = StateNode()
+        second_body: StateNode = StateNode()
         third: StateNode = StateNode()
         forth: StateNode = StateNode()
         fifth: StateNode = StateNode()
@@ -1052,12 +1251,16 @@ class Lexer(FSM):
         escape1: StateNode = StateNode()
         escape2: StateNode = StateNode()
         first_state.add_transfer(quote, first)
-        first.add_transfer(quote, second)
-        first.add_transfer("CHAR", first)
+        first.add_transfer(quote, second_empty)
+        first.add_transfer("CHAR", first_body)
         first.add_transfer("\\", escape1)
-        escape1.add_transfer("CHAR", first)
-        second.add_transfer(quote, third)
-        second.set_output("STRING")
+        escape1.add_transfer("CHAR", first_body)
+        second_empty.add_transfer(quote, third)
+        second_empty.set_output("STRING")
+        first_body.add_transfer(quote, second_body)
+        first_body.add_transfer("CHAR", first_body)
+        first_body.add_transfer("\\", escape1)
+        second_body.set_output("STRING")
         third.add_transfer(quote, forth)
         third.add_transfer("CHAR", third)
         third.add_transfer("\n", third)
@@ -1068,4 +1271,12 @@ class Lexer(FSM):
         fifth.add_transfer(quote, sixth)
         fifth.add_transfer("CHAR", third)
         sixth.set_output("LONG_STRING")
+        # 文件在字符串内结束时原先零记号、零诊断（见B15）
+        _mark_incomplete(first, "string")
+        _mark_incomplete(first_body, "string")
+        _mark_incomplete(escape1, "string")
+        _mark_incomplete(third, "long_string")
+        _mark_incomplete(forth, "long_string")
+        _mark_incomplete(fifth, "long_string")
+        _mark_incomplete(escape2, "long_string")
         return first_state

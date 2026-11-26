@@ -1,0 +1,3 @@
+// 中间模块：试图把 inner 的私有别名写进自己的 public 别名（应被拒绝）
+import neg_alias_helpers.inner;
+public using Leak = neg_alias_helpers.inner.Secret;

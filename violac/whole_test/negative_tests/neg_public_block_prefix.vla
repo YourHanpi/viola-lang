@@ -1,0 +1,7 @@
+// 可见性前缀只允许写在模块级变量声明上；裸块/if/try 上的前缀应被拒绝
+// （开发疑问记录263五·D17）。
+// 期望报错：Unexpected prefix: public
+public {
+    int32 blockLocal = 1;
+    print("x");
+}

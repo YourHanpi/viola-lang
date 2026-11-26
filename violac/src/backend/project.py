@@ -1772,7 +1772,12 @@ class _MainFile:
             # 捕获，见开发疑问记录197一.4）；未被捕获者此前无人报告（原先只有
             # 异步包装体往stderr打印，且已被catch者也照样打印，同一异常被报告
             # 两次）。
-            "viola$lang$exception$Exception *$$uncaught = viola$threads$waitListener(listener);",
+            # 入口用waitListenerKeep：**不释放**listener，下面的reportUncaught还要
+            # 拿它做异常析构的虚分派（见开发疑问记录261五·D261-1：原先入口用
+            # waitListener，它返回前已free掉listener，报告路径上的what()/析构体
+            # 实际在已释放的块上读写——ASan每次未捕获异常退出都报heap-use-after-free，
+            # 自第235轮起预存在）。报告完成后由freeListener释放。
+            "viola$lang$exception$Exception *$$uncaught = viola$threads$waitListenerKeep(listener);",
             # 退出码：顶层未捕获异常使进程以1（C的EXIT_FAILURE，见stdlib.h的惯例）
             # 退出，其余为0（见开发疑问记录197二.8）
             "int $$exitCode = 0;",
@@ -1790,6 +1795,10 @@ class _MainFile:
             "}",
             # 从未被等待的监听器中的任务异常在此报告（兜底，见开发疑问记录197二.9）
             "viola$threads$reportPendingExceptions();",
+            # 入口监听器的释放：waitListenerKeep把它留到了报告路径完成之后
+            # （见开发疑问记录261五·D261-1）。waitListenerKeep已注销登记，
+            # 这里只free；此后的清理（argv数组释放）沿用listener=NULL。
+            "viola$threads$freeListener(listener);",
             # 释放入口帧自建的argv数组（见开发疑问记录223二.11）：它与其data数组、
             # 每个元素的解码字符串都是入口在C堆上建的（见上面的argv_setting_text），
             # 原先到进程结束都不释放——正常退出每进程固定泄漏2条/48B、未捕获异常
@@ -1798,8 +1807,9 @@ class _MainFile:
             # 释放走数组自己的析构入口（与生成代码释放局部数组变量同一路径）：
             # 它按引用计数决定是否真的释放，元素按引用计数归还——用户代码若另持有
             # 该数组或某个argv字符串（引用计数>1），这里只是归还入口自己那一份持有，
-            # 不会提前释放别人的。listener传NULL：此时它已被上面的waitListener释放，
-            # 而数组析构只把它转发给元素的析构入口（string的析构不使用listener）。
+            # 不会提前释放别人的。listener传NULL：入口监听器已由上面的
+            # freeListener释放，而数组析构只把它转发给元素的析构入口
+            # （string的析构不使用listener）。
             # 放在reportPendingExceptions之后、"return"之前：报告兜底可能执行用户
             # 析构体，其中若访问argv（持有引用）也不会被这次释放影响。
             "if (viola$lang$refcount_dec(&argvArray->$refCount) == 0) {",

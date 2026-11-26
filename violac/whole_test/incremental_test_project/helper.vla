@@ -48,3 +48,23 @@ public fn labeled_pair(int id) -> (int number, string label) {
     number = id + 1;
     label = "pair";
 }
+
+// 数组/元组的值相等（开发疑问记录261二.3）：元组的__eq__/__ne__实现按元素
+// 类型单态化生成在入口模块的__main__.c中，而"请求"发生在**本模块**的调用点。
+// 第二次编译跳过本模块时它不再被编译，这两个方法（及其实参/返回元组）只能靠
+// 登记记录重放恢复——否则入口模块的调用点/本模块的既有.c在链接时报
+// Tuple$...$__eq__$_0未定义。
+public sq compare_pairs(int id) -> (bool result) {
+    (int, int) a = (id, id + 1);
+    (int, int) b = (id, id + 1);
+    (int, int) c = (id + 1, id);
+    result = a == b && a != c;
+}
+
+// 数组的toString（开发疑问记录262二.3）：实现按元素类型生成在入口模块的
+// __main__.c中，数组类型的登记发生在**本模块**。第二次编译跳过本模块时
+// 登记要靠重放恢复，否则入口模块生成的实现引用不存在的数组结构体/方法。
+public fn describe_values(int id) -> (string result) {
+    int[] values = [id, id + 1];
+    result = values.toString();
+}

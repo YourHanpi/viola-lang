@@ -274,6 +274,29 @@ def _not_type_name_message(text: str) -> str:
             f"parentheses." + _NOT_TYPE_NAME_HINTS.get(text, ""))
 
 
+# 类型切片校验用的记号种类（见GlobalParser._check_type_slice与开发疑问记录264二.7的B13）。
+# 记号按类型列表里出现的第一个已知种类归一；识别不了的记号归为OTHER，校验器一律拒绝。
+_TYPE_SLICE_KINDS: tuple[str, ...] = (
+    "IDENTIFIER", "GENERIC_START", "DOT", "L_BRACKET", "R_BRACKET",
+    "L_SQUARE_BRACKET", "R_SQUARE_BRACKET", "COMMA", "ARROW", "GT", "RSHIFT",
+)
+
+
+def _type_token_kind(token: Token) -> str:
+    """把记号归一为类型切片校验使用的种类名（见GlobalParser._check_type_slice）。"""
+    for token_type in _TYPE_SLICE_KINDS:
+        if token_type in token.type:
+            return token_type
+    return "OTHER"
+
+
+def _invalid_type_message(text: str) -> str:
+    """构造"类型语法不合法"的报错正文（见开发疑问记录264二.7的B13）。"""
+    return (f"Invalid type syntax: {text} (a type is a qualified name, an optional "
+            f"'::<...>' argument list, a tuple type '(T, U)', a function type "
+            f"'(T) -> (R)', or an array type with '[]' suffixes)")
+
+
 def _cache_is_fresh(cache_path: str, src_path: str) -> bool:
     """判断缓存文件是否比它对应的源文件新（不早于源文件）。
 
@@ -2265,6 +2288,12 @@ class GlobalParser:
                     self._raise_unexpected_token()
                     return None
                 self._next()
+            if len(generic_args) == 0 or not expect_comma:
+                # B12：声明位置的泛型参数表必须非空、且不能以逗号结尾
+                # （`class C::<>`/`class C::<T,>`；见开发疑问记录264二.7）。
+                # 位置停在收尾的`>`上。
+                self._raise("A generic parameter list cannot be empty or end with a comma.")
+                return None
             self._parser_generic_table.add(class_name, generic_args)
             self._next()
         self._symbol_types[class_name] = "CLASS", generic_args
@@ -2280,8 +2309,15 @@ class GlobalParser:
             for keyword in ["EXTENDS", "IMPL"]:
                 if not self._match_type(keyword):
                     continue
+                if keyword == "IMPL" and "interface" in prefixes:
+                    # B19：接口用extends继承接口，不接受impl（手册"接口"；
+                    # 开发疑问记录264二.7）。位置停在`impl`关键字上。
+                    self._raise("Interfaces inherit with 'extends': 'impl' is not allowed "
+                                "on an interface.")
+                    return None
                 self._next()
                 while True:
+                    parent_start_info: SourceInfo = self._src_info.copy()
                     parent_name: Optional[str] = self._parse_type()
                     if parent_name is None:
                         self._raise_unexpected_token()
@@ -2289,6 +2325,13 @@ class GlobalParser:
                     if keyword == "IMPL":
                         interface_names.append(parent_name)
                     else:
+                        if "interface" not in prefixes and len(parent_names) > 0:
+                            # B19：类不支持多重继承（手册"类继承"；开发疑问记录
+                            # 264二.7）。位置指到第二个父类名。
+                            self._src_info.set_loc(*parent_start_info.location_tuple)
+                            self._src_info.set_text(parent_start_info.src_text)
+                            self._raise("Classes cannot extend multiple parent classes.")
+                            return None
                         parent_names.append(parent_name)
                     if self._match_type("COMMA"):
                         self._next()
@@ -2362,7 +2405,7 @@ class GlobalParser:
                                     f"{class_name}%_this", "", "---"]
                 return prop_command + func_command, [*prop_symbol, "END CLASS", "---", *func_symbol]
             else:
-                result = self._parse_property(class_name, prefixes)
+                result = self._parse_property(class_name, prefixes, "interface" in class_prefixes)
                 if not result:
                     return None
                 prop_command += result[0]
@@ -2604,16 +2647,37 @@ class GlobalParser:
 
     @_set_loc_command
     def _parse_const_def(self, prefixes: list[str]) -> Optional[tuple[list[str], list[str]]]:
-        """解析常量定义。"""
-        unexpected: list[str] = list(filter(lambda p: p not in ["PUBLIC", "PROTECTED", "PRIVATE"], prefixes))
+        """解析常量定义（模块级变量声明或模块级语句）。
+
+        可见性修饰符（`public`/`protected`/`private`）按模块语义生效（见手册
+        "访问修饰符"）：前缀写进符号条目，后端`GlobalVariableName.modifier`据此
+        检查跨模块访问。`_parse_prefixes`返回的是记号**文本**（小写），原先这里
+        与全大写常量比较，任何可见性前缀都被误报`Unexpected prefix`（探索发现，
+        见开发疑问记录263）。
+        """
+        unexpected: list[str] = list(filter(lambda p: p not in ["public", "protected", "private"], prefixes))
         if len(unexpected) > 0:
             self._raise(f"Unexpected prefix: {' '.join(unexpected)}")
         command: list[str] = ["MAKE DEF CONST"]
         stmt_result = self._parse_stmt()
         if stmt_result is None:
             return None
+        first_command: str = next(
+            (c for c in stmt_result[0] if not c.startswith("SET_INFO")), "")
+        if len(prefixes) > 0 and not first_command.startswith("MAKE STMT DECL"):
+            # 可见性修饰符只对模块级**变量声明**有意义。裸块`public { int32 x =
+            # 1; }`里的声明会冒泡进语句符号表（预存在的登记口径），若只看
+            # `%` 条目就会把前缀贴到块内变量上、静默接受；if/try 语句同理。
+            # 只认声明语句的第一个非SET_INFO命令（探针 p15，见开发疑问记录
+            # 263五·D17）
+            self._raise(f"Unexpected prefix: {' '.join(prefixes)}")
+            return None
         command += stmt_result[0] + ["CALL SET_STMT"]
         if self._match_types(["CATCH", "FINALLY", "ELIF", "ELSE"]):
+            if len(prefixes) > 0:
+                # 可见性修饰符只对模块级变量有意义：不能静默丢弃
+                self._raise(f"Unexpected prefix: {' '.join(prefixes)}")
+                return None
             # 模块级的try语句与if语句：其catch/finally/elif/else子句紧随其后，
             # 与首个子句同属一条语句。函数体内由语句块的add_stmt聚合这些子句
             # （见BlockStmt.add_stmt），模块级语句不经过语句块，故在此把它们
@@ -2630,20 +2694,28 @@ class GlobalParser:
             # 原先一律拼成["VAR"]+[]即["VAR"]，读回符号表时索引越界
             # （IndexError: list index out of range），或在更早处报出与语句
             # 无关的内部属性错误
+            if len(prefixes) > 0:
+                # 可见性修饰符只对模块级变量有意义：`public if (...)`一类写错
+                # 位置的前缀在此报出，不能静默丢弃
+                self._raise(f"Unexpected prefix: {' '.join(prefixes)}")
+                return None
             return command + ["CALL FINISH"], ["---"]
         symbol = ["VAR"] + stmt_result[1]
-        if len(symbol) > 1 and "%" in symbol[1]:
-            parts: list[str] = [symbol[1].rstrip()] + list(filter(lambda p: p != "", prefixes))
-            symbol[1] = " ".join(parts)
-            # 全局变量注册到符号类型表，使from...import能映射其限定名。
-            # 每个声明的名字都要处理：`int32 a = 1, b = 2;`的后续目标同样
-            # 可能覆盖导入名（见开发疑问记录53二.2的答复）
-            for entry in symbol[1:]:
-                if "%" not in entry:
-                    continue
-                var_name: str = entry.split(" ")[0].split("%")[1]
-                self._shadow_import(var_name)
-                self._symbol_types[var_name] = ("VAR", [])
+        # 每个声明的名字都要处理：`int32 a = 1, b = 2;`的后续目标同样可能覆盖
+        # 导入名（见开发疑问记录53二.2的答复），可见性前缀也要写到每一项上
+        has_declaration: bool = False
+        for i in range(1, len(symbol)):
+            if "%" not in symbol[i]:
+                continue
+            has_declaration = True
+            if len(prefixes) > 0:
+                symbol[i] = " ".join([symbol[i].rstrip()] + prefixes)
+            var_name: str = symbol[i].split(" ")[0].split("%")[1]
+            self._shadow_import(var_name)
+            self._symbol_types[var_name] = ("VAR", [])
+        if len(prefixes) > 0 and not has_declaration:
+            self._raise(f"Unexpected prefix: {' '.join(prefixes)}")
+            return None
         command += ["CALL FINISH"]
         return command, symbol
 
@@ -3020,6 +3092,21 @@ class GlobalParser:
             bad: list[str] = [p for p in prefixes if p in ("final", "unsafe")]
             self._raise(f"Unexpected prefix for function: {' '.join(bad)}")
             return None
+        if "cpart" not in prefixes and (self._match_type("SQ") or self._match_type("FN")) \
+                and any(p in prefixes for p in ("static", "wrapper", "abstract")):
+            # `static fn/sq`、`wrapper fn/sq`、`abstract fn/sq`：手册只为类成员
+            # 描述static、只为类描述wrapper、只为类/类方法描述abstract，自由函数
+            # 上没有这些修饰符（开发疑问记录264二.7的B20）。改前它们被静默接受、
+            # 按普通函数工作；这里按第一个多余修饰符报出。（cpart函数走各自的
+            # 组合检查，报错更具体；模块级`static cpart sq`按C的static语义保留。）
+            bad = [p for p in prefixes if p in ("static", "wrapper", "abstract")][0]
+            note: str = {
+                "static": "static is only allowed on class members",
+                "wrapper": "only classes can be wrapper classes",
+                "abstract": "only classes and class methods can be abstract",
+            }[bad]
+            self._raise(f"'{bad}' is not allowed on a free function ({note}).")
+            return None
         if self._match_type("USING"):
             # 类型别名只有符号表条目、没有C代码，故不产生定义命令
             result = self._parse_type_alias_def(prefixes)
@@ -3385,8 +3472,16 @@ class GlobalParser:
                 self._raise_unexpected_token(expected="an imported name, '*' or ';'")
                 return None
             if self._match_type("COMMA") and expect_comma:
+                # 逗号后必须还有导入项：`from m import a,;` 的尾随逗号是编译错误
+                # （B18，开发疑问记录264二.7）。位置指到逗号上。
+                comma_info: SourceInfo = self._src_info.copy()
                 expect_comma = False
                 self._next()
+                if self._match_type("SEMICOLON"):
+                    self._src_info.set_loc(*comma_info.location_tuple)
+                    self._src_info.set_text(comma_info.src_text)
+                    self._raise("A trailing comma is not allowed in an import list.")
+                    return None
             elif self._match_type("COMMA") and not expect_comma:
                 self._raise_unexpected_token()
                 return None
@@ -3404,9 +3499,20 @@ class GlobalParser:
                     alias_map[self._get_current().text] = imported_name
                     self._next()
             elif self._match_type("MUL"):
+                if len(import_symbols) > 0 or is_wildcard:
+                    # B18：通配符必须独占导入表，`from m import a, *;`（`*, *`同理）
+                    # 是编译错误（原先把实际导入当作`*`、名字被静默忽略；见开发
+                    # 疑问记录264二.7）
+                    self._raise("Wildcard imports must stand alone.")
+                    return None
                 is_wildcard = True
                 self._next()
             elif self._match_type("SEMICOLON"):
+                if len(import_symbols) == 0 and not is_wildcard:
+                    # `from m import ;` 的空导入表（B18，开发疑问记录264五·D32）：
+                    # 原先前端接受、后端按"没有任何导入项"放行。
+                    self._raise("Expected an imported name after 'import'.")
+                    return None
                 break
             else:
                 self._raise_unexpected_token()
@@ -3546,6 +3652,17 @@ class GlobalParser:
         generic_names: list[str] = []
         if not is_closure:
             if self._match_type("GENERIC_START"):
+                if func_type in ("CONSTRUCTOR", "DESTRUCTOR"):
+                    # B7：构造函数与析构函数不能声明类型参数（手册"泛型"；
+                    # 开发疑问记录264二.7）。它们由编译器自动调用，调用点无法给出
+                    # 类型实参。后端原先在符号表读侧才报
+                    # `__new__ of class X can not be a generic method.`；前端在此
+                    # 按声明位置提前报出，并保留后半句（负向用例
+                    # neg_generic_method_ctor 按该片段比对）。
+                    self._raise(f"Constructors and destructors cannot declare generic "
+                                f"parameters. {func_name} of class {cls_name} can not be "
+                                f"a generic method.")
+                    return None
                 expect_comma: bool = False
                 self._next()
                 while True:
@@ -3566,6 +3683,11 @@ class GlobalParser:
                     else:
                         self._raise_unexpected_token()
                         return None
+                if len(generic_names) == 0 or not expect_comma:
+                    # B12：声明位置的泛型参数表必须非空、且不能以逗号结尾
+                    # （见开发疑问记录264二.7）；位置停在收尾的`>`上
+                    self._raise("A generic parameter list cannot be empty or end with a comma.")
+                    return None
                 symbol.append(" ".join(generic_names))
                 self._parser_generic_table.add(func_name, generic_names)
                 self._next()
@@ -3616,12 +3738,24 @@ class GlobalParser:
         previous_generic_names = self._decl_generic_names
         self._decl_generic_names = previous_generic_names | set(generic_names)
         try:
-            rets_result = self._parse_type_name_list(["R_BRACKET"])
+            rets_result = self._parse_type_name_list(["R_BRACKET"], is_return_list=True)
         finally:
             self._decl_generic_names = previous_generic_names
         if rets_result is None:
             return None
         rets = rets_result[1]
+        if "THIS" in rets and func_type != "CONSTRUCTOR":
+            # B6：`this`只能作为构造函数的唯一返回项（`_parse_type_name_list`已拒绝
+            # 它与其它返回项混写；这里拒绝非构造函数返回单个`this`，含模块级
+            # `fn __new__`与`fn __del__`——它们不是构造/析构函数，见开发疑问记录
+            # 264二.7）
+            self._raise("this is only allowed as the constructor return type.")
+            return None
+        if func_type == "DESTRUCTOR" and len(rets) > 0:
+            # B7：析构函数的返回表只能是`()`或`(void)`（开发疑问记录264二.7）
+            self._raise("__del__ cannot declare return items: a destructor returns nothing "
+                        "(write '-> ()').")
+            return None
         if func_name == "__new__":
             if len(rets) != 1 or rets[0] != "THIS":
                 self._raise("__new__ must return this")
@@ -3741,6 +3875,8 @@ class GlobalParser:
     @_set_loc_command
     def _parse_import(self) -> Optional[tuple[list[str], list[str]]]:
         """解析import语句。"""
+        # `import`关键字自身的位置：空模块名的报错要指到这里（见下，B18）
+        import_info: SourceInfo = self._src_info.copy()
         self._next()
         if self._match_type("CPART"):
             self._next()
@@ -3757,6 +3893,13 @@ class GlobalParser:
             return [f"MAKE DEF CPART_IMPORT {''.join(name_buffer)}", "CALL ADD_DEF"], []
         module_path: Optional[str] = self._parse_name()
         if module_path is None:
+            return None
+        if module_path == "":
+            # B18：`import ;` 的空模块名原先一路走到后端的"Cannot find module"；
+            # 这里按`import`关键字的位置报出（见开发疑问记录264二.7）
+            self._src_info.set_loc(*import_info.location_tuple)
+            self._src_info.set_text(import_info.src_text)
+            self._raise("Expected a module name after 'import'.")
             return None
         alias: str = module_path
         if self._match_type("AS"):
@@ -3895,7 +4038,7 @@ class GlobalParser:
         此处按"有没有写函数体"拒绝（见开发疑问记录247五·D12）。接口的
         `static fn` 没有虚槽位、可以写函数体，不受此限制。
         """
-        if sum(modifier in prefixes for modifier in ["PUBLIC", "PROTECTED", "PRIVATE"]) > 1:
+        if sum(modifier in prefixes for modifier in ["public", "protected", "private"]) > 1:
             self._raise("Unexpected modifiers: " + " ".join(prefixes))
             return None
         is_interface_class: bool = "interface" in class_prefixes
@@ -3960,6 +4103,11 @@ class GlobalParser:
                 self._next()
             else:
                 break
+        if len(names) > 0 and not expect_dot:
+            # 点号后没有标识符（`import a.;`）：原先尾随点被静默吃掉、模块按`a`
+            # 解析；这里给定向错误（B18，开发疑问记录264二.7）
+            self._raise("Expected an identifier after '.'.")
+            return None
         return ".".join(names)
 
     @_set_loc_command
@@ -3987,7 +4135,10 @@ class GlobalParser:
         prefixes: list[str] = []
         while self._match_types(matches):
             token = self._get_current()
-            if token in prefixes:
+            # 与同名前缀的比较要用记号**文本**（小写）：`token`是Token对象，
+            # 原先与字符串列表比较恒为假，重复修饰符（`public public class`、
+            # `static static fn`）因此不被前端拒绝（探索发现，见开发疑问记录263）
+            if token.text in prefixes:
                 self._raise(f"Unexpected prefix: {token.text}")
                 return None
             prefixes.append(token.text)
@@ -3995,14 +4146,16 @@ class GlobalParser:
         return prefixes
 
     @_set_loc_command
-    def _parse_property(self, class_name: str, prefixes: list[str]) -> Optional[tuple[list[str], list[str]]]:
+    def _parse_property(self, class_name: str, prefixes: list[str],
+                        is_interface_class: bool = False) -> Optional[tuple[list[str], list[str]]]:
         """解析类属性定义。
 
         :param class_name: 成员所属的类名（登记类成员表用，见开发疑问记录225二.3）。
         :param prefixes: 前缀修饰符列表。
+        :param is_interface_class: 所属类是否为接口（接口只能声明static属性，见B19）。
         :return: 命令和符号列表。
         """
-        if sum(modifier in prefixes for modifier in ["PUBLIC", "PROTECTED", "PRIVATE"]) > 1:
+        if sum(modifier in prefixes for modifier in ["public", "protected", "private"]) > 1:
             self._raise("Unexpected modifiers: " + " ".join(prefixes))
             return None
         if "cpart" in prefixes:
@@ -4011,6 +4164,11 @@ class GlobalParser:
         if "abstract" in prefixes:
             self._raise("Unexpected prefix: abstract")
             return None
+        if is_interface_class and "static" not in prefixes:
+            # B19：接口不能声明实例属性（手册"接口"；开发疑问记录264二.7）。
+            # 接口的static属性与实例方法、static方法仍然合法。
+            self._raise("Interfaces cannot declare instance properties.")
+            return None
         is_static: bool = "static" in prefixes
         start_line, start_col, _, _ = self._src_info.location_tuple
         # 成员声明起点处的完整位置信息（含源代码行）：动态成员带初始值的报错要把
@@ -4018,6 +4176,16 @@ class GlobalParser:
         start_info: SourceInfo = self._src_info.copy()
         type_decl: Optional[str] = self._parse_type()
         if type_decl is None:
+            return None
+        if type_decl == "auto":
+            # B24：`auto`只用于函数体内带初始值的局部变量（手册"变量的使用方式"；
+            # 开发疑问记录264二.7）。类成员的所有写法（`auto x;`、
+            # `static auto x = 1;`等）都在类型位置拒绝；原先留给后端报错。
+            # 位置回到成员声明的起点（`auto`记号），而不是其后的成员名。
+            self._src_info.set_loc(*start_info.location_tuple)
+            self._src_info.set_text(start_info.src_text)
+            self._raise("'auto' is only allowed for local variables with an initializer "
+                        "(class members can not use 'auto').")
             return None
         if not self._match_type("IDENTIFIER"):
             self._raise_unexpected_token()
@@ -4031,13 +4199,6 @@ class GlobalParser:
         if self._match_type("ASSIGN"):
             # 带初始值（静态属性必须有初始值，动态属性不允许）
             if not is_static:
-                if type_decl == "auto":
-                    # 类成员写`auto`带初始值：`auto`只用于函数体内带初始值的局部变量
-                    # （见开发疑问记录239二.11）。原先落到下面那条"动态成员不能带
-                    # 初始值"的文案，建议改写为`static auto v = ...;`——而静态成员
-                    # 同样不能用auto，用户按建议改写只会换一条同样不成立的报错。
-                    self._raise("'auto' is only allowed for local variables with an initializer "
-                                "(class members can not use 'auto').")
                 # 动态（非static）成员不允许带初始值（手册："静态属性必须有初始值，
                 # 动态属性不允许"）。原先在`=`处报`Unexpected token: =`：这是记号
                 # 层面的措辞，用户看不出"这个`=`哪里写错了"，位置又落在`=`上
@@ -4246,6 +4407,9 @@ class GlobalParser:
         相应减少（与表达式侧同一口径）。
         :return: 类型名称字符串。
         """
+        # 本次类型扫描的起始记号下标：扫描结束后按它复核整段切片是否属于文档化的
+        # 类型语法（见_check_type_slice与开发疑问记录264二.7的B13）
+        start_pos: int = self._current
         # 类型名的首记号校验（见开发疑问记录223二.16(b)）：本方法原先对首记号不作
         # 校验、任何记号都收进类型名里，于是`*x = 1;`（`+x = 1;`、`*x;`同形）作为
         # "类型名 + 名字"的声明语句一路送到后端，直到**后端的类型词法器**才报
@@ -4369,7 +4533,8 @@ class GlobalParser:
                         # 空返回类型 ()
                         result.append(self._get_current().text)
                         self._next()
-                        return self._consume_array_suffix(result, array_depth, first_identifier)
+                        return self._consume_array_suffix(result, array_depth, first_identifier,
+                                                          start_pos)
                     # 返回类型可以有多个（`(T1, T2) -> (R1, R2)`，见手册
                     # "集合数据类型"）：原先此处只解析一个类型，遇到逗号即报
                     # "Unexpected token"，多返回值的函数类型因而无法在声明处书写
@@ -4398,12 +4563,18 @@ class GlobalParser:
                     self._next()
                     # 尾随的`[]`链（`(int) -> (int)[]`）在此消费：函数类型到此
                     # 已是完整类型，其后的`[]`修饰的是整个函数类型（见本方法说明）
-                    return self._consume_array_suffix(result, array_depth, first_identifier)
+                    return self._consume_array_suffix(result, array_depth, first_identifier,
+                                                      start_pos)
                 if "DOT" in token.type or self._match_type("DOT"):
                     # 限定名（如viola.util.array.Array）：点号前后仍是类型名的一部分，
                     # 继续累积后续标识符（其后的泛型参数由本循环的GENERIC_START
                     # 分支处理），见开发疑问记录112
                     continue
+                # 扫描结束：整段切片必须符合文档化的类型语法（见开发疑问记录264
+                # 二.7的B13与_check_type_slice）。原先任意配平的记号序列都被当作
+                # 类型名放行，`int[3] a;`、`int[int32] a;` 等直到后端才报错。
+                if not self._check_type_slice(start_pos, self._current):
+                    return None
                 return self._qualify_imported_type("".join(result), first_identifier)
             if l_bracket_count < 0 or l_angle_bracket_count < 0 or l_square_bracket_count < 0:
                 self._raise(f"Unexpected token {token.text}")
@@ -4413,7 +4584,7 @@ class GlobalParser:
         return None
 
     def _consume_array_suffix(self, result: list[str], array_depth: int,
-                              first_identifier: Optional[str]) -> Optional[str]:
+                              first_identifier: Optional[str], start_pos: int) -> Optional[str]:
         """消费一个已解析完的**函数类型**之后的顶层`[]`后缀链（见开发疑问记录218二.2）。
 
         数组的元素类型是函数类型时写`(int) -> (int)[]`（见开发疑问记录22.txt二.2
@@ -4435,6 +4606,7 @@ class GlobalParser:
         :param result: 已累积的类型记号文本。
         :param array_depth: 已消费的顶层数组后缀层数。
         :param first_identifier: 类型名里的首个标识符（用于导入名限定）。
+        :param start_pos: 本次类型扫描的起始记号下标（用于最后的类型语法复核）。
         :return: 类型名称字符串，超限或语法错时返回None。
         """
         while self._current < self._tokens_num and self._match_type("L_SQUARE_BRACKET"):
@@ -4449,7 +4621,143 @@ class GlobalParser:
                 return None
             result.append(self._get_current().text)
             self._next()
+        # 整段切片必须符合文档化的类型语法（见开发疑问记录264二.7的B13与
+        # _check_type_slice）
+        if not self._check_type_slice(start_pos, self._current):
+            return None
         return self._qualify_imported_type("".join(result), first_identifier)
+
+    def _check_type_slice(self, start_pos: int, end_pos: int) -> bool:
+        """复核`_parse_type`刚扫过的记号切片是否属于文档化的类型语法（开发疑问记录264二.7的B13）。
+
+        `_parse_type`按括号配平累积记号，原先任意配平的记号序列都能过前端：
+        `int[3] a;`、`int[int32] a;` 等被当成合法类型一路送到后端才报错。本方法
+        按grammar_zh.md"3. 类型语法"的产生式复核该切片：
+
+            类型     = 类型原子 { "[]" } ;
+            类型原子 = 限定名 [ "::<" 类型 { "," 类型 } ">" ]
+                     | "(" 类型组 ")" [ "->" "(" [ 类型列表 ] ")" ] ;
+            类型组   = [ 类型 { "," 类型 } [ "," ] ] ;
+            类型列表 = 类型 { "," 类型 } ;
+
+        元组类型允许空表与尾随逗号（`(T,)`一元组，`(T)`与`(T,)`同义）；函数类型的
+        返回表允许为空、不允许尾随逗号；泛型实参表必须非空、不允许尾随逗号，且可
+        任意嵌套（源码里的`>>`词法上是RSHIFT，校验时按"一次闭合两层"拆成两个`>`）。
+        `()`只在`->`之前作为函数类型的空形参组、或作为零元组类型出现；紧跟返回表
+        之后的`[]`修饰整个函数类型（`(int) -> (int)[]`），而`(int)[] -> (int)` 这类
+        "后缀之后又出现`->`"的写法不在类型语法内。
+
+        失败时把报错位置设为整个类型切片（首个记号到末个记号），并记录一条
+        "Invalid type syntax"错误；返回False由调用方中止解析。
+        :param start_pos: 切片起始记号下标（含）。
+        :param end_pos: 切片结束记号下标（不含）。
+        :return: 切片合法时为True；否则已报错、返回False。
+        """
+        kinds: list[str] = []
+        texts: list[str] = []
+        first_info: Optional[SourceInfo] = None
+        last_info: Optional[SourceInfo] = None
+        for index in range(start_pos, min(end_pos, self._tokens_num)):
+            token: Token = self._tokens[index]
+            if "_BLANK" in token.type or "_COMMENT" in token.type:
+                continue
+            if first_info is None:
+                first_info = token.src_info
+            last_info = token.src_info
+            texts.append(token.text)
+            if "RSHIFT" in token.type:
+                # `>>`一次闭合两层泛型（与_parse_type的角度计数同一口径）
+                kinds.extend(["GT", "GT"])
+            else:
+                kinds.append(_type_token_kind(token))
+        if first_info is None or last_info is None:
+            return True
+        index_pos: int = 0
+        total: int = len(kinds)
+
+        def parse_type() -> bool:
+            """类型 = 类型原子 { "[]" }"""
+            nonlocal index_pos
+            if not parse_atom():
+                return False
+            while index_pos < total and kinds[index_pos] == "L_SQUARE_BRACKET":
+                index_pos += 1
+                if index_pos >= total or kinds[index_pos] != "R_SQUARE_BRACKET":
+                    return False
+                index_pos += 1
+            return True
+
+        def parse_atom() -> bool:
+            """类型原子：限定名[泛型实参] 或 括号类型组[函数返回表]。"""
+            nonlocal index_pos
+            if index_pos >= total:
+                return False
+            kind: str = kinds[index_pos]
+            if kind == "IDENTIFIER":
+                index_pos += 1
+                while index_pos < total and kinds[index_pos] == "DOT":
+                    index_pos += 1
+                    if index_pos >= total or kinds[index_pos] != "IDENTIFIER":
+                        return False
+                    index_pos += 1
+                if index_pos < total and kinds[index_pos] == "GENERIC_START":
+                    index_pos += 1
+                    if not parse_type():
+                        return False
+                    while index_pos < total and kinds[index_pos] == "COMMA":
+                        index_pos += 1
+                        if not parse_type():
+                            return False
+                    if index_pos >= total or kinds[index_pos] != "GT":
+                        return False
+                    index_pos += 1
+                return True
+            if kind != "L_BRACKET":
+                return False
+            index_pos += 1
+            if index_pos < total and kinds[index_pos] == "R_BRACKET":
+                # 空括号：零元组类型`()`或函数类型的空形参组
+                index_pos += 1
+            else:
+                if not parse_type():
+                    return False
+                while index_pos < total and kinds[index_pos] == "COMMA":
+                    index_pos += 1
+                    if index_pos < total and kinds[index_pos] == "R_BRACKET":
+                        break
+                    if not parse_type():
+                        return False
+                if index_pos >= total or kinds[index_pos] != "R_BRACKET":
+                    return False
+                index_pos += 1
+            if index_pos < total and kinds[index_pos] == "ARROW":
+                # 函数类型：`->`必须紧跟形参组的右括号；返回表允许为空
+                index_pos += 1
+                if index_pos >= total or kinds[index_pos] != "L_BRACKET":
+                    return False
+                index_pos += 1
+                if index_pos < total and kinds[index_pos] == "R_BRACKET":
+                    index_pos += 1
+                else:
+                    if not parse_type():
+                        return False
+                    while index_pos < total and kinds[index_pos] == "COMMA":
+                        index_pos += 1
+                        if not parse_type():
+                            return False
+                    if index_pos >= total or kinds[index_pos] != "R_BRACKET":
+                        return False
+                    index_pos += 1
+            return True
+
+        if parse_type() and index_pos == total:
+            return True
+        start_loc: tuple[int, int, int, int] = first_info.location_tuple
+        end_loc: tuple[int, int, int, int] = last_info.location_tuple
+        self._src_info.set_loc(start_loc[0], start_loc[1], end_loc[2], end_loc[3])
+        self._src_info.set_text(first_info.src_text)
+        self._raise(_invalid_type_message("".join(texts)))
+        return False
 
     def _rewritten_member_type_name(self) -> Optional[tuple[str, int]]:
         """元组/函数类型形参表里**成员位置**的类型名：改写为限定名（见_parse_type）。
@@ -4618,7 +4926,7 @@ class GlobalParser:
         条目格式：`<别名>%<被别名的类型> [public | protected | private]`。
         类型名与类/常量同样按模块命名空间限定，故别名可以跨模块导入使用。
         """
-        unexpected: list[str] = list(filter(lambda p: p not in ["PUBLIC", "PROTECTED", "PRIVATE"], prefixes))
+        unexpected: list[str] = list(filter(lambda p: p not in ["public", "protected", "private"], prefixes))
         if len(unexpected) > 0:
             self._raise(f"Unexpected prefix: {' '.join(unexpected)}")
         parsed = self._parse_type_alias()
@@ -4666,17 +4974,45 @@ class GlobalParser:
 
     @_set_loc_command
     def _parse_type_name_list(self, end_symbols: list[str],
-                              allow_auto: bool = False) -> Optional[tuple[list[str], list[str]]]:
+                              allow_auto: bool = False,
+                              is_return_list: bool = False) -> Optional[tuple[list[str], list[str]]]:
         """解析类型-名称列表（类型声明中的参数列表）。
 
         allow_auto：类型名恰为`auto`时发AUTO_TYPE_REF（自动类型推导），而不是
         按类型名去符号表查找（后者报`Type auto not found`）。仅声明语句（
         _parse_decl_stmt）传True；函数返回值列表不传——那里的`auto`不是合法
         类型（见开发疑问记录239二.11）。
+
+        is_return_list：本列表是函数/方法的**返回表**（`-> (...)`）时为True。
+        返回表对`void`与`this`有专门约束（见开发疑问记录264二.7的B5/B6）：
+        `void`只能作为表中唯一的项（`-> (void)`等价于`-> ()`），不能与其它项
+        混写；`this`只能单独出现（由_parse_func_decl按"构造函数的唯一返回项"
+        再校验）。其余位置（局部变量/模块级变量声明）保持原行为。
         """
         expect_comma: bool = False
         command: list[str] = []
         symbol: list[str] = []
+        # 返回表里`void`/`this`的出现情况（仅is_return_list时使用）：用于报出
+        # "与其他项混写"的定向错误，并把位置指到第一个出问题的项上（B5/B6）
+        void_count: int = 0
+        void_info: Optional[SourceInfo] = None
+        this_info: Optional[SourceInfo] = None
+
+        def raise_void_mix(info: Optional[SourceInfo]) -> None:
+            """报出"void与其它返回项混写"（B5），位置取第一个void项。"""
+            if info is not None:
+                self._src_info.set_loc(*info.location_tuple)
+                self._src_info.set_text(info.src_text)
+            self._raise("void must be the only item of a return type list "
+                        "(write '-> (void)' or '-> ()' for no return values).")
+
+        def raise_this_mix(info: Optional[SourceInfo]) -> None:
+            """报出"this与其它返回项混写/重复"（B6），位置取第一个this项。"""
+            if info is not None:
+                self._src_info.set_loc(*info.location_tuple)
+                self._src_info.set_text(info.src_text)
+            self._raise("this is only allowed as the constructor return type.")
+
         while True:
             if self._match_types(end_symbols):
                 break
@@ -4696,19 +5032,53 @@ class GlobalParser:
                 expect_comma = False
             else:
                 if self._match_type("THIS"):
-                    if len(symbol) > 0:
-                        self._raise_unexpected_token()
-                        return None
+                    if not is_return_list:
+                        # 变量声明列表里的`this`沿用原有的"只能出现在首位"检查
+                        if len(symbol) > 0:
+                            self._raise_unexpected_token()
+                            return None
+                    else:
+                        # B6：返回表里的`this`只能单独出现（是否真的是构造函数的
+                        # 唯一返回项由_parse_func_decl以声明种类再校验）
+                        if void_count > 0:
+                            raise_void_mix(void_info)
+                            return None
+                        if len(symbol) > 0:
+                            raise_this_mix(this_info if this_info is not None
+                                           else self._src_info.copy())
+                            return None
+                        if this_info is None:
+                            this_info = self._src_info.copy()
                     self._next()
                     symbol.append("THIS")
+                    if is_return_list and not self._match_types(end_symbols):
+                        # `-> (this, int32 x)`（含尾随逗号的`-> (this,)`）：this必须
+                        # 单独出现（B6，开发疑问记录264二.7）；原先该形状在逗号处报
+                        # "Unexpected token: ,: this is not a type name"，看不出真正
+                        # 原因是this与其它返回项混写
+                        raise_this_mix(this_info)
+                        return None
                     continue
+                type_start_info: SourceInfo = self._src_info.copy()
                 type_decl = self._parse_type()
                 if type_decl is None:
                     return None
                 if type_decl == "void":
-                    # void类型等效于()：不产生参数或返回值
+                    # void类型等效于()：不产生参数或返回值。返回表里它必须是
+                    # **唯一的项**（`-> (void)`；与其它项混写如
+                    # `-> (void, int32 x)` 是编译错误，见开发疑问记录264二.7的B5）
+                    if is_return_list:
+                        if len(symbol) > 0 or void_count > 0:
+                            raise_void_mix(type_start_info)
+                            return None
+                        void_count = 1
+                        void_info = type_start_info
                     expect_comma = True
                     continue
+                if is_return_list and void_count > 0:
+                    # `-> (void, int32 x)`：void与其它返回项混写（B5）
+                    raise_void_mix(void_info if void_info is not None else type_start_info)
+                    return None
                 if not self._match_type("IDENTIFIER"):
                     if self._match_type("COMMA"):
                         # 形参表与返回值表的每一项都要写成"类型 名字"，紧跟类型出现的
@@ -4766,14 +5136,22 @@ class GlobalParser:
                 expect_comma = False
             else:
                 if self._match_type("THIS"):
-                    if len(args_symbol) > 0:
-                        self._raise_unexpected_token()
-                        return None
-                    self._next()
-                    args_symbol.append("THIS")
-                    continue
+                    # B6：`this`只能作为构造函数的唯一返回项，不能作形参
+                    # （原先首个位置的`this`被接受，且其后直接跟类型时不要求
+                    # 逗号，如`fn f(this int32 x)`；见开发疑问记录264二.7）
+                    self._raise("this is only allowed as the constructor return type.")
+                    return None
+                type_start_info: SourceInfo = self._src_info.copy()
                 type_decl = self._parse_type()
                 if type_decl is None:
+                    return None
+                if type_decl == "void":
+                    # B5：void 只能作为返回表的独立项，不能作形参类型
+                    # （`fn f(void)`原先报`Unexpected token: )`，`fn f(void x)`
+                    # 一路放行；见开发疑问记录264二.7）。位置指到void记号。
+                    self._src_info.set_loc(*type_start_info.location_tuple)
+                    self._src_info.set_text(type_start_info.src_text)
+                    self._raise("void cannot be used as a parameter type.")
                     return None
                 if not self._match_type("IDENTIFIER"):
                     self._raise_unexpected_token()

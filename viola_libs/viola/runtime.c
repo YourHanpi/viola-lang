@@ -456,25 +456,37 @@ int viola$lang$convertibleTo(void *obj_vtable, void *target_vtable) {
    调用换算成头文件里的几次指针读与$kind判别。 */
 
 viola$dynamic$VFuncSlot *viola$lang$interfaceVfunc(void *vtable, void *interface_vtable) {
-    viola$dynamic$TypeInfo *type_info = (viola$dynamic$TypeInfo *)vtable;
     viola$dynamic$TypeInfo *target = (viola$dynamic$TypeInfo *)interface_vtable;
-    while (type_info != NULL) {
-        /* $interfaces是ClassTypeInfo专有的数据：vtable可能是数组/元组/函数
-           类型或string/slice/object等非类的类型信息（见开发疑问记录216），
-           按$kind判别后才可读该字段 */
-        if (type_info->$kind == VIOLA_TYPE_KIND_CLASS ||
-                type_info->$kind == VIOLA_TYPE_KIND_INTERFACE) {
-            const viola$dynamic$InterfaceEntry *entry =
-                ((const viola$dynamic$ClassTypeInfo *)type_info)->$interfaces;
-            while (entry != NULL && entry->$interface != NULL) {
-                if (entry->$interface == target ||
-                        viola$lang$convertibleTo(entry->$interface, target)) {
-                    return entry->vfunc;
+    int exact_pass;
+    /* 两遍查找：先找**精确**条目，再接受"可转换为目标"的条目（见开发疑问记录
+       261五·D5）。同一个类的接口表里可能同时列出子接口C与它继承的父接口B，
+       而C也"可转换为"B：单遍的"先到者胜"在查询B时先命中C，返回C的槽位数组，
+       调用点按B的下标取到的是别的方法（实测`B b = c; b.b()`执行了`a()`）。
+       没有精确条目的场合（运行库只为某个类登记了子接口）仍按可转换条目兜底，
+       与原行为一致。 */
+    for (exact_pass = 1; exact_pass >= 0; exact_pass--) {
+        viola$dynamic$TypeInfo *type_info = (viola$dynamic$TypeInfo *)vtable;
+        while (type_info != NULL) {
+            /* $interfaces是ClassTypeInfo专有的数据：vtable可能是数组/元组/函数
+               类型或string/slice/object等非类的类型信息（见开发疑问记录216），
+               按$kind判别后才可读该字段 */
+            if (type_info->$kind == VIOLA_TYPE_KIND_CLASS ||
+                    type_info->$kind == VIOLA_TYPE_KIND_INTERFACE) {
+                const viola$dynamic$InterfaceEntry *entry =
+                    ((const viola$dynamic$ClassTypeInfo *)type_info)->$interfaces;
+                while (entry != NULL && entry->$interface != NULL) {
+                    int matched = exact_pass
+                        ? (entry->$interface == target)
+                        : (entry->$interface == target ||
+                           viola$lang$convertibleTo(entry->$interface, target));
+                    if (matched) {
+                        return entry->vfunc;
+                    }
+                    entry++;
                 }
-                entry++;
             }
+            type_info = type_info->$parent;
         }
-        type_info = type_info->$parent;
     }
     return NULL;
 }

@@ -10,6 +10,13 @@
 from viola.io import *;
 import mid;
 
+// 模块级可见性修饰符（第263轮起可用，见开发疑问记录263）：同一模块内可读写
+// 自己的 public/protected/private 变量与别名；public 的跨模块可用（见下）
+public int32 visPub_${PID} = ${MID_ARG};
+private int32 visPriv_${PID} = ${CODE_ARG};
+protected using VisAlias_${PID} = int32;
+public using VisAliasPub_${PID} = int32;
+
 // 与内置异常族类同名：未显式导入viola.lang.exception时允许（见(2)）
 class TypeError {
     public int32 code;
@@ -39,6 +46,14 @@ sq main() -> () {
     // mid内部的跨模块泛型类使用（dep的类在mid里构造）
     int b = mid.midBoxValue_${PID}(${BOX_ARG});
     check(b == ${BOX_ARG}, "dep class constructed inside mid");
+
+    // 模块级可见性：同一模块内 private/protected 照常可用
+    VisAlias_${PID} av = visPriv_${PID};
+    VisAliasPub_${PID} bv = visPub_${PID};
+    check(av + bv == ${CODE_ARG} + ${MID_ARG}, "module-level visibility modifiers");
+    // public 的模块变量与类型别名跨模块可用（mid.vla 声明）
+    mid.MidAlias_${PID} mv = mid.midPub_${PID};
+    check(mv == 11, "public module variable and alias across modules");
 
     // 保留名的顶替：本模块的TypeError可用，且与异常族无关
     TypeError t = TypeError(${CODE_ARG});

@@ -1,4 +1,8 @@
 from viola.io import *;
+// 导入一个与C库同名的Viola函数：本模板里所有cpart块内的`exit(...)`调用都必须
+// 仍是C库的exit（开发疑问记录262二.2"请不要改写cpart中的代码"——改前它们被
+// 文件作用域的`#define exit viola$os$exit`改写成Viola的exit、C阶段报参数不足）
+from viola.os import exit;
 // Viola cpart 作用域名字映射测试模板
 // 覆盖：模块级cpart块（文件作用域）、函数体与嵌套块内的cpart块按源码名读写局部变量、
 //       兄弟块与嵌套块中的同名局部变量（最内层绑定优先）、cpart函数的返回值
@@ -297,11 +301,13 @@ sq main() -> () {
         printf("[cpart] constructor _thisObj field: flag=%d\n", ctorObj->flag$f);
         if (ctorObj->flag$f != 31) exit(1);
     }
-    // 模块级编译器生成类对象作接收者：字段宏按类型发出
+    // 模块级编译器生成类对象作接收者：字段宏按类型发出。
+    // 263起cpart块内的本模块改名宏也挂起（67.txt二.1的答复"请全部挂起"），
+    // 引用本模块的C名必须写完整的、带$的名字（`cpart_scope$cpScopeGlob`）
     cpart {
-        cpScopeGlob->v = 23;
-        printf("[cpart] module-level class receiver: v=%d\n", cpScopeGlob->v$f);
-        if (cpScopeGlob->v$f != 23) exit(1);
+        cpart_scope$cpScopeGlob->v$f = 23;
+        printf("[cpart] module-level class receiver: v=%d\n", cpart_scope$cpScopeGlob->v$f);
+        if (cpart_scope$cpScopeGlob->v$f != 23) exit(1);
     }
     // cpart类接收者的绑定方法值（见开发疑问记录256五·D256-2）：借用类型
     // 不持有接收者、也不生成捕获释放入口（改前引用不存在的析构名，C阶段
@@ -319,6 +325,14 @@ sq main() -> () {
     cpart {
         printf("[cpart] parenthesized update source: paren_v=%d\n", paren_v);
         if (paren_v != 41) exit(1);
+    }
+    // cpart类的内存由用户管理（手册"C语言兼容"）：模板手工malloc的实例必须
+    // 显式释放，否则进程结束前一直存活，WSL LSan报32B direct leak（见开发
+    // 疑问记录264二.5，68.txt二.5的答复"可以补"）。paren_copy是空更新的结果：
+    // 运行库克隆成功时是另一块内存（释放它），失败时沿用impl_obj（只释放一次）。
+    cpart {
+        if (paren_copy != impl_obj) free(paren_copy);
+        free(impl_obj);
     }
     print("${PRINT_MESSAGE}");
 }

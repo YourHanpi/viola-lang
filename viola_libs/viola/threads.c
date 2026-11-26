@@ -108,6 +108,27 @@ viola$threads$TaskQueue *viola$threads$queue = NULL;
 static pthread_mutex_t s_queueMutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t s_queueCond = PTHREAD_COND_INITIALIZER;
 
+/* 主线程的收件箱（见WorkerSlot的inbox与viola$threads$delegateCall）。
+   主线程没有WorkerSlot，故单独持有；在ensureRuntime里创建，此后指针不变，
+   内容一律在s_queueMutex下存取。 */
+static viola$threads$TaskQueue *s_mainInbox = NULL;
+
+/* 主线程收件箱里待执行的代做调用**个数**（原子计数）：生成代码的收敛点
+   （convergeRequests，每次函数调用/返回都会经过）据此决定是否要服务主线程的
+   收件箱——主线程在纯计算、不经过任何等待循环时，别的线程委托给它的调用也
+   能在下一个函数调用/返回的边界上被执行（见259三.1）。入队方加一、取走方减一；
+   为0时收敛点只多一次无锁读（常规情形）。它是一个**计数**而不是提示位：收件箱
+   只在s_queueMutex下增删，计数与增删在同一临界区内完成，故不会出现"还有任务
+   却读到0"（漏报）。工作线程的收件箱不参与本计数（它们只在领取任务的路径上
+   服务，见workerMain/stealOneTask/delegateCall）。 */
+static int s_mainInboxPending = 0;
+
+/* 本线程正在执行一个"从收件箱取出"的代做调用（TLS，仅在本线程上有意义）：
+   convergeRequests在收敛点服务主线程收件箱时用它防重入——被执行的代做调用会
+   再次经过收敛点，若每次都取一个任务，C栈深度会随收件箱长度增长。注意它不挡
+   **等待循环**里的服务（delegateCall的等待循环照旧服务自己的收件箱：委托链
+   A->B->A依赖它）。定义在"线程本地缓存"一节（那里定义VIOLA_THREAD_LOCAL）。 */
+
 /* 工作线程槽。槽位单独分配且永不移动，因此工作线程持有的指针在
    增删线程时始终有效（viola$threads$threads的下标即线程号，
    0为主线程，1..workerNum为工作线程）。 */
@@ -119,6 +140,12 @@ typedef struct WorkerSlot {
        记的就是它；线程号会被复用、令牌不会，故所有权判定用它。主线程没有
        槽位、令牌恒为1。 */
     viola$lang$uint64 token;
+    /* 本线程的**收件箱**（见开发疑问记录63二·1的答复(c)与259三.1）：存放
+       "必须由本线程完成"的代做调用（delegateCall/析构委托）。线程领取任务时
+       **先查收件箱、再查公共任务队列**（见workerMain与stealOneTask）。
+       收件箱只在s_queueMutex下存取（指针在addWorker里一次分配、此后不变）；
+       分配失败即报错崩溃（与公共队列同一策略，见viola$outOfMemory）。 */
+    viola$threads$TaskQueue *inbox;
     volatile int shouldExit;    /* 请求该工作线程在完成当前任务后退出 */
     int started;
     int pause;                  /* 已被删除方选为目标：完成当前任务后**暂时**不再领取
@@ -139,6 +166,16 @@ typedef struct WorkerSlot {
                                    241的TSan复核）；位宽与对齐在两种平台上天然原子，
                                    显式relaxed只用来消掉竞争报告，协议本身仍由各自的
                                    锁保证。 */
+    /* 收件箱里待执行的代做调用**个数**（原子计数，协议与主线程的
+       s_mainInboxPending相同）：生成代码的收敛点（convergeRequests，每次函数
+       调用/返回都会经过）在工作线程上也据此决定是否要服务自己的收件箱——
+       开发疑问记录64二·2的答复"可以"：工作线程在纯计算中也能在调用边界上
+       执行别的线程委托给它的调用，不再只能等它到达任务边界/等待点。入队方
+       在s_queueMutex下加一、取走方减一；为0时收敛点只多一次无锁读。
+       收件箱本身只在s_queueMutex下增删，计数与增删在同一临界区内完成，故不会
+       出现"还有任务却读到0"（漏报）。退役判据仍以收件箱实际为空为准
+       （见retireIdleTopOne），本计数只用于热路径的快速判定。 */
+    volatile int inboxPending;
 } WorkerSlot;
 
 static WorkerSlot **s_workers = NULL;
@@ -334,6 +371,26 @@ static VIOLA_THREAD_LOCAL viola$lang$uint64 tlsLookupEpoch = 0;
 static VIOLA_THREAD_LOCAL viola$lang$uint64 tlsThreadToken = 0;
 static VIOLA_THREAD_LOCAL int tlsThreadTokenKnown = 0;
 
+/* 本线程正在执行一个"从收件箱取出"的代做调用（见文件上方s_mainInboxPending附近的
+   说明）：convergeRequests在收敛点服务收件箱（主线程的s_mainInbox与工作线程
+   自己的inbox，见开发疑问记录64二·2）时用它防重入——被执行的代做调用会再次
+   经过收敛点，若每次都取一个任务，C栈深度会随收件箱长度增长。注意它不挡
+   **等待循环**里的服务（delegateCall的等待循环照旧服务自己的收件箱：委托链
+   A->B->A依赖它）。 */
+static VIOLA_THREAD_LOCAL int tlsServicingInbox = 0;
+
+/* 本线程的WorkerSlot（仅工作线程非NULL，在workerMain入口写入）。收敛点
+   （convergeRequests）要用它判断"本线程有没有待做的代做调用"：每次函数
+   调用/返回都经lookupOwnWorkerSlot去扫s_workers太贵，而槽位在**本线程存活
+   期间**不会被退役、也不会被s_workers的realloc搬动（见WorkerSlot的说明），
+   故缓存指针到线程退出为止始终有效。 */
+static VIOLA_THREAD_LOCAL WorkerSlot *tlsOwnWorkerSlot = NULL;
+
+/* 本线程当前**嵌套在途**的委托调用层数（见VIOLA_THREADS_DELEGATION_DEPTH_MAX）：
+   delegateCallCore在真正跨线程委托前加一、完成后减一。等待循环里服务的收件箱
+   任务若再委托，会在本层之上继续加一——这正是"每层都是C栈上的一帧"的度量。 */
+static VIOLA_THREAD_LOCAL int tlsDelegationDepth = 0;
+
 /* 尚未被等待的监听器登记表（见开发疑问记录197二.9）。
 
    编译器为每个异步调用都在语句末尾、块的清理路径与退出路径上生成了等待，
@@ -453,6 +510,35 @@ static viola$threads$TaskQueue *createQueue(void) {
     return q;
 }
 
+/* 把任务追加到指定队列（公共任务队列或某个线程的收件箱）。调用方须持有
+   s_queueMutex。队列满时按2倍扩容；分配失败（内存不足，或容量翻倍到会回绕）
+   时不丢弃任务：报错后崩溃（与公共队列同一策略，见viola$outOfMemory与
+   viola$threads$enqueue的说明）。who是诊断里点名的分配点。 */
+static void queuePush(viola$threads$TaskQueue *q, viola$threads$FuncCall *call,
+                      const char *who) {
+    if (q->size >= q->capacity) {
+        if (q->capacity > (viola$lang$uint32)0x7FFFFFFFu) {
+            /* 再翻倍就回绕：见viola$threads$enqueue里同一分支的说明 */
+            viola$outOfMemory(who, "task queue array",
+                        (size_t)q->capacity * 2 * sizeof(viola$threads$FuncCall *));
+        }
+        viola$lang$uint32 newCapacity = q->capacity * 2;
+        viola$threads$FuncCall **newQueue = (viola$threads$FuncCall **)viola$mallocArray(
+            newCapacity, sizeof(viola$threads$FuncCall *));
+        for (viola$lang$uint32 i = 0; i < q->size; i++) {
+            newQueue[i] = q->queue[(q->head + i) % q->capacity];
+        }
+        free(q->queue);
+        q->queue = newQueue;
+        q->head = 0;
+        q->tail = q->size;
+        q->capacity = newCapacity;
+    }
+    q->queue[q->tail] = call;
+    q->tail = (q->tail + 1) % q->capacity;
+    q->size++;
+}
+
 static viola$threads$StackA *createStackA(void) {
     viola$threads$StackA *stack =
         (viola$threads$StackA *)viola$malloc(sizeof(viola$threads$StackA));
@@ -565,6 +651,44 @@ static void sleepShort(void) {
    代价是"只有主线程能处理的事情"（见下）最多晚这么多毫秒被处理。 */
 #ifndef VIOLA_THREADS_WAIT_POLL_MS
 #define VIOLA_THREADS_WAIT_POLL_MS 5
+#endif
+
+/* 工作线程是否在生成代码的收敛点（每次函数调用/返回）上服务**自己的**收件箱
+   （开发疑问记录64二·2的答复"可以"，见convergeRequests）。1=服务（默认）：
+   工作线程在纯计算中也能执行别的线程委托给它的调用，委托方不必等它算完整个
+   任务；代价是插入执行点扩展到任意调用边界（与主线程的收敛点服务二·1同一
+   语义，被执行的调用可能与本线程当前语句读写的状态交错）。0=退回第259轮的
+   行为（只在任务边界/等待循环里服务），用于对照测试或需要"一个任务内的语句
+   严格按顺序执行"的调用方在编译期关掉。 */
+#ifndef VIOLA_THREADS_WORKER_CONVERGE_POINTS
+#define VIOLA_THREADS_WORKER_CONVERGE_POINTS 1
+#endif
+
+/* 删除线程的等待期间（removeWorkers），主线程是否也去公共任务队列领取任务执行
+   （开发疑问记录64二·1的答复"在发生阻塞时，考虑让线程去任务队列中获取任务并
+   执行，以免空转"）。**默认0（不领取）**：删除等待是**有界**操作（等待上限
+   VIOLA_THREADS_REMOVE_WAIT_MS，默认1000毫秒，是第203轮答复明确要求的承诺），
+   而在等待里执行队列任务会让这个上限失效——被领取的任务可能执行任意久（实测
+   20秒的队列任务让 setThreadsNum(1) 等了19999毫秒），甚至永不返回（任务等待
+   一个"删除返回之后"才置位的标志，形成自锁；见开发疑问记录260五·F1）。
+   置1=领取：候选线程已被暂停、没有别的可领取者时，队列里此刻存在的任务会在
+   删除返回前由主线程推进；按stealOneTask的既有规则，有可领取的工作线程时主线程
+   仍不取。该选项适合"宁可不守删除上限也要求队列任务尽快有人做"的调用方，
+   需要自行保证队列任务会返回。 */
+#ifndef VIOLA_THREADS_REMOVE_WAIT_STEAL
+#define VIOLA_THREADS_REMOVE_WAIT_STEAL 0
+#endif
+
+/* 单线程上**嵌套委托**的深度上限（编译期可覆盖）。actor式委托是阻塞调用：
+   委托A->B->A的每一轮都在两个线程各自的C栈上多叠一层
+   `delegateCallCore`+适配函数+被调方法帧，环状/深链最终会把C栈耗尽
+   （实测双方互调到约1万轮（每侧深度约5000）时0xC00000FD；见开发疑问记录
+   259五·6）。到达上限时按**可捕获的RuntimeException**上报并放弃本次调用，
+   而不是让进程静默栈溢出：报文说明"委托嵌套过深（调用链可能是环）"。
+   取2048：约是实测崩溃深度（~5000）的40%，留出足够的栈余量；探测还验证了
+   到达上限后异常能沿整条委托链正常传播、深度计数归还、后续委托照常工作。 */
+#ifndef VIOLA_THREADS_DELEGATION_DEPTH_MAX
+#define VIOLA_THREADS_DELEGATION_DEPTH_MAX 2048
 #endif
 
 /* 在任务队列的条件变量上做一次有界阻塞等待（调用方须持有s_queueMutex；
@@ -692,6 +816,63 @@ static void reportWaitStall(viola$lang$uint64 waitedMs);
    "对外接口"一节）：内部热路径用它，见isMainThreadFast的说明。 */
 static viola$lang$bool isMainThreadFast(void);
 
+/* 从**本线程自己的收件箱**取出一个代做调用并就地执行，返回1=做了一个、
+   0=收件箱为空（或本线程没有收件箱）。isMain/my的取值与stealOneTask相同：
+   主线程用s_mainInbox（执行者号0），工作线程用my->inbox（执行者号my->id）。
+
+   与workerMain执行任务的做法完全一致：先声明"执行者是本线程"，执行完置done
+   并唤醒等待该调用的线程（置done与唤醒在同一把队列锁下，理由同workerMain：
+   委托方可能正阻塞在s_queueCond上）。委托方的listener（真实监听器）由代做
+   适配函数（delegationTrampoline）在**执行期间**指向本线程，执行完由委托方
+   自己恢复，故这里只改任务自己的listener->currentThreadId。
+
+   调用点：workerMain（优先于公共队列）、stealOneTask（等待循环，主线程与
+   工作线程都做）、delegateCall的等待循环（委托链A->B->A的推进）、
+   removeWorkers的等待循环（主线程在删除等待期间也要把主线程自己收件箱里的
+   代做调用做掉）。暂停/退出中的工作线程也允许做自己的收件箱：这些调用是别的
+   线程正阻塞等待的，不做会让它们永远等下去；退役方只在收件箱为空时才退役
+   （见retireIdleTopOne）。 */
+static int takeOwnInboxTask(int isMain, WorkerSlot *my) {
+    viola$threads$TaskQueue *inbox;
+    viola$lang$uint32 executorId;
+    viola$threads$FuncCall *call;
+    if (isMain) {
+        inbox = s_mainInbox;
+        executorId = 0;
+    } else {
+        if (my == NULL) {
+            return 0;
+        }
+        inbox = my->inbox;
+        executorId = my->id;
+    }
+    pthread_mutex_lock(&s_queueMutex);
+    if (inbox == NULL || inbox->size == 0) {
+        pthread_mutex_unlock(&s_queueMutex);
+        return 0;
+    }
+    call = inbox->queue[inbox->head];
+    inbox->head = (inbox->head + 1) % inbox->capacity;
+    inbox->size--;
+    if (isMain) {
+        __atomic_sub_fetch(&s_mainInboxPending, 1, __ATOMIC_RELAXED);
+    } else {
+        __atomic_sub_fetch(&my->inboxPending, 1, __ATOMIC_RELAXED);
+    }
+    pthread_mutex_unlock(&s_queueMutex);
+    if (call == NULL) {
+        return 0;
+    }
+    call->listener->currentThreadId = executorId;
+    ((void (*)(void *, void *, viola$threads$Listener *))call->func)(
+        call->args, call->rets, call->listener);
+    pthread_mutex_lock(&s_queueMutex);
+    __atomic_store_n(&call->listener->done, 1, __ATOMIC_RELEASE);
+    pthread_cond_broadcast(&s_queueCond);
+    pthread_mutex_unlock(&s_queueMutex);
+    return 1;
+}
+
 /* 工作线程入口。
    两种"停止"状态（都在s_queueMutex下判定）：
    - shouldExit：正式退出请求（删除方已决定退役本线程），观察到即离开；
@@ -708,11 +889,32 @@ static void *workerMain(void *arg) {
        wrapper/unsafe对象会被错误地归到"未知线程"名下。 */
     tlsThreadToken = slot->token;
     tlsThreadTokenKnown = 1;
+    /* 收敛点（convergeRequests）服务本线程收件箱时要用槽位指针：缓存在TLS里，
+       避免每次函数调用/返回都去s_workers里按pthread_t查找（见tlsOwnWorkerSlot）。 */
+    tlsOwnWorkerSlot = slot;
+    /* 等addWorker把本槽位**登记进s_workers**之后再开始领取任务：addWorker在
+       创建本线程后还要在s_workerMutex下置started并把槽位写进数组，而本线程
+       一起来就可能抢到公共队列里的任务、创建wrapper/unsafe对象。若在登记
+       之前就有别的线程拿到那个对象并按令牌找所有者（findOwnerInbox扫描
+       s_workers），会被误判成"所有者线程已退出"。addWorker全程持有
+       s_workerMutex直到登记完成，故这里取一次同一把锁即可保证顺序；代价是
+       线程启动时多一次无竞争的加解锁。 */
+    pthread_mutex_lock(&s_workerMutex);
+    pthread_mutex_unlock(&s_workerMutex);
     for (;;) {
         viola$threads$FuncCall *call = NULL;
         int exiting = 0;
         pthread_mutex_lock(&s_queueMutex);
         for (;;) {
+            /* **先查自己的收件箱、再查公共任务队列**（开发疑问记录63二·1的
+               答复(c)与259三.1）：收件箱里是别的线程委托本线程（所有者）执行
+               的调用，委托方正阻塞等待，必须优先完成。收件箱非空时即便本线程
+               已被暂停/请求退出也照做——退役方只在"收件箱为空且空闲"时才置
+               shouldExit（见retireIdleTopOne与viola$threads$delegateCall的
+               入队检查），故这里看到的待做调用不会是"已被判死的线程"的遗留。 */
+            if (slot->inbox->size > 0) {
+                break;
+            }
             if (slot->shouldExit) {
                 exiting = 1;
                 break;
@@ -743,9 +945,16 @@ static void *workerMain(void *arg) {
             pthread_mutex_unlock(&s_queueMutex);
             break;
         }
-        call = viola$threads$queue->queue[viola$threads$queue->head];
-        viola$threads$queue->head = (viola$threads$queue->head + 1) % viola$threads$queue->capacity;
-        viola$threads$queue->size--;
+        if (slot->inbox->size > 0) {
+            call = slot->inbox->queue[slot->inbox->head];
+            slot->inbox->head = (slot->inbox->head + 1) % slot->inbox->capacity;
+            slot->inbox->size--;
+            __atomic_sub_fetch(&slot->inboxPending, 1, __ATOMIC_RELAXED);
+        } else {
+            call = viola$threads$queue->queue[viola$threads$queue->head];
+            viola$threads$queue->head = (viola$threads$queue->head + 1) % viola$threads$queue->capacity;
+            viola$threads$queue->size--;
+        }
         __atomic_store_n(&slot->idle, 0, __ATOMIC_RELAXED);   /* 开始执行任务：本线程不再空闲 */
         pthread_mutex_unlock(&s_queueMutex);
         if (call != NULL) {
@@ -812,8 +1021,13 @@ static int retireIdleTopOne(void) {
        目标（不是恰好空闲的其它线程）。started是防御性的：没能启动的槽位根本
        不会进入s_workers（见addWorker的回滚），故它恒为1，保留它只为保证
        pthread_join永远只作用于真正启动过的线程。 */
+    /* 收件箱为空是退役的第三个条件（见viola$threads$delegateCall）：收件箱里
+       可能有别的线程正阻塞等待的代做调用，退役会让它们永远等下去。该判定与
+       delegateCall的入队同在s_queueMutex下，故"判定之后又排进一个代做调用"不会
+       发生（入队方先取s_workerMutex、再取本锁，而本函数此时持有s_workerMutex）。 */
     int ready = slot->started && slot->pause
-                && __atomic_load_n(&slot->idle, __ATOMIC_RELAXED);
+                && __atomic_load_n(&slot->idle, __ATOMIC_RELAXED)
+                && slot->inbox->size == 0;
     if (ready) {
         slot->shouldExit = 1;
         pthread_cond_broadcast(&s_queueCond);
@@ -845,6 +1059,12 @@ static int retireIdleTopOne(void) {
     }
     pthread_rwlock_unlock(&s_registryLock);
     s_workerNum--;
+    /* 收件箱随槽位一起释放：退役的前提是它为空（见上面的ready判据），且该
+       线程已join（不会再有 takeOwnInboxTask 使用它）；本函数持有s_workerMutex，
+       findOwnerInbox 找不到它（s_workerNum已减），delegateCallCore不会再把
+       新的委托排进来。 */
+    free(slot->inbox->queue);
+    free(slot->inbox);
     free(slot);
     pthread_mutex_unlock(&s_workerMutex);
     return 1;
@@ -926,6 +1146,21 @@ static viola$lang$uint32 removeWorkers(viola$lang$uint32 num, viola$lang$uint64 
            见其说明）。 */
         if (isMainThreadFast()) {
             drainResourceRequests();
+            /* 删除等待期间主线程也可能被别的线程委托（收件箱里的代做调用）：
+               它正被阻塞等待，顺手做掉（见takeOwnInboxTask）。 */
+            if (__atomic_load_n(&s_mainInboxPending, __ATOMIC_RELAXED) > 0) {
+                takeOwnInboxTask(1, NULL);
+            }
+            /* 删除等待是不是也该"去任务队列取活干"（开发疑问记录64二·1的答复）：
+               默认**不取**——执行队列任务会让本函数的有界等待（waitMs）失效，
+               任务可能长跑甚至永不返回（见VIOLA_THREADS_REMOVE_WAIT_STEAL的
+               说明与开发疑问记录260五·F1）。置位该宏（默认0）后，候选线程已
+               被暂停、没有别的可领取者时，主线程按stealOneTask的既有规则代做
+               （有可领取的工作线程时不取）。只在本轮还要继续等（waitMs>0）时
+               走到这里，故"顺手兑现"点（waitMs=0）永远不受影响。 */
+            if (VIOLA_THREADS_REMOVE_WAIT_STEAL) {
+                stealOneTask();
+            }
         }
         sleepShort();
     }
@@ -1136,7 +1371,38 @@ static void drainResourceRequests(void) {
    os/io请求也由此被及时处理，不再无限期推迟。 */
 static void convergeRequests(void) {
     if (!isMainThreadFast()) {
+        /* 工作线程也在收敛点上服务**自己的**收件箱（开发疑问记录64二·2的答复
+           "可以"）：本线程在纯计算中（不经过任何等待循环/任务边界）也能在每次
+           函数调用/返回的边界上执行别的线程委托给它的调用，委托方不再必须等
+           本线程算完整个任务。语义与主线程的收敛点服务相同（二·1的答复）：
+           用户可见的插入执行点扩展到任意调用边界；被执行的调用可能与本线程
+           当前语句正在读写的状态交错。
+           槽位指针在workerMain入口缓存进TLS（见tlsOwnWorkerSlot）；未知线程
+           （C代码直接创建、没有槽位）不服务。inboxPending只在入队/取走时于
+           s_queueMutex下增减，故这个无锁读不会漏报；为0（常规情形）只多一次
+           原子读。tlsServicingInbox与主线程分支同义：被执行的代做调用会再次
+           经过收敛点，不挡的话C栈深度会随收件箱长度增长。 */
+        WorkerSlot *my = tlsOwnWorkerSlot;
+        if (VIOLA_THREADS_WORKER_CONVERGE_POINTS
+            && my != NULL
+            && __atomic_load_n(&my->inboxPending, __ATOMIC_RELAXED) > 0
+            && !tlsServicingInbox) {
+            tlsServicingInbox = 1;
+            takeOwnInboxTask(0, my);
+            tlsServicingInbox = 0;
+        }
         return;
+    }
+    /* 主线程收件箱里的代做调用（见s_mainInboxPending与259三.1）：别的线程正
+       阻塞等待主线程执行这些调用；主线程在纯计算时不经过任何等待循环，故在这里
+       （每次函数调用/返回的边界上）做掉一个。tlsServicingInbox挡住嵌套——被执行的
+       代做调用会再次经过本函数，不挡的话C栈深度会随收件箱长度增长。为0时（常规
+       情形）只多一次无锁读。 */
+    if (__atomic_load_n(&s_mainInboxPending, __ATOMIC_RELAXED) > 0
+        && !tlsServicingInbox) {
+        tlsServicingInbox = 1;
+        takeOwnInboxTask(1, NULL);
+        tlsServicingInbox = 0;
     }
     /* 资源请求的代缴窗口（见s_resourceRequestArmed的说明）：主线程即使正在纯
        计算，也在这里把工作线程提交的资源请求排空掉，不再无限期推迟。
@@ -1272,6 +1538,10 @@ static int addWorker(void) {
     slot->shouldExit = 0;
     slot->started = 0;
     slot->pause = 0;
+    /* 收件箱（见WorkerSlot的inbox）：分配失败即报错崩溃（与公共队列同一策略），
+       故不会给"半个槽位"留下可回退的状态 */
+    slot->inbox = createQueue();
+    __atomic_store_n(&slot->inboxPending, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&slot->idle, 0, __ATOMIC_RELAXED);
     /* 3. 创建pthread：失败则整个回滚，**绝不**把"没能启动"的槽位留在表里——
        workerMain没跑过，它的idle永远不会置1（若在顶端就永久挡住一切删除：
@@ -1280,6 +1550,9 @@ static int addWorker(void) {
        新线程只会取队列锁与注册表读锁（见workerMain与lookupThread），
        不会反过来等本函数，故在锁内创建线程不会死锁 */
     if (pthread_create(&slot->thread, NULL, workerMain, slot) != 0) {
+        /* 回滚：收件箱也一并释放（它还没被任何线程使用，见WorkerSlot的inbox） */
+        free(slot->inbox->queue);
+        free(slot->inbox);
         free(slot);   /* s_workers里还没放它（此时仍未计入s_workerNum） */
         pthread_mutex_unlock(&s_workerMutex);
         rollbackNewThread(id);
@@ -1302,6 +1575,8 @@ static void ensureRuntime(void) {
     s_mainThread = pthread_self();
     s_hasMainThread = 1;
     viola$threads$queue = createQueue();
+    /* 主线程的收件箱（见viola$threads$delegateCall与WorkerSlot的inbox） */
+    s_mainInbox = createQueue();
     /* 主线程（线程0）。此时还没有其它线程存在，但读方一律按同一把锁进入
        （见lookupThread），故安装槽位同样在写锁下进行。 */
     pthread_rwlock_wrlock(&s_registryLock);
@@ -1591,40 +1866,9 @@ void viola$threads$enqueue(viola$threads$FuncCall *call) {
        （见workerMain），这里的0是给"任务还没人做"准备的初值。 */
     __atomic_store_n(&call->listener->done, 0, __ATOMIC_RELAXED);
     pthread_mutex_lock(&s_queueMutex);
-    if (viola$threads$queue->size >= viola$threads$queue->capacity) {
-        /* 队列满：容量翻倍（见开发疑问记录205）。
-           扩容路径的失败**不**回滚、也不丢弃任务：malloc失败即报错后崩溃
-           （原先不判NULL，失败就是空指针写）。丢弃该任务会让等待它的线程
-           永久自旋（waitListener只在listener->done上打转），而队列满本身
-           说明程序已经积压了capacity个任务，此时能做的唯一正确的事就是
-           把OOM说清楚再停——见viola$outOfMemory。 */
-        if (viola$threads$queue->capacity > (viola$lang$uint32)0x7FFFFFFFu) {
-            /* 再翻倍就回绕（2^31 * 2 == 0）：malloc(0)可能"成功"返回一个不能写的
-               块，随后按新容量写入就越界了。容量到这一步意味着队列里排了20多亿个
-               任务（每个8字节的数组已是16GB），必然分配不出，按OOM处理。 */
-            viola$outOfMemory("viola$threads$enqueue", "task queue array",
-                        (size_t)viola$threads$queue->capacity * 2
-                            * sizeof(viola$threads$FuncCall *));
-        }
-        viola$lang$uint32 newCapacity = viola$threads$queue->capacity * 2;
-        /* 新数组走viola$mallocArray（失败即报错崩溃，不返回NULL，见开发疑问记录
-           207五.2）。队列本身还是完好的（旧数组未动、head/tail/size未动），
-           但已无处安放这个任务，故同样没有回退可言。 */
-        viola$threads$FuncCall **newQueue = (viola$threads$FuncCall **)viola$mallocArray(
-            newCapacity, sizeof(viola$threads$FuncCall *));
-        for (viola$lang$uint32 i = 0; i < viola$threads$queue->size; i++) {
-            newQueue[i] = viola$threads$queue->queue[
-                (viola$threads$queue->head + i) % viola$threads$queue->capacity];
-        }
-        free(viola$threads$queue->queue);
-        viola$threads$queue->queue = newQueue;
-        viola$threads$queue->head = 0;
-        viola$threads$queue->tail = viola$threads$queue->size;
-        viola$threads$queue->capacity = newCapacity;
-    }
-    viola$threads$queue->queue[viola$threads$queue->tail] = call;
-    viola$threads$queue->tail = (viola$threads$queue->tail + 1) % viola$threads$queue->capacity;
-    viola$threads$queue->size++;
+    /* 队列满时的扩容与失败策略见queuePush（与开发疑问记录205一致：分配失败
+       即报错后崩溃，绝不丢弃任务——丢弃会让等待它的线程永久自旋）。 */
+    queuePush(viola$threads$queue, call, "viola$threads$enqueue");
     /* 广播而不是signal（见开发疑问记录241）：等待方可能正阻塞在s_queueCond上
        （见waitListener），其中既有"等自己任务"的线程、也有"等队列里的活"的
        线程（work-stealing）；signal只叫醒一个，而叫醒的那个未必是本任务要
@@ -1754,6 +1998,13 @@ static int stealOneTask(void) {
         }
         executorId = my->id;
     }
+    /* **先做自己收件箱里的代做调用**（开发疑问记录63二·1的答复(c)）：这些是
+       别的线程正阻塞等待本线程完成的调用，任何情况下都优先于公共队列，也不受
+       "主线程只在没人可代做时才取公共队列"的限制（收件箱是主线程**自己的**
+       责任，别人替不了）。 */
+    if (takeOwnInboxTask(isMain, my)) {
+        return 1;
+    }
     if (isMain && anyWorkerCanSteal()) {
         /* 主线程只"救没人干的活"：有工作线程可领任务时它不取（见函数头的说明），
            免得默认线程数下async任务的执行者从工作线程变成主线程。
@@ -1788,6 +2039,301 @@ static int stealOneTask(void) {
     pthread_cond_broadcast(&s_queueCond);
     pthread_mutex_unlock(&s_queueMutex);
     return 1;
+}
+
+/* ================= 跨线程调用的代为执行（actor式委托，见开发疑问记录63二·1/二·2的答复与259三.1/三.2） ================= */
+
+/* 一次在途的委托调用。放在**委托方线程的C栈**上（delegateCall是阻塞调用，
+   等到done之前栈帧一直有效），故不需要堆分配、也不需要释放。
+
+   三个监听器的分工：
+   - wait：队列项自己的监听器。workerMain/takeOwnInboxTask执行任务时把它的
+     currentThreadId置为执行线程号，执行完置done；委托方在它上面等待完成。
+   - real：委托方**自己的**监听器。被调方在所有者线程上直接读写它——异常写进
+     real->exception（与同步调用完全一致，委托方返回后按普通调用处理），A栈按
+     real->currentThreadId压/弹；适配函数把real->currentThreadId临时指向执行
+     线程，委托方在等待结束后恢复（见delegateCallCore）。
+   - call.listener = &wait（不是real）：workerMain会把call->listener->done置1，
+     若指向real就会把委托方自己的异步任务误标为完成。 */
+typedef struct Delegation {
+    viola$threads$FuncCall call;
+    viola$threads$Listener wait;
+    void (*func)(void *, void *, viola$threads$Listener *);
+    void *args;
+    void *rets;
+    viola$threads$Listener *real;
+} Delegation;
+
+/* 队列项的通用入口（见Delegation）：把真实监听器的执行线程号指到本线程，再执行
+   用户给出的函数。执行线程号由执行方（workerMain/takeOwnInboxTask）写进
+   wait.currentThreadId；real->currentThreadId的**恢复**由委托方负责（它仍在
+   等待，直到done发布）。real为NULL时（运行库内部不带上下文的调用）跳过。 */
+static void delegationTrampoline(void *$$args, void *$$rets,
+                                 viola$threads$Listener *$$listener) {
+    Delegation *delegation = (Delegation *)$$args;
+    (void)$$rets;
+    (void)$$listener;
+    if (delegation->real != NULL) {
+        delegation->real->currentThreadId = delegation->wait.currentThreadId;
+    }
+    delegation->func(delegation->args, delegation->rets, delegation->real);
+}
+
+/* 在委托方的等待循环里报告"所有者线程迟迟不执行"的诊断（见delegateCallCore）。
+   与reportWaitStall同一形态（一行、`viola: `前缀）与同一全局节流
+   （claimStallReportSlot）：只报事实，不超时终止。 */
+static void reportDelegateStall(viola$lang$uint64 waitedMs, viola$lang$uint64 ownerToken,
+                                const char *what) {
+    viola$io$print$ensureBinaryStdio();
+    fprintf(stderr,
+            "viola: waited %llus for the owning thread (token %llu) to run a delegated "
+            "call '%s' (the owner is busy or waiting; the caller cannot make progress)\n",
+            (unsigned long long)(waitedMs / 1000),
+            (unsigned long long)ownerToken,
+            what == NULL ? "?" : what);
+}
+
+/* 报告"所有者线程已退役、无法代做"（见delegateCallCore的runInlineIfUnavailable
+   为0的分支）。报文形态与生成代码的所有权守卫一致（RuntimeException、含
+   "<类>.<方法>"与源位置），只是把"不能从别的线程调用"换成"所有者已退出"；
+   位置行手工拼进报文（nullValueReport不带位置，见runtime.h的说明）。 */
+static void reportOwnerGone(const char *what, const char *file, viola$lang$uint32 line,
+                            viola$threads$Listener *listener) {
+    char message[512];
+    if (file != NULL) {
+        snprintf(message, sizeof(message),
+                 "thread ownership: '%s' cannot run because the thread that created the "
+                 "object has exited (objects owned by a retired thread can only be released)"
+                 "\n\tat %s line %u",
+                 what == NULL ? "?" : what, file, (unsigned)line);
+    } else {
+        snprintf(message, sizeof(message),
+                 "thread ownership: '%s' cannot run because the thread that created the "
+                 "object has exited (objects owned by a retired thread can only be released)",
+                 what == NULL ? "?" : what);
+    }
+    message[sizeof(message) - 1] = '\0';
+    viola$lang$exception$nullValueReport(listener, message);
+}
+
+/* 报告"委托嵌套过深"（见VIOLA_THREADS_DELEGATION_DEPTH_MAX）：可捕获的
+   RuntimeException，报文说明调用链可能是环，带调用点的what与源位置。
+   位置行与reportOwnerGone一样手工拼进报文（nullValueReport不带位置）。 */
+static void reportDelegationDepth(const char *what, const char *file,
+                                  viola$lang$uint32 line,
+                                  viola$threads$Listener *listener) {
+    char message[512];
+    if (file != NULL) {
+        snprintf(message, sizeof(message),
+                 "thread ownership: delegated call '%s' exceeds the delegation nesting "
+                 "limit (%d): cross-thread calls block until the owner runs, and every "
+                 "nesting level consumes C stack (is the call chain cyclic?)\n\tat %s line %u",
+                 what == NULL ? "?" : what, (int)VIOLA_THREADS_DELEGATION_DEPTH_MAX,
+                 file, (unsigned)line);
+    } else {
+        snprintf(message, sizeof(message),
+                 "thread ownership: delegated call '%s' exceeds the delegation nesting "
+                 "limit (%d): cross-thread calls block until the owner runs, and every "
+                 "nesting level consumes C stack (is the call chain cyclic?)",
+                 what == NULL ? "?" : what, (int)VIOLA_THREADS_DELEGATION_DEPTH_MAX);
+    }
+    message[sizeof(message) - 1] = '\0';
+    viola$lang$exception$nullValueReport(listener, message);
+}
+
+/* 寻找所有者线程的收件箱（见delegateCallCore）。成功时返回收件箱并置*slot；
+   主线程（令牌1）返回s_mainInbox且*slot为NULL。找不到（令牌未知/线程已退役）
+   返回NULL。调用方必须持有s_workerMutex（本函数不取锁）：返回的收件箱在
+   s_workerMutex内被使用到入队完成，故不会与退役竞态。 */
+static viola$threads$TaskQueue *findOwnerInbox(viola$lang$uint64 ownerToken,
+                                               WorkerSlot **slot) {
+    *slot = NULL;
+    if (ownerToken == 1) {
+        return s_mainInbox;
+    }
+    for (viola$lang$uint32 i = 0; i < s_workerNum; i++) {
+        if (s_workers[i]->token == ownerToken) {
+            *slot = s_workers[i];
+            return s_workers[i]->inbox;
+        }
+    }
+    return NULL;
+}
+
+/* delegateCall/delegateDestructor的共同实现（见threads.h的接口说明）。
+   runInlineIfUnavailable为1时（析构委托），所有者不可用就**就地执行**；为0时
+   （普通方法调用）上报"所有者已退出"的RuntimeException、不执行被调方。 */
+static void delegateCallCore(viola$lang$uint64 ownerToken,
+                             void (*func)(void *, void *, viola$threads$Listener *),
+                             void *args, void *rets,
+                             viola$threads$Listener *listener,
+                             const char *what, const char *file,
+                             viola$lang$uint32 line,
+                             int runInlineIfUnavailable) {
+    Delegation delegation;
+    WorkerSlot *slot = NULL;
+    viola$threads$TaskQueue *inbox = NULL;
+    viola$lang$uint32 savedThreadId;
+    viola$lang$uint64 waitStart;
+    viola$lang$uint64 nextStallCheck;
+    ensureRuntime();
+    if (ownerToken == 0 || ownerToken == viola$threads$currentThreadToken()) {
+        /* 未知线程（令牌0）或本线程就是所有者：就地执行（不排队）。 */
+        func(args, rets, listener);
+        return;
+    }
+    /* **入队之前**记下真实监听器的执行线程号：入队后所有者可能立刻执行适配
+       函数并把它改成所有者线程号，之后再读就会读到错的值，恢复时会把调用方
+       的监听器永久指向所有者的栈（实测会破坏后续的A栈配对）。 */
+    savedThreadId = listener != NULL ? listener->currentThreadId : 0;
+    /* 定位所有者并**在其s_workerMutex保护下完成入队**：退役路径要取同一把锁，
+       故"找到收件箱"与"判定线程正在退出"不会被退役插进来；入队之后再退役也
+       不会发生（retireIdleTopOne要求收件箱为空，见那里）。 */
+    pthread_mutex_lock(&s_workerMutex);
+    inbox = findOwnerInbox(ownerToken, &slot);
+    if (inbox == NULL) {
+        pthread_mutex_unlock(&s_workerMutex);
+        if (runInlineIfUnavailable) {
+            func(args, rets, listener);
+        } else {
+            reportOwnerGone(what, file, line, listener);
+        }
+        return;
+    }
+    pthread_mutex_lock(&s_queueMutex);
+    if (slot != NULL && slot->shouldExit) {
+        /* 该线程已被请求退出（退役判定发生在收件箱为空时）：不再接收新的委托 */
+        pthread_mutex_unlock(&s_queueMutex);
+        pthread_mutex_unlock(&s_workerMutex);
+        if (runInlineIfUnavailable) {
+            func(args, rets, listener);
+        } else {
+            reportOwnerGone(what, file, line, listener);
+        }
+        return;
+    }
+    /* 嵌套委托的C栈预算（见VIOLA_THREADS_DELEGATION_DEPTH_MAX）：环形/深链
+       委托每层都在这条C栈上多一帧，到上限就按可捕获异常上报，绝不让进程
+       静默栈溢出。析构委托没有"拒绝"的余地（对象必须被回收），到上限时就地
+       执行实现（其体内的方法调用若再委托会继续被本限制挡住）。 */
+    if (tlsDelegationDepth >= VIOLA_THREADS_DELEGATION_DEPTH_MAX) {
+        pthread_mutex_unlock(&s_queueMutex);
+        pthread_mutex_unlock(&s_workerMutex);
+        if (runInlineIfUnavailable) {
+            func(args, rets, listener);
+        } else {
+            reportDelegationDepth(what, file, line, listener);
+        }
+        return;
+    }
+    delegation.call.args = &delegation;
+    delegation.call.rets = NULL;
+    delegation.call.func = (void *)&delegationTrampoline;
+    delegation.call.listener = &delegation.wait;
+    delegation.wait.exception = NULL;
+    delegation.wait.currentThreadId = 0;
+    __atomic_store_n(&delegation.wait.done, 0, __ATOMIC_RELAXED);
+    delegation.func = func;
+    delegation.args = args;
+    delegation.rets = rets;
+    delegation.real = listener;
+    queuePush(inbox, &delegation.call, "viola$threads$delegateCall");
+    /* 本层计入嵌套深度（见VIOLA_THREADS_DELEGATION_DEPTH_MAX）：从入队到
+       完成之间，本线程的C栈上一直有 delegateCallCore 这一帧。 */
+    tlsDelegationDepth++;
+    if (slot == NULL) {
+        /* 主线程的收件箱：记进计数，让主线程在收敛点也能看到它（见
+           s_mainInboxPending与convergeRequests） */
+        __atomic_add_fetch(&s_mainInboxPending, 1, __ATOMIC_RELAXED);
+    } else {
+        /* 工作线程的收件箱：同样记进计数，让它在**纯计算**的收敛点上也能看到
+           并执行（见WorkerSlot.inboxPending与开发疑问记录64二·2的答复）。 */
+        __atomic_add_fetch(&slot->inboxPending, 1, __ATOMIC_RELAXED);
+    }
+    /* 唤醒可能正阻塞在条件变量上的所有者（workerMain/takeOwnInboxTask的等待方
+       与其它等待方一起醒来重新检查）。 */
+    pthread_cond_broadcast(&s_queueCond);
+    pthread_mutex_unlock(&s_queueMutex);
+    pthread_mutex_unlock(&s_workerMutex);
+
+    /* 等待所有者完成。等待期间本线程不空转：先做自己收件箱里的代做调用，主线程
+       还排空全局资源请求——委托链A->B->A因此不会自锁：每一方等的是对方的收件箱，
+       而每一方在等待时都会把自己的收件箱做掉。 */
+    waitStart = nowMillis();
+    nextStallCheck = waitStart + VIOLA_THREADS_WAIT_STALL_MS;
+    for (;;) {
+        int isMain;
+        WorkerSlot *my = NULL;
+        viola$lang$uint64 now;
+        if (__atomic_load_n(&delegation.wait.done, __ATOMIC_ACQUIRE)) {
+            break;
+        }
+        isMain = isMainThreadFast();
+        if (isMain) {
+            takeOwnInboxTask(1, NULL);
+            drainResourceRequests();
+            /* 顺带兑现工作线程发出的增删线程请求（与waitListener一致）：
+               convergeRequests同时是资源请求的代缴点与主线程收件箱的服务点，
+               故这里不再单独调用convergeUp。 */
+            convergeRequests();
+        } else {
+            my = lookupOwnWorkerSlot();
+            takeOwnInboxTask(0, my);
+        }
+        /* 等待期间也像waitListener一样代做公共队列里的任务（见stealOneTask）：
+           所有者可能正在等一个公共任务，而在没有工作线程可领时只有等待方能
+           推进它；不做就会与本委托互相等待。主线程的"有工作线程可领时不取"
+           规则仍由stealOneTask维持。 */
+        if (!__atomic_load_n(&delegation.wait.done, __ATOMIC_ACQUIRE)) {
+            stealOneTask();
+        }
+        if (__atomic_load_n(&delegation.wait.done, __ATOMIC_ACQUIRE)) {
+            break;
+        }
+        /* 长期无人执行时按分钟级节奏写一条诊断（与waitListener的停滞诊断同一
+           节流）：所有者可能正卡在很长的cpart调用里，或委托链成了环。 */
+        now = nowMillis();
+        if (now >= nextStallCheck) {
+            if (claimStallReportSlot(now)) {
+                reportDelegateStall(now - waitStart, ownerToken, what);
+            }
+            nextStallCheck = now + 1000;
+        }
+        if (VIOLA_THREADS_WAIT_POLL_MS > 0) {
+            pthread_mutex_lock(&s_queueMutex);
+            if (!__atomic_load_n(&delegation.wait.done, __ATOMIC_ACQUIRE)) {
+                waitOnQueueCond();   /* 等待期间释放/重取s_queueMutex（见其说明） */
+            }
+            pthread_mutex_unlock(&s_queueMutex);
+        } else {
+            yieldCPU();
+        }
+    }
+    /* 本层委托结束：归还嵌套深度（见VIOLA_THREADS_DELEGATION_DEPTH_MAX） */
+    tlsDelegationDepth--;
+    /* 恢复真实监听器的执行线程号（执行期间由适配函数指向所有者线程）：委托方
+       随后按普通的同步调用继续（读listener->exception、按自己的线程号弹A栈）。 */
+    if (listener != NULL) {
+        listener->currentThreadId = savedThreadId;
+    }
+}
+
+void viola$threads$delegateCall(viola$lang$uint64 ownerToken,
+                                void (*func)(void *, void *, viola$threads$Listener *),
+                                void *args, void *rets,
+                                viola$threads$Listener *listener,
+                                const char *what, const char *file,
+                                viola$lang$uint32 line) {
+    delegateCallCore(ownerToken, func, args, rets, listener, what, file, line, 0);
+}
+
+void viola$threads$delegateDestructor(viola$lang$uint64 ownerToken,
+                                      void (*func)(void *, void *, viola$threads$Listener *),
+                                      void *args,
+                                      viola$threads$Listener *listener,
+                                      const char *what, const char *file,
+                                      viola$lang$uint32 line) {
+    delegateCallCore(ownerToken, func, args, NULL, listener, what, file, line, 1);
 }
 
 /* ================= 等待循环的"停滞"诊断（见开发疑问记录223二.9的答复(c)） ================= */
@@ -1923,7 +2469,11 @@ viola$lang$uint64 viola$threads$currentThreadToken(void) {
     return 0;
 }
 
-viola$lang$exception$Exception *viola$threads$waitListener(viola$threads$Listener *listener) {
+/* waitListener的核心：等到done、取走未捕获的异常并注销登记，但**不释放**
+   listener。两个公开入口见其后：waitListener释放、waitListenerKeep留给
+   调用方释放（程序入口的报告路径要在销毁前用同一个listener做虚分派，
+   见开发疑问记录261五·D261-1）。 */
+static viola$lang$exception$Exception *waitListenerCore(viola$threads$Listener *listener) {
     viola$lang$uint64 waitStart = nowMillis();
     /* 下一次检查"是否无人能推进"的时刻（见noThreadCanProgress与reportWaitStall）：
        每1秒最多检查一次；本次等待满VIOLA_THREADS_WAIT_STALL_MS后才可能报第一条，
@@ -2005,13 +2555,30 @@ viola$lang$exception$Exception *viola$threads$waitListener(viola$threads$Listene
         }
     }
     __atomic_fetch_sub(&s_waitingThreads, 1, __ATOMIC_SEQ_CST);
-    /* 取出任务未捕获的异常后再销毁监听器：调用方据此把异步调用
-       抛出的异常传播到自己的try/catch */
+    /* 取出任务未捕获的异常后再注销登记：调用方据此把异步调用
+       抛出的异常传播到自己的try/catch。监听器的释放由公开入口负责 */
     viola$lang$exception$Exception *exception = listener->exception;
     listener->exception = NULL;
     unregisterPendingListener(listener);
+    return exception;
+}
+
+viola$lang$exception$Exception *viola$threads$waitListener(viola$threads$Listener *listener) {
+    viola$lang$exception$Exception *exception = waitListenerCore(listener);
     free(listener);
     return exception;
+}
+
+/* 与waitListener相同，但**不释放**listener：调用方随后可以继续用它
+   （程序入口在reportUncaught之前需要——报告路径要拿listener做异常析构的
+   虚分派，waitListener返回时已把它free掉，再用就是堆-use-after-free，
+   见开发疑问记录261五·D261-1）。用完后调用viola$threads$freeListener。 */
+viola$lang$exception$Exception *viola$threads$waitListenerKeep(viola$threads$Listener *listener) {
+    return waitListenerCore(listener);
+}
+
+void viola$threads$freeListener(viola$threads$Listener *listener) {
+    free(listener);
 }
 
 /* 以下四个函数是"线程号 -> 线程对象"的读方（见s_registryLock）：先ensureRuntime

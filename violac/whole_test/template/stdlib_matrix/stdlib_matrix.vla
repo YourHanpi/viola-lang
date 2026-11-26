@@ -48,10 +48,10 @@
 //   变体0~4 只跑 0~6 节；各变体的预期结果见 runner 的 FT_VARIANTS/ES_VARIANTS。
 //   预期：全部变体 PASS（原差异8/9/10/12 已修复，见下方"已修复"一节）。
 //
-// 当前覆盖面（2026-09-21 实测）：
+// 当前覆盖面（第264轮复核）：
 //   functools/control_flow 的泛型实例化阻塞已由并行修复解决，变体6/7 可正常编译
-//   运行（最小对照 scratch_projects/ft_min）。仍不可用的是void函数类型 (T)->()
-//   （差异11），故 forEach 的void重载只能以注释记录。
+//   运行（最小对照 scratch_projects/ft_min）。void函数类型 (T)->()（差异11）第264
+//   轮复核为可用：具名sq回调的 forEach void 重载已在 controlFlowMatrix 里断言。
 //   非BMP字面量截断（此前 "a😀b".length() 得到3）已由并行修复解决，修复后按
 //   UTF-16 码元语义为4（与 unicode() 的 97/55357/56832/98 一致），见第1节注释。
 //
@@ -126,11 +126,12 @@
 //      空目录）：makedirs("rdt/a/b") 后 removedirs("rdt/a/b") 会把 a/b、a、rdt
 //      都删掉（原实现从最后一个分隔符处截断，叶目录本身不删）。
 //      由 removedirsMatrix() 断言（仅变体5）。
-//  11. void返回类型的函数值 (T)->() 无法解析：调用 control_flow.forEach 的void重载
-//      （模块自带的公共接口）会报
+//  11. void返回类型的函数值 (T)->() 曾无法解析：调用 control_flow.forEach 的void
+//      重载（模块自带的公共接口）会报
 //        Type function.S.viola.lang.int32..R..._E not found
-//      （backend/symbol.py find_functions 查不到具体的 (int32)->() 类型；
-//       最小复现 scratch_projects/vf_probe）。编译期阻塞，无法写成断言，只以注释记录。
+//      （backend/symbol.py find_functions 查不到具体的 (int32)->() 类型）。第264轮
+//      复核：具名 `sq` 回调的 void 重载现在可解析并正确执行（差分探针
+//      agStd264/probe_foreach_void），本节变体6/7 已把它写成运行时断言。
 //  12. 数组字面量中被拆分的元素已修复：元素为"下标表达式作二元运算左操作数"时
 //      只产生一个元素（int[] t = [1,2,3]; 时 [t[0] + 1] == [2]，长度1；原实现
 //      得到 [t[0], 1]）。原因是 frontend/expression_parser.py 的
@@ -1584,12 +1585,18 @@ sq arrayMatrix() -> () {
 // ================= 7. viola.util.control_flow / functools（变体6/7）=================
 // 本节整段用 "//@FT " 行首标记：template_runner/stdlib_matrix.py 对变体6/7
 // 去掉该标记（取消注释），其余变体保持注释。
-// 状态（2026-09-21）：泛型实例化的编译阻塞（Generic argument is not instantiated.）
-// 已由并行的修复解决——同样的调用现在可通过（最小对照 scratch_projects/ft_min）。
-// 仅剩 (T)->() 这类void函数类型仍不可用（见本节开头的"差异11"），故 forEach 的
-// void重载用例只能以注释记录。
+// 状态：泛型实例化的编译阻塞（Generic argument is not instantiated.）已由并行的
+// 修复解决——同样的调用现在可通过（最小对照 scratch_projects/ft_min）。(T)->() 这类
+// void函数类型第264轮复核为可用（见本节开头的"差异11"），forEach 的void重载已在
+// controlFlowMatrix 里写成断言。
 // 若要让8个变体都覆盖本节，把 runner 里的 FT_VARIANTS 改为全部编号即可。
 
+//@FT uint32 FT_VOID_CALLS;
+//@FT
+//@FT sq ftVoidNote(int32 x) -> () {
+//@FT     FT_VOID_CALLS = FT_VOID_CALLS + 1;
+//@FT }
+//@FT
 //@FT fn doubleIt(int x) -> (int r) {
 //@FT     r = x * 2;
 //@FT }
@@ -1632,15 +1639,12 @@ sq arrayMatrix() -> () {
 //@FT     r = [tail.length() + 100, tail.length() + 200];
 //@FT }
 //@FT
-//@FT // 差异11：void返回类型的函数值（(T)->()）无法解析——
-//@FT // cf.forEach 的void重载（control_flow.vla 自己声明并实现的公共接口）调用点会报
+//@FT // 差异11（第264轮复核为已修复）：void返回类型的函数值（(T)->()）此前无法解析，
+//@FT // cf.forEach 的void重载调用点会报
 //@FT //   CompilerException: Type function.S.viola.lang.int32..R..._E not found
-//@FT // （backend/symbol.py find_functions 处查不到具体的 (int32)->() 类型；
-//@FT //  最小复现见 scratch_projects/vf_probe）。因属编译期阻塞，无法在本节写成
-//@FT //  运行时断言，故只以注释记录；对照用例：
-//@FT //   sq noteEach(int x) -> () { if (x > 100) { print("saw\n"); } return; }
-//@FT //   cf.forEach(few, noteEach);        // <- 这一行无法通过编译
-//@FT
+//@FT // （backend/symbol.py find_functions 处查不到具体的 (int32)->() 类型）。现在具名
+//@FT // `sq` 回调可以解析并执行，下面写成运行时断言（差分探针
+//@FT // agStd264/probe_foreach_void）。
 //@FT sq controlFlowMatrix() -> () {
 //@FT     int[] few = [1, 2, 3];
 //@FT     int[] none = [];
@@ -1651,7 +1655,9 @@ sq arrayMatrix() -> () {
 //@FT     checkEqI(eachMapped[1], 4, "control_flow.forEach order 1");
 //@FT     checkEqI(eachMapped[2], 6, "control_flow.forEach order 2");
 //@FT     checkEqU(cf.forEach::<int, int>(none, doubleIt).length(), 0, "control_flow.forEach empty");
-//@FT     // （void重载不可用：见本节开头的"差异11"）
+//@FT     // void重载（差异11，第264轮起可用）：具名sq回调逐个执行
+//@FT     cf.forEach::<int32>(few, ftVoidNote);
+//@FT     checkEqU(FT_VOID_CALLS, 3, "control_flow.forEach void overload");
 //@FT
 //@FT     checkEqI(cf.while::<int>(9, inc, lessThan3), 9, "control_flow.while predicate false at once");
 //@FT     checkEqI(cf.while::<int>(0, inc, lessThan3), 3, "control_flow.while loops");

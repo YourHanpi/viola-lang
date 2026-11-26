@@ -44,6 +44,12 @@ viola$lang$string *viola$lang$string$fromCharStringN(const char *str, size_t len
    编译器生成的字符串字面量用它（数据放在static数组里）。 */
 viola$lang$string *viola$lang$string$fromStaticData(const viola$lang$uint16 *data, size_t length);
 
+/* 由**拥有所有权**的UTF-16码元数组构造字符串（见开发疑问记录263）：
+   data按堆分配、字符串对象接管它，析构时释放（$dataStatic=0）；length为0时
+   释放data并置data为NULL。编译器生成的数组toString据此把逐元素渲染的片段
+   一次拼接进一个缓冲区（字符串内容不可变，故可安全接管）。 */
+viola$lang$string *viola$lang$string$fromOwnedData(viola$lang$uint16 *data, size_t length);
+
 /* 字符串方法（实现于string.c） */
 void viola$lang$string$__new__$_0(viola$lang$ptr data, viola$lang$string **this,
                                   viola$threads$Listener *listener);
@@ -197,6 +203,10 @@ void viola$lang$string$_float64ToString$_0(viola$lang$float64 value, viola$lang$
 void viola$lang$string$_boolToString$_0(viola$lang$bool value, viola$lang$string **result,
                                         viola$threads$Listener *listener);
 void viola$lang$string$_stringToString$_0(viola$lang$string *value, viola$lang$string **result,
+                                          viola$threads$Listener *listener);
+/* 容器（数组/元组）toString里的字符串元素：单引号包裹并转义的形态
+   （`'ab'`、`'a\nb'`、空串与NULL都是`''`，见开发疑问记录263）。 */
+void viola$lang$string$_quotedToString$_0(viola$lang$string *value, viola$lang$string **result,
                                           viola$threads$Listener *listener);
 /* 未定义toString的类的默认转换（形参为对象的void *，见开发疑问记录175(b)/196） */
 void viola$lang$string$_objectToString$_0(viola$lang$ptr value, viola$lang$string **result,

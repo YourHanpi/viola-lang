@@ -2320,10 +2320,16 @@ static viola$lang$bool statFromHandle(const wchar_t *wide, viola$lang$bool follo
         } else if (haveInfo && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
             /* "\\.\PIPE\"：管道命名空间的根，DIRECTORY属性 → CPython给S_IFDIR */
             s->st_mode = (viola$lang$uint32)_S_IFDIR;
-        } else {
-            /* 其余管道/未知类型：路径式stat取不到这一形状（实测命名管道路径
-               CreateFileW给"找不到"），按POSIX口径给S_IFIFO */
+        } else if (fileType == FILE_TYPE_PIPE) {
+            /* 真实命名管道（fileType为FILE_TYPE_PIPE，实测"\\.\pipe"、
+               "\\.\pipe\某名字"）：按POSIX口径给S_IFIFO（与CPython一致） */
             s->st_mode = (viola$lang$uint32)VIOLA_OS_S_IFIFO;
+        } else {
+            /* 未知句柄类型（FILE_TYPE_UNKNOWN，如"\\?\UNC"、"\\.\UNC"这类
+               命名空间伪根）：CPython 3.14.7给的st_mode是0（无类型位），
+               改前这里按"其余管道"一律给S_IFIFO，与CPython不一致
+               （见开发疑问记录264五·D22，stdlib差分发现的唯一真实差异） */
+            s->st_mode = 0;
         }
         CloseHandle(h);
         return true;
@@ -3999,11 +4005,10 @@ void viola$os$fdopen(viola$lang$int32 fd, viola$lang$string *mode,
        的os.fdopen(-1)抛ValueError("negative file descriptor")，而不是OSError
        （参数值本身不合法，与214二.14的"fd为负"同口径）。 */
     if (fd < 0) {
-        char message[160];
-        snprintf(message, sizeof(message),
-                 "fdopen failed: cannot wrap file descriptor %d: negative file descriptor",
-                 (int)fd);
-        raiseOsError(listener, VIOLA$EXC_VALUE_ERROR, message);
+        /* 文本与CPython 3.14.7逐字一致：ValueError("negative file descriptor")
+           （开发疑问记录247的D1与手册"校验文本逐字对齐"；探针agStd262/p09
+           实测原先多带了`fdopen failed: cannot wrap file descriptor -1: `前缀） */
+        raiseOsError(listener, VIOLA$EXC_VALUE_ERROR, "negative file descriptor");
         *result = NULL;
         return;
     }

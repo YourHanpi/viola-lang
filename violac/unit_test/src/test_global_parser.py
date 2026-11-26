@@ -1019,6 +1019,354 @@ class TestUpdateBlockExpression(unittest.TestCase):
         self.assertIn("no matching '}'", self._error_message())
 
 
+class TestFrontendTightening264(unittest.TestCase):
+    """开发疑问记录264二.7的前端收紧（B5/B6/B7/B12/B13/B18/B19/B20/B24）。
+
+    每个B条目都给出拒绝用例（断言定向报错文本）与合法写法的接受用例，
+    确保收紧没有误拒文档化的语法。
+    """
+
+    def setUp(self):
+        self.parser = GlobalParser("/test/workspace")
+        self.parser._error_count = 0
+        self.parser._logger = MagicMock()
+
+    def _tokens(self, text: str) -> list:
+        """用真实词法分析器切分文本，去掉空白与注释记号。"""
+        lexer = Lexer("/test/workspace")
+        with patch("builtins.open", mock_open(read_data=text)):
+            tokens = lexer.lex("/test/tighten264.vla")
+        return [t for t in tokens if "_BLANK" not in t.type and "_COMMENT" not in t.type]
+
+    def _load(self, text: str) -> None:
+        self.parser._error_count = 0
+        self.parser._logger = MagicMock()
+        self.parser._load_tokens(self._tokens(text))
+        self.parser._move_to_first_token()
+
+    def _error_message(self) -> str:
+        return self.parser._logger.error.call_args[0][0]
+
+    def _type(self, text: str):
+        self._load(text + " x;")
+        return self.parser._parse_type()
+
+    def _params(self, text: str):
+        """形参列表（`(`之后的位置；text以`)`结尾）。"""
+        self._load(text)
+        return self.parser._parse_type_name_list_with_default(["R_BRACKET"])
+
+    def _returns(self, text: str):
+        """返回表（`(`之后的位置；text以`)`结尾）。"""
+        self._load(text)
+        return self.parser._parse_type_name_list(["R_BRACKET"], is_return_list=True)
+
+    def _func_decl(self, text: str, func_type: str = "FN", prefixes=None, cls_name: str = ""):
+        self._load(text)
+        return self.parser._parse_func_decl(func_type, prefixes or [], cls_name=cls_name)
+
+    def assert_rejected(self, result, fragment: str) -> None:
+        self.assertIsNone(result)
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertIn(fragment, self._error_message())
+
+    # ---------- B5：void ----------
+
+    def test_b5_void_return_alone_accepted(self):
+        """`-> (void)`与`-> ()`等价于无返回值。"""
+        for text in ("void)", ")"):
+            with self.subTest(text=text):
+                result = self._returns(text)
+                self.assertIsNotNone(result)
+                self.assertEqual(result[1], [])
+                self.assertEqual(self.parser._error_count, 0)
+
+    def test_b5_void_return_mixed_rejected(self):
+        """`void`与其它返回项混写是编译错误。"""
+        for text in ("void, int32 x)", "int32 x, void)", "void, void)"):
+            with self.subTest(text=text):
+                self.assert_rejected(self._returns(text),
+                                     "void must be the only item of a return type list")
+
+    def test_b5_void_param_rejected(self):
+        """`void`不能作形参类型（裸void与`void x`都拒绝）。"""
+        for text in ("void)", "void x)"):
+            with self.subTest(text=text):
+                self.assert_rejected(self._params(text),
+                                     "void cannot be used as a parameter type.")
+
+    # ---------- B6：this ----------
+
+    def test_b6_this_param_rejected(self):
+        """`this`不能作形参（含缺逗号的`this int32 x`写法）。"""
+        for text in ("this)", "this int32 x)"):
+            with self.subTest(text=text):
+                self.assert_rejected(self._params(text),
+                                     "this is only allowed as the constructor return type.")
+
+    def test_b6_this_return_mixed_rejected(self):
+        """返回表里`this`与其它项混写是编译错误。"""
+        for text in ("this, int32 x)", "int32 x, this)", "this,)"):
+            with self.subTest(text=text):
+                self.assert_rejected(self._returns(text),
+                                     "this is only allowed as the constructor return type.")
+
+    def test_b6_constructor_this_return_accepted(self):
+        """构造函数的`-> (this)`仍然合法。"""
+        result = self._func_decl("sq __new__(int32 x) -> (this)", "SQ",
+                                 ["public"], cls_name="Box")
+        self.assertIsNotNone(result)
+        self.assertEqual(self.parser._error_count, 0)
+
+    def test_b6_non_constructor_this_return_rejected(self):
+        """非构造函数返回`this`是编译错误。"""
+        for text in ("fn probe() -> (this)", "sq probe() -> (this)"):
+            with self.subTest(text=text):
+                self.assert_rejected(self._func_decl(text),
+                                     "this is only allowed as the constructor return type.")
+
+    # ---------- B7：构造/析构 ----------
+
+    def test_b7_generic_constructor_rejected(self):
+        """构造函数不能声明类型参数。"""
+        self.assert_rejected(
+            self._func_decl("sq __new__::<U>(U x) -> (this)", "SQ", ["public"], cls_name="Box"),
+            "Constructors and destructors cannot declare generic parameters.")
+
+    def test_b7_generic_destructor_rejected(self):
+        """析构函数不能声明类型参数。"""
+        self.assert_rejected(
+            self._func_decl("sq __del__::<T>() -> ()", "SQ", ["public"], cls_name="Res"),
+            "Constructors and destructors cannot declare generic parameters.")
+
+    def test_b7_destructor_return_rejected(self):
+        """析构函数的返回表只能是空表或`(void)`。"""
+        self.assert_rejected(
+            self._func_decl("sq __del__() -> (int32 x)", "SQ", ["public"], cls_name="Res"),
+            "__del__ cannot declare return items")
+
+    def test_b7_destructor_empty_returns_accepted(self):
+        """`__del__`的`-> ()`与`-> (void)`仍然合法。"""
+        for text in ("sq __del__() -> ()", "sq __del__() -> (void)"):
+            with self.subTest(text=text):
+                result = self._func_decl(text, "SQ", ["public"], cls_name="Res")
+                self.assertIsNotNone(result)
+                self.assertEqual(self.parser._error_count, 0)
+
+    # ---------- B12：声明位置的泛型参数表 ----------
+
+    def test_b12_function_generic_list_empty_or_trailing_rejected(self):
+        """函数/方法声明处的`::<>`与`::<T,>`是编译错误。"""
+        cases = (
+            ("fn probe::<>() -> ()", "FN", []),
+            ("fn probe::<T,>() -> ()", "FN", []),
+            ("fn probe::<T>() -> ()", "FN", []),          # 合法，下面单独断言
+            ("fn probe::<T, U>() -> ()", "FN", []),
+        )
+        for index, (text, func_type, prefixes) in enumerate(cases[:2]):
+            with self.subTest(text=text):
+                self.assert_rejected(
+                    self._func_decl(text, func_type, prefixes),
+                    "A generic parameter list cannot be empty or end with a comma.")
+        for text, func_type, prefixes in cases[2:]:
+            with self.subTest(text=text):
+                self.assertIsNotNone(self._func_decl(text, func_type, prefixes))
+                self.assertEqual(self.parser._error_count, 0)
+
+    def test_b12_method_generic_list_trailing_rejected(self):
+        """方法声明处的尾随逗号泛型参数表同样拒绝。"""
+        self.assert_rejected(
+            self._func_decl("fn probe::<T,>() -> ()", "FN", ["public"], cls_name="Box"),
+            "A generic parameter list cannot be empty or end with a comma.")
+
+    def test_b12_class_generic_list_empty_or_trailing_rejected(self):
+        """类声明处的`::<>`与`::<T,>`是编译错误；`::<T>`合法。"""
+        for text in ("class C::<> { }", "class C::<T,> { }"):
+            with self.subTest(text=text):
+                self._load(text)
+                self.assert_rejected(self.parser._parse_class([]),
+                                     "A generic parameter list cannot be empty or end with a comma.")
+        for text in ("class C::<T> { }", "class C::<T, U> { }"):
+            with self.subTest(text=text):
+                self._load(text)
+                self.assertIsNotNone(self.parser._parse_class([]))
+                self.assertEqual(self.parser._error_count, 0)
+
+    # ---------- B13：类型扫描器 ----------
+
+    def test_b13_documented_type_forms_accepted(self):
+        """文档化的类型写法全部接受。"""
+        type_texts = [
+            "int32", "viola.os.Stat", "int32[]", "int32[][]", "Box::<int32>",
+            "Box::<Box::<int32>>", "Pointer::<uint8>", "Array::<T>[]",
+            "Map::<K, V>", "(int32, string)", "(int32,)", "(int32)", "()",
+            "(int32) -> (int32)", "(int32) -> (int32)[]", "(int32) -> ()",
+            "() -> (int32)", "(int32) -> (int32, string)",
+            "((int32) -> (int32))[]", "((int32, int32)[], string)",
+            "(int32,)[]", "Box::<(int) -> (int)>", "(int) -> ((int) -> (int))",
+        ]
+        for text in type_texts:
+            with self.subTest(text=text):
+                result = self._type(text)
+                self.assertIsNotNone(result)
+                self.assertEqual(self.parser._error_count, 0)
+
+    def test_b13_undocumented_type_shapes_rejected(self):
+        """`int[3]`、括号里塞任意记号等不再被当作类型通过。"""
+        for text, shown in (
+                ("int[3]", "int[3]"),
+                ("int32[int32]", "int32[int32]"),
+                ("int32[,]", "int32[,]"),
+                ("Box::<>", "Box::<>"),
+                ("Box::<T,>", "Box::<T,>"),
+                ("Box::<T>::<U>", "Box::<T>::<U>")):
+            with self.subTest(text=text):
+                self.assert_rejected(self._type(text), f"Invalid type syntax: {shown}")
+
+    def test_b13_arrow_after_array_suffix_rejected(self):
+        """`(int32)[] -> (int32)`不在类型语法内（`[]`之后不能再有`->`）。"""
+        self._load("fn probe((int32)[] -> (int32) f) -> () { }")
+        self.assertIsNone(self.parser._parse_func_decl("FN", []))
+        self.assertIn("Invalid type syntax", self._error_message())
+
+    # ---------- B18：导入 ----------
+
+    def _from_import(self, text: str, with_load_mocks: bool = False):
+        self._load(text)
+        if not with_load_mocks:
+            return self.parser._parse_from_import()
+        with patch.object(GlobalParser, "_load_symbol_type_list"), \
+                patch.object(GlobalParser, "_load_symbol", return_value=["---"]):
+            return self.parser._parse_from_import()
+
+    def _import(self, text: str, with_load_mocks: bool = False):
+        self._load(text)
+        if not with_load_mocks:
+            return self.parser._parse_import()
+        with patch.object(GlobalParser, "_load_symbol_type_list"), \
+                patch.object(GlobalParser, "_load_symbol", return_value=["---"]):
+            return self.parser._parse_import()
+
+    def test_b18_wildcard_mixed_rejected(self):
+        """通配符必须独占导入表。"""
+        for text in ("from m import a, *;", "from m import * *;"):
+            with self.subTest(text=text):
+                self.assert_rejected(self._from_import(text),
+                                     "Wildcard imports must stand alone.")
+
+    def test_b18_import_trailing_comma_rejected(self):
+        """from导入表的尾随逗号是编译错误。"""
+        self.assert_rejected(self._from_import("from m import a,;"),
+                             "A trailing comma is not allowed in an import list.")
+
+    def test_b18_import_dotted_name_trailing_dot_rejected(self):
+        """`import a.;`的尾随点报定向错误。"""
+        self.assert_rejected(self._import("import a.;"),
+                             "Expected an identifier after '.'.")
+        self.assert_rejected(self._from_import("from a. import b;"),
+                             "Expected an identifier after '.'.")
+
+    def test_b18_import_empty_module_rejected(self):
+        """`import ;`报"需要模块名"而不是Cannot find module。"""
+        self.assert_rejected(self._import("import ;"),
+                             "Expected a module name after 'import'.")
+
+    def test_b18_documented_import_forms_accepted(self):
+        """`import m;`、`from m import *;`、`from m import a, b;`仍然合法。"""
+        self.assertIsNotNone(self._import("import m;", with_load_mocks=True))
+        self.assertEqual(self.parser._error_count, 0)
+        self.assertIsNotNone(self._from_import("from m import *;", with_load_mocks=True))
+        self.assertEqual(self.parser._error_count, 0)
+        self.assertIsNotNone(self._from_import("from m import a, b;", with_load_mocks=True))
+        self.assertEqual(self.parser._error_count, 0)
+
+    # ---------- B19：接口/类头部 ----------
+
+    def test_b19_interface_impl_rejected(self):
+        """接口不能用impl继承接口。"""
+        self._load("interface I impl J { }")
+        self.assert_rejected(self.parser._parse_class(["interface"]),
+                             "Interfaces inherit with 'extends': 'impl' is not allowed "
+                             "on an interface.")
+
+    def test_b19_interface_instance_property_rejected(self):
+        """接口不能声明实例属性。"""
+        self._load("{ int32 x; }")
+        self.assert_rejected(self.parser._parse_class_body("I", ["interface"]),
+                             "Interfaces cannot declare instance properties.")
+
+    def test_b19_interface_static_property_accepted(self):
+        """接口的static属性仍然合法。"""
+        self._load("{ static int32 x = 1; }")
+        self.assertIsNotNone(self.parser._parse_class_body("I", ["interface"]))
+        self.assertEqual(self.parser._error_count, 0)
+
+    def test_b19_class_multiple_extends_rejected(self):
+        """类不支持多重继承。"""
+        self._load("class C extends A, B { }")
+        self.assert_rejected(self.parser._parse_class([]),
+                             "Classes cannot extend multiple parent classes.")
+
+    def test_b19_interface_multiple_extends_accepted(self):
+        """`interface I extends J, K`与`class C impl I, J`仍然合法。"""
+        self._load("interface I extends J, K { }")
+        self.assertIsNotNone(self.parser._parse_class(["interface"]))
+        self.assertEqual(self.parser._error_count, 0)
+        self._load("class C impl I, J { }")
+        self.assertIsNotNone(self.parser._parse_class([]))
+        self.assertEqual(self.parser._error_count, 0)
+
+    # ---------- B20：自由函数修饰符 ----------
+
+    def test_b20_free_function_modifiers_rejected(self):
+        """static/wrapper/abstract不能修饰模块级自由函数。"""
+        for text, fragment in (
+                ("static fn probe() -> () { }",
+                 "'static' is not allowed on a free function"),
+                ("static sq probe() -> () { }",
+                 "'static' is not allowed on a free function"),
+                ("wrapper fn probe() -> () { }",
+                 "'wrapper' is not allowed on a free function"),
+                ("abstract fn probe() -> () { }",
+                 "'abstract' is not allowed on a free function"),
+                ("abstract sq probe() -> () { }",
+                 "'abstract' is not allowed on a free function")):
+            with self.subTest(text=text):
+                self._load(text)
+                self.assert_rejected(self.parser._parse_def(), fragment)
+
+    def test_b20_visibility_and_export_modifiers_accepted(self):
+        """可见性前缀与export在自由函数上仍然合法。"""
+        for text in ("public fn probe() -> () { }",
+                     "export fn probe() -> () { }",
+                     "export sq probe() -> () { }"):
+            with self.subTest(text=text):
+                self._load(text)
+                self.assertIsNotNone(self.parser._parse_def())
+                self.assertEqual(self.parser._error_count, 0)
+
+    # ---------- B24：类成员auto ----------
+
+    def test_b24_class_member_auto_rejected(self):
+        """类成员的auto（含static）全部拒绝。"""
+        for prefixes, text in (([], "auto x;"),
+                               (["static"], "auto x = 1;")):
+            with self.subTest(text=text):
+                self._load(text)
+                self.assert_rejected(self.parser._parse_property("C", prefixes),
+                                     "'auto' is only allowed for local variables with an "
+                                     "initializer (class members can not use 'auto').")
+
+    def test_b24_local_auto_still_accepted(self):
+        """函数体内带初值的`auto`局部量不受影响。"""
+        self._load("auto x = 1;")
+        self.parser._block_depth = 1
+        with patch.object(GlobalParser, "_add_parsing_slice", return_value="SLICE0"):
+            result = self.parser._parse_decl_stmt()
+        self.assertIsNotNone(result)
+        self.assertEqual(self.parser._error_count, 0)
+
+
 if __name__ == "__main__":
     os.chdir("./violac/unit_test")
     unittest.main()

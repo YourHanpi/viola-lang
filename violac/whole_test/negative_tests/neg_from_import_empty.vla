@@ -1,0 +1,3 @@
+// from ... import 的空导入表拒绝（见开发疑问记录264五·D32）。
+// 期望报错：Expected an imported name after 'import'
+from viola.io import ;

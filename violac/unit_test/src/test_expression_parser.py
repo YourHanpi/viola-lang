@@ -486,6 +486,38 @@ class TestParseSingleExpr(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertTrue(any("BIT_AND_OP" in cmd for cmd in result))
 
+    def test_parse_single_expr_bitwise_precedence(self):
+        """`&` > `^` > `|`（与手册/C 一致，见开发疑问记录263五·D10）。
+
+        外层运算符先于内层生成（见_parse_bin_math_op），故外层命令在结果列表
+        里的位置更靠前。逐一核对三种组合的两种书写顺序。
+        """
+        # 优先级：数字越小越松（越外层）
+        rank = {"BIT_OR": 0, "BIT_XOR": 1, "BIT_AND": 2}
+        cases = [
+            ("|", "BIT_OR", "^", "BIT_XOR"),
+            ("^", "BIT_XOR", "|", "BIT_OR"),
+            ("^", "BIT_XOR", "&", "BIT_AND"),
+            ("&", "BIT_AND", "^", "BIT_XOR"),
+            ("|", "BIT_OR", "&", "BIT_AND"),
+            ("&", "BIT_AND", "|", "BIT_OR"),
+        ]
+        for first_op, first_type, second_op, second_type in cases:
+            tokens = [
+                _make_int_token("1", 1),
+                _make_punct_token(first_op, first_type, 3),
+                _make_int_token("2", 5),
+                _make_punct_token(second_op, second_type, 7),
+                _make_int_token("3", 9),
+            ]
+            result = self.parser.parse_single_expr(tokens)
+            self.assertIsNotNone(result)
+            outer_type = min((first_type, second_type), key=rank.__getitem__)
+            inner_type = max((first_type, second_type), key=rank.__getitem__)
+            outer_index = result.index(f"MAKE EXPR {outer_type}_OP")
+            inner_index = result.index(f"MAKE EXPR {inner_type}_OP")
+            self.assertLess(outer_index, inner_index)
+
 
 class TestParseAllExpr(unittest.TestCase):
     """Tests for ExprParser.parse_all_expr."""
@@ -730,6 +762,318 @@ class TestParseArgList(unittest.TestCase):
         self.assertIsNotNone(result)
         # After decorator wrapping, result includes CALL ADD_ARG commands
         self.assertTrue(any("CALL ADD_ARG" in cmd for cmd in result) or any("INTEGER_LITERAL" in cmd for cmd in result))
+
+
+class TestArrayLiteralTrailingComma(unittest.TestCase):
+    """数组字面量的尾随逗号（开发疑问记录68二.7/B10）。
+
+    只有数组字面量`[1, 2,]`接受尾随逗号；空列表`[,]`、连续逗号`[1,,2]`与
+    `[1,2,,]`仍是编译错误；索引列表`a[i,]`保持原行为（拒绝）。
+    """
+
+    def setUp(self):
+        self.parser = ExprParser("/test/workspace")
+
+    def _parse(self, tokens):
+        self.parser._logger = MagicMock()
+        self.parser._error_count = 0
+        return self.parser.parse_single_expr(tokens)
+
+    def _commands(self, command):
+        """去掉位置命令SET_INFO，只留语义命令。"""
+        return [c for c in command if not c.startswith("SET_INFO")]
+
+    def _error_message(self):
+        return self.parser._logger.error.call_args[0][0]
+
+    @staticmethod
+    def _array_tokens(*body):
+        return ([_make_punct_token("[", "L_SQUARE_BRACKET", 1)] + list(body) +
+                [_make_punct_token("]", "R_SQUARE_BRACKET", 2)])
+
+    def test_trailing_comma_accepted(self):
+        """`[1, 2,]`应按两个元素解析，不报错。"""
+        tokens = self._array_tokens(
+            _make_int_token("1", 2),
+            _make_punct_token(",", "COMMA", 3),
+            _make_int_token("2", 5),
+            _make_punct_token(",", "COMMA", 6),
+        )
+        command = self._parse(tokens)
+        self.assertIsNotNone(command)
+        self.assertEqual(self.parser._error_count, 0)
+        commands = self._commands(command)
+        self.assertEqual(commands[0], "MAKE EXPR ARRAY_REF")
+        self.assertEqual(commands.count("CALL ADD_VALUE"), 2)
+        self.assertEqual(commands[-1], "CALL FINISH")
+
+    def test_single_element_trailing_comma_accepted(self):
+        """`[1,]`应解析为一个元素。"""
+        command = self._parse(self._array_tokens(
+            _make_int_token("1", 2),
+            _make_punct_token(",", "COMMA", 3),
+        ))
+        self.assertIsNotNone(command)
+        self.assertEqual(self.parser._error_count, 0)
+        commands = self._commands(command)
+        self.assertEqual(commands.count("CALL ADD_VALUE"), 1)
+        self.assertEqual(commands[-1], "CALL FINISH")
+
+    def test_nested_array_literals_unaffected(self):
+        """嵌套字面量`[[1], []]`不受尾随逗号支持影响。"""
+        tokens = self._array_tokens(
+            _make_punct_token("[", "L_SQUARE_BRACKET", 2),
+            _make_int_token("1", 3),
+            _make_punct_token("]", "R_SQUARE_BRACKET", 4),
+            _make_punct_token(",", "COMMA", 5),
+            _make_punct_token("[", "L_SQUARE_BRACKET", 7),
+            _make_punct_token("]", "R_SQUARE_BRACKET", 8),
+        )
+        command = self._parse(tokens)
+        self.assertIsNotNone(command)
+        self.assertEqual(self.parser._error_count, 0)
+        commands = self._commands(command)
+        # 外层数组 + 两个内层数组各一条ARRAY_REF/FINISH；ADD_VALUE为外层两个元素
+        # 与内层`[1]`的一个元素
+        self.assertEqual(commands.count("MAKE EXPR ARRAY_REF"), 3)
+        self.assertEqual(commands.count("CALL ADD_VALUE"), 3)
+        self.assertEqual(commands.count("CALL FINISH"), 3)
+
+    def test_empty_and_consecutive_commas_rejected(self):
+        """`[,]`、`[1,,2]`、`[1,2,,]`仍是编译错误。"""
+        cases = {
+            "[,]": [
+                _make_punct_token(",", "COMMA", 2),
+            ],
+            "[1,,2]": [
+                _make_int_token("1", 2),
+                _make_punct_token(",", "COMMA", 3),
+                _make_punct_token(",", "COMMA", 4),
+                _make_int_token("2", 5),
+            ],
+            "[1,2,,]": [
+                _make_int_token("1", 2),
+                _make_punct_token(",", "COMMA", 3),
+                _make_int_token("2", 5),
+                _make_punct_token(",", "COMMA", 6),
+                _make_punct_token(",", "COMMA", 7),
+            ],
+        }
+        for text, body in cases.items():
+            with self.subTest(text=text):
+                command = self._parse(self._array_tokens(*body))
+                self.assertIsNone(command)
+                self.assertEqual(self.parser._error_count, 1)
+                self.assertIn("Unexpected token: ,", self._error_message())
+
+    def test_index_list_trailing_comma_still_rejected(self):
+        """索引列表`a[1,]`保持原行为（拒绝）。"""
+        tokens = [
+            _make_id_token("a", 1),
+            _make_punct_token("[", "L_SQUARE_BRACKET", 2),
+            _make_int_token("1", 3),
+            _make_punct_token(",", "COMMA", 4),
+            _make_punct_token("]", "R_SQUARE_BRACKET", 5),
+        ]
+        command = self._parse(tokens)
+        self.assertIsNone(command)
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertIn("Unexpected token: ]", self._error_message())
+
+
+class TestKeywordArgumentOrder(unittest.TestCase):
+    """位置实参不得跟在关键字实参之后（开发疑问记录68二.7/B17）。"""
+
+    def setUp(self):
+        self.parser = ExprParser("/test/workspace")
+
+    def _parse(self, tokens):
+        self.parser._logger = MagicMock()
+        self.parser._error_count = 0
+        return self.parser.parse_single_expr(tokens)
+
+    def _commands(self, command):
+        return [c for c in command if not c.startswith("SET_INFO")]
+
+    def _error_message(self):
+        return self.parser._logger.error.call_args[0][0]
+
+    @staticmethod
+    def _call_tokens(name, *args):
+        head = [_make_id_token(name, 1), _make_punct_token("(", "L_BRACKET", len(name) + 1)]
+        return head + list(args) + [_make_punct_token(")", "R_BRACKET", 2)]
+
+    def test_positional_after_keyword_rejected(self):
+        """`f(a = 1, 2)`是编译错误，报出定向文案。"""
+        command = self._parse(self._call_tokens(
+            "f",
+            _make_id_token("a", 3),
+            _make_punct_token("=", "ASSIGN", 5),
+            _make_int_token("1", 7),
+            _make_punct_token(",", "COMMA", 8),
+            _make_int_token("2", 10),
+        ))
+        self.assertIsNone(command)
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertIn("Positional argument follows keyword argument", self._error_message())
+
+    def test_method_and_constructor_calls_use_same_path(self):
+        """方法调用与构造函数调用同样拒绝（同一_parse_arg_list）。"""
+        method_tokens = [
+            _make_id_token("obj", 1),
+            _make_punct_token(".", "DOT", 4),
+            _make_id_token("m", 5),
+            _make_punct_token("(", "L_BRACKET", 6),
+            _make_id_token("a", 7),
+            _make_punct_token("=", "ASSIGN", 9),
+            _make_int_token("1", 11),
+            _make_punct_token(",", "COMMA", 12),
+            _make_int_token("2", 14),
+            _make_punct_token(")", "R_BRACKET", 15),
+        ]
+        command = self._parse(method_tokens)
+        self.assertIsNone(command)
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertIn("Positional argument follows keyword argument", self._error_message())
+
+        constructor_tokens = self._call_tokens(
+            "C",
+            _make_id_token("a", 3),
+            _make_punct_token("=", "ASSIGN", 5),
+            _make_int_token("1", 7),
+            _make_punct_token(",", "COMMA", 8),
+            _make_int_token("2", 10),
+        )
+        command = self._parse(constructor_tokens)
+        self.assertIsNone(command)
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertIn("Positional argument follows keyword argument", self._error_message())
+
+    def test_positional_before_keyword_accepted(self):
+        """`f(1, a = 2)`与`f(1, a = 2, b = 3)`保持合法。"""
+        single = self._parse(self._call_tokens(
+            "f",
+            _make_int_token("1", 3),
+            _make_punct_token(",", "COMMA", 4),
+            _make_id_token("a", 6),
+            _make_punct_token("=", "ASSIGN", 8),
+            _make_int_token("2", 10),
+        ))
+        self.assertIsNotNone(single)
+        self.assertEqual(self.parser._error_count, 0)
+        self.assertIn("CALL ADD_ARG a", self._commands(single))
+
+        double = self._parse(self._call_tokens(
+            "f",
+            _make_int_token("1", 3),
+            _make_punct_token(",", "COMMA", 4),
+            _make_id_token("a", 6),
+            _make_punct_token("=", "ASSIGN", 8),
+            _make_int_token("2", 10),
+            _make_punct_token(",", "COMMA", 11),
+            _make_id_token("b", 13),
+            _make_punct_token("=", "ASSIGN", 15),
+            _make_int_token("3", 17),
+        ))
+        self.assertIsNotNone(double)
+        self.assertEqual(self.parser._error_count, 0)
+        commands = self._commands(double)
+        self.assertIn("CALL ADD_ARG a", commands)
+        self.assertIn("CALL ADD_ARG b", commands)
+
+    def test_empty_argument_after_keyword_keeps_token_error(self):
+        """`f(a = 1, , 2)`的空实参不按"位置实参跟在关键字后"报错。
+
+        逗号/右括号不是实参的开头，仍由表达式解析报`Unexpected token: ,`，
+        否则用户会以为多写了一个位置实参。
+        """
+        command = self._parse(self._call_tokens(
+            "f",
+            _make_id_token("a", 3),
+            _make_punct_token("=", "ASSIGN", 5),
+            _make_int_token("1", 7),
+            _make_punct_token(",", "COMMA", 8),
+            _make_punct_token(",", "COMMA", 9),
+            _make_int_token("2", 11),
+        ))
+        self.assertIsNone(command)
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertIn("Unexpected token: ,", self._error_message())
+        self.assertNotIn("Positional argument follows keyword argument", self._error_message())
+
+    def test_keyword_only_with_trailing_comma_accepted(self):
+        """纯关键字调用后的尾随逗号仍然合法。"""
+        command = self._parse(self._call_tokens(
+            "f",
+            _make_id_token("a", 3),
+            _make_punct_token("=", "ASSIGN", 5),
+            _make_int_token("1", 7),
+            _make_punct_token(",", "COMMA", 8),
+        ))
+        self.assertIsNotNone(command)
+        self.assertEqual(self.parser._error_count, 0)
+
+
+class TestClosureLiteralOperandRejected(unittest.TestCase):
+    """表达式位置的闭包字面量一律拒绝（开发疑问记录68二.7/B9）。"""
+
+    def setUp(self):
+        self.parser = ExprParser("/test/workspace")
+
+    def _parse(self, tokens):
+        self.parser._logger = MagicMock()
+        self.parser._error_count = 0
+        return self.parser.parse_single_expr(tokens)
+
+    def _error_message(self):
+        return self.parser._logger.error.call_args[0][0]
+
+    def _assert_rejected(self, tokens):
+        command = self._parse(tokens)
+        self.assertIsNone(command)
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertIn("Please use auto type here.", self._error_message())
+
+    def test_closure_as_call_argument_rejected(self):
+        """`g(sq() -> () { })`形状的操作数闭包被拒绝。"""
+        for keyword, keyword_type in (("sq", "SQ"), ("fn", "FN")):
+            with self.subTest(keyword=keyword):
+                self._assert_rejected([
+                    _make_id_token("g", 1),
+                    _make_punct_token("(", "L_BRACKET", 2),
+                    _make_token(keyword, [keyword_type], 3),
+                    _make_punct_token("(", "L_BRACKET", 3 + len(keyword)),
+                    _make_punct_token(")", "R_BRACKET", 4 + len(keyword)),
+                ])
+
+    def test_closure_as_cast_operand_rejected(self):
+        """`(as int32)sq() -> ...`的转换操作数位置同样拒绝。"""
+        self._assert_rejected([
+            _make_punct_token("(", "L_BRACKET", 1),
+            _make_token("as", ["AS"], 2),
+            _make_id_token("int32", 5),
+            _make_punct_token(")", "R_BRACKET", 10),
+            _make_token("sq", ["SQ"], 11),
+            _make_punct_token("(", "L_BRACKET", 13),
+            _make_punct_token(")", "R_BRACKET", 14),
+        ])
+
+    def test_closure_inside_object_update_value_rejected(self):
+        """对象更新块的值里嵌套的闭包字面量（花括号内绕过语句扫描器）也被拒绝。"""
+        self._assert_rejected([
+            _make_id_token("a", 1),
+            _make_token("=>", ["UPDATE"], 3),
+            _make_punct_token("{", "L_CURLY_BRACKET", 6),
+            _make_punct_token("[", "L_SQUARE_BRACKET", 8),
+            _make_int_token("0", 9),
+            _make_punct_token("]", "R_SQUARE_BRACKET", 10),
+            _make_punct_token("=", "ASSIGN", 12),
+            _make_id_token("g", 14),
+            _make_punct_token("(", "L_BRACKET", 15),
+            _make_token("sq", ["SQ"], 16),
+            _make_punct_token("(", "L_BRACKET", 18),
+            _make_punct_token(")", "R_BRACKET", 19),
+        ])
 
 
 if __name__ == "__main__":

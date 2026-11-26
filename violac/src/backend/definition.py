@@ -3,11 +3,11 @@ from .compiling_item import CompilingItem
 from .expression import UnpackExpr, VariableRef, Expression, CallOp, AttrOp, ClassRef, TypeRef, \
     TAIL_RECURSIVE_CLEANUP_SUFFIX, _substitute_enter, float_int_convert_text, \
     ArrayRef, convert_array_argument, IntegerLiteral, runtime_exception_ctor_text, \
-    NULL_VALUE_ERROR_FUNC
+    NULL_VALUE_ERROR_FUNC, BracketsOp, ConditionalOp
 from .statement import Statement, BlockStmt, DeclStmt, AssignStmt, FnBlockStmt, CStmt, TryStmt, CatchStmt, OpStmt, \
     FinallyStmt, CondStmt, IfStmt, _CondKw, \
     ReturnStmt, STACK_B_POP_FUNC, STACK_B_PUSH_FUNC, CleanupBlock, THIS_OBJ_NAME, SUPER_NEW_SUFFIX, \
-    MEMBER_THIS_NAME, FUNCTION_CLEANUP_LABEL, TempHoistContext, FunctionScopeNames, \
+    MEMBER_THIS_NAME, FUNCTION_CLEANUP_LABEL, TempHoistContext, FunctionScopeNames, CastOp, \
     retain_text, _c_part_texts_in_block, _mentioned_in_c_part, _written_in_c_part, _is_generated_stmt, \
     suppress_body_jump_marks, \
     STACK_A_SIZE_FUNC, STACK_A_POP_FUNC, TAIL_DEPTH_VAR, FRAME_DEPTH_VAR, _contains_c_identifier, \
@@ -23,7 +23,7 @@ from .symbol import FunctionName, VariableName, LocalVariableName, VariableState
     function_arg_types_setting_text, destructor_name, strip_trailing_overload_suffix, label_text, \
     runtime_type_tag_expression, sync_exc_text, type_holds_object, mangle_c_keyword, mangle_bare_c_name, \
     OWNER_THREAD_FIELD_NAME, is_owner_tracked_class, may_have_tracked_dynamic_type, \
-    source_file_literal, c_string_literal, display_type_name
+    source_file_literal, c_string_literal, display_type_name, C_LIBRARY_FUNCTION_NAMES
 from . import symbol as symbol_module
 from utils import CompilerException, SourceInfo, InternalCompilerException
 from utils.text_utils import sanitize_c_identifier
@@ -381,9 +381,18 @@ class ConstDef(Definition):
         return self._define_stmt is not None
 
     def finish(self) -> None:
-        """完成常量定义的构建（语句已在set_stmt时完整构建）。"""
+        """完成常量定义的构建（语句已在set_stmt时完整构建）。
+
+        模块级语句在`finish`时就做一次常量折叠：`global_init_text`由
+        `Definition.add_def`在定义完成**之后**立刻读取（早于`Project.optimize`），
+        而折叠可能改变表达式的文本形态（如`[] == []`/`[].toString()`折叠为
+        字面量，见开发疑问记录263）。不先折叠，渲染空数组字面量会去取不存在的
+        元素类型而报`Element type not specified`。`Project.optimize`随后仍会
+        再优化一次（二次折叠是幂等的）。
+        """
         if self._define_stmt is None:
             raise InternalCompilerException("ConstDef has not been set with a statement.", self._src_info)
+        self._define_stmt = self._define_stmt.optimize()
 
     @property
     def header(self) -> str:
@@ -1460,8 +1469,21 @@ class SqDef(Definition):
         async_outer: Optional[str] = self._async_body.outer_text if self._async_body is not None else None
         # 原生函数的默认参数全局变量由运行库定义，不生成声明
         default_decl: str = "" if self._is_native else self._get_default_params_decl()
-        results = list(filter(lambda x: x is not None, [self._body.outer_text, async_outer, default_decl]))
-        return "\n".join(results)
+        # 跨线程调用的"代为执行"适配函数（见_delegation_support_text与259三.1）：
+        # 文件作用域，必须先于函数定义（函数入口里的守卫要取它的地址）
+        delegation_support: str = self._delegation_support_text()
+        results = list(filter(lambda x: x is not None and x != "",
+                              [self._body.outer_text, async_outer, default_decl,
+                               delegation_support]))
+        if len(results) == 0:
+            return ""
+        # 这些是文件作用域的静态包装/适配函数：同样含隐式`listener`形参，函数值/
+        # 闭包的捕获释放还按裸名调用`free($$p)`。模块里有同名类/模块级变量/导入名
+        # 时，文件作用域的改名宏会把两者改写掉（捕获释放被改成对整型变量的调用，
+        # 实测`int32 free` + 绑定方法值/闭包，见开发疑问记录260五·A2的续例）。
+        # 与函数定义同一保护（见_macro_guarded_source）：隐式形参与库函数名
+        # 无条件列入，用户形参/局部量在这里不出现，列入也不影响输出。
+        return self._macro_guarded_source("\n".join(results))
 
     @property
     def self_name(self) -> str:
@@ -1603,6 +1625,14 @@ class SqDef(Definition):
         一份独立的C作用域，同名临时量互相遮蔽；默认值存储的赋值仍在块内完成，
         临时量的所有权/释放口径不变（这些初始化文本不登记按变量释放）。
         """
+        if self._decl.type.is_generic:
+            # 泛型**模板**的默认值不渲染（开发疑问记录261五·D4）：模板定义在
+            # 模块完成时被剥离，其默认值存储不生成，各实例按实例化后的形参类型
+            # 各自渲染。原先模板也渲染一次，默认值里的空数组字面量按模板形参
+            # `T[]` 推断，随后请求`T$$array`的析构函数——编译器以
+            # "Array type T$$array is not fully instantiated"的内部错误中止
+            # （`fn f::<T>(T x, T[] ys = [])`）。
+            return ""
         results: list[str] = []
         for k in self._decl.default_params:
             target: VariableName = self._decl.default_params[k]
@@ -1617,6 +1647,13 @@ class SqDef(Definition):
                     and isinstance(target.type, ArrayTypeName):
                 default_value.set_inferred_element_type(target.type.element_type)
             default_value = convert_array_argument(default_value, target.type, self._symbol_table)
+            # 默认值同样在add_def时就渲染（早于Project.optimize）：先折叠一次，
+            # 使`[] == []`/`[].toString()`等形状按字面量输出（见ConstDef.finish
+            # 与开发疑问记录263）。折叠结果是新对象，写回默认参数表
+            optimized_default: Expression = default_value.optimize()
+            if optimized_default is not default_value:
+                self._default_params[k] = optimized_default
+                default_value = optimized_default
             pieces: list[str] = []
             global_init_text = default_value.global_init_text
             if global_init_text is not None:
@@ -1740,74 +1777,155 @@ class SqDef(Definition):
         for stmt in _walk_statements(self._body):
             stmt._temp_hoist = None
 
-    def _ownership_guard_text(self) -> str:
-        """获取wrapper/unsafe类方法入口的"线程所有权"检查文本（不适用时空串）。
+    def _ownership_target_class(self) -> Optional[ClassName]:
+        """获取本定义需要做"线程所有权"处理的接收者类（不适用时None）。
 
-        依据开发疑问记录258二·1的答复（把wrapper对象绑定到创建它的线程上、
-        所有方法必须由该线程完成）：编译器为受管类（见
-        symbol.is_owner_tracked_class）的实例记录了创建线程的令牌
-        （$ownerThread，由构造函数写入），实例方法在**入口**比较它与当前线程的
-        令牌，不同则按RuntimeException上报可捕获异常并直接返回（方法体不执行）。
-
-        范围与位置：
-          - 只对**实例方法**生成：方法定义侧的声明是FunctionName（见
-            MethodName.as_function），实例方法的标志是首形参由MethodName加上的
-            `_this`（静态方法没有；构造函数定义所有权、析构函数可能在任意线程
-            的释放点执行，两者都不检查）。
-          - 检查放在函数体最前（head_text之前）：此时尚未retain任何形参、
-            未压A栈，直接return不需要任何清理（返回槽位保持调用方旧值，
-            与"被调方抛异常"的赋值口径一致）。
-          - 接收者为空时跳过检查（空接收者由调用点自己的检查上报，报过之后
-            不再按NULL解引用）。
-          - 报文带方法名与类名（用户视角的名字）和调用点源位置，异常族与
-            空接收者检查相同（RuntimeException）；不跨线程的普通调用只多一次
-            令牌比较（令牌读取是TLS命中）。
-
-        已记录的口径边界：字段的直接读写（`w.n`）不是方法调用，不做检查；
-        布局由运行库固定的类型（string/file/异常族/Stat等）不跟踪（见
-        symbol.is_owner_tracked_class）。
+        判据与第258轮相同（见symbol.is_owner_tracked_class与
+        may_have_tracked_dynamic_type）：实例方法的接收者自身是受管类，或是
+        "动态类型可能是受管子类"的普通类。构造函数与析构函数不在本方法的范围
+        （前者定义所有权；后者由DestructorDef自己的入口委托处理，见259三.2）。
         """
         self._decl: FunctionName
         decl: FunctionName = self._decl
         if not decl.is_method or len(decl.arg_names) == 0 or decl.arg_names[0] != "_this":
-            return ""
+            return None
         if isinstance(self, (ConstructorDef, DestructorDef)):
-            return ""
+            return None
+        if self._is_native:
+            return None
+        # 未实例化的泛型模板不生成C代码，也就不需要适配函数（实例化后的定义
+        # 类型已是具体的，is_generic为假）
+        if self.is_generic:
+            return None
         receiver_type: TypeName = decl.type.args[0] if len(decl.type.args) > 0 else Object
         if not isinstance(receiver_type, ClassName):
+            return None
+        if not is_owner_tracked_class(receiver_type) \
+                and not may_have_tracked_dynamic_type(receiver_type):
+            return None
+        return receiver_type
+
+    def _delegation_names(self) -> tuple[str, str]:
+        """获取本方法的"代为执行"适配函数与实参结构体的C名（见259三.1）。
+
+        以函数的完整C名为前缀：重载与泛型实例各有独立的C名，彼此不会相撞；
+        两者都是static（只在本文本单元使用）。
+        """
+        return f"{self._decl.name}$$_delegThunk", f"{self._decl.name}$$_delegArgs"
+
+    def _delegation_field_specs(self) -> list[tuple[str, str]]:
+        """获取实参结构体的字段表：[(字段C名, 对应的形参/返回槽位名), ...]。
+
+        字段名用**位置名**`$$_aN`/`$$_rN`，不用形参名：结构体定义位于
+        文件作用域（SqDef.outer_text），而模块头文件里的改名宏
+        （`#define M main$M`，M是模块级类/全局）在文件作用域是生效的——
+        用形参名作字段会被宏改写，而函数体内（宏保护区内）的同名标识符指向
+        形参，两边对不上（`no member named 'M'`，见开发疑问记录259五·2）。
+        位置名含`$`，用户标识符与改名宏都不可能与之相同。
+        """
+        decl: FunctionName = self._decl
+        specs: list[tuple[str, str]] = []
+        for i, name in enumerate(decl.arg_names):
+            specs.append((f"$$_a{i}", name))
+        for i, name in enumerate(decl.ret_names):
+            specs.append((f"$$_r{i}", name))
+        return specs
+
+    def _delegation_support_text(self) -> str:
+        """获取方法入口"代为执行"所需的文件作用域辅助文本（不适用时空串）。
+
+        跨线程调用不再拒绝，而是把整个调用转交给所有者线程（开发疑问记录
+        63二·1的答复(c)与259三.1）：方法入口在**调用方线程**上把形参（含返回
+        槽位指针）复制进一个栈上的实参结构体，再经viola$threads$delegateCall
+        提交给所有者线程并阻塞等待。适配函数（本函数生成的thunk）在所有者线程
+        上把结构体解回形参、调用同一个同步函数——此时所有权守卫自然通过。
+
+        为什么参数用结构体传递：队列项只带一个void*上下文，而同步函数的形参
+        是静态类型的；thunk是唯一知道形参表的地方。结构体在委托方的C栈上，
+        委托方阻塞到执行完成才返回，故两者生命周期严格覆盖执行期（不需要
+        堆分配或引用计数）。字段名用位置名（见_delegation_field_specs）。
+        """
+        receiver_type: Optional[ClassName] = self._ownership_target_class()
+        if receiver_type is None:
             return ""
-        static_guard: bool = is_owner_tracked_class(receiver_type)
-        if not static_guard and not may_have_tracked_dynamic_type(receiver_type):
+        decl: FunctionName = self._decl
+        thunk_name, struct_name = self._delegation_names()
+        fields: list[str] = [
+            f"{t.c_calling_name} $$_a{i};"
+            for i, t in enumerate(decl.type.args)
+        ] + [
+            f"{t.c_assigning_name} $$_r{i};"
+            for i, t in enumerate(decl.type.returns)
+        ]
+        call_args: str = ", ".join(
+            [f"$$_p->{field}" for field, _ in self._delegation_field_specs()]
+            + ["$$_listener"])
+        return "\n".join([
+            f"typedef struct {struct_name} {{",
+            *[f"\t{f}" for f in fields],
+            f"}} {struct_name};",
+            f"static void {thunk_name}(void *$$_delegArgs, void *$$_delegRets, "
+            f"viola$threads$Listener *$$_listener) {{",
+            f"\t{struct_name} *$$_p = ({struct_name} *)$$_delegArgs;",
+            "\t(void)$$_delegRets;",
+            f"\t{decl.name}({call_args});",
+            "}"
+        ])
+
+    def _ownership_guard_text(self) -> str:
+        """获取wrapper/unsafe类方法入口的"线程所有权"处理文本（不适用时空串）。
+
+        依据开发疑问记录258二·1与63二·1的答复（对象绑定到创建它的线程、方法
+        必须由该线程完成）：实例方法在**入口**比较对象记录的创建线程令牌
+        （$ownerThread，由构造函数写入）与当前线程的令牌。不同则**把整个调用
+        委托给所有者线程执行并阻塞等待**（actor式代为执行，见259三.1）——
+        语义仍是"由创建它的线程完成"，只是"完成"包含了代做。
+
+        范围与位置：
+          - 只对**实例方法**生成（见_ownership_target_class）：构造函数定义
+            所有权、析构函数由DestructorDef的入口委托处理，两者都不在这里。
+          - 处理放在函数体最前（head_text之前）：此时尚未retain任何形参、
+            未压A栈，返回不需要任何清理。被委托方在所有者线程上执行的是
+            **同一个同步函数**（经thunk），故返回槽位与异常语义与普通同步
+            调用一致。
+          - 接收者为空时跳过（空接收者由调用点自己的检查上报）。
+          - 静态类型自身受管时直接读$ownerThread；定义在普通类上的方法问对象
+            的动态类型（viola$lang$objectOwnerToken，见258五·258.2）。
+          - 所有者不可用（未知令牌0、已退役线程）的兜底：令牌0就地执行
+            （"未知线程"不构成所有者）；已退役线程由运行库上报可捕获的
+            RuntimeException（"owning thread has exited"），被调方不执行。
+
+        已记录的口径边界：字段的直接读写（`w.n`）不是方法调用，不做处理；
+        布局由运行库固定的类型（string/file/异常族/Stat等）不跟踪（见
+        symbol.is_owner_tracked_class）。
+        """
+        receiver_type: Optional[ClassName] = self._ownership_target_class()
+        if receiver_type is None:
             return ""
+        decl: FunctionName = self._decl
+        thunk_name, struct_name = self._delegation_names()
         receiver: str = decl.arg_names[0]
         method_name: str = decl.name[len(receiver_type.name) + 1:] \
             if decl.name.startswith(receiver_type.name + "$") else decl.name
         method_name = strip_trailing_overload_suffix(method_name)
-        message: str = (f"thread ownership: '{display_type_name(receiver_type, self._symbol_table)}."
-                        f"{method_name}' can only be called from the thread that created "
-                        f"the object (wrapper/unsafe objects are owned by their creating thread)")
-        report_text: str = (
-            f"{NULL_VALUE_ERROR_FUNC}({runtime_exception_ctor_text(self._symbol_table)}, "
-            f"{c_string_literal(message)}, {source_file_literal(self._src_info)}, "
-            f"{self._src_info.lineno}, listener);")
-        if static_guard:
-            # 静态类型自身受管：字段偏移在编译期已知，直接比较（热路径）
-            return "\n".join([
-                f"if ({receiver} != NULL && {receiver}->{OWNER_THREAD_FIELD_NAME} "
-                f"!= {THREAD_TOKEN_FUNC}()) {{",
-                f"\t{report_text}",
-                "\treturn;",
-                "}"
-            ])
-        # 静态类型不受管、但动态类型可能是受管的wrapper/unsafe实例（普通基类
-        # 被wrapper类继承）：问对象的类型信息（见runtime.h的
-        # viola$lang$objectOwnerToken与开发疑问记录258五·258.2）。0表示不受管。
+        what: str = f"{display_type_name(receiver_type, self._symbol_table)}.{method_name}"
+        owner_expr: str = (f"({receiver} != NULL ? {receiver}->{OWNER_THREAD_FIELD_NAME} : 0)"
+                           if is_owner_tracked_class(receiver_type)
+                           else f"viola$lang$objectOwnerToken({receiver})")
+        fill_lines: list[str] = [
+            f"\t\t$$_p.{field} = {name};"
+            for field, name in self._delegation_field_specs()
+        ]
         return "\n".join([
             "{",
-            f"\tviola$lang$uint64 $$_ownerToken = viola$lang$objectOwnerToken({receiver});",
+            f"\tviola$lang$uint64 $$_ownerToken = {owner_expr};",
             "\tif ($$_ownerToken != 0 && $$_ownerToken != "
             f"{THREAD_TOKEN_FUNC}()) {{",
-            f"\t\t{report_text}",
+            f"\t\t{struct_name} $$_p;",
+            *fill_lines,
+            f"\t\tviola$threads$delegateCall($$_ownerToken, {thunk_name}, &$$_p, NULL, "
+            f"listener, {c_string_literal(what)}, {source_file_literal(self._src_info)}, "
+            f"{self._src_info.lineno});",
             "\t\treturn;",
             "\t}",
             "}"
@@ -1911,7 +2029,14 @@ class SqDef(Definition):
             # 属于模块（见_constants与开发疑问记录167），不在本函数退出处释放。
             # 函数体只有C语句，头文本与提升声明恒为空，故空项直接跳过
             # （与改动前的输出一致）
-            return "\n".join([
+            # 宏保护与普通sq同一口径（见_macro_guarded_source）：模块头文件里
+            # 本模块的类/模块级变量会发出`#define Foo main$Foo`，.c文件包含头
+            # 文件后这些宏对紧随其后的`__global__`定义同样生效——模块级变量
+            # 恰叫`listener`时，隐式形参`Listener *listener`被改写成
+            # `main$listener`（与同名全局量类型冲突，C报"assigning to
+            # 'Listener *' from 'int'"，见开发疑问记录260五·A2的续例）。
+            # 本函数没有用户形参/局部量（候选表为空），保护表来自隐式形参。
+            return self._macro_guarded_source("\n".join([
                 define_name + " {",
                 f"\t{EXCEPTION_T_NAME} *$$exc = listener->exception;",
                 frame_depth_record_text(),
@@ -1927,7 +2052,7 @@ class SqDef(Definition):
                 # 模块级async变量的等待点（见add_tail_body_text）
                 *self._tail_body_texts,
                 "}"
-            ])
+            ]))
         sync_text: list[str] = [
             define_name + " {",
             # 线程所有权检查（见_ownership_guard_text）：位于head_text之前，
@@ -2037,6 +2162,31 @@ class SqDef(Definition):
                 continue
             seen.add(raw)
             result.append((raw, target))
+        # 隐式形参`listener`（见FunctionName.as_define_name）不在_args/_rets里，
+        # 由签名固定拼出：模块里有同名的类/模块级变量/导入名时，文件作用域的
+        # `#define listener <C名>`（见_rename_define_text）会把函数定义里的隐式
+        # 形参也改名——`main$kw$_0(int32 listener$c, ..., Listener *listener)`
+        # 的最后一个形参被写成`main$listener`，C阶段报"assigning to 'Listener *'
+        # from 'int'"（实测模块级`int32 listener` + 默认形参listener，见开发疑问
+        # 记录260五·A2的续例）。故如同名宏存在，也把它列入保护（`#undef`后
+        # 隐式形参保持裸名；cpart块自己的成员映射另行定义，不受影响）。
+        # 生成的C按裸名调用的库函数（C_LIBRARY_FUNCTION_NAMES）同理：模块级
+        # 变量恰叫`free`时，文件作用域的`#define free main$free`会把**生成的
+        # 清理/复制代码**里的`free($$N)`改写成对用户的整型变量取调用（C报
+        # "called object type 'int' is not a function"，实测`int32 free` + wrapper
+        # 局部量，见开发疑问记录260五·A2的续例）；`pow`/`fmod`/`memcpy`/`memset`
+        # 分别用于浮点运算、对象副本与数组构造。用户变量的C名已带`$c`、不受宏
+        # 影响（见mangle_bare_c_name），但**生成代码的裸调用**受，故这几个名字
+        # 不能靠上面的候选循环，须无条件列出。
+        # 运行库手写布局的固定C名字段才需要跳过（见has_instance_property_name），
+        # 用户字段的C名带`$f`、与宏状态无关。
+        for implicit in ("listener", *sorted(C_LIBRARY_FUNCTION_NAMES)):
+            if implicit in seen or self._symbol_table.has_instance_property_name(implicit):
+                continue
+            target: Optional[str] = self._symbol_table.c_macro_target(implicit)
+            if target is not None:
+                seen.add(implicit)
+                result.append((implicit, target))
         return sorted(result)
 
     def _macro_guarded_source(self, text: str) -> str:
@@ -2082,8 +2232,10 @@ class SqDef(Definition):
         if self._is_closure:
             closure_args_tuple: TupleTypeName = TupleTypeName(self._src_info, self._decl.arg_types + [VOID_PTR])
             closure_rets_tuple: TupleTypeName = TupleTypeName(self._src_info, self._decl.ret_types)
-            return f"void {self._decl.name}$async({closure_args_tuple.c_calling_name} params, " \
-                   f"{closure_rets_tuple.c_calling_name} returns, {LISTENER_T} *listener)"
+            # 元组形参用含$的内部名：用户形参可能就叫params/returns
+            # （见AsyncFuncName._tuple_define_name与开发疑问记录260五·A3）
+            return f"void {self._decl.name}$async({closure_args_tuple.c_calling_name} $$params, " \
+                   f"{closure_rets_tuple.c_calling_name} $$returns, {LISTENER_T} *listener)"
         return self._decl.as_async().as_define_name()
 
     def _get_async_body(self) -> TryStmt:
@@ -2100,9 +2252,10 @@ class SqDef(Definition):
             async_arg_names = self._decl.arg_names
         arg_tuple_name: TupleTypeName = TupleTypeName(self._src_info, async_arg_types)
         ret_tuple_name: TupleTypeName = TupleTypeName(self._src_info, self._decl.ret_types)
+        # 元组形参用含$的内部名，避免遮蔽用户形参（见开发疑问记录260五·A3）
         arg_unpack_expr: UnpackExpr = UnpackExpr(self._src_info, self._symbol_table,
                                                  VariableRef(self._src_info, self._symbol_table, LocalVariableName(
-                                                     self._src_info, "params", arg_tuple_name
+                                                     self._src_info, "$$params", arg_tuple_name
                                                  )))
         # 实参元组由调用方持有（等待之后才释放），本包装体只借用其成员：
         # 取用时不计数、退出时也不释放。计数会使包装体多持有一份而永不释放
@@ -2116,7 +2269,7 @@ class SqDef(Definition):
         arg_unpack_stmt.indent()
         ret_unpack_expr: UnpackExpr = UnpackExpr(self._src_info, self._symbol_table,
                                                  VariableRef(self._src_info, self._symbol_table, LocalVariableName(
-                                                     self._src_info, "returns", ret_tuple_name
+                                                     self._src_info, "$$returns", ret_tuple_name
                                                  )))
         # 返回元组同样由调用方持有：被调函数的返回值写入本地变量后交回元组
         # （ret_write_back_text），本包装体不持有也不释放（见上）
@@ -2149,7 +2302,7 @@ class SqDef(Definition):
         # 将返回值写回返回元组，供调用方在waitListener之后取回
         # （返回值元组的成员与_decl.ret_names一一对应）
         ret_write_back_text: list[str] = [
-            f"\treturns->${i} = {ret_name};"
+            f"\t$$returns->${i} = {ret_name};"
             for i, ret_name in enumerate(self._decl.ret_names)
         ]
         try_stmt: TryStmt = TryStmt(self._src_info, self._symbol_table, self._var_states)
@@ -3017,20 +3170,116 @@ class DestructorDef(SqDef):
         return self._macro_guarded_source("\n\n".join([
             # 链函数：本类的体（渲染机制与普通sq一致，只是换成链的C名）
             self._source(True, name_override=self._chain_name),
-            # 入口函数：纯文本（转发、链调用、成员释放与回收）
+            # 入口实现：纯文本（转发、链调用、成员释放与回收）
+            self._entry_impl_source(),
+            # 入口：所有权检查/委托 + 转交实现（见_entry_impl_name）
             self._entry_source(),
             self.async_source(),
             rename_define
         ]))
 
+    def _destructor_delegation_class(self) -> Optional[ClassName]:
+        """获取需要把析构体委托给所有者线程的类（不适用时None）。
+
+        判据与方法的守卫相同（见SqDef._ownership_target_class的开头两段）：
+        受管类自身，或动态类型可能是受管子类的普通类。析构入口按**动态类型**
+        取令牌（viola$lang$objectOwnerToken）：基类静态类型释放派生实例时，
+        入口本来就要先虚分派，令牌也应按对象的实际类型取。
+        """
+        if self._entry_text == "" or self._is_native:
+            return None
+        cls: ClassName = self._cls
+        if isinstance(cls, ClassName) and (is_owner_tracked_class(cls)
+                                          or may_have_tracked_dynamic_type(cls)):
+            return cls
+        return None
+
+    def _entry_impl_name(self) -> str:
+        """获取析构入口"去检查实现"的C名（见_destructor_delegation_support_text）。
+
+        入口被拆成两层：公开的`<类名>$__del__$_0`（所有权检查 + 委托）与本文本
+        单元内static的`...$$_impl`（转发前缀+链调用+成员释放+回收）。委托适配
+        函数调用**实现**而不是入口：所有者不可用时"就地执行"不会再走一遍检查，
+        否则`delegateDestructor`的兜底会递归到栈溢出（实测0xC00000FD）。
+        """
+        return f"{self._decl.name}$$_impl"
+
+    def _destructor_delegation_support_text(self) -> str:
+        """获取析构入口"代为执行"所需的文件作用域辅助文本（见259三.2）。
+
+        与方法的适配函数同形：把对象指针转回本类的静态类型后调用入口的**实现**
+        （见_entry_impl_name）。析构体因而在所有者线程上完整执行（体里的
+        this.xxx()调用自然通过所有权守卫），其它线程的释放点阻塞等待——这就是
+        答复(iii)"释放点一律回到所有者线程执行"的落实。
+        """
+        cls: Optional[ClassName] = self._destructor_delegation_class()
+        if cls is None:
+            return ""
+        thunk_name: str = f"{self._decl.name}$$_delegThunk"
+        return "\n".join([
+            f"static void {self._entry_impl_name()}({cls.c_calling_name}, "
+            f"viola$threads$Listener *);",
+            f"static void {thunk_name}(void *$$_delegArgs, void *$$_delegRets, "
+            f"viola$threads$Listener *$$_listener) {{",
+            "\t(void)$$_delegRets;",
+            f"\t{self._entry_impl_name()}(({cls.c_calling_name})$$_delegArgs, $$_listener);",
+            "}"
+        ])
+
+    @property
+    def outer_text(self) -> Optional[str]:
+        """获取析构函数的外层代码文本（链体的外层文本 + 入口的委托适配函数）。"""
+        base: Optional[str] = super().outer_text
+        delegation_support: str = self._destructor_delegation_support_text()
+        parts: list[str] = [x for x in (base, delegation_support) if x is not None and x != ""]
+        return "\n".join(parts) if len(parts) > 0 else None
+
+    def _entry_delegation_guard_text(self) -> str:
+        """获取析构入口最前面的"回到所有者线程执行"检查文本（见259三.2）。"""
+        cls: Optional[ClassName] = self._destructor_delegation_class()
+        if cls is None:
+            return ""
+        this_name: str = self._this_var.name
+        thunk_name: str = f"{self._decl.name}$$_delegThunk"
+        what: str = f"{display_type_name(cls, self._symbol_table)}.__del__"
+        return "\n".join([
+            "{",
+            f"\tviola$lang$uint64 $$_ownerToken = viola$lang$objectOwnerToken({this_name});",
+            "\tif ($$_ownerToken != 0 && $$_ownerToken != "
+            f"{THREAD_TOKEN_FUNC}()) {{",
+            f"\t\tviola$threads$delegateDestructor($$_ownerToken, {thunk_name}, "
+            f"{this_name}, listener, {c_string_literal(what)}, "
+            f"{source_file_literal(self._src_info)}, {self._src_info.lineno});",
+            "\t\treturn;",
+            "\t}",
+            "}"
+        ])
+
     def _entry_source(self) -> str:
         """获取入口函数的源代码文本（形参表与链相同）。
+
+        入口拆成两层（见_entry_impl_name）：公开入口只做"回到所有者线程执行"的
+        检查/委托，然后把调用转交给同文件内的实现函数；实现函数是原先的入口体
+        （转发前缀+链调用+成员释放+回收）。这样委托适配函数可以在所有者不可用
+        时就地调用实现而不重入检查。
+        """
+        return "\n".join([
+            self._decl.as_define_name() + " {",
+            *filter(lambda x: x != "", [self._entry_delegation_guard_text()]),
+            f"\t{self._entry_impl_name()}({self._this_var.name}, listener);",
+            "}"
+        ])
+
+    def _entry_impl_source(self) -> str:
+        """获取析构入口实现函数的源代码文本（见_entry_impl_name）。
 
         成员释放的文本里可能有"释放点合并异常"的代码（见symbol.sync_exc_text），
         故与其它函数一样声明`$$exc`并给出$$cleanup标签。
         """
+        cls: ClassName = self._cls
         return "\n".join([
-            self._decl.as_define_name() + " {",
+            f"static void {self._entry_impl_name()}({cls.c_calling_name} "
+            f"{self._this_var.name}, {LISTENER_T} *listener) {{",
             f"\t{EXCEPTION_T_NAME} *$$exc = listener->exception;",
             frame_depth_record_text(),
             _indent_lines(self._entry_text, 1),
@@ -3716,8 +3965,15 @@ class ClassDef(Definition):
         实例化之后才知道（形参可能恰好实例化为接口声明的类型），此处跳过。
         """
         name: str = self._self_name
+        # 具体类必须为它（或其祖先）实现的**全部**接口方法提供实现——接口继承
+        # 来的父接口同样在内（见开发疑问记录261五·D5）：原先只有"直接impl的
+        # 接口"才报，`class Impl impl C`（`interface C extends A, B`）漏写`b()`
+        # 被静默接受，经`B`调用时运行库按"C可转换为B"选中C的槽位数组、执行了
+        # 别的下标（实测`B b = c; b.b()`打印了`a()`的值）。抽象类可以把这些
+        # 方法留给具体的子类——子类的检查会覆盖（此时继承来的抽象声明不算实现，
+        # 候选表按`not is_abstract`过滤，见下）。
+        require: bool = not self._decl.is_abstract
         for interface in self._decl.all_interfaces:
-            direct: bool = interface in self._decl.interfaces
             interface_name: str = symbol_module.display_type_name(interface, self._symbol_table)
             for (m_name, _), m in interface.methods.items():
                 if not m.is_abstract or m_name in ("__del__", "__new__") or m.is_static:
@@ -3732,7 +3988,7 @@ class ClassDef(Definition):
                     if own_name == m_name and not own_m.is_abstract
                 ]
                 if len(candidates) == 0:
-                    if direct:
+                    if require:
                         raise CompilerException(
                             f"Class {name} does not implement the abstract method "
                             f"{interface_name}.{m_name}().", self._src_info)
@@ -3756,7 +4012,7 @@ class ClassDef(Definition):
                         # 本类没有重写接口方法，槽位由祖先的实现填充；
                         # 该实现的签名已在祖先类的这一检查中查过
                         continue
-                    if direct:
+                    if require:
                         shown: MethodName = own[0] if len(own) > 0 else candidates[0]
                         raise CompilerException(
                             f"Class {name} does not implement "
@@ -3770,7 +4026,7 @@ class ClassDef(Definition):
                             f"(calling it through the interface crashes); the parameter types must "
                             f"match the interface's exactly.", self._src_info)
                     continue
-                if not _return_types_compatible(matching, m, self._symbol_table):
+                if require and not _return_types_compatible(matching, m, self._symbol_table):
                     raise CompilerException(
                         f"Class {name} implements {interface_name}.{m_name}() with a different "
                         f"return type: the interface declares "
@@ -3993,17 +4249,26 @@ class ClassDef(Definition):
         methods_global_text: list[str] = list(
             filter(lambda x: x is not None, map(lambda x: x.global_init_text, self._methods.values()))
         )
-        static_props_global_text: list[str] = list(filter(
-            lambda x: x is not None,
-            [text for prop, value in self._static_properties.items()
-             if _static_prop_has_c_definition(prop)
-             for text in [
-                 value.global_init_text,
-                 value.head_text,
-                 value.front_text,
-                 f"{prop.name} = {value.text};"
-             ]]
-        ))
+        static_props_global_text: list[str] = []
+        for prop, value in self._static_properties.items():
+            if not _static_prop_has_c_definition(prop):
+                continue
+            # 静态属性初值在add_def时就要渲染（早于Project.optimize）：先折叠
+            # 一次，使`[] == []`/`[].toString()`等形状按字面量输出（见
+            # ConstDef.finish与开发疑问记录263）。折叠结果是新对象，写回表内
+            # 供后续（如ClassDef.optimize）复用
+            optimized: Expression = value.optimize()
+            if optimized is not value:
+                self._static_properties[prop] = optimized
+                value = optimized
+            for text in [
+                value.global_init_text,
+                value.head_text,
+                value.front_text,
+                f"{prop.name} = {value.text};"
+            ]:
+                if text is not None:
+                    static_props_global_text.append(text)
         if len(static_props_global_text) == 0:
             return "\n".join(methods_global_text)
         # 一个实例的静态属性初始化各自一个**语句块**：初始化文本会被追加进模块的
@@ -5019,6 +5284,9 @@ def _enum_constant_text_of(expr: Expression, seen: set[tuple[int, str]]) -> Opti
     C的静态初始化器允许常量表达式，但表达式文本可能引用全局变量（不是
     常量表达式），保守地只处理上面两类。
     """
+    # 括号透明：`A = (3)`与`A = 3`同义（见开发疑问记录264五·D36）
+    while isinstance(expr, BracketsOp):
+        expr = expr.inner_expression
     if isinstance(expr, IntegerLiteral):
         return expr.text
     if isinstance(expr, AttrOp):
@@ -5026,6 +5294,24 @@ def _enum_constant_text_of(expr: Expression, seen: set[tuple[int, str]]) -> Opti
         if reference is not None:
             enum_type, item = reference
             return _resolve_enum_constant(enum_type, item, seen)
+    if isinstance(expr, ConditionalOp):
+        # 常量条件的三元表达式经optimize折到所选分支（`_folded`）：折叠结果
+        # 仍是可静态初始化的表达式时照常给出静态初值（否则前向读者读到零）
+        folded: Optional[Expression] = getattr(expr, "_folded", None)
+        if folded is not None:
+            return _enum_constant_text_of(folded, seen)
+        return None
+    if isinstance(expr, CastOp):
+        # 整数基本类型之间的静态转换（`(as int32)Color.RED`、`(as int32)3`）：
+        # C的静态初始化器允许对常量做算术转换，文本即`(<类型>)(<值>)`
+        # （见开发疑问记录264五·D36）。浮点→整型走运行期检查助手，动态
+        # 转换有运行期检查，均不在此列。
+        target: Optional[symbol_module.TypeName] = expr.return_type
+        if not getattr(expr, "_is_dynamic_cast", False) \
+                and target in symbol_module.INT_TYPES:
+            inner_text: Optional[str] = _enum_constant_text_of(expr._expr, seen)
+            if inner_text is not None:
+                return f"({expr._cast_type_name}){inner_text}"
     return None
 
 
@@ -5104,10 +5390,19 @@ class EnumDef(Definition):
         self._decl.set_constant_expression(name, expr)
 
     def finish(self) -> None:
-        """完成枚举定义。"""
+        """完成枚举定义。
+
+        与ConstDef.finish同理（见开发疑问记录264五·D29）：`global_init_text`由
+        Definition.add_def在定义完成之后立刻读取（早于Project.optimize），而
+        折叠会改变表达式的文本形态——`enum E { B = ([] == [] ? 3 : 4); }`、
+        `enum E { C = (as int32)[].length() + 5; }`里的空数组字面量若不先折叠，
+        枚举初值的静态初始化文本会引用未定义的空数组C类型。这里先优化一次
+        （Project.optimize随后仍会再优化一次，幂等）。
+        """
         if self._is_finished:
             raise CompilerException("Enum is already finished.", self._src_info)
         self._is_finished = True
+        self.optimize()
 
     @property
     def global_init_text(self) -> str:
@@ -5118,7 +5413,13 @@ class EnumDef(Definition):
         给出初值，这里不再赋值——静态初始化在任何__global__代码之前完成，
         模块级初值/静态属性/默认形参/其它枚举成员都按源码语义读到值
         （见开发疑问记录254五·255.6）；其余成员仍按源码顺序在此赋值。
+
+        读取前先折叠一次（见开发疑问记录264五·D29）：`Definition.add_def`在
+        定义完成时立刻读取本属性（早于Project.optimize），枚举没有FINISH命令、
+        finish里的优化不会执行；`enum E { B = ([] == [] ? 3 : 4); }`的空数组
+        字面量若不先折叠，初值文本会引用未定义的空数组C类型。
         """
+        self.optimize()
         head_text: list[str] = []
         front_text: list[str] = []
         result: list[str] = []

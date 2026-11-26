@@ -105,8 +105,9 @@ fn expandvars(string path) -> (string result);
 // （与CPython实测一致：它们没有可打开的设备）
 fn exists(string path) -> (bool result);
 // 获取最后访问时间（秒）（失败上报：任何失败都抛异常，含目标不存在——同CPython的
-// FileNotFoundError；result槽位仍写0。212二.9起"把文件当目录用"/"过长路径"报为
-// Not a directory/Filename too long；213二.13起ENOENT不再给0）
+// FileNotFoundError；result槽位仍写0。212二.9起**尾随分隔符**的"把文件当目录用"
+// （file/）报Not a directory、过长路径报Filename too long；**非尾随**的file/sub
+// 与CPython一致报FileNotFoundError（255轮差分更正）；213二.13起ENOENT不再给0）
 fn getatime(string path) -> (uint64 result);
 // 获取创建时间（秒）（失败上报：任何失败都抛异常，含目标不存在，见getatime）
 fn getctime(string path) -> (uint64 result);

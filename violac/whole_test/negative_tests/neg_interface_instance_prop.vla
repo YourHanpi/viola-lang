@@ -1,0 +1,5 @@
+// 接口只允许方法与静态属性（68.txt二.7/B19的答复，开发疑问记录264）。
+// 期望报错：Interfaces cannot declare instance properties.
+interface I {
+    public int32 x;
+}

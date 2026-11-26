@@ -1,0 +1,5 @@
+// void 与其它返回项混写拒绝（68.txt二.7/B5的答复，开发疑问记录264）。
+// 期望报错：void must be the only item of a return type list
+fn f() -> (void, int32 x) {
+    x = 1;
+}

@@ -981,7 +981,8 @@ def gen_async_wrapper(decl: FuncDecl) -> str:
     args_tuple: str = tuple_c_name([t.name for _, t in decl.args]) + " *"
     rets_tuple: str = tuple_c_name([t.name for _, t in decl.rets]) + " *"
     lines: list[str] = [
-        f"void {decl.async_name}({args_tuple} params, {rets_tuple} returns,",
+        # 元组形参用含$的内部名：用户形参可能就叫params/returns（见开发疑问记录260五·A3）
+        f"void {decl.async_name}({args_tuple} $$params, {rets_tuple} $$returns,",
         f"                          {LISTENER_T} *listener) {{",
         f"\t{EXCEPTION_T} *$$exc = listener->exception;",
         # 异步任务开始执行：压入B栈（与编译器生成的包装体一致）
@@ -991,9 +992,9 @@ def gen_async_wrapper(decl: FuncDecl) -> str:
     indent = "\t\t"
     # 无参数/无返回值的函数不使用对应的元组，显式标记以避免-Wunused-parameter
     if len(decl.args) == 0:
-        lines.append(f"{indent}(void)params;")
+        lines.append(f"{indent}(void)$$params;")
     if len(decl.rets) == 0:
-        lines.append(f"{indent}(void)returns;")
+        lines.append(f"{indent}(void)$$returns;")
     for arg_name, arg_type in decl.args:
         init = " = NULL" if arg_type.is_pointer else ""
         lines.append(f"{indent}{arg_type.calling} {arg_name}{init};")
@@ -1001,7 +1002,7 @@ def gen_async_wrapper(decl: FuncDecl) -> str:
         init = " = NULL" if ret_type.is_pointer else ""
         lines.append(f"{indent}{ret_type.calling} {ret_name}{init};")
     for i, (arg_name, _) in enumerate(decl.args):
-        lines.append(f"{indent}{arg_name} = params->${i};")
+        lines.append(f"{indent}{arg_name} = $$params->${i};")
         lines.append(f"{indent}if ($$exc) goto $$_async_err;")
     call_args: list[str] = [name for name, _ in decl.args]
     call_args += [f"&{name}" for name, _ in decl.rets]
@@ -1025,7 +1026,7 @@ def gen_async_wrapper(decl: FuncDecl) -> str:
         f"{indent}}}",
     ])
     for i, (ret_name, _) in enumerate(decl.rets):
-        lines.append(f"{indent}returns->${i} = {ret_name};")
+        lines.append(f"{indent}$$returns->${i} = {ret_name};")
     lines.append(f"{indent}if ($$exc) goto $$_async_err;")
     lines.append(f"{indent}goto $$_async_done;")
     lines.append("\t} while (0);")

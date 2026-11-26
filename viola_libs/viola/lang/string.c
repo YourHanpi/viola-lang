@@ -196,6 +196,25 @@ viola$lang$string *viola$lang$string$fromStaticData(const viola$lang$uint16 *dat
     return str;
 }
 
+/* 由拥有所有权的堆缓冲区构造字符串（见开发疑问记录263）：与fromStaticData
+   相对，析构时释放data。length为0时释放传入的缓冲区（可能是NULL）。 */
+viola$lang$string *viola$lang$string$fromOwnedData(viola$lang$uint16 *data, size_t length) {
+    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    viola$lang$string *str = (viola$lang$string *)viola$malloc(sizeof(viola$lang$string));
+    str->$refCount = 1;
+    str->$parent = NULL;
+    str->$$vtable = (viola$lang$ptr)&viola$lang$type$string$$tag;
+    str->length = length;
+    if (length == 0) {
+        free(data);
+        str->data = NULL;
+    } else {
+        str->data = data;
+    }
+    str->$dataStatic = 0;
+    return str;
+}
+
 char *viola$lang$string$toCharString(const viola$lang$string *str) {
     str = VIOLA_STRING_NONNULL(str);
     size_t cap = (str->length + 1) * 4;
@@ -2543,6 +2562,58 @@ void viola$lang$string$_stringToString$_0(viola$lang$string *value, viola$lang$s
     if (value != NULL) {
         viola$lang$refcount_inc(&value->$refCount);
     }
+}
+
+/* 容器toString里的字符串元素（数组/元组共用，见开发疑问记录263的
+   67.txt二.4/二.9答复）：单引号包裹并转义，NULL按空串。转义集合：反斜杠、
+   单引号与常用的C0控制符用短转义（\\ \' \n \r \t \b \f \v \a），其余C0与DEL
+   写成\xNN；U+0020..U+007E之外的码元原样保留（Viola的字符串是UTF-16，
+   非BMP字符的代理对原样输出）。结果串由调用方持有。 */
+void viola$lang$string$_quotedToString$_0(viola$lang$string *value, viola$lang$string **result,
+                                          viola$threads$Listener *listener) {
+    static const char hex[] = "0123456789abcdef";
+    value = VIOLA_STRING_NONNULL(value);
+    (void)listener;
+    /* 先算总长：两端引号 + 每个码元的转义后长度 */
+    uint64_t total = 2;
+    for (uint64_t i = 0; i < value->length; i++) {
+        uint16_t unit = value->data[i];
+        if (unit == '\\' || unit == '\'') {
+            total += 2;
+        } else if (unit == '\n' || unit == '\r' || unit == '\t'
+                   || unit == '\b' || unit == '\f' || unit == '\v' || unit == '\a') {
+            total += 2;
+        } else if (unit < 0x20 || unit == 0x7F) {
+            total += 4;
+        } else {
+            total += 1;
+        }
+    }
+    /* 分配走OOM助手；total至少为2（两个引号），data不会为NULL */
+    viola$lang$uint16 *buf = (viola$lang$uint16 *)viola$mallocArray(total, sizeof(viola$lang$uint16));
+    uint64_t pos = 0;
+    buf[pos++] = '\'';
+    for (uint64_t i = 0; i < value->length; i++) {
+        uint16_t unit = value->data[i];
+        if (unit == '\\' || unit == '\'') {
+            buf[pos++] = '\\';
+            buf[pos++] = unit;
+        } else if (unit == '\n' || unit == '\r' || unit == '\t'
+                   || unit == '\b' || unit == '\f' || unit == '\v' || unit == '\a') {
+            buf[pos++] = '\\';
+            buf[pos++] = unit == '\n' ? 'n' : unit == '\r' ? 'r' : unit == '\t' ? 't'
+                        : unit == '\b' ? 'b' : unit == '\f' ? 'f' : unit == '\v' ? 'v' : 'a';
+        } else if (unit < 0x20 || unit == 0x7F) {
+            buf[pos++] = '\\';
+            buf[pos++] = 'x';
+            buf[pos++] = (viola$lang$uint16)hex[(unit >> 4) & 0xF];
+            buf[pos++] = (viola$lang$uint16)hex[unit & 0xF];
+        } else {
+            buf[pos++] = unit;
+        }
+    }
+    buf[pos++] = '\'';
+    *result = viola$lang$string$fromOwnedData(buf, pos);
 }
 
 /* 未定义toString的类的默认转换（见开发疑问记录175(b)/190/197）：

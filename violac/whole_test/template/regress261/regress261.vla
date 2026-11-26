@@ -1,0 +1,162 @@
+// regress261 模板：第261轮探索修复的回归（开发疑问记录261五·D1..D5）。
+//
+// 覆盖：
+//   (1) 泛型**函数**体与泛型**类方法**体里调用函数值成员（`h.op(x)`）——
+//       原先实例化时被当作方法重绑定，报 Method not found（D3）；
+//   (2) 泛型函数的默认形参 `T[] ys = []`（模板默认值不再渲染，D4）；
+//   (3) 接口多继承 `interface C extends A, B`：`c.b()`经C可用、经B分派到
+//       B槽位（原先执行了A的实现）、实现类必须实现全部父接口方法（D5）；
+//   (4) 抽象类实现接口而不实现（也不声明）其方法：抽象类体内可调用
+//       （按虚分派），具体子类必须有实现；经接口与经抽象类调用一致（D5）；
+//   (5) 泛型实例**合法**协变仍可用：`Box::<Derived>`→`Box::<Base>`、
+//       `Box::<int>`→`Box::<int32>`（表示相同；D2的合法侧）。
+//
+// 8个变体只改变数值与名字后缀，断言集合不变；任一断言失败即 exit(1)。
+
+from viola.io import *;
+from viola.os import exit;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// (1) 函数值成员
+class ${HOLDER} {
+    public (int32) -> (int32) op;
+    public sq __new__((int32) -> (int32) f) -> (this) { this.op = f; }
+}
+
+fn ${INC}(int32 x) -> (int32 r) { r = x + ${INC_BY}; }
+
+fn ${USE_IT}::<T>(${HOLDER} h, T extra) -> (int32 r) {
+    r = h.op(${ARG_IN}) + ${OFFSET};
+}
+
+class ${WRAP}::<T> {
+    public int32 seed;
+    public (int32) -> (int32) op;
+    public sq __new__(int32 s, (int32) -> (int32) f) -> (this) {
+        this.seed = s;
+        this.op = f;
+    }
+    public fn run(T x) -> (int32 r) {
+        r = this.op(this.seed);
+    }
+}
+
+// (2) 泛型函数默认形参里的空数组
+fn ${SUM_LEN}::<T>(T x, T[] ys = []) -> (int32 r) {
+    r = (as int32)ys.length() + ${DEFAULT_OFFSET};
+}
+
+fn ${SUM_LEN2}::<T>(T x, T[] ys = [${A}, ${B}]) -> (int32 r) {
+    r = (as int32)ys.length() + ${DEFAULT_OFFSET};
+}
+
+// (3)(4) 接口多继承与抽象类
+interface ${IA} {
+    fn a() -> (int32 r);
+}
+
+interface ${IB} {
+    fn b() -> (int32 r);
+}
+
+interface ${IC} extends ${IA}, ${IB} {
+    fn c() -> (int32 r);
+}
+
+class ${IMPL} impl ${IC} {
+    public sq __new__() -> (this) { }
+    public fn a() -> (int32 r) { r = ${VA}; }
+    public fn b() -> (int32 r) { r = ${VB}; }
+    public fn c() -> (int32 r) { r = ${VC}; }
+}
+
+interface ${ISHAPE} {
+    fn area() -> (int32 r);
+}
+
+// 抽象类既不实现也不声明area：方法表里保留接口的抽象声明
+abstract class ${SHAPE} impl ${ISHAPE} {
+    public int32 k;
+    public sq __new__(int32 k) -> (this) { this.k = k; }
+    public fn scaled() -> (int32 r) { r = this.area() * this.k; }
+}
+
+class ${SQUARE} extends ${SHAPE} {
+    public sq __new__(int32 k) -> (this) { super = ${SHAPE}(k); }
+    public fn area() -> (int32 r) { r = this.k * ${SIDE}; }
+}
+
+// (5) 合法协变
+class ${CBASE} {
+    public int32 v;
+    public sq __new__(int32 x) -> (this) { this.v = x; }
+    public fn get() -> (int32 r) { r = this.v; }
+}
+
+class ${CCHILD} extends ${CBASE} {
+    public sq __new__(int32 x) -> (this) { super = ${CBASE}(x); }
+}
+
+class ${GBOX}::<T> {
+    public T v;
+    public sq __new__(T x) -> (this) { this.v = x; }
+    public fn get() -> (T r) { r = this.v; }
+}
+
+sq main() -> () {
+    // (1) 泛型函数体内调用函数值成员
+    ${HOLDER} h(${INC});
+    check(${USE_IT}::<int32>(h, ${ARG_IN}) == ${ARG_IN} + ${INC_BY} + ${OFFSET},
+          "${LABEL_USEIT}");
+    // 泛型类方法体内调用函数值成员
+    ${WRAP}::<int32> w(7, ${INC});
+    check(w.run(${ARG_IN}) == 7 + ${INC_BY}, "${LABEL_WRAP}");
+
+    // (2) 默认形参 T[] = []（省略/给出两种调用）
+    check(${SUM_LEN}::<int32>(${ARG_IN}) == ${DEFAULT_OFFSET}, "${LABEL_DEFAULT_EMPTY}");
+    int32[] given = [${A}, ${B}, ${C}];
+    check(${SUM_LEN}::<int32>(${ARG_IN}, given) == 3 + ${DEFAULT_OFFSET},
+          "${LABEL_DEFAULT_GIVEN}");
+    check(${SUM_LEN2}::<int32>(${ARG_IN}) == 2 + ${DEFAULT_OFFSET},
+          "${LABEL_DEFAULT_LITERAL}");
+    string[] sgiven = ["x"];
+    check(${SUM_LEN}::<string>("s", sgiven) == 1 + ${DEFAULT_OFFSET},
+          "${LABEL_DEFAULT_STRING}");
+
+    // (3) 接口多继承
+    ${IC} c = ${IMPL}();
+    check(c.a() == ${VA} && c.c() == ${VC}, "${LABEL_IFACE_C}");
+    // 经C调用继承自B的方法（原先报Method not found）
+    check(c.b() == ${VB}, "${LABEL_IFACE_CB}");
+    ${IB} b = c;
+    // 经B分派必须命中B的槽位（原先运行库先命中C、执行了a）
+    check(b.b() == ${VB}, "${LABEL_IFACE_B}");
+    ${IA} a = c;
+    check(a.a() == ${VA}, "${LABEL_IFACE_A}");
+
+    // (4) 抽象类：体内调用接口方法、经抽象类与经接口调用一致
+    ${SQUARE} squareObj = ${SQUARE}(${K});
+    check(squareObj.scaled() == ${K} * ${SIDE} * ${K}, "${LABEL_ABS_SCALED}");
+    ${SHAPE} up = squareObj;
+    check(up.scaled() == ${K} * ${SIDE} * ${K}, "${LABEL_ABS_UP}");
+    ${ISHAPE} ish = squareObj;
+    check(ish.area() == ${K} * ${SIDE}, "${LABEL_ABS_IFACE}");
+
+    // (5) 合法协变
+    ${GBOX}::<${CCHILD}> gx = ${GBOX}::<${CCHILD}>(${CCHILD}(${V}));
+    ${GBOX}::<${CBASE}> gy = gx;
+    check(gy.get().v == ${V}, "${LABEL_COV_CLASS}");
+    ${GBOX}::<int32> gi = ${GBOX}::<int32>(${V});
+    ${GBOX}::<int> gj = gi;
+    check(gj.get() == ${V}, "${LABEL_COV_ALIAS}");
+
+    print("Regress261 test #${PID} completed\n");
+}

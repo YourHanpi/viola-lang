@@ -1,0 +1,11 @@
+// try...catch之后的普通语句又跟一个finally：同样是定向编译错误（D1）。
+// 期望报错：Except statement and finally statement should be after a try statement
+from viola.io import *;
+import viola.lang.exception;
+
+sq main() -> () {
+    try { print("a\n"); }
+    catch (Exception e) { print("e\n"); }
+    print("between\n");
+    finally { print("f\n"); }
+}

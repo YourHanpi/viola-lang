@@ -689,5 +689,247 @@ class TestLexerUpdateArrow(unittest.TestCase):
         )
 
 
+class _LexProbeCase(unittest.TestCase):
+    """词法探针的公共部分：把文本喂给Lexer，收集诊断文本。
+
+    诊断走Logger（无日志文件时会抛内部异常），故把_logger换成MagicMock，
+    error调用的第一个参数就是`str(CompilerException(...))`（含消息与行列）。
+    """
+
+    def _lex(self, text: str) -> list:
+        lexer = Lexer("/test/workspace")
+        lexer._logger = MagicMock()
+        with patch("builtins.open", mock_open(read_data=text)):
+            tokens = lexer.lex("/test/probe.vla")
+        self.lexer = lexer
+        return tokens
+
+    def _errors(self) -> list[str]:
+        return [call.args[0] for call in self.lexer._logger.error.call_args_list]
+
+    @staticmethod
+    def _visible(tokens: list) -> list:
+        return [t for t in tokens if "_BLANK" not in t.type and "_COMMENT" not in t.type]
+
+
+class TestLexerIntegerSuffix(_LexProbeCase):
+    """整数字面量后缀按手册正则`^[ui](8|16|32|64)?$`校验（见grammar_zh.md B14）。
+
+    68.txt二.7的答复是"除B10的写法应当允许之外，其余写法均应拒绝"：`1u123`、
+    `1sz`、`0b1s`、`1U`、`1I32`等手册正则之外的写法必须在词法阶段报错，而不是
+    照单全收。
+    """
+
+    def test_accepts_manual_suffixes(self):
+        """u/i 后只跟 8/16/32/64 或什么都不跟的写法全部接受。"""
+        cases: list[tuple[str, str]] = [
+            ("1", "INT32"), ("1u", "UINT_N"), ("1i", "INT_N"),
+            ("1u8", "UINT_N"), ("1u16", "UINT_N"), ("1u32", "UINT_N"), ("1u64", "UINT_N"),
+            ("1i8", "INT_N"), ("1i16", "INT_N"), ("1i32", "INT_N"), ("1i64", "INT_N"),
+            ("0x1fu", "UINT_N"), ("0x1fu32", "UINT_N"),
+            ("0o777i64", "INT_N"), ("0b101u8", "UINT_N"), ("0b101i", "INT_N"),
+            ("01u8", "UINT_N"), ("0X1Fu8", "UINT_N"),
+        ]
+        for text, expected_type in cases:
+            with self.subTest(text=text):
+                tokens = self._visible(self._lex(text))
+                self.assertEqual(len(tokens), 1, f"tokens={[(t.text, t.type) for t in tokens]}")
+                self.assertIn(expected_type, tokens[0].type)
+                self.assertFalse(self.lexer._is_error, f"unexpected error for {text}: {self._errors()}")
+
+    def test_rejects_suffixes_outside_manual_regex(self):
+        """手册正则之外的写法报`Invalid integer literal suffix`并出_ERROR记号。"""
+        cases: list[tuple[str, str]] = [
+            ("1u123", "u123"), ("1u128", "u128"), ("1i7", "i7"), ("1u08", "u08"),
+            ("1U", "U"), ("1I32", "I32"), ("0x1AU32", "U32"), ("0b101U8", "U8"),
+            ("1sz", "sz"), ("1SZ", "SZ"), ("0b1s", "s"), ("0b1S", "S"),
+        ]
+        for text, suffix in cases:
+            with self.subTest(text=text):
+                tokens = self._visible(self._lex(text))
+                self.assertTrue(self.lexer._is_error)
+                self.assertIn("_ERROR", tokens[-1].type)
+                self.assertTrue(any(f"Invalid integer literal suffix: '{suffix}'" in error
+                                    for error in self._errors()),
+                                f"errors={self._errors()}")
+
+    def test_suffix_error_points_at_suffix(self):
+        """报错位置指在后缀本身（`int32 x = 1u123;`里是第12列）。"""
+        self._lex("int32 x = 1u123;\n")
+        self.assertTrue(self.lexer._is_error)
+        self.assertTrue(any("line 1 col 12" in error for error in self._errors()),
+                        f"errors={self._errors()}")
+
+    def test_float_suffixes_unchanged(self):
+        """浮点后缀f/F/l/L照旧：FLOAT/DOUBLE，不报错。"""
+        for text, expected_type in [("1.5f", "FLOAT"), ("1.5F", "FLOAT"),
+                                    ("1.5l", "DOUBLE"), ("1.5L", "DOUBLE"),
+                                    ("1e3f", "FLOAT"), ("1e3L", "DOUBLE")]:
+            with self.subTest(text=text):
+                tokens = self._visible(self._lex(text))
+                self.assertEqual(len(tokens), 1)
+                self.assertIn(expected_type, tokens[0].type)
+                self.assertFalse(self.lexer._is_error, f"{text}: {self._errors()}")
+
+    def test_valid_suffix_then_identifier_lexes_separately(self):
+        """`1u8x`不是"后缀u8x"：数字记号取到u8为止，x是另一个标识符（同`1_000`）。"""
+        tokens = self._visible(self._lex("1u8x"))
+        self.assertEqual([t.text for t in tokens], ["1u8", "x"])
+        self.assertFalse(self.lexer._is_error)
+
+    def test_cpart_c_suffixes_are_not_validated(self):
+        """cpart体内是原样C代码：1U、0xFFUL等C后缀照旧放行。"""
+        tokens = self._visible(self._lex("cpart { int32_t x = 1U; int64_t y = 0xFFUL; "
+                                         "const char *s = \"a\"\"b\"; }\n"))
+        self.assertFalse(self.lexer._is_error, f"errors={self._errors()}")
+        texts = [t.text for t in tokens]
+        self.assertIn("1U", texts)
+
+
+class TestLexerIncompleteTokens(_LexProbeCase):
+    """未完成数字与无空白相邻字符串不再被静默丢弃（见grammar_zh.md B15）。
+
+    原先`1e`、`1s`在文件末尾、`"a""b"`整段都没有输出记号也没有诊断；现在都在
+    词法阶段报错，且合法的`"a" "b"`拼接、`\"\"\"...\"\"\"`长字符串、`r"..."`原始
+    字符串保持原样。
+    """
+
+    def test_incomplete_exponent_at_eof(self):
+        tokens = self._visible(self._lex("1e"))
+        self.assertTrue(self.lexer._is_error)
+        self.assertIn("_ERROR", tokens[-1].type)
+        self.assertTrue(any("Incomplete numeric literal: '1e'" in error for error in self._errors()),
+                        f"errors={self._errors()}")
+
+    def test_incomplete_size_suffix_at_eof(self):
+        self._visible(self._lex("1s"))
+        self.assertTrue(self.lexer._is_error)
+        self.assertTrue(any("Incomplete numeric literal: '1s'" in error for error in self._errors()))
+
+    def test_incomplete_exponent_sign_at_eof(self):
+        """`1e+`/`1e-`是指数符号后没有数字：也按未完成数字报错。
+
+        原先它们成为值非法的DOUBLE记号，后端float()抛裸的Python ValueError
+        （无源位置、无`[ERROR]`行的内部错误）。
+        """
+        for text in ["1e+", "1e-", "1.5e+", "1E-"]:
+            with self.subTest(text=text):
+                tokens = self._visible(self._lex(text))
+                self.assertTrue(self.lexer._is_error)
+                self.assertIn("_ERROR", tokens[-1].type)
+                self.assertTrue(any(f"Incomplete numeric literal: '{text}'" in error
+                                    for error in self._errors()), f"errors={self._errors()}")
+
+    def test_incomplete_exponent_sign_before_impossible_char(self):
+        tokens = self._visible(self._lex("1e+;"))
+        self.assertTrue(self.lexer._is_error)
+        self.assertTrue(any("Incomplete numeric literal: '1e+'" in error for error in self._errors()),
+                        f"errors={self._errors()}")
+        self.assertEqual(tokens[-1].text, ";")
+        self.assertIn("SEMICOLON", tokens[-1].type)
+
+    def test_complete_exponents_still_work(self):
+        for text, expected_type in [("1e+5", "DOUBLE"), ("1e-5", "DOUBLE"),
+                                    ("1.5e+2", "DOUBLE"), ("1e+5f", "FLOAT"),
+                                    ("1919810e+16", "DOUBLE"), ("0.618e-2", "DOUBLE")]:
+            with self.subTest(text=text):
+                tokens = self._visible(self._lex(text))
+                self.assertEqual(len(tokens), 1)
+                self.assertIn(expected_type, tokens[0].type)
+                self.assertFalse(self.lexer._is_error, f"{text}: {self._errors()}")
+
+    def test_incomplete_number_before_impossible_char(self):
+        """`1e;`报数字未完成；后面的`;`仍作为一个记号继续词法。"""
+        tokens = self._visible(self._lex("1e;"))
+        self.assertTrue(self.lexer._is_error)
+        self.assertTrue(any("Incomplete numeric literal: '1e'" in error for error in self._errors()),
+                        f"errors={self._errors()}")
+        self.assertEqual(tokens[-1].text, ";")
+        self.assertIn("SEMICOLON", tokens[-1].type)
+
+    def test_unterminated_string_at_eof_reports_position(self):
+        """`x\\n"abc`在第二行第一列报未收尾字符串。"""
+        self._visible(self._lex('x\n"abc'))
+        self.assertTrue(self.lexer._is_error)
+        self.assertTrue(any("Unterminated string literal" in error and "line 2 col 1" in error
+                            for error in self._errors()), f"errors={self._errors()}")
+
+    def test_unterminated_long_string_at_eof(self):
+        self._visible(self._lex('"""abc'))
+        self.assertTrue(self.lexer._is_error)
+        self.assertTrue(any("Unterminated long string literal" in error for error in self._errors()))
+
+    def test_unterminated_raw_string_at_eof(self):
+        self._visible(self._lex('r"abc'))
+        self.assertTrue(self.lexer._is_error)
+        self.assertTrue(any("Unterminated raw string literal" in error for error in self._errors()))
+
+    def test_adjacent_double_quoted_strings_rejected(self):
+        tokens = self._visible(self._lex('"a""b"'))
+        self.assertTrue(self.lexer._is_error)
+        self.assertTrue(any("Adjacent string literals must be separated by whitespace" in error
+                            for error in self._errors()), f"errors={self._errors()}")
+        # 两个字符串仍各自成记号（便于继续分析），且报错位置指在第二个引号（第4列）
+        self.assertEqual([t.text for t in tokens], ['"a"', '"b"'])
+        self.assertTrue(any("line 1 col 4" in error for error in self._errors()))
+
+    def test_adjacent_single_quoted_strings_rejected(self):
+        tokens = self._visible(self._lex("'a''b'"))
+        self.assertTrue(self.lexer._is_error)
+        self.assertTrue(any("Adjacent string literals must be separated by whitespace" in error
+                            for error in self._errors()))
+        self.assertEqual([t.text for t in tokens], ["'a'", "'b'"])
+
+    def test_four_quotes_rejected(self):
+        """`""""`落在长字符串起始状态、文件结束时被报未收尾（原先零记号）。"""
+        self._visible(self._lex('""""'))
+        self.assertTrue(self.lexer._is_error)
+        self.assertTrue(any("Unterminated long string literal" in error for error in self._errors()))
+
+    def test_adjacent_strings_with_whitespace_still_concatenate(self):
+        tokens = self._visible(self._lex('"a" "b"'))
+        self.assertFalse(self.lexer._is_error, f"errors={self._errors()}")
+        self.assertEqual([t.text for t in tokens], ['"a"', '"b"'])
+        self.assertTrue(all("STRING" in t.type for t in tokens))
+
+    def test_strings_separated_by_comment_or_newline_are_not_adjacent(self):
+        for text in ['"a"/*c*/"b"', '"a"\n"b"']:
+            with self.subTest(text=text):
+                tokens = self._visible(self._lex(text))
+                self.assertFalse(self.lexer._is_error, f"{text}: {self._errors()}")
+                strings = [t for t in tokens if "STRING" in t.type]
+                self.assertEqual([t.text for t in strings], ['"a"', '"b"'])
+
+    def test_long_strings_still_work(self):
+        for text in ['"""hello"""', '""""""', '"""a\nb"""', "'''x'''"]:
+            with self.subTest(text=text):
+                tokens = self._visible(self._lex(text))
+                self.assertEqual(len(tokens), 1)
+                self.assertIn("LONG_STRING", tokens[0].type)
+                self.assertFalse(self.lexer._is_error, f"{text}: {self._errors()}")
+
+    def test_raw_strings_still_work(self):
+        for text in ['r"a\\nb"', "r'a\\tb'", 'r"a\'b"']:
+            with self.subTest(text=text):
+                tokens = self._visible(self._lex(text))
+                self.assertEqual(len(tokens), 1)
+                self.assertIn("RAW_STRING", tokens[0].type)
+                self.assertFalse(self.lexer._is_error, f"{text}: {self._errors()}")
+
+    def test_raw_string_remainder_is_not_silently_dropped(self):
+        """`r"a\\"b"`的原始串在未转义引号处结束；剩余的`"`不能静默丢弃。
+
+        词法上得到 RAW_STRING（r"a\\"）+ IDENTIFIER（b）+ 一个没有收尾的字符串
+        （末尾的`"`），后者报`Unterminated string literal`。
+        """
+        tokens = self._visible(self._lex('r"a\\"b"'))
+        self.assertEqual(tokens[0].text, 'r"a\\"')
+        self.assertIn("RAW_STRING", tokens[0].type)
+        self.assertEqual(tokens[1].text, "b")
+        self.assertTrue(self.lexer._is_error)
+        self.assertTrue(any("Unterminated string literal" in error for error in self._errors()),
+                        f"errors={self._errors()}")
+
+
 if __name__ == "__main__":
     unittest.main()

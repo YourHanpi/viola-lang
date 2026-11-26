@@ -1,0 +1,4 @@
+// 形参表没有void特例（68.txt二.7/B5的答复，开发疑问记录264）。
+// 期望报错：void cannot be used as a parameter type.
+fn f(void) -> () {
+}

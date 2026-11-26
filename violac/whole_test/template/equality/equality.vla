@@ -1,0 +1,394 @@
+// equality 模板：数组与元组的值相等（`==` / `!=`，开发疑问记录261二.3）。
+//
+// 覆盖：
+//   (1) 基本类型数组：相等/元素不等/长度不等；`!=` 逐元素用`__ne__`语义；
+//   (2) 字符串数组按内容比较（不同对象、空串、NULL字符串元素按空串）；
+//   (3) 嵌套数组、元组（含字符串成员、嵌套元组、一元组）、元组元素数组；
+//   (4) 类元素：值相等调用元素自己的`__eq__`；虚分派按**左**操作数的实际类型；
+//       NULL类元素（返回槽未写）按同一性比较；
+//   (5) null数组按空数组口径；
+//   (6) 泛型函数体内的`T[] == T[]`（推迟到实例化后判定）；
+//   (7) 异步调用`async x.__eq__(y)` / `async t != u`；
+//   (8) 元素`__eq__`抛出的异常经容器比较传播到调用方的catch；
+//   (9) `!=`按元素的`__ne__`（__eq__与__ne__不一致时不再取反__eq__）；
+//   (10) 只定义`__ne__`的类：容器的`!=`可用、`==`不可用；
+//   (11) 接口元素的值相等：接口声明的`__eq__`经接口槽位虚分派（`__ne__`
+//        缺省时退回`__eq__`的取反）；
+//   (12) 比较不改变对象计数：对象比较段结束（局部量释放）后构造数==析构数。
+//
+// 8个变体只改变数值与名字后缀，断言集合不变；任一断言失败即 exit(1)。
+
+import cpart <stdio.h>;
+import cpart <stdlib.h>;
+from viola.io import *;
+import viola.lang.exception;
+from viola.os import exit;
+
+cpart {
+    static int eq_news = 0;
+    static int eq_dels = 0;
+    static void eq_reset(void) { eq_news = 0; eq_dels = 0; }
+    static void eq_verdict(const char *label) {
+        printf("  %s news=%d dels=%d\n", label, eq_news, eq_dels);
+        fflush(stdout);
+        if (eq_news != eq_dels) {
+            printf("FAILED %s (news=%d dels=%d)\n", label, eq_news, eq_dels);
+            fflush(stdout);
+            abort();
+        }
+    }
+}
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 计数用的wrapper类：`__eq__`按id比较（wrapper类的方法带所有权检查，比较的
+// 直接C调用与普通调用走同一条路径）
+wrapper class ${CLASS_NAME} {
+    public int32 id;
+    public sq __new__(int32 i) -> (this) { this.id = i; cpart { eq_news = eq_news + 1; } }
+    public sq __del__() -> () { cpart { eq_dels = eq_dels + 1; } }
+    public fn __eq__(${CLASS_NAME} other) -> (bool result) { result = this.id == other.id; }
+}
+
+// 普通类：虚方法的__eq__（子类重写）
+class ${BASE_NAME} {
+    public int32 id;
+    public sq __new__(int32 i) -> (this) { this.id = i; }
+    public fn __eq__(${BASE_NAME} other) -> (bool result) { result = this.id == other.id; }
+}
+
+class ${DERIVED_NAME} extends ${BASE_NAME} {
+    public sq __new__(int32 i) -> (this) { super = ${BASE_NAME}(i); }
+    // 只看自身id的奇偶：容器比较按**左**元素的静态/实际类型分派，
+    // 子类元素的`__eq__`被调用时总为true（见(4)的断言）
+    public fn __eq__(${BASE_NAME} other) -> (bool result) {
+        result = (this.id % 2) == 0;
+    }
+}
+
+// __eq__与__ne__不一致的类：容器的`!=`必须逐元素调用`__ne__`，不再对`__eq__`
+// 取反（开发疑问记录262二.6的答复"改为逐元素__ne__"）
+class ${LIAR_NAME} {
+    public int32 id;
+    public sq __new__(int32 i) -> (this) { this.id = i; }
+    public fn __eq__(${LIAR_NAME} other) -> (bool result) { result = true; }
+    public fn __ne__(${LIAR_NAME} other) -> (bool result) { result = true; }
+}
+
+// 只定义__ne__的类（开发疑问记录262二.6）：容器的`!=`可用、`==`不可用
+// （后者的负向用例为neg_array_eq_ne_only）
+class ${NEONLY_NAME} {
+    public int32 id;
+    public sq __new__(int32 i) -> (this) { this.id = i; }
+    public fn __ne__(${NEONLY_NAME} other) -> (bool result) { result = this.id != other.id; }
+}
+
+// 接口元素的值相等（开发疑问记录262二.1的答复"可以"）：接口声明的__eq__经
+// 接口槽位（viola$lang$interfaceVfunc）按实现对象的动态类型虚分派
+interface ${IFACE_NAME} {
+    public fn __eq__(object other) -> (bool result);
+}
+
+class ${IFACE_IMPL_NAME} impl ${IFACE_NAME} {
+    public int32 v;
+    public sq __new__(int32 x) -> (this) { this.v = x; }
+    public sq __eq__(object other) -> (bool result) {
+        ${IFACE_IMPL_NAME} a = (as ${IFACE_IMPL_NAME})other;
+        result = this.v == a.v;
+        return;
+    }
+}
+
+// 元素`__eq__`里抛异常（`fn`不能throw，故用`sq`）
+class ${THROW_NAME} {
+    public int32 id;
+    public sq __new__(int32 i) -> (this) { this.id = i; }
+    public sq __eq__(${THROW_NAME} other) -> (bool result) {
+        if (this.id == ${THROW_ID} || other.id == ${THROW_ID}) {
+            throw RuntimeException("${MSG_EQ}");
+        }
+        result = this.id == other.id;
+    }
+}
+
+enum ${ENUM_NAME} extends int32 {
+    EA = ${E1};
+    EB = ${E2}
+}
+
+fn ${GENERIC_NAME}::<T>(T[] x, T[] y) -> (bool result) {
+    result = x == y;
+}
+
+// 零值（NULL）来源：返回槽未写的字符串/类/数组
+fn ${NAN_FN}(float64 x) -> (float64 r) {
+    r = x / 0.0;
+}
+
+sq ${MAYBE_STR}(bool give) -> (string r) {
+    if (give) { r = "${STR_OK}"; }
+}
+
+sq ${MAYBE_OBJ}(bool give) -> (${CLASS_NAME} r) {
+    if (give) { r = ${CLASS_NAME}(${OBJ_ID}); }
+}
+
+sq ${MAYBE_ARR}(bool give) -> (int32[] r) {
+    if (give) { r = [${V1}]; }
+}
+
+// (9) 对象比较段：局部量在函数返回时全部释放，随后判构造数==析构数
+sq ${OBJ_SECTION}() -> () {
+    ${CLASS_NAME} p = ${CLASS_NAME}(${OBJ_ID});
+    ${CLASS_NAME} q = ${CLASS_NAME}(${OBJ_ID});
+    ${CLASS_NAME} r = ${CLASS_NAME}(${OBJ_ID} + 1);
+
+    ${CLASS_NAME}[] xs = [p, q];
+    ${CLASS_NAME}[] ys = [q, p];
+    ${CLASS_NAME}[] zs = [p, r];
+    check(xs == ys, "${LABEL_OBJ_EQ}");
+    check(xs != zs, "${LABEL_OBJ_NE}");
+    check(!(xs == zs), "${LABEL_OBJ_NOT}");
+    check(!(xs != ys), "${LABEL_OBJ_NOTNE}");
+
+    (${CLASS_NAME}, int32)[] ts = [(p, ${V2}), (q, ${V3})];
+    (${CLASS_NAME}, int32)[] us = [(q, ${V2}), (p, ${V3})];
+    (${CLASS_NAME}, int32)[] vs = [(q, ${V2}), (r, ${V3})];
+    check(ts == us, "${LABEL_TOBJ_EQ}");
+    check(ts != vs, "${LABEL_TOBJ_NE}");
+
+    (${CLASS_NAME}, ${CLASS_NAME}) pair1 = (p, q);
+    (${CLASS_NAME}, ${CLASS_NAME}) pair2 = (q, p);
+    (${CLASS_NAME}, ${CLASS_NAME}) pair3 = (p, r);
+    check(pair1 == pair2, "${LABEL_PAIR_EQ}");
+    check(pair1 != pair3, "${LABEL_PAIR_NE}");
+
+    // NULL类元素：返回槽未写的对象与它自己相等、与非NULL不等
+    ${CLASS_NAME} nothing = ${MAYBE_OBJ}(false);
+    ${CLASS_NAME} real = ${CLASS_NAME}(${OBJ_ID});
+    ${CLASS_NAME}[] withNull1 = [nothing, p];
+    ${CLASS_NAME}[] withNull2 = [nothing, q];
+    ${CLASS_NAME}[] withNull3 = [real, p];
+    check(withNull1 == withNull2, "${LABEL_NULLEQ}");
+    check(withNull1 != withNull3, "${LABEL_NULLNE}");
+}
+
+sq main() -> () {
+    cpart { setvbuf(stdout, NULL, _IONBF, 0); }
+
+    // (1) 基本类型数组
+    int32[] ia = [${V1}, ${V2}, ${V3}];
+    int32[] ib = [${V1}, ${V2}, ${V3}];
+    int32[] ic = [${V1}, ${V2}, ${V4}];
+    int32[] id = [${V1}, ${V2}];
+    check(ia == ib, "${LABEL_INT_EQ}");
+    check(!(ia == ic), "${LABEL_INT_ELEM}");
+    check(!(ia == id), "${LABEL_INT_LEN}");
+    check(ia != ic, "${LABEL_INT_NE}");
+    check(!(ia != ib), "${LABEL_INT_NOTNE}");
+    check(ia != id, "${LABEL_INT_LEN_NE}");
+    int64[] la = [${V1}, ${V2}];
+    int64[] lb = [${V1}, ${V2}];
+    check(la == lb, "${LABEL_I64}");
+    float64[] fa = [1.5, ${F2}];
+    float64[] fb = [1.5, ${F2}];
+    check(fa == fb, "${LABEL_F64}");
+    // NaN：同一数组/NULL元组自比较按同一性短路（与CPython的list比较一致），
+    // 不同数组逐元素比较则不等
+    float64 nanVal = ${NAN_FN}(0.0);
+    float64[] nanArr = [nanVal, 1.5];
+    check(nanArr == nanArr, "${LABEL_NAN_SELF}");
+    float64[] nanArr2 = [nanVal, 1.5];
+    check(!(nanArr == nanArr2), "${LABEL_NAN_DISTINCT}");
+    (float64, int32) nanTuple = (nanVal, ${V1});
+    check(nanTuple == nanTuple, "${LABEL_NAN_TUPLE}");
+    bool[] ba = [true, false, true];
+    bool[] bb = [true, false, true];
+    bool[] bc = [true, true, true];
+    check(ba == bb && ba != bc, "${LABEL_BOOL}");
+    ${ENUM_NAME}[] ea = [${ENUM_NAME}.EA, ${ENUM_NAME}.EB];
+    ${ENUM_NAME}[] eb = [${ENUM_NAME}.EA, ${ENUM_NAME}.EB];
+    ${ENUM_NAME}[] ec = [${ENUM_NAME}.EB, ${ENUM_NAME}.EA];
+    check(ea == eb && ea != ec, "${LABEL_ENUM}");
+
+    // (2) 字符串按内容比较
+    string s1 = "alpha";
+    string s2 = s1 + "";
+    string[] sa = [s1, ""];
+    string[] sb = [s2, ""];
+    string[] sc = [s2, "x"];
+    check(sa == sb, "${LABEL_STR_EQ}");
+    check(sa != sc, "${LABEL_STR_NE}");
+    string nullStr = ${MAYBE_STR}(false);
+    string emptyStr = "";
+    string[] sn1 = [nullStr];
+    string[] sn2 = [emptyStr];
+    check(sn1 == sn2, "${LABEL_STR_NULL}");
+    (string, int32) tsn1 = (nullStr, ${V1});
+    (string, int32) tsn2 = (emptyStr, ${V1});
+    check(tsn1 == tsn2, "${LABEL_TSTR_NULL}");
+
+    // (3) 嵌套数组、元组、一元组
+    int32[][] na = [[${V1}, ${V2}], [${V3}]];
+    int32[][] nb = [[${V1}, ${V2}], [${V3}]];
+    int32[][] nc = [[${V1}, ${V2}], [${V4}]];
+    check(na == nb && na != nc, "${LABEL_NESTED}");
+    (int32, int32) t1 = (${V1}, ${V2});
+    (int32, int32) t2 = (${V1}, ${V2});
+    (int32, int32) t3 = (${V2}, ${V1});
+    check(t1 == t2 && t1 != t3, "${LABEL_TUPLE}");
+    (int32, (string, int32)) nt1 = (${V1}, ("a", ${V2}));
+    (int32, (string, int32)) nt2 = (${V1}, ("a", ${V2}));
+    (int32, (string, int32)) nt3 = (${V1}, ("a", ${V3}));
+    check(nt1 == nt2 && nt1 != nt3, "${LABEL_NTUPLE}");
+    (int32,) one1 = (${V1},);
+    (int32,) one2 = (${V1},);
+    check(one1 == one2 && one1 != (${V2},), "${LABEL_ONE}");
+    (int32, int32)[] ta = [(1, 2), (${V2}, ${V3})];
+    (int32, int32)[] tb = [(1, 2), (${V2}, ${V3})];
+    (int32, int32)[] tc = [(1, 2), (${V3}, ${V2})];
+    check(ta == tb && ta != tc, "${LABEL_TARR}");
+    ((int32, int32)[], string) deep1 = ([(1, 2)], "${STR_OK}");
+    ((int32, int32)[], string) deep2 = ([(1, 2)], "${STR_OK}");
+    ((int32, int32)[], string) deep3 = ([(2, 1)], "${STR_OK}");
+    check(deep1 == deep2 && deep1 != deep3, "${LABEL_DEEP}");
+
+    // (4) 类元素与虚分派
+    ${BASE_NAME} base1 = ${BASE_NAME}(${V2});
+    ${BASE_NAME} base2 = ${BASE_NAME}(${V2});
+    ${BASE_NAME} base3 = ${BASE_NAME}(${V3});
+    ${BASE_NAME}[] ba1 = [base1, base3];
+    ${BASE_NAME}[] ba2 = [base2, ${DERIVED_NAME}(${V1})];
+    // 元素0：base1==base2 (id相同)；元素1：base3.__eq__(derived) 静态比较
+    // base3.id == ${V1} 为假（V3 != V1），故数组不等
+    check(!(ba1 == ba2), "${LABEL_VIRT_BASE}");
+    ${BASE_NAME} derived = ${DERIVED_NAME}(${V2});
+    check(derived == base1, "${LABEL_VIRT_DERIVED_LEFT}");
+    ${BASE_NAME}[] da1 = [derived];
+    ${BASE_NAME}[] da2 = [base3];
+    // 左元素是子类实例：虚分派到子类__eq__（只看自身id奇偶，V2为偶数时为真）
+    check(da1 == da2, "${LABEL_VIRT_ARRAY_LEFT}");
+    check(!(da1 != da2), "${LABEL_VIRT_ARRAY_NOTNE}");
+
+    // (5) null数组按空数组
+    int32[] nullArr = ${MAYBE_ARR}(false);
+    int32[] emptyArr = [];
+    check(nullArr == emptyArr, "${LABEL_NULLARR}");
+    // 空数组字面量与具体数组比较：字面量按另一侧的元素类型推断（两侧都空则
+    // 编译错误，见负向用例neg_empty_array_literal_eq）
+    check(emptyArr == [], "${LABEL_EMPTY_LIT}");
+    check(!(ia == []), "${LABEL_EMPTY_LIT_NE}");
+    check(nullArr == nullArr, "${LABEL_NULLARR_SELF}");
+    check(nullArr != ia, "${LABEL_NULLARR_NE}");
+
+    // (6) 泛型函数体内比较
+    int32[] gx = [${V1}, ${V2}];
+    int32[] gy = [${V1}, ${V2}];
+    int32[] gz = [${V2}, ${V1}];
+    check(${GENERIC_NAME}::<int32>(gx, gy), "${LABEL_GEN_EQ}");
+    check(!${GENERIC_NAME}::<int32>(gx, gz), "${LABEL_GEN_NE}");
+    string[] sx = ["q"];
+    string[] sy = ["q"];
+    check(${GENERIC_NAME}::<string>(sx, sy), "${LABEL_GEN_STR}");
+
+    // (7) 异步调用
+    async bool ar1 = gx.__eq__(gy);
+    async bool ar2 = gx != gz;
+    check(ar1, "${LABEL_ASYNC_EQ}");
+    check(ar2, "${LABEL_ASYNC_NE}");
+
+    // (8) 元素__eq__抛异常
+    ${THROW_NAME} okA = ${THROW_NAME}(${V1});
+    ${THROW_NAME} okB = ${THROW_NAME}(${V1});
+    ${THROW_NAME} bad = ${THROW_NAME}(${THROW_ID});
+    ${THROW_NAME}[] xa = [okA];
+    ${THROW_NAME}[] xb = [okB];
+    ${THROW_NAME}[] xc = [bad];
+    check(xa == xb, "${LABEL_THROW_OK}");
+    string msg;
+    try {
+        bool r = xa == xc;
+        msg = "no throw";
+    } catch (Exception e) {
+        msg = e.what();
+    }
+    check(msg.startsWith("${MSG_EQ}"), "${LABEL_THROW}");
+    string msg2;
+    try {
+        bool r2 = xa != xc;
+        msg2 = "no throw";
+    } catch (Exception e) {
+        msg2 = e.what();
+    }
+    check(msg2.startsWith("${MSG_EQ}"), "${LABEL_THROW_NE}");
+    (${THROW_NAME}, int32) tt1 = (bad, ${V1});
+    (${THROW_NAME}, int32) tt2 = (bad, ${V1});
+    string msg3;
+    try {
+        bool r3 = tt1 == tt2;
+        msg3 = "no throw";
+    } catch (Exception e) {
+        msg3 = e.what();
+    }
+    check(msg3.startsWith("${MSG_EQ}"), "${LABEL_THROW_TUPLE}");
+
+    // (9) `!=`按元素的`__ne__`（开发疑问记录262二.6）：__eq__与__ne__不一致时
+    // 容器的不等不再取反__eq__；同一对象仍按同一性短路（不调__ne__）
+    ${LIAR_NAME} liar1 = ${LIAR_NAME}(${V1});
+    ${LIAR_NAME} liar2 = ${LIAR_NAME}(${V2});
+    ${LIAR_NAME}[] nearr1 = [liar1];
+    ${LIAR_NAME}[] nearr2 = [liar2];
+    check(nearr1 == nearr2, "${LABEL_NE_DISPATCH_EQ}");
+    check(nearr1 != nearr2, "${LABEL_NE_DISPATCH_NE}");
+    check(!(nearr1 != nearr1), "${LABEL_NE_DISPATCH_SELF}");
+    (${LIAR_NAME},) lt1 = (liar1,);
+    (${LIAR_NAME},) lt2 = (liar2,);
+    check(lt1 == lt2, "${LABEL_NE_TUPLE_EQ}");
+    check(lt1 != lt2, "${LABEL_NE_TUPLE_NE}");
+
+    // 只定义__ne__的类：!=可用（数组与元组都不再要求__eq__）
+    ${NEONLY_NAME} neo1 = ${NEONLY_NAME}(${V1});
+    ${NEONLY_NAME} neo2 = ${NEONLY_NAME}(${V2});
+    ${NEONLY_NAME} neo3 = ${NEONLY_NAME}(${V1});
+    ${NEONLY_NAME}[] neoa = [neo1];
+    ${NEONLY_NAME}[] neob = [neo2];
+    ${NEONLY_NAME}[] neoc = [neo3];
+    check(neoa != neob, "${LABEL_NEONLY_ARRAY}");
+    check(!(neoa != neoc), "${LABEL_NEONLY_ARRAY_EQ}");
+    (${NEONLY_NAME}, int32) neot1 = (neo1, ${V2});
+    (${NEONLY_NAME}, int32) neot2 = (neo2, ${V2});
+    check(neot1 != neot2, "${LABEL_NEONLY_TUPLE}");
+    check(!(neot1 != (neo3, ${V2})), "${LABEL_NEONLY_TUPLE_EQ}");
+
+    // (11) 接口元素的值相等：按接口自己的__eq__经接口槽位虚分派
+    ${IFACE_IMPL_NAME} imp1 = ${IFACE_IMPL_NAME}(${V1});
+    ${IFACE_IMPL_NAME} imp2 = ${IFACE_IMPL_NAME}(${V1});
+    ${IFACE_IMPL_NAME} imp3 = ${IFACE_IMPL_NAME}(${V3});
+    ${IFACE_NAME}[] ifarr1 = [imp1];
+    ${IFACE_NAME}[] ifarr2 = [imp2];
+    ${IFACE_NAME}[] ifarr3 = [imp3];
+    check(ifarr1 == ifarr2, "${LABEL_IFACE_EQ}");
+    check(ifarr1 != ifarr3, "${LABEL_IFACE_NE}");
+    check(!(ifarr1 == ifarr3), "${LABEL_IFACE_NOT_EQ}");
+    check(!(ifarr1 != ifarr2), "${LABEL_IFACE_NOT_NE}");
+    ${IFACE_NAME}[] ifarr4 = [imp1, imp3];
+    check(ifarr1 != ifarr4, "${LABEL_IFACE_LEN}");
+    (${IFACE_NAME},) ft1 = (imp1,);
+    (${IFACE_NAME},) ft2 = (imp2,);
+    check(ft1 == ft2, "${LABEL_IFACE_TUPLE_EQ}");
+    check(ft1 != (imp3,), "${LABEL_IFACE_TUPLE_NE}");
+
+    // (12) 比较不改变对象计数
+    cpart { eq_reset(); }
+    ${OBJ_SECTION}();
+    cpart { eq_verdict("${LABEL_COUNT}"); }
+
+    print("Equality test #${PID} completed\n");
+}

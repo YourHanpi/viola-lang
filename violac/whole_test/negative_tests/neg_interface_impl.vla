@@ -1,0 +1,8 @@
+// 接口继承用extends，不许在接口上写impl（68.txt二.7/B19的答复，开发疑问记录264）。
+// 期望报错：Interfaces inherit with 'extends': 'impl' is not allowed on an interface.
+interface I {
+    public fn m() -> ();
+}
+
+interface J impl I {
+}

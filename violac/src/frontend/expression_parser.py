@@ -424,7 +424,7 @@ class ExprParser(GlobalParser):
         """解析逻辑与表达式。"""
         return self._parse_bin_math_op(
             {"AND": "MAKE EXPR AND_OP"},
-            end_pos, self._parse_bit_xor
+            end_pos, self._parse_bit_or
         )
 
     @_set_loc_command
@@ -444,6 +444,8 @@ class ExprParser(GlobalParser):
         if self._match_type("R_BRACKET"):
             self._next()
             return []
+        # 本实参表里是否已经出现过关键字实参（见开发疑问记录68二.7/B17）
+        seen_kwarg: bool = False
         while self._current < self._tokens_num:
             if self._match_type("R_BRACKET"):
                 self._next()
@@ -461,6 +463,22 @@ class ExprParser(GlobalParser):
                     expr_start_pos = self._current
                 else:
                     self._back_to(start_pos)
+            if kwarg_name == "" and seen_kwarg and not self._match_types(
+                    ["COMMA", "R_BRACKET", "R_SQUARE_BRACKET", "R_CURLY_BRACKET", "SEMICOLON"]):
+                # 位置实参跟在关键字实参之后：手册要求乱序传值的部分（关键字实参）
+                # 必须位于实参表最后。原先前端放行、由后端在构造调用AST时才报
+                # "Trying to set an argument without name after keyword arguments."
+                # （`f(a = 1, 2)`因此能过前端），现在按语法错误在实参起点直接
+                # 拒绝（见开发疑问记录68二.7/B17）。位置实参在前、关键字实参在
+                # 后（`f(1, a = 2)`）与纯关键字调用不受影响。
+                # 分隔符/右括号不是实参的开头（如`f(a = 1, , b)`的空实参、
+                # `f(a = 1, }`的括号错配）：留给下面的表达式解析报更贴切的
+                # "Unexpected token"。
+                self._raise("Positional argument follows keyword argument: all positional "
+                            "arguments must come before the keyword arguments.")
+                return None
+            if kwarg_name != "":
+                seen_kwarg = True
             # 扫描到实参列表结束的 R_BRACKET 或顶层 COMMA。
             # 泛型参数表的尖括号同样要计数：`f::<int, string>(...)`作为实参时，
             # 类型实参之间的逗号不是实参分隔符——原先不计数，实参在第一个逗号处
@@ -749,20 +767,20 @@ class ExprParser(GlobalParser):
 
     @_set_loc_command_with_state
     def _parse_bit_or(self, end_pos: int) -> Optional[tuple[list[str], _ExprState]]:
-        """解析按位或表达式。"""
+        """解析按位或表达式（优先级低于按位异或，见手册"运算符优先级"）。"""
         return self._parse_bin_math_op(
             {"BIT_OR": "MAKE EXPR BIT_OR_OP"},
             end_pos,
-            self._parse_bit_and
+            self._parse_bit_xor
         )
 
     @_set_loc_command_with_state
     def _parse_bit_xor(self, end_pos: int) -> Optional[tuple[list[str], _ExprState]]:
-        """解析按位异或表达式。"""
+        """解析按位异或表达式（优先级低于按位与、高于按位或，见手册"运算符优先级"）。"""
         return self._parse_bin_math_op(
             {"BIT_XOR": "MAKE EXPR BIT_XOR_OP"},
             end_pos,
-            self._parse_bit_or
+            self._parse_bit_and
         )
 
     @_set_loc_command_with_state
@@ -891,12 +909,17 @@ class ExprParser(GlobalParser):
 
     @_set_loc_command_with_state
     def _parse_closure_expr(self) -> Optional[tuple[list[str], _ExprState]]:
-        """解析闭包表达式（匿名函数）。"""
-        closure_result = self._parse_func([], self._get_current().type[0], True, True)
-        if closure_result is None:
-            return None
-        commands = closure_result[0]
-        return ["MAKE EXPR CLOSURE"] + commands + ["CALL SET_DEF"], _ExprState.CALLABLE_ENDING
+        """表达式位置的闭包字面量：一律拒绝（见开发疑问记录68二.7与附录B9）。
+
+        闭包字面量只支持`auto 名 = sq/fn(...) -> (...) {...};`的**声明语句**形式，
+        由全局语句扫描器识别后交给global_parser._parse_closure_stmt直接解析；
+        表达式解析器原先把`sq/fn(...)`当操作数解析成CLOSURE表达式（可作实参、
+        可作`(as T)`的操作数）。语句扫描器只在花括号深度0处拦截，花括号内
+        （如对象更新块的值、块内调用的实参）仍会落到这里而被接受。此处统一按
+        用户错误拒绝，文案与语句层的定向报错一致。
+        """
+        self._raise("Please use auto type here.")
+        return None
 
     @_set_loc_command_with_state
     def _parse_compare_expr(self, end_pos: int) -> Optional[tuple[list[str], _ExprState]]:
@@ -1011,8 +1034,16 @@ class ExprParser(GlobalParser):
 
     @_set_loc_command_with_state
     def _parse_expr_splits_with(self, splitters: list[str], end_token_types: list[str], expr_end_command: list[str],
-                                parser: Callable[[int], Optional[list[str]]]) -> Optional[tuple[list[str], int]]:
-        """解析以分隔符分割的表达式列表。"""
+                                parser: Callable[[int], Optional[list[str]]],
+                                allow_trailing_comma: bool = False) -> Optional[tuple[list[str], int]]:
+        """解析以分隔符分割的表达式列表。
+
+        allow_trailing_comma：消费掉分隔符（逗号）后若立刻落在结束记号上，
+        一并接受。仅用于数组字面量（`[1, 2,]`，见开发疑问记录68二.7/B10）；
+        索引列表与对象更新项保持原行为。空列表`[,]`与连续逗号`[1,,2]`不受
+        影响：本分支只在**已解析出元素**后、刚跳过逗号时生效，而空的末段在
+        这里被当作"尾随逗号"而不是"缺少元素"。
+        """
         command: list[str] = []
         expr_count: int = 0
         while self._current < self._tokens_num:
@@ -1028,6 +1059,10 @@ class ExprParser(GlobalParser):
                 self._next()
                 return command, expr_count
             self._next()
+            if allow_trailing_comma and self._match_types(end_token_types):
+                # 数组字面量的尾随逗号：逗号之后直接就是结束记号
+                self._next()
+                return command, expr_count
         # self._raise("Unexpected end of expression")
         return command, expr_count
 
@@ -1328,7 +1363,10 @@ class ExprParser(GlobalParser):
         if is_index:
             result = self._parse_expr_splits_with(["COMMA"], ["R_SQUARE_BRACKET"], ["CALL ADD_ARG"], self._parse_expr)
         else:
-            result = self._parse_expr_splits_with(["COMMA"], ["R_SQUARE_BRACKET"], ["CALL ADD_VALUE"], self._parse_expr)
+            # 数组字面量允许尾随逗号（`[1, 2,]`）；索引列表`a[i,]`不允许（见
+            # 开发疑问记录68二.7/B10）
+            result = self._parse_expr_splits_with(["COMMA"], ["R_SQUARE_BRACKET"], ["CALL ADD_VALUE"],
+                                                  self._parse_expr, allow_trailing_comma=True)
         if result is None:
             return None
         command += result[0]

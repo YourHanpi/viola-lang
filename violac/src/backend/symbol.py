@@ -812,8 +812,21 @@ C_LIBRARY_FUNCTION_NAMES: frozenset[str] = frozenset({
     "free", "memcpy", "memset", "pow", "fmod",
 })
 
+# 编译器生成代码里**函数体作用域**的固定裸C名：每个生成的C函数都有一个隐式
+# 形参`viola$threads$Listener *listener`（见FunctionName.as_define_name），
+# 函数体内的栈操作/异常/等待代码一律按裸名`listener`引用它。用户的形参、局部量、
+# 返回值槽位或关键字实参同名时会遮蔽它：`viola$threads$pushStackA(listener->
+# currentThreadId, ...)`被C读作对用户变量的成员访问，合法程序编不过
+# （实测`sq f(int32 listener)`：报告"member reference type 'int' is not a
+# pointer"，见开发疑问记录64一·新259.9与260五·A1）。故与C关键字/库函数名同等
+# 处理：裸名一律改名（成员名`obj->listener`不受影响，它不是裸名）。
+# 异步包装函数的元组形参（原`params`/`returns`）改用含`$`的内部名（见
+# AsyncFuncName._tuple_define_name与开发疑问记录260五·A3），用户形参可以叫
+# `params`/`returns`，无需进入本集合。
+C_INTERNAL_PARAMETER_NAMES: frozenset[str] = frozenset({"listener"})
+
 # 函数体作用域里必须改名的裸C名全集（见mangle_bare_c_name）
-C_RESERVED_BARE_NAMES: frozenset[str] = C_KEYWORDS | C_LIBRARY_FUNCTION_NAMES
+C_RESERVED_BARE_NAMES: frozenset[str] = C_KEYWORDS | C_LIBRARY_FUNCTION_NAMES | C_INTERNAL_PARAMETER_NAMES
 
 
 def mangle_bare_c_name(c_name: str) -> str:
@@ -2540,6 +2553,59 @@ def _class_receiver_derives_from(derived: TypeName, base: TypeName) -> bool:
     return False
 
 
+def type_representation_compatible(source: "TypeName", target: "TypeName") -> bool:
+    """判断两个类型在C层的**表示**是否相同（泛型实例协变的前提，见开发疑问记录261五·D2）。
+
+    泛型实例之间的协变（`Box::<int32>`赋给`Box::<int64>`）只是把同一个对象按
+    目标实例的结构体读取，既不复制也不逐成员转换，故两边的类型实参必须在C层
+    逐位同构；否则目标实例按错误的布局读成员（实测`Box::<int32>`按
+    `Box::<int64>`读到4294967291、`Box::<int32[]>`按`Box::<int64[]>`越界读
+    堆内存）。判据：
+      - 同名类型：相同；
+      - 基本类型/枚举：C类型名相同（`int`与`int32`是同一对象；枚举与它的
+        基于类型在C层同型）；
+      - 普通类（含字符串、不同模板的实例之间）：C层都是指针，按目标类型访问
+        共享前缀，转换合法性已由convertible_to判定，故视为相同；
+      - 同一模板的两个实例：逐实参递归（内层实例按自己的布局被访问）；
+      - 数组/元组/函数值：递归成分/签名（元素宽度不同则布局不同）；
+      - 泛型参数、`any`、`DeferredTypeName`等：不可判定，按不相同处理。
+    """
+    if isinstance(source, GenericArgument) or isinstance(target, GenericArgument):
+        return False
+    if isinstance(source, AnyTypeName) or isinstance(target, AnyTypeName):
+        return False
+    if source.name == target.name:
+        return True
+    if isinstance(source, (BaseTypeName, EnumName)) or isinstance(target, (BaseTypeName, EnumName)):
+        return source.c_calling_name == target.c_calling_name
+    if isinstance(source, PointerTypeName) or isinstance(target, PointerTypeName):
+        # Pointer::<T>在C层是void *（与元素类型无关）
+        return isinstance(source, PointerTypeName) and isinstance(target, PointerTypeName)
+    if isinstance(source, FunctionTypeName) or isinstance(target, FunctionTypeName):
+        # 函数值的C类型名由完整签名构成：同名即同一签名
+        return isinstance(source, FunctionTypeName) and isinstance(target, FunctionTypeName) \
+            and source.name == target.name
+    if isinstance(source, TupleTypeName) or isinstance(target, TupleTypeName):
+        if not isinstance(source, TupleTypeName) or not isinstance(target, TupleTypeName):
+            return False
+        return len(source.types) == len(target.types) and all(
+            type_representation_compatible(a, b) for a, b in zip(source.types, target.types))
+    if isinstance(source, ArrayTypeName) or isinstance(target, ArrayTypeName):
+        if not isinstance(source, ArrayTypeName) or not isinstance(target, ArrayTypeName):
+            return False
+        return type_representation_compatible(source.raw_element_type, target.raw_element_type)
+    if isinstance(source, ClassName) and isinstance(target, ClassName):
+        source_origin: Optional["ClassName"] = getattr(source, "_generic_origin", None)
+        target_origin: Optional["ClassName"] = getattr(target, "_generic_origin", None)
+        if source_origin is not None and source_origin is target_origin:
+            source_args: list[TypeName] = getattr(source, "_generic_actual_args", [])
+            target_args: list[TypeName] = getattr(target, "_generic_actual_args", [])
+            return len(source_args) == len(target_args) and all(
+                type_representation_compatible(a, b) for a, b in zip(source_args, target_args))
+        return True
+    return False
+
+
 class ClassName(TypeName):
     """
     类名称。
@@ -2680,6 +2746,69 @@ class ClassName(TypeName):
                    f"{', '.join(t.source_name for t in self._generic_actual_args)}>"
         return self.raw_name
 
+    def drop_shadowed_interface_method_copies(self) -> None:
+        """去掉被本类/本接口自己的声明遮蔽的接口抽象方法副本（见开发疑问记录261五·D5）。
+
+        `_read_class_decl` 把 impl/extends 的接口的抽象方法并入方法表（抽象类里
+        `this.area()`要能解析）；类体随后解析，本类自己声明的同名同形方法以
+        **本类接收者**再登记一条。两条的虚方法身份相同，调用点会报
+        `Ambiguous method call`——此处按以下口径只留一条：
+          - 组内有**非接口**声明（本类或祖先的实现/声明）时，保留它、去掉接口副本；
+          - 组内都是接口声明时（接口多继承后重声明），保留最派生的那个接口的声明
+            （其余接口都在它的all_interfaces里）。
+        分组按**裸方法名**（`MethodName.bare_name`）+ 不含接收者的形参类型：
+        方法表的键是各方法自己的C名（带所在类的C前缀），接口副本与实现者的C名
+        不同，按C名分组会把"同名同形"的两条分到两组、一条也去不掉（cpart_scope
+        模板的`impl_obj.cp_scope_get`因此报"multiple overloads"；见开发疑问记录
+        261五·D5的续修）。
+        """
+        groups: dict[tuple[str, tuple[str, ...]], list[tuple[tuple[str, tuple[TypeName, ...]],
+                                                             "MethodName"]]] = {}
+        for key, method in self._methods.items():
+            groups.setdefault((method.bare_name, key[1][1:]), []).append((key, method))
+        for items in groups.values():
+            if len(items) < 2:
+                continue
+            owners: list[tuple[tuple[str, tuple[TypeName, ...]], "MethodName", Optional["ClassName"]]] = \
+                [(key, method, getattr(method, "cls", None)) for key, method in items]
+            non_interface: list[tuple[tuple[str, tuple[TypeName, ...]], "MethodName"]] = [
+                (key, method) for key, method, owner in owners
+                if not (isinstance(owner, ClassName) and owner.is_interface)]
+            if len(non_interface) >= 1:
+                if len(non_interface) > 1:
+                    # 同一身份的多条非接口声明（父子类副本）由父类方法的
+                    # "最派生者胜"去重负责，此处不动作
+                    continue
+                keep: tuple[str, tuple[TypeName, ...]] = non_interface[0][0]
+                for key, _method, owner in owners:
+                    if key != keep and isinstance(owner, ClassName) and owner.is_interface:
+                        del self._methods[key]
+                continue
+            # 都是接口声明：保留最派生的那个接口的声明（其余接口都在它的
+            # all_interfaces里）；互不派生的两个无关接口无法判定，保留两条，
+            # 调用点仍不唯一时如实报歧义
+            interface_owners: list[tuple[tuple[str, tuple[TypeName, ...]],
+                                          "MethodName", ClassName]] = [
+                (key, method, owner) for key, method, owner in owners
+                if isinstance(owner, ClassName) and owner.is_interface]
+            if len(interface_owners) < 2:
+                continue
+            keep_key: Optional[tuple[str, tuple[TypeName, ...]]] = None
+            keep_owner: Optional[ClassName] = None
+            for key, _method, owner in interface_owners:
+                more_derived: bool = any(
+                    other_owner.name != owner.name
+                    and any(i.name == owner.name for i in other_owner.all_interfaces)
+                    for _k, _m, other_owner in interface_owners)
+                if not more_derived:
+                    keep_key, keep_owner = key, owner
+                    break
+            if keep_key is None or keep_owner is None:
+                continue
+            for key, _method, owner in interface_owners:
+                if key != keep_key and any(i.name == owner.name for i in keep_owner.all_interfaces):
+                    self._methods.pop(key, None)
+
     def add_method(self, name: str, method: "MethodName") -> None:
         """
         添加方法声明。
@@ -2757,15 +2886,21 @@ class ClassName(TypeName):
         if isinstance(target, ClassName):
             if target.name == self.name or target.self_name == "object":
                 return True
-            # 泛型实例之间的协变：同一泛型类的两个实例，类型实参逐个可转换即可
-            # （数据一经初始化不可变，读方向的协变是安全的）。wrapper类与unsafe
-            # 类的实例不变——它们由用户手动管理内存，实参不同则布局与释放方式
-            # 都不同（见开发疑问记录196二.3）
+            # 泛型实例之间的协变：同一泛型类的两个实例，类型实参逐个**可转换且
+            # C表示相同**时才可以（`Box::<Derived>`→`Box::<Base>`）。赋值只是把
+            # 同一个对象按目标实例的结构体读取，不复制也不转换成员：实参的C表示
+            # 不同（`Box::<int32>`→`Box::<int64>`、`Box::<int32[]>`→
+            # `Box::<int64[]>`、`Box::<(int32,int32)>`→`Box::<(int64,int64)>`）
+            # 时目标实例按错误的布局读源对象的成员——实测读到4294967291、
+            # 数组元素越界读堆内存（见开发疑问记录261五·D2）。原先只判
+            # `convertible_to`（int32可隐式转换为int64），生成的C是一次裸指针
+            # 转换。wrapper类与unsafe类的实例不变——它们由用户手动管理内存，
+            # 实参不同则布局与释放方式都不同（见开发疑问记录196二.3）
             if self.is_generic_instance and target.is_generic_instance and \
                     self._generic_origin is not None and self._generic_origin is target._generic_origin \
                     and not self._generic_origin.is_wrapper and not self._generic_origin.is_unsafe and \
                     len(self._generic_actual_args) == len(target._generic_actual_args) and \
-                    all(a.convertible_to(b, symbol_dict)
+                    all(a.convertible_to(b, symbol_dict) and type_representation_compatible(a, b)
                         for a, b in zip(self._generic_actual_args, target._generic_actual_args)):
                 return True
             self_parent: Optional["ClassName"] = self._parent
@@ -5508,6 +5643,31 @@ def _array_method_descs(arr_type: "ArrayTypeName") -> list[ArrayMethodDesc]:
                 "{ newResult->data[j] = _this->data[i]; @elem_retain@(newResult->data[j]); j++; }",
                 "\t*newArray = newResult;",
             ]),
+        # 值相等（== / !=，见开发疑问记录261二.3的答复"如果可能，考虑尽快加入"）：
+        # 实体由_array_equality_body_lines按元素类型生成（元素类型的比较方式不同），
+        # 故body留空。表中的两项对**所有**数组类型都登记（重载序号稳定），
+        # 元素类型不可比较时由ArrayTypeName.has_method/methods与
+        # _array_emitted_descs过滤掉：调用点因此报"Method ... is not defined"，
+        # 声明/实现也不生成（见type_supports_equality）。
+        ArrayMethodDesc(
+            "__eq__$_0", [(arr_type, "other")],
+            [(BOOL, "result")],
+            body=[]),
+        ArrayMethodDesc(
+            "__ne__$_0", [(arr_type, "other")],
+            [(BOOL, "result")],
+            body=[]),
+        # 数组的toString（开发疑问记录262二.3的答复"可以"）：形态仿CPython的
+        # list repr——`[1, 2, 3]`、空数组`[]`；元素按"在该元素上写toString()
+        # 会得到什么"渲染（基本类型/字符串/枚举/类/嵌套数组/元组同元组的成员
+        # 渲染口径，见_elem_to_string_lines）。实体由_array_to_string_body_lines
+        # 按元素类型生成，故body留空。元素不可渲染时（函数值、ptr等）本项由
+        # ArrayTypeName.has_method/methods与_array_emitted_descs过滤掉，调用点
+        # 退回类的默认转换（`(类型名@地址)`，与原行为一致）。
+        ArrayMethodDesc(
+            "toString$_0", [],
+            [(StringTypeName, "result")],
+            body=[]),
         ArrayMethodDesc(
             "__del__$_0",
             body=[
@@ -5523,6 +5683,535 @@ def _array_method_descs(arr_type: "ArrayTypeName") -> list[ArrayMethodDesc]:
             ],
             modifier=Modifier.PRIVATE),
     ]
+
+
+# 数组方法表中"按元素类型生成实体"的项（见_array_method_descs与
+# _array_equality_body_lines）：这些项不参与占位符替换，实体由专门函数生成。
+ARRAY_EQUALITY_SUFFIXES: tuple[str, ...] = ("__eq__$_0", "__ne__$_0")
+
+# 数组toString（实体由_array_to_string_body_lines按元素类型生成，见开发疑问记录
+# 262二.3）。
+ARRAY_TO_STRING_SUFFIX: str = "toString$_0"
+
+
+def array_equality_supported(arr_type: "ArrayTypeName",
+                             suffix: str = "__eq__$_0") -> bool:
+    """判断数组类型是否提供值相等比较（`==`/`!=`，见开发疑问记录261二.3）。
+
+    判据是元素类型能否按对应方向比较（type_supports_equality /
+    type_supports_inequality）：数组的值相等就是逐个元素按"元素自己的==语义"
+    比较（基本类型按C比较、字符串按内容、嵌套数组/元组递归、类调用其
+    `__eq__`；接口元素按接口声明的`__eq__`经接口槽位虚分派，见开发疑问记录
+    262二.1）。
+
+    `!=`与`==`的可用性分开判定（开发疑问记录262二.6的答复"改为逐元素
+    __ne__"）：元素提供`__ne__`时用`__ne__`，只提供`__eq__`时按它的取反
+    （与CPython的object.__ne__同一口径）。
+    """
+    if isinstance(arr_type, EmptyArrayTypeName):
+        # 空数组字面量的元素类型尚未推断，不能据它生成比较实体
+        return False
+    elem: TypeName = arr_type.raw_element_type
+    if suffix == "__ne__$_0":
+        return type_supports_inequality(elem)
+    return type_supports_equality(elem)
+
+
+def array_to_string_supported(arr_type: "ArrayTypeName") -> bool:
+    """判断数组类型是否生成按元素的toString（见开发疑问记录262二.3）。
+
+    元素全部可渲染时提供（type_supports_to_string）。不可渲染的数组（元素是
+    函数值、ptr等）退回类的默认转换（`(类型名@地址)`），保持原行为。
+    """
+    if isinstance(arr_type, EmptyArrayTypeName):
+        return False
+    return type_supports_to_string(arr_type.raw_element_type)
+
+
+def _array_emitted_descs(arr_type: "ArrayTypeName") -> list[ArrayMethodDesc]:
+    """获取需要生成声明与实现的方法表项（元素不可比较/不可渲染时不含对应项）。
+
+    注册的方法表（_array_method_descs）对每个数组类型都含这些项（重载序号
+    稳定、_check_method_names按全部注册项校验），但元素类型不支持相应语义时
+    数组类型不提供它们：调用点在has_method/methods处就被挡住，声明与实现也
+    不必生成（见array_equality_supported与array_to_string_supported）。
+    """
+    descs: list[ArrayMethodDesc] = _array_method_descs(arr_type)
+    result: list[ArrayMethodDesc] = []
+    for desc in descs:
+        if desc.suffix in ARRAY_EQUALITY_SUFFIXES \
+                and not array_equality_supported(arr_type, desc.suffix):
+            continue
+        if desc.suffix == ARRAY_TO_STRING_SUFFIX \
+                and not array_to_string_supported(arr_type):
+            continue
+        result.append(desc)
+    return result
+
+
+def _elem_equality_lines(a_text: str, b_text: str, elem_type: TypeName,
+                         mismatch: list[str], indent: str, temp_name: str,
+                         kind: str = "eq") -> list[str]:
+    """获取比较两个同类元素是否**相等**的C语句行（数组/元组的值相等共用）。
+
+    a_text/b_text是取值表达式（如`_this->data[i]`/`other->data[i]`，或元组
+    成员的`_this->$0`/`other->$0`）；不相等时执行mismatch中的语句（由调用方
+    给出"把结果写1或0并返回"）。调用方须声明异常快照`$$exc`（listener->exception
+    的初值）：比较中若产生了新异常，写0并提前返回（异常路径上调用方不读
+    结果，但返回前不留半途的比较状态）。
+    kind为"eq"时用元素的`__eq__`语义（开发疑问记录261二.3）；为"ne"时用
+    元素的`__ne__`语义（开发疑问记录262二.6的答复"改为逐元素__ne__"）：
+    元素提供了可用的`__ne__`就调用它，只有`__eq__`时按它的取反（与CPython的
+    object.__ne__同一口径）。
+    元素的比较方式按元素类型选择：
+      - 基本类型/枚举：C的==（ne时取反）；
+      - 字符串：运行库的viola$lang$string$equals（按内容比较、NULL按空串）；
+      - 嵌套数组/元组：它自己的__eq__/__ne__（与源码里`a == b`同一语义）；
+      - 类：它自己的__eq__/__ne__（虚方法经$$vtable分派）；两边为NULL时按
+        同一性比较，一侧为NULL时视为不等——类方法的空接收者检查会上报异常，
+        故不能把NULL直接传进去；
+      - 接口：接口声明的`__eq__`/`__ne__`经viola$lang$interfaceVfunc按接口的
+        TypeInfo取槽位分派（开发疑问记录262二.1的答复"可以"）：元素的值就是
+        实现对象，$$vtable在偏移16，与普通接口方法调用同一机制。
+    """
+    def block(lines: list[str], extra: str = "") -> list[str]:
+        return [f"{indent}{extra}{line}" for line in lines]
+
+    def error_action(extra: str) -> list[str]:
+        # 比较中产生了新异常：按"不确定"写0并返回（结果在异常路径上不被读取）
+        return [f"{indent}{extra}*result = 0;", f"{indent}{extra}return;"]
+
+    def call_block(call_line: str, inverted: bool, extra: str = "") -> list[str]:
+        """调用元素的__eq__/__ne__；inverted表示方法结果为"不相等"（__ne__）。"""
+        mismatch_line: str = f"if ({temp_name}) {{" if inverted else f"if (!{temp_name}) {{"
+        return [f"{indent}{extra}{{",
+                f"{indent}{extra}\tviola$lang$bool {temp_name} = 0;",
+                f"{indent}{extra}\t{call_line}",
+                f"{indent}{extra}\tif (listener->exception != $$exc) {{",
+                *error_action(extra + "\t\t"),
+                f"{indent}{extra}\t}}",
+                f"{indent}{extra}\t{mismatch_line}",
+                *block(mismatch, extra + "\t\t"),
+                f"{indent}{extra}\t}}",
+                f"{indent}{extra}}}"]
+
+    want_ne: bool = kind == "ne"
+    if isinstance(elem_type, (BaseTypeName, EnumName)):
+        op: str = "!=" if want_ne else "=="
+        if want_ne:
+            # __ne__语义：不相等时mismatch（mismatch写1）
+            return [f"{indent}if ({a_text} {op} {b_text}) {{",
+                    *block(mismatch, "\t"),
+                    f"{indent}}}"]
+        return [f"{indent}if (!({a_text} == {b_text})) {{",
+                *block(mismatch, "\t"),
+                f"{indent}}}"]
+    if elem_type is globals().get("StringTypeName"):
+        if want_ne:
+            return [f"{indent}if (!viola$lang$string$equals({a_text}, {b_text})) {{",
+                    *block(mismatch, "\t"),
+                    f"{indent}}}"]
+        return [f"{indent}if (!viola$lang$string$equals({a_text}, {b_text})) {{",
+                *block(mismatch, "\t"),
+                f"{indent}}}"]
+    if isinstance(elem_type, TupleTypeName):
+        method: Optional["MethodName"] = _get_tuple_ne_method(elem_type) if want_ne \
+            else _get_tuple_eq_method(elem_type)
+        if method is None:
+            raise InternalCompilerException(
+                f"Tuple type {elem_type.name} has no {kind} method.", elem_type.src_info)
+        return call_block(f"{method.name}({a_text}, {b_text}, &{temp_name}, listener);",
+                          want_ne)
+    if isinstance(elem_type, ArrayTypeName):
+        suffix: str = "__ne__$_0" if want_ne else "__eq__$_0"
+        return call_block(
+            f"{elem_type.c_alloc_name}${suffix}({a_text}, {b_text}, &{temp_name}, listener);",
+            want_ne)
+    if isinstance(elem_type, ClassName) and elem_type.is_interface:
+        method, inverted = _interface_equality_call(elem_type, kind)
+        if method is None:
+            raise InternalCompilerException(
+                f"Interface {elem_type.name} has no usable {kind} method.", elem_type.src_info)
+        slot: Optional[int] = elem_type.virtual_slot_index(method.virtual_identity)
+        if slot is None:
+            raise InternalCompilerException(
+                f"Method {method.name} of interface {elem_type.name} has no virtual slot.",
+                elem_type.src_info)
+        declared_args: list[TypeName] = method.type.args
+        a_cast: str = declared_args[0].c_calling_name if len(declared_args) > 0 else ""
+        b_cast: str = declared_args[1].c_calling_name if len(declared_args) > 1 else ""
+        cast: str = method.type.call_ptr_cast_text
+        slot_text: str = (f"{INTERFACE_VFUNC_FUNC}(({a_text})->$$vtable, "
+                          f"(void *)&{elem_type.vtable_name})[{slot}].$sync")
+        call_line: str = (f"(*({cast})({slot_text}))"
+                          f"(({a_cast}){a_text}, ({b_cast}){b_text}, "
+                          f"&{temp_name}, listener);")
+        return [f"{indent}if ({a_text} == NULL || {b_text} == NULL) {{",
+                f"{indent}\tif ({a_text} != {b_text}) {{",
+                *block(mismatch, "\t\t"),
+                f"{indent}\t}}",
+                f"{indent}}}",
+                f"{indent}else {{",
+                *call_block(call_line, inverted, "\t"),
+                f"{indent}}}"]
+    if isinstance(elem_type, ClassName):
+        method, inverted = _class_equality_call(elem_type, kind)
+        if method is None:
+            raise InternalCompilerException(
+                f"Class {elem_type.name} has no usable {kind} method.", elem_type.src_info)
+        # 实参按方法声明的形参类型显式转换：继承来的__eq__/__ne__其接收者/形参
+        # 可能是父类（final类里元素静态类型是子类、方法的形参类型是父类，C的
+        # 指针类型不兼容——clang只警告，gcc 14+按错误处理，见开发疑问记录261）
+        declared_args = method.type.args
+        a_cast = declared_args[0].c_calling_name if len(declared_args) > 0 else ""
+        b_cast = declared_args[1].c_calling_name if len(declared_args) > 1 else ""
+        cast_a: str = f"({a_cast}){a_text}"
+        cast_b: str = f"({b_cast}){b_text}"
+        call_line = f"{method.name}({cast_a}, {cast_b}, &{temp_name}, listener);"
+        if method.is_virtual and elem_type.has_vtable_property:
+            slot = elem_type.virtual_slot_index(method.virtual_identity)
+            if slot is not None:
+                # 虚方法经接收者的$$vtable取槽位（与_tuple_elem_to_string_lines
+                # 的同一手法）：元素的实际类型可能是子类
+                cast = method.type.call_ptr_cast_text
+                call_line = f"(*({cast})((({CLASS_TYPE_INFO_T} *)({a_text})->$$vtable)" \
+                            f"->vfunc[{slot}].$sync))({cast_a}, {cast_b}, &{temp_name}, listener);"
+        return [f"{indent}if ({a_text} == NULL || {b_text} == NULL) {{",
+                f"{indent}\tif ({a_text} != {b_text}) {{",
+                *block(mismatch, "\t\t"),
+                f"{indent}\t}}",
+                f"{indent}}}",
+                f"{indent}else {{",
+                *call_block(call_line, inverted, "\t"),
+                f"{indent}}}"]
+    raise InternalCompilerException(
+        f"Type {elem_type.name} can not be compared for equality.", elem_type.src_info)
+
+
+def _class_equality_call(cls: "ClassName",
+                         kind: str) -> tuple[Optional["MethodName"], bool]:
+    """获取类元素按kind（"eq"/"ne"）比较时调用的方法与"结果是否为不等"。
+
+    kind=="ne"时优先类自己的`__ne__`（开发疑问记录262二.6的答复）；没有可用
+    的`__ne__`时退回`__eq__`并将结果取反（inverted=True，与CPython的
+    object.__ne__同一口径）。两者都没有时返回(None, False)。
+    """
+    if kind == "ne":
+        method: Optional["MethodName"] = _class_equality_method(cls, "__ne__")
+        if method is not None:
+            return method, True
+    method = _class_equality_method(cls, "__eq__")
+    return method, False
+
+
+def _interface_equality_call(interface: "ClassName",
+                             kind: str) -> tuple[Optional["MethodName"], bool]:
+    """获取接口元素按kind比较时经接口槽位调用的方法与"结果是否为不等"。
+
+    与_class_equality_call同一口径：`__ne__`优先、否则`__eq__`取反。
+    """
+    if kind == "ne":
+        method: Optional["MethodName"] = _interface_equality_method(interface, "__ne__")
+        if method is not None:
+            return method, True
+    method = _interface_equality_method(interface, "__eq__")
+    return method, False
+
+
+def type_supports_equality(t: TypeName) -> bool:
+    """判断类型t的值能否用`==`比较（数组/元组值相等的前提，见开发疑问记录261）。
+
+    可比较的类型：
+      - 基本类型与枚举（C运算符比较）；
+      - 字符串（按内容比较，运行库viola$lang$string$equals）；
+      - 元素可比较的数组、成员均可比较的元组（递归）；
+      - 定义了可调用`__eq__`的类（实例方法、恰一个bool返回值、public、
+        非泛型方法，见_class_equality_method）；
+      - 声明了可调用`__eq__`的接口（经接口槽位虚分派，见开发疑问记录
+        262二.1的答复"可以"）。
+    不可比较的类型：泛型参数/未展开的泛型实例壳（具体类型未知）、函数值、
+    `any`、没有可用`__eq__`的类（含cpart类）、指针类型`Pointer`等。
+    """
+    if isinstance(t, (BaseTypeName, EnumName)):
+        return True
+    # StringTypeName是**单例对象**（不是类）：用同一性判断。取globals是因为
+    # 本函数可能在StringTypeName定义之前被内置类型的构造间接调用
+    if t is globals().get("StringTypeName"):
+        return True
+    if isinstance(t, EmptyArrayTypeName):
+        return False
+    if isinstance(t, ArrayTypeName):
+        return type_supports_equality(t.raw_element_type)
+    if isinstance(t, TupleTypeName):
+        return _tuple_can_eq(t)
+    if isinstance(t, GenericArgument):
+        return False
+    if isinstance(t, ClassName):
+        if t.is_unexpanded_shell:
+            return False
+        if t.is_interface:
+            return _interface_equality_method(t, "__eq__") is not None
+        return _class_equality_method(t, "__eq__") is not None
+    return False
+
+
+def type_supports_inequality(t: TypeName) -> bool:
+    """判断类型t的值能否用`!=`比较（数组/元组的`__ne__`的前提）。
+
+    与type_supports_equality分开判定（开发疑问记录262二.6）：元素提供可用的
+    `__ne__`时用它，否则退回`__eq__`的取反，故"有`__eq__`"或"有`__ne__`"
+    其一即可。容器据此决定是否生成`__ne__`。
+    """
+    if isinstance(t, (BaseTypeName, EnumName)):
+        return True
+    if t is globals().get("StringTypeName"):
+        return True
+    if isinstance(t, EmptyArrayTypeName):
+        return False
+    if isinstance(t, ArrayTypeName):
+        return type_supports_inequality(t.raw_element_type)
+    if isinstance(t, TupleTypeName):
+        return _tuple_can_ne(t)
+    if isinstance(t, GenericArgument):
+        return False
+    if isinstance(t, ClassName):
+        if t.is_unexpanded_shell:
+            return False
+        if t.is_interface:
+            return _interface_equality_method(t, "__ne__") is not None \
+                or _interface_equality_method(t, "__eq__") is not None
+        return _class_equality_method(t, "__ne__") is not None \
+            or _class_equality_method(t, "__eq__") is not None
+    return False
+
+
+def type_supports_to_string(t: TypeName) -> bool:
+    """判断类型t的值能否按元素渲染成字符串（数组toString的前提）。
+
+    与元组成员的渲染口径同一份（见_elem_to_string_lines）：基本类型/字符串/
+    枚举/类/接口/嵌套数组/嵌套元组可渲染；函数值、ptr、cpart类、泛型参数与
+    未展开的泛型实例壳不可渲染。
+    """
+    if isinstance(t, GenericArgument):
+        return False
+    if isinstance(t, (BaseTypeName, EnumName)):
+        # ptr等没有toString转换助手的基类型不可渲染（见_TO_STRING_HELPERS）
+        return get_to_string_method(t) is not None
+    if t is globals().get("StringTypeName"):
+        return True
+    if isinstance(t, EmptyArrayTypeName):
+        return False
+    if isinstance(t, ArrayTypeName):
+        return array_to_string_supported(t)
+    if isinstance(t, TupleTypeName):
+        return _tuple_can_to_string(t)
+    if isinstance(t, ClassName):
+        if t.is_unexpanded_shell:
+            return False
+        if t.is_interface:
+            return _object_to_string_method() is not None
+        return _elem_to_string_lines("$$x", t) is not None
+    return False
+
+
+def _class_equality_method(cls: "ClassName",
+                           method_name: str = "__eq__") -> Optional["MethodName"]:
+    """获取类上可用于"值相等"的`__eq__`/`__ne__`方法（没有或不唯一时返回None）。
+
+    判据（与调用点`a == b`/`a != b`能成功解析的口径一致）：
+      - 非静态、非泛型方法（泛型方法要显式类型实参，无法在生成的C里直接调用）；
+      - 形参表恰为(接收者, 另一值)，接收者形参接受本类（继承来的方法其接收者
+        是父类）、另一值形参也接受本类的值（`a == b`两边的类型相同）；
+      - 恰有一个bool返回值；
+      - public（生成的比较实体在__main__.c中，没有"类自身/同模块"的语境，
+        故protected/private的方法不参与——见66.txt的说明）。
+    有多个候选（重载）时视为不可判定，返回None（调用点报"方法未定义"，
+    用户可显式调用具体重载）。
+    """
+    try:
+        methods: dict[tuple[str, tuple[TypeName, ...]], "MethodName"] = cls.methods
+    except (CompilerException, UninstantiatedGenericInstanceException):
+        return None
+    candidates: list["MethodName"] = []
+    for (name, arg_types), method in methods.items():
+        if name != method_name or method.is_static:
+            continue
+        if len(arg_types) != 2:
+            continue
+        if len(method.own_generic_args) > 0:
+            continue
+        if arg_types[0] != cls and not cls.convertible_to(arg_types[0], {}):
+            continue
+        if not cls.convertible_to(arg_types[1], {}):
+            continue
+        returns: list[TypeName] = method.type.returns
+        if len(returns) != 1 or returns[0].name != BOOL.name:
+            continue
+        if method.modifier != Modifier.PUBLIC:
+            continue
+        candidates.append(method)
+    if len(candidates) == 0:
+        return None
+    # 同一虚方法只算一个候选（开发疑问记录262五·D5）：子类的方法表里既有
+    # 继承来的`__eq__(Base)`副本、又有重写的`__eq__(Base)`（接收者是子类），
+    # 两者按虚方法身份是**同一个**方法。不去重时"精确形参==本类"选不出、
+    # `object`兜底也不唯一，数组/元组会把子类元素判成不可比较（探针
+    # agComp262/d01_derived_array_eq、d04_derived_object_eq）。同组内优先
+    # 接收者恰为本类的那个（即子类的重写），否则取继承来的副本。
+    grouped: dict[tuple[str, tuple[str, ...]], list["MethodName"]] = {}
+    for candidate in candidates:
+        grouped.setdefault(candidate.virtual_identity, []).append(candidate)
+    unique_candidates: list["MethodName"] = []
+    for group in grouped.values():
+        own: list["MethodName"] = [
+            m for m in group if len(m.type.args) > 0 and m.type.args[0] == cls]
+        unique_candidates.append(own[0] if len(own) > 0 else group[0])
+    candidates = unique_candidates
+    if len(candidates) == 1:
+        return candidates[0]
+    # 重载：优先"另一个值的类型恰为本类"的那个（与源码`a == b`按精确类型
+    # 选定重载的口径一致），其次是`object`形参的那个；仍不唯一则不可判定
+    exact: list["MethodName"] = [
+        m for m in candidates
+        if len(m.type.args) == 2 and m.type.args[1] == cls]
+    if len(exact) == 1:
+        return exact[0]
+    object_type = globals().get("Object")
+    if object_type is not None:
+        loose: list["MethodName"] = [
+            m for m in candidates
+            if len(m.type.args) == 2 and m.type.args[1] is object_type]
+        if len(loose) == 1:
+            return loose[0]
+    return None
+
+
+def _interface_equality_method(interface: "ClassName",
+                               method_name: str) -> Optional["MethodName"]:
+    """获取接口上可用于值比较的`__eq__`/`__ne__`方法（没有或不唯一时None）。
+
+    判据与_class_equality_method同一套，另加两条：方法必须参与虚分派
+    （is_virtual）且在接口的槽位表里有下标——生成的比较实体经接口的TypeInfo
+    取槽位数组、按接口自身的方法顺序分派（见开发疑问记录262二.1）。
+    """
+    try:
+        methods: dict[tuple[str, tuple[TypeName, ...]], "MethodName"] = interface.methods
+    except (CompilerException, UninstantiatedGenericInstanceException):
+        return None
+    candidates: list["MethodName"] = []
+    for (name, arg_types), method in methods.items():
+        if name != method_name or method.is_static:
+            continue
+        if len(arg_types) != 2:
+            continue
+        if len(method.own_generic_args) > 0:
+            continue
+        if arg_types[0] != interface and not interface.convertible_to(arg_types[0], {}):
+            continue
+        if not interface.convertible_to(arg_types[1], {}):
+            continue
+        returns: list[TypeName] = method.type.returns
+        if len(returns) != 1 or returns[0].name != BOOL.name:
+            continue
+        if method.modifier != Modifier.PUBLIC:
+            continue
+        if not method.is_virtual:
+            continue
+        if interface.virtual_slot_index(method.virtual_identity) is None:
+            continue
+        candidates.append(method)
+    if len(candidates) == 0:
+        return None
+    # 同一虚方法只算一个候选（接口多继承/菱形时同一方法可能经多条父链复制
+    # 进来，按虚方法身份是同一个；见_class_equality_method的同款去重）
+    grouped: dict[tuple[str, tuple[str, ...]], list["MethodName"]] = {}
+    for candidate in candidates:
+        grouped.setdefault(candidate.virtual_identity, []).append(candidate)
+    unique_candidates: list["MethodName"] = []
+    for group in grouped.values():
+        own: list["MethodName"] = [
+            m for m in group if len(m.type.args) > 0 and m.type.args[0] == interface]
+        unique_candidates.append(own[0] if len(own) > 0 else group[0])
+    candidates = unique_candidates
+    if len(candidates) == 1:
+        return candidates[0]
+    exact: list["MethodName"] = [
+        m for m in candidates
+        if len(m.type.args) == 2 and m.type.args[1] == interface]
+    if len(exact) == 1:
+        return exact[0]
+    object_type = globals().get("Object")
+    if object_type is not None:
+        loose: list["MethodName"] = [
+            m for m in candidates
+            if len(m.type.args) == 2 and m.type.args[1] is object_type]
+        if len(loose) == 1:
+            return loose[0]
+    return None
+
+
+def _interface_to_string_method(interface: "ClassName") -> Optional["MethodName"]:
+    """获取接口上可用于容器按元素渲染的`toString`方法（没有时None）。
+
+    判据与类的`_to_string_method_of`同一套（public、非静态、恰一个string返回
+    值），另加两条：方法必须参与虚分派且在接口的槽位表里有下标——生成的渲染
+    实体经接口的TypeInfo取槽位数组（与接口元素相等同一机制，见开发疑问记录
+    262二.1/263）。接口里写成`fn toString() -> (string result);`即可。
+    重载/多继承复制按虚方法身份去重（同`_interface_equality_method`）。
+    """
+    try:
+        methods: dict[tuple[str, tuple[TypeName, ...]], "MethodName"] = interface.methods
+    except (CompilerException, UninstantiatedGenericInstanceException):
+        return None
+    candidates: list["MethodName"] = []
+    for (name, arg_types), method in methods.items():
+        if name != "toString" or method.is_static:
+            continue
+        if len(arg_types) != 1:
+            continue
+        if len(method.own_generic_args) > 0:
+            continue
+        if arg_types[0] != interface and not interface.convertible_to(arg_types[0], {}):
+            continue
+        returns: list[TypeName] = method.type.returns
+        if len(returns) != 1 or returns[0] is not globals().get("StringTypeName"):
+            continue
+        if method.modifier != Modifier.PUBLIC:
+            continue
+        if not method.is_virtual:
+            continue
+        if interface.virtual_slot_index(method.virtual_identity) is None:
+            continue
+        candidates.append(method)
+    if len(candidates) == 0:
+        return None
+    grouped: dict[tuple[str, tuple[str, ...]], list["MethodName"]] = {}
+    for candidate in candidates:
+        grouped.setdefault(candidate.virtual_identity, []).append(candidate)
+    unique_candidates: list["MethodName"] = []
+    for group in grouped.values():
+        own: list["MethodName"] = [
+            m for m in group if len(m.type.args) > 0 and m.type.args[0] == interface]
+        unique_candidates.append(own[0] if len(own) > 0 else group[0])
+    if len(unique_candidates) == 1:
+        return unique_candidates[0]
+    return None
+
+
+def _tuple_can_eq(tuple_type: "TupleTypeName") -> bool:
+    """判断元组类型能否做值相等比较（每个成员都可比较，见type_supports_equality）。"""
+    for member in tuple_type.types:
+        if not type_supports_equality(member):
+            return False
+    return True
+
+
+def _tuple_can_ne(tuple_type: "TupleTypeName") -> bool:
+    """判断元组类型能否做`!=`比较（每个成员都有不等语义，见type_supports_inequality）。"""
+    for member in tuple_type.types:
+        if not type_supports_inequality(member):
+            return False
+    return True
 
 
 class ArrayTypeName(ClassName):
@@ -5555,6 +6244,42 @@ class ArrayTypeName(ClassName):
         register_array_type(self)
         self._check_method_names()
 
+    def has_method(self, name: str) -> bool:
+        """检查是否存在方法。
+
+        `__eq__`/`__ne__`/`toString`只在元素类型支持相应语义时存在
+        （见array_equality_supported与array_to_string_supported）：元素不
+        支持时调用点据此报"Method ... is not defined"（toString退回类的默认
+        转换），而不是生成无法编译的C（见开发疑问记录261二.3、262二.3/二.6）。
+        """
+        if name == "__eq__" and not array_equality_supported(self, "__eq__$_0"):
+            return False
+        if name == "__ne__" and not array_equality_supported(self, "__ne__$_0"):
+            return False
+        if name == "toString" and not array_to_string_supported(self):
+            return False
+        return super().has_method(name)
+
+    @property
+    def methods(self) -> dict[tuple[str, tuple[TypeName, ...]], "MethodName"]:
+        """获取方法表（元素类型不支持相应语义时不含对应项，见has_method）。"""
+        registered: dict[tuple[str, tuple[TypeName, ...]], "MethodName"] = super().methods
+        eq_supported: bool = array_equality_supported(self, "__eq__$_0")
+        ne_supported: bool = array_equality_supported(self, "__ne__$_0")
+        to_string_supported: bool = array_to_string_supported(self)
+        if eq_supported and ne_supported and to_string_supported:
+            return registered
+        # 只有"元素类型不支持某项"这一情形才复制一份并去掉对应项（方法查找在
+        # 每次数组方法调用/运算符解析时都会读本属性，常见路径不复制）
+        result: dict[tuple[str, tuple[TypeName, ...]], "MethodName"] = dict(registered)
+        if not eq_supported:
+            result.pop(("__eq__", (self, self)), None)
+        if not ne_supported:
+            result.pop(("__ne__", (self, self)), None)
+        if not to_string_supported:
+            result.pop(("toString", (self,)), None)
+        return result
+
     def _check_method_names(self) -> None:
         """校验方法表给出的C名后缀（含重载序号）与注册结果一致。
 
@@ -5571,7 +6296,9 @@ class ArrayTypeName(ClassName):
             descs: list[ArrayMethodDesc] = _array_method_descs(self)
         except CompilerException:
             return
-        methods: list["MethodName"] = list(self.methods.values())
+        # 用**全部**注册的方法（_methods）而不是methods属性：后者会把元素类型
+        # 不可比较的__eq__/__ne__过滤掉，与完整的方法表对不上（见has_method）
+        methods: list["MethodName"] = list(self._methods.values())
         if len(methods) != len(descs):
             raise InternalCompilerException(
                 f"Array type {self.c_alloc_name} registers {len(methods)} method(s), "
@@ -5656,7 +6383,16 @@ class EmptyArrayTypeName(ArrayTypeName):
 
     def convertible_to(self, target: "TypeName",
                        symbol_dict: dict[tuple[str, Optional[tuple[TypeName, ...]]], NamedSymbol]) -> bool:
-        return super().convertible_to(target, symbol_dict) or isinstance(target, ArrayTypeName)
+        # 目标也是数组时直接可转换：空字面量的元素类型未知，但"空数组可赋给
+        # 任意元素类型的数组"是既定口径（见开发疑问记录155/264二.3）。必须先
+        # 判这一条再调super()——ArrayTypeName.convertible_to对数组目标要读两侧
+        # 的element_type，而本类（以及元素为空字面量的数组，如[[], []]的类型）
+        # 的element_type会报"Element type not specified"；原先super()先执行，
+        # `[].length()`在方法查找的实参转换处就按该错误失败，永远走不到折叠
+        # （见开发疑问记录264二.4）。
+        if isinstance(target, ArrayTypeName):
+            return True
+        return super().convertible_to(target, symbol_dict)
 
     @property
     def element_type(self) -> TypeName:
@@ -5974,6 +6710,9 @@ class TupleTypeName(ClassName):
         ]
         if _tuple_to_string_method_if_any(self) is not None:
             results.extend(SymbolTable._tuple_to_string_decl_texts(self))
+        for equality_suffix in (TUPLE_EQ_SUFFIX, TUPLE_NE_SUFFIX):
+            if _tuple_equality_method_cached(self, equality_suffix) is not None:
+                results.extend(SymbolTable._tuple_equality_decl_texts(self, equality_suffix))
         return "\n".join(results)
 
     def convertible_to(self, target: "TypeName",
@@ -5998,6 +6737,13 @@ class TupleTypeName(ClassName):
             return True
         if name == "toString" and _get_tuple_to_string_method(self) is not None:
             return True
+        if name == "__eq__":
+            # 值相等（见开发疑问记录261二.3）：成员都可比较时才有
+            return _tuple_can_eq(self)
+        if name == "__ne__":
+            # 不等（开发疑问记录262二.6）：与`==`分开判定——成员只有`__ne__`
+            # 时元组仍有`!=`（见type_supports_inequality）
+            return _tuple_can_ne(self)
         return super().has_method(name)
 
     def instantiation(self, real_types: dict["GenericArgument", "TypeName"]) -> "TypeName":
@@ -6018,6 +6764,19 @@ class TupleTypeName(ClassName):
             to_string_method: Optional[MethodName] = _get_tuple_to_string_method(self)
             if to_string_method is not None:
                 result[("toString", (self,))] = to_string_method
+        # 值相等/不等（见开发疑问记录261二.3、262二.6）：接收者占形参表首位，
+        # 另一值的类型与本元组相同（键与MethodName登记的形状一致）。
+        # 两者独立判定：成员只有`__ne__`时元组有`!=`而没有`==`
+        for suffix, key_name, supported in (
+                (TUPLE_EQ_SUFFIX, "__eq__", _tuple_can_eq(self)),
+                (TUPLE_NE_SUFFIX, "__ne__", _tuple_can_ne(self))):
+            if not supported:
+                continue
+            if key_name in map(lambda x: x[0], result.keys()):
+                continue
+            equality_method: Optional[MethodName] = _get_tuple_equality_method(self, suffix)
+            if equality_method is not None:
+                result[(key_name, (self, self))] = equality_method
         return result
 
     @property
@@ -7132,10 +7891,18 @@ class AsyncFuncName(FunctionName):
         return self._tuple_define_name() + ";"
 
     def _tuple_define_name(self) -> str:
-        """生成异步函数以元组为形参的定义（或声明）名称。"""
+        """生成异步函数以元组为形参的定义（或声明）名称。
+
+        元组形参用含`$`的内部名`$$params`/`$$returns`：包装体把**用户形参**解包
+        成同名局部量，用户形参叫`params`/`returns`时会遮蔽原先的固定名，解包读到
+        自己的标量而不是元组（实测`sq f(int32 params, int32 returns)`生成的C报
+        "member reference type 'int' is not a pointer"，见开发疑问记录260五·A3）。
+        `$`不是语言标识符字符，用户名字不可能与之相同。调用约定按位置，名字只
+        影响C文本，故改名为兼容改动。
+        """
         args_tuple: TupleTypeName = TupleTypeName(self._src_info, self.type.args)
         returns_tuple: TupleTypeName = TupleTypeName(self._src_info, self.type.returns)
-        return f"void {self._name}({args_tuple.c_calling_name} params, {returns_tuple.c_calling_name} returns, " \
+        return f"void {self._name}({args_tuple.c_calling_name} $$params, {returns_tuple.c_calling_name} $$returns, " \
                f"{LISTENER_T} *listener)"
 
     @classmethod
@@ -7693,9 +8460,18 @@ TUPLE_TO_STRING_SUFFIX: str = "$toString$_0"
 # _callee_text同一文本；本模块不引用definition/expression，故在此重写一份）
 CLASS_TYPE_INFO_T: str = "viola$dynamic$ClassTypeInfo"
 
+# 接口槽位的运行库查找入口（与expression.py的INTERFACE_VFUNC_FUNC同一文本）：
+# 接口元素的值相等经它按接口的TypeInfo取槽位数组（见开发疑问记录262二.1）。
+INTERFACE_VFUNC_FUNC: str = "viola$lang$interfaceVfunc"
+
 # 元组toString拼接用的两个C助手（随第一个toString实现一起输出到__main__.c）
 _TUPLE_APPEND_STRING_FUNC: str = f"{TUPLE_T}$$appendString"
 _TUPLE_APPEND_LITERAL_FUNC: str = f"{TUPLE_T}$$appendLiteral"
+
+# 数组toString的片段拼接助手（见_array_join_helper_text）：逐元素渲染的片段
+# 收齐后按总长**一次分配**、一次复制（67.txt二.2的答复"考虑改为一次性分配"，
+# 开发疑问记录263）。原先是逐次字符串相加，代价随元素数成平方。
+ARRAY_JOIN_FUNC: str = f"{TUPLE_T}$$arrayJoin"
 
 
 def tuple_to_string_name(tuple_c_name: str) -> str:
@@ -7717,12 +8493,18 @@ def _object_to_string_method() -> Optional[MethodName]:
 
 
 def _to_string_method_of(var_type: "TypeName") -> Optional[MethodName]:
-    """获取类型自身方法表里的toString（形参表恰为接收者一个；没有时返回None）。
+    """获取类型自身方法表里**可当字符串用**的toString（没有时返回None）。
 
     判据与AttrOp.find_method的动态分支一致（接收者自身占一个形参位置，见
     开发疑问记录195）：类的`fn toString() -> (string result);`按本函数找到
     （继承来的副本也在子类的方法表里，其C名为父类的实现），元组由编译器注入的
     同名方法同样在此找到（见_get_tuple_to_string_method）。
+    另要求**恰有一个string返回值**且为public（开发疑问记录262五·D3）：容器
+    （数组/元组）的按元素渲染把结果当`string *`接收，写成非string返回值的
+    `toString` 会让生成的C按不匹配的签名调用（clang只告警、运行期把整数写进
+    指针槽位）；private/protected的toString也不参与（生成的渲染实体在
+    `__main__.c`，与类元素的`__eq__`可见性判据一致）。不满足时退回类的默认
+    转换（`(类型名@地址)`）。
     """
     # 基本类型等没有方法表（BaseTypeName）：它们由_TO_STRING_HELPERS承接口径，
     # 走到这里即表示"该类型没有自带的toString"
@@ -7730,33 +8512,68 @@ def _to_string_method_of(var_type: "TypeName") -> Optional[MethodName]:
     if methods is None:
         return None
     for (name, arg_types), method in methods.items():
-        if name == "toString" and not method.is_static and len(arg_types) == 1:
-            return method
+        if name != "toString" or method.is_static or len(arg_types) != 1:
+            continue
+        returns: list[TypeName] = method.type.returns
+        if len(returns) != 1 or returns[0] != StringTypeName:
+            continue
+        if method.modifier != Modifier.PUBLIC:
+            continue
+        return method
     return None
 
 
-def _tuple_elem_to_string_lines(index: int, elem_type: "TypeName") -> Optional[list[str]]:
-    """获取把元组第index个成员渲染成字符串的C语句（该成员不可渲染时返回None）。
+def _elem_to_string_lines(elem_text: str, elem_type: "TypeName") -> Optional[list[str]]:
+    """获取把表达式elem_text按elem_type渲染成字符串的C语句（不可渲染时None）。
 
-    渲染口径是"在这个成员上写elem.toString()会得到什么"（见开发疑问记录166、
-    175(b)）：
+    渲染口径是"在这个值上写elem.toString()会得到什么"（见开发疑问记录166、
+    175(b)）；元组成员与数组元素共用本函数（见_tuple_elem_to_string_lines与
+    _array_to_string_body_lines）：
       · 基本类型、字符串、枚举（按基于类型）与未定义toString的类：走string类上的
         静态转换函数（_TO_STRING_HELPERS与_objectToString）；
       · 类：走它自己的toString（`fn toString`参与虚分派，故按接收者的$$vtable
         取槽位，文本与expression.py的_callee_text同形）；
       · 嵌套元组：走它自己的toString（同由编译器按元素类型生成）；
+      · 嵌套数组：走编译器为数组生成的toString（`[1, 2, 3]`形态，见开发疑问
+        记录262二.3）；
       · 接口：值即实现对象（$$vtable在偏移16），统一走默认转换，**不**按接口里
         声明的toString虚分派（接口槽位要经viola$lang$interfaceVfunc按接口的
         TypeInfo取，成本与风险都高于收益，且本轮需求未要求）；
       · 指针（ptr）、函数值、cpart类、泛型参数：不可渲染——它们既不持有可用的
-        类型信息，取默认转换也会落到无意义的内部C名上。整个元组随之没有toString，
-        调用点报出明确的方法不存在错误（见_tuple_can_to_string）。
+        类型信息，取默认转换也会落到无意义的内部C名上。整个元组/数组随之没有
+        按元素的toString，调用点报出明确的方法不存在错误（见_tuple_can_to_string）
+        或退回默认转换（数组，见array_to_string_supported）。
     """
-    elem_text: str = f"_this->${index}"
     if isinstance(elem_type, GenericArgument):
         # 模板解析期的泛型参数：具体类型未知，C名无从确定（见_tuple_can_to_string）
         return None
+    pointer_type = globals().get("PointerTypeName")
+    if pointer_type is not None and isinstance(elem_type, pointer_type):
+        # `Pointer::<T>`在C层是裸指针（void *）：默认转换会把它当对象读$$vtable
+        # （偏移16），读到的是任意内存。手册"指针不可渲染"一族
+        return None
+    string_type = globals().get("StringTypeName")
+    if elem_type is string_type:
+        # 字符串元素加引号（67.txt二.4的答复"考虑加入引号"，开发疑问记录263）：
+        # 单引号包裹并转义，NULL按空串渲染成`''`（67.txt二.9的答复"可以"）。
+        # 助手自己归一NULL，故调用点对它**不加**空值短路（否则NULL元素会渲染
+        # 成`null`、丢掉引号）
+        return [f"\t{STRING_T}$_quotedToString$_0({elem_text}, &$$e, listener);"]
     if isinstance(elem_type, ClassName) and elem_type.is_interface:
+        # 接口声明了可用的toString时经接口槽位虚分派（67.txt二.3的答复
+        # "可以"，开发疑问记录263）；没有声明时退回类的默认转换
+        method: Optional[MethodName] = _interface_to_string_method(elem_type)
+        if method is not None:
+            slot: Optional[int] = elem_type.virtual_slot_index(method.virtual_identity)
+            if slot is None:
+                return None
+            declared_args: list[TypeName] = method.type.args
+            recv_cast: str = declared_args[0].c_calling_name if len(declared_args) > 0 else ""
+            cast: str = method.type.call_ptr_cast_text
+            slot_text: str = (f"{INTERFACE_VFUNC_FUNC}(({elem_text})->$$vtable, "
+                              f"(void *)&{elem_type.vtable_name})[{slot}].$sync")
+            cast_elem: str = f"({recv_cast}){elem_text}" if recv_cast != "" else elem_text
+            return [f"\t(*({cast})({slot_text}))({cast_elem}, &$$e, listener);"]
         default: Optional[MethodName] = _object_to_string_method()
         if default is None:
             return None
@@ -7775,6 +8592,10 @@ def _tuple_elem_to_string_lines(index: int, elem_type: "TypeName") -> Optional[l
         if method is None:
             return None
         return [f"\t{method.name}({elem_text}, &$$e, listener);"]
+    if isinstance(elem_type, ArrayTypeName):
+        if not array_to_string_supported(elem_type):
+            return None
+        return [f"\t{elem_type.c_alloc_name}$toString$_0({elem_text}, &$$e, listener);"]
     method: Optional[MethodName] = _to_string_method_of(elem_type)
     if isinstance(elem_type, ClassName) and not elem_type.is_generic and not elem_type.is_c_part:
         if method is None:
@@ -7782,6 +8603,13 @@ def _tuple_elem_to_string_lines(index: int, elem_type: "TypeName") -> Optional[l
             if default is None:
                 return None
             return [f"\t{default.name}({elem_text}, &$$e, listener);"]
+        # 接收者按方法**声明的**接收者类型显式转换（开发疑问记录262五·D9，
+        # 探针agRt262/r18c_array_only）：元素静态类型是子类、toString继承自
+        # 基类时，C的指针类型不兼容——clang只告警，gcc 14+按错误处理（与
+        # 261轮类元素__eq__补实参转换同一形状）。
+        declared_args: list[TypeName] = method.type.args
+        recv_cast: str = declared_args[0].c_calling_name if len(declared_args) > 0 else ""
+        cast_elem: str = f"({recv_cast}){elem_text}" if recv_cast != "" else elem_text
         if method.is_virtual and elem_type.has_vtable_property:
             slot: Optional[int] = elem_type.virtual_slot_index(method.virtual_identity)
             if slot is not None:
@@ -7789,13 +8617,18 @@ def _tuple_elem_to_string_lines(index: int, elem_type: "TypeName") -> Optional[l
                 # 见expression.py的_callee_text）：元素的实际类型可能是子类
                 cast: str = method.type.call_ptr_cast_text
                 return [f"\t(*({cast})((({CLASS_TYPE_INFO_T} *)({elem_text})->$$vtable)"
-                        f"->vfunc[{slot}].$sync))({elem_text}, &$$e, listener);"]
-        return [f"\t{method.name}({elem_text}, &$$e, listener);"]
+                        f"->vfunc[{slot}].$sync))({cast_elem}, &$$e, listener);"]
+        return [f"\t{method.name}({cast_elem}, &$$e, listener);"]
     return None
 
 
+def _tuple_elem_to_string_lines(index: int, elem_type: "TypeName") -> Optional[list[str]]:
+    """获取把元组第index个成员渲染成字符串的C语句（见_elem_to_string_lines）。"""
+    return _elem_to_string_lines(f"_this->${index}", elem_type)
+
+
 def _tuple_can_to_string(tuple_type: "TupleTypeName") -> bool:
-    """判断元组类型能否生成toString（每个成员都可渲染，见_tuple_elem_to_string_lines）。
+    """判断元组类型能否生成toString（每个成员都可渲染，见_elem_to_string_lines）。
 
     不可渲染的成员使整个元组没有toString：调用点因此报出"Method not found:
     (ptr, int32).toString()"这类明确错误，编译期不静默（见开发疑问记录220）。
@@ -7849,6 +8682,87 @@ def _get_tuple_to_string_method(tuple_type: "TupleTypeName") -> Optional[MethodN
     return method
 
 
+# 元组类型各自的值相等方法（__eq__/__ne__，按C类型名缓存、惰性创建；
+# 见开发疑问记录261二.3）。与toString同样按元素类型单态化，实现由编译器生成
+# （SymbolTable.tuple_type_impl_texts）。只对**每个成员都可比较**的元组创建
+# （见_tuple_can_eq）：成员不可比较的元组没有这两个方法，调用点报
+# "Method (ptr, int32).__eq__(...) is not defined."。
+_TUPLE_EQ_METHODS: dict[str, MethodName] = {}
+_TUPLE_NE_METHODS: dict[str, MethodName] = {}
+
+# 元组值相等方法的C名后缀（声明、同步实现与$async包装共用；重载序号恒为0）
+TUPLE_EQ_SUFFIX: str = "$__eq__$_0"
+TUPLE_NE_SUFFIX: str = "$__ne__$_0"
+
+
+def tuple_eq_name(tuple_c_name: str) -> str:
+    """获取元组__eq__同步实现的C名。"""
+    return f"{tuple_c_name}{TUPLE_EQ_SUFFIX}"
+
+
+def tuple_ne_name(tuple_c_name: str) -> str:
+    """获取元组__ne__同步实现的C名。"""
+    return f"{tuple_c_name}{TUPLE_NE_SUFFIX}"
+
+
+def tuple_eq_async_name(tuple_c_name: str, suffix: str = TUPLE_EQ_SUFFIX) -> str:
+    """获取元组值相等方法的$async包装C名（与MethodName.as_async同形）。"""
+    return f"{tuple_c_name}{suffix}$async"
+
+
+def _tuple_equality_method_cached(tuple_type: "TupleTypeName",
+                                  suffix: str) -> Optional[MethodName]:
+    """获取某个元组类型**已被请求过**的值相等方法（不创建，没有则None）。
+
+    只查缓存、不触发创建：发射阶段（c_typedef_text / type_def_texts）必须用
+    它，理由与_tuple_to_string_method_if_any相同——发射阶段创建方法会连带
+    登记新的实参元组，产生自我增殖的嵌套链。
+    """
+    cache: dict[str, MethodName] = _TUPLE_EQ_METHODS if suffix == TUPLE_EQ_SUFFIX \
+        else _TUPLE_NE_METHODS
+    return cache.get(tuple_type.name)
+
+
+def _get_tuple_equality_method(tuple_type: "TupleTypeName",
+                               suffix: str) -> Optional[MethodName]:
+    """获取（必要时创建）某个元组类型的__eq__或__ne__方法（不可比较时为None）。
+
+    与toString同样按元素类型单态化（见_get_tuple_to_string_method）：
+    is_native=True（实现由编译器生成），方法所在类就是元组类型自身，
+    键写`("<方法名>", (self, self))`（接收者+另一值，见MethodName会把所在类
+    顶到形参表首位），调用点经AttrOp.find_method的动态分支找到它。
+    """
+    if suffix == TUPLE_NE_SUFFIX:
+        if not _tuple_can_ne(tuple_type):
+            return None
+    elif not _tuple_can_eq(tuple_type):
+        return None
+    cache: dict[str, MethodName] = _TUPLE_EQ_METHODS if suffix == TUPLE_EQ_SUFFIX \
+        else _TUPLE_NE_METHODS
+    cached: Optional[MethodName] = cache.get(tuple_type.name)
+    if cached is not None:
+        return cached
+    src_info: SourceInfo = tuple_type.src_info
+    bare_name: str = "__eq__" if suffix == TUPLE_EQ_SUFFIX else "__ne__"
+    method: MethodName = MethodName(
+        src_info, tuple_type, f"{bare_name}$_0",
+        FunctionTypeName(src_info, [tuple_type], [BOOL]), False,
+        False, ["other"], ["result"], Modifier.PUBLIC, True, True
+    )
+    cache[tuple_type.name] = method
+    return method
+
+
+def _get_tuple_eq_method(tuple_type: "TupleTypeName") -> Optional[MethodName]:
+    """获取（必要时创建）元组类型的__eq__方法（成员不可比较时为None）。"""
+    return _get_tuple_equality_method(tuple_type, TUPLE_EQ_SUFFIX)
+
+
+def _get_tuple_ne_method(tuple_type: "TupleTypeName") -> Optional[MethodName]:
+    """获取（必要时创建）元组类型的__ne__方法（成员不可比较时为None）。"""
+    return _get_tuple_equality_method(tuple_type, TUPLE_NE_SUFFIX)
+
+
 Object.add_property(VIOLA_INIT, "$refCount", UINT32, Modifier.PRIVATE, False)
 Object.add_property(VIOLA_INIT, "$parent", VOID_PTR, Modifier.PRIVATE, False)
 Object.add_method("__del__", object_destructor)
@@ -7861,15 +8775,16 @@ Object.add_method("__del__", object_destructor)
 #     写入viola$threads$currentThreadToken()。字段名以$开头，用户标识符不可能
 #     与之同名。
 #   - 方法入口（SqDef._ownership_guard_text）比较它与"当前线程的令牌"，不同则
-#     按RuntimeException上报可捕获异常并跳过方法体——对象由创建它的线程持有，
-#     其它线程不得调用它的方法（线程号会被复用，令牌不会，故不能用线程号）。
+#     把整个调用**委托给所有者线程**执行并阻塞等待（第259轮起，开发疑问记录
+#     63二·1的答复(c)）；所有者已退役时按RuntimeException上报可捕获异常、不执行
+#     方法体。线程号会被复用，令牌不会，故不能用线程号。
 #   - **不可跟踪**的类：cpart类（结构体由用户C给出）、布局由运行库固定的类
 #     （string/file/异常族/Stat等，见has_fixed_field_layout——运行库按自己的
 #     结构体分配对象，多一个字段会越界）及其后代（如RuntimeException，运行库
 #     可能按基类大小分配却挂上子类虚表）。这些类型的跨线程使用不在本口径内，
 #     运行时串行化判据（isUnsafeManagedObject）照旧覆盖它们。
-#   - __new__/__del__不做入口检查：前者定义所有权；后者可能在任意线程的释放点
-#     执行（成员归还是引用计数的职责，检查只会让清理路径抛异常）。
+#   - __new__不做入口检查（它定义所有权）；__del__的入口做"回到所有者线程执行"
+#     的委托（第259轮起，63二·2的答复(iii)）：所有者已退役时就地执行。
 OWNER_THREAD_FIELD_NAME: str = "$ownerThread"
 
 
@@ -7904,6 +8819,13 @@ def is_owner_tracked_class(cls: "ClassName") -> bool:
                 or local.is_source_wrapper or local.is_unsafe:
             found = True
         cursor = cursor.parent
+    # 循环在parent为None的**根类**处停下，根自身没被检查：object的固定布局是
+    # 所有类共有的三字段前缀（不算运行库自有布局），但**别的根**（运行库的
+    # Exception/Stat等内置类，parent为None）必须查——否则`class E extends
+    # Exception`会被当成受管类，多出$ownerThread字段与守卫/适配函数，与"异常族
+    # 不跟踪"的边界不符（见开发疑问记录259五·5）。
+    if cursor is not None and cursor is not Object and cursor.has_fixed_field_layout:
+        return False
     return found
 
 
@@ -7938,6 +8860,10 @@ def may_have_tracked_dynamic_type(cls: "ClassName") -> bool:
             # 静态类型自身受管：由_ownership_guard_text的静态分支处理
             return False
         cursor = cursor.parent
+    # 根类自身的固定布局同样要看（object除外，见is_owner_tracked_class的说明）：
+    # 以Exception/Stat等为根的类不允许受管子类存在，也不参与动态检查
+    if cursor is not None and cursor is not Object and cursor.has_fixed_field_layout:
+        return False
     return True
 
 # 切片类型名称
@@ -8203,6 +9129,15 @@ def get_to_string_method(caller_type: TypeName) -> Optional[MethodName]:
     helper: Optional[tuple[str, TypeName]] = _TO_STRING_HELPERS.get(caller_type.name)
     if helper is not None:
         return StringTypeName.methods.get((helper[0], (helper[1],)))
+    if isinstance(caller_type, ArrayTypeName):
+        # 数组的toString同理（开发疑问记录262二.3）：元素可渲染时由编译器注入的
+        # toString提供`[1, 2, 3]`形态（返回None交常规方法查找）；元素不可渲染时
+        # 退回类的默认转换，与原行为一致。空数组字面量没有具体元素类型，保持
+        # 默认转换（与改前一致）。
+        if not isinstance(caller_type, EmptyArrayTypeName) \
+                and array_to_string_supported(caller_type):
+            return None
+        return StringTypeName.methods.get(("_objectToString", (VOID_PTR,)))
     if isinstance(caller_type, ClassName) and not caller_type.is_generic \
             and not caller_type.is_c_part:
         # 继承了toString的类由常规方法查找解析（含继承来的方法）
@@ -9764,6 +10699,126 @@ class SymbolTable:
         ])
 
     @staticmethod
+    def _array_equality_body_lines(arr_name: str, elem: TypeName,
+                                   desc: ArrayMethodDesc) -> list[str]:
+        """获取数组`__eq__`/`__ne__`的C实体语句行（见开发疑问记录261二.3）。
+
+        `__eq__`：先按"NULL即空数组"归一化两边，长度不同即不等，否则逐个元素
+        用_elem_equality_lines比较（不等的处理是写0并返回），全等写1。
+        `__ne__`：逐元素用元素的`__ne__`语义比较（开发疑问记录262二.6的答复
+        "改为逐元素__ne__"）——长度不同即不等，任一元素不等即返回1，全等写0；
+        同一对象（同一指针）直接写0（与CPython的list同一性短路一致，NaN元素
+        的自比较因此仍为"不不等"）。
+        返回槽位在每一条路径上都被写入（元素比较产生异常时也写0）：调用方的
+        表达式求值可能有后续语句先于异常跳转执行（与数组其他方法的提前返回
+        路径同一约定）。
+        """
+        empty: str = array_empty_instance_name(arr_name)
+        if desc.suffix == "__ne__$_0":
+            mismatch: list[str] = ["*result = 1;", "return;"]
+            lines: list[str] = [
+                f"\t_this = _this == NULL ? {empty} : _this;",
+                f"\tother = other == NULL ? {empty} : other;",
+                "\tif (_this == other) { *result = 0; return; }",
+                f"\t{EXCEPTION_T} *$$exc = listener->exception;",
+                "\tif (_this->size != other->size) { *result = 1; return; }",
+                "\tfor (viola$lang$uint64 i = 0; i < _this->size; i++) {",
+            ]
+            lines.extend(_elem_equality_lines("_this->data[i]", "other->data[i]", elem,
+                                              mismatch, "\t\t", "$$ne0", "ne"))
+            lines.append("\t}")
+            lines.append("\t*result = 0;")
+            return lines
+        mismatch = ["*result = 0;", "return;"]
+        lines = [
+            f"\t_this = _this == NULL ? {empty} : _this;",
+            f"\tother = other == NULL ? {empty} : other;",
+            # 同一个数组（同一指针）直接相等：数组不可变，自比较必然相等。
+            # 这也与CPython的list比较一致（逐元素比较前有同一性短路：
+            # `a = [nan]; a == a`为真）；不短路时NaN元素会让自比较为假。
+            "\tif (_this == other) { *result = 1; return; }",
+            f"\t{EXCEPTION_T} *$$exc = listener->exception;",
+            "\tif (_this->size != other->size) { *result = 0; return; }",
+            "\tfor (viola$lang$uint64 i = 0; i < _this->size; i++) {",
+        ]
+        lines.extend(_elem_equality_lines("_this->data[i]", "other->data[i]", elem,
+                                          mismatch, "\t\t", "$$eq0", "eq"))
+        lines.append("\t}")
+        lines.append("\t*result = 1;")
+        return lines
+
+    @staticmethod
+    def _array_to_string_body_lines(arr_name: str, elem: TypeName,
+                                    desc: ArrayMethodDesc) -> list[str]:
+        """获取数组`toString`的C实体语句行（见开发疑问记录262二.3、263）。
+
+        形态仿CPython的list repr：`[1, 2, 3]`、空数组`[]`。NULL接收者按"null即
+        空数组"归一，故打印`[]`。每个元素按_elem_to_string_lines渲染（基本类型/
+        字符串/枚举/类/接口/嵌套数组/元组），两端加方括号、元素间`", "`。
+
+        拼接改为**一次性分配**（67.txt二.2的答复，开发疑问记录263）：先逐个
+        渲染元素并把元素串收进片段表（长度未知，按_this->size分配），再由
+        _array_join_helper_text按总长分配一个缓冲区、一次复制出结果。原先是
+        逐次`string.__add__`，每个元素都把整个累加器复制一遍，代价随元素数成
+        平方（2000元素约0.2s、10000元素约3.2s）。
+        元素渲染可能上报异常：按元组toString的同一手法（sync_exc_text + 早退
+        到清理标签），异常路径上释放已渲染的元素串与片段表、返回槽位写NULL。
+        片段表归拼接助手所有（连同其中的元素串的引用），成功路径不再释放。
+        """
+        empty: str = array_empty_instance_name(arr_name)
+        string_type = globals().get("StringTypeName")
+        lines: list[str] = [
+            f"\t_this = _this == NULL ? {empty} : _this;",
+            f"\t{EXCEPTION_T} *$$exc = listener->exception;",
+            f"\t{STRING_T} *$$e = NULL;",
+            f"\t{STRING_T} **$$parts = _this->size > 0 ? ({STRING_T} **)"
+            f"viola$calloc(_this->size, sizeof({STRING_T} *)) : NULL;",
+            "\tfor (viola$lang$uint64 i = 0; i < _this->size; i++) {",
+        ]
+        elem_lines: Optional[list[str]] = _elem_to_string_lines("_this->data[i]", elem)
+        if elem_lines is None:
+            # 防御：不可渲染的数组不会走到这里（见array_to_string_supported）
+            raise InternalCompilerException(
+                f"Element type {elem.name} of array {arr_name} can not be rendered.",
+                SourceInfo(""))
+        if "*" in elem.c_calling_name and not isinstance(elem, ArrayTypeName) \
+                and elem is not string_type:
+            # 空元素是合法值（元组/类/接口）：渲染成"null"，不调用其
+            # toString（空接收者检查会上报异常；与元组成员的同一处理）。
+            # 数组元素除外：NULL数组按空数组口径，交给它自己的toString输出
+            # `[]`（见开发疑问记录262五·D6）。字符串元素同样除外：加引号的
+            # 助手自己归一NULL、渲染成`''`（67.txt二.9的答复，见开发疑问记录263）
+            elem_lines = [
+                "\t\tif (_this->data[i] == NULL) { $$e = NULL; }",
+                "\t\telse {",
+                *["\t" + line for line in elem_lines],
+                "\t\t}"
+            ]
+        else:
+            elem_lines = ["\t" + line for line in elem_lines]
+        lines.extend(elem_lines)
+        lines.append(sync_exc_text("\t\t"))
+        lines.append("\t\tif ($$exc != NULL) { goto $$_err; }")
+        lines.append("\t\t$$parts[i] = $$e;")
+        lines.append("\t\t$$e = NULL;")
+        lines.append("\t}")
+        lines.append(f"\t{ARRAY_JOIN_FUNC}($$parts, _this->size, result, listener);")
+        lines.append("\treturn;")
+        lines.append(label_text("$$_err"))
+        lines.extend(SymbolTable._tuple_release_lines("$$e"))
+        # 片段表按值全零初始化（viola$calloc）：未渲染到的槽位是NULL，释放是
+        # 空操作。已渲染的元素串各持有一个引用，在此全部归还
+        lines.append("\tif ($$parts != NULL) {")
+        lines.append("\t\tfor (viola$lang$uint64 $$j = 0; $$j < _this->size; $$j++) {")
+        for line in SymbolTable._tuple_release_lines("$$parts[$$j]"):
+            lines.append("\t" + line)
+        lines.append("\t\t}")
+        lines.append("\t\tfree($$parts);")
+        lines.append("\t}")
+        lines.append("\t*result = NULL;")
+        return lines
+
+    @staticmethod
     def _array_method_body_text(arr_name: str, elem: TypeName, desc: ArrayMethodDesc) -> list[str]:
         """获取数组方法体的C语句行（替换模板中的占位符）。
 
@@ -9772,6 +10827,10 @@ class SymbolTable:
         sizeof(元素类型)。替换后若仍留有占位符（表中写错名字）则报错，避免
         生成无法编译的C代码。
         """
+        if desc.suffix in ARRAY_EQUALITY_SUFFIXES:
+            return SymbolTable._array_equality_body_lines(arr_name, elem, desc)
+        if desc.suffix == ARRAY_TO_STRING_SUFFIX:
+            return SymbolTable._array_to_string_body_lines(arr_name, elem, desc)
         substitutions: dict[str, str] = SymbolTable._array_method_substitutions(arr_name)
         # 切片边界归一化：s->hasStart/s->hasEnd为"下界/上界是否被写出"
         # （见开发疑问记录205、206一.5、208）。省略的边界按步长取向、写出的
@@ -9879,7 +10938,7 @@ class SymbolTable:
         arr_name: str = arr_type.c_alloc_name
         elem: TypeName = arr_type.element_type
         elem_asg: str = elem.c_assigning_name
-        descs: list[ArrayMethodDesc] = _array_method_descs(arr_type)
+        descs: list[ArrayMethodDesc] = _array_emitted_descs(arr_type)
         return "\n".join([
             f"#ifndef _VIOLA_ARRAY_T_{arr_name}",
             f"#define _VIOLA_ARRAY_T_{arr_name}",
@@ -10173,7 +11232,7 @@ class SymbolTable:
         """
         results: list[str] = []
         arr_name: str = arr_type.c_alloc_name
-        for desc in _array_method_descs(arr_type):
+        for desc in _array_emitted_descs(arr_type):
             args_desc: list[tuple[str, str]] = [("_this", f"{arr_name} *")] + \
                 [(name, t.c_calling_name) for t, name in desc.args]
             rets_desc: list[tuple[str, str]] = [(name, t.c_calling_name) for t, name in desc.rets]
@@ -10316,17 +11375,34 @@ class SymbolTable:
             # （见_TYPE_DEF_REGISTRY_LOCK）
             snapshot: dict[str, TupleTypeName] = dict(_TUPLE_TYPE_DEFS)
             registered: list[TupleTypeName] = [snapshot[k] for k in sorted(snapshot.keys())]
+        # 数组的toString（开发疑问记录262二.3）按元素类型生成实体，其中对元组
+        # 元素直接调用元组的toString：数组实现晚于本函数输出，元组方法要在此
+        # 之前创建好（与下面的值相等同一理由）
+        cls._ensure_array_element_tuple_to_string()
         to_string_tuples: list[TupleTypeName] = [
             method.cls for method in cls._tuple_to_string_methods()]
+        # 值相等（见开发疑问记录261二.3）：先为"作为数组元素出现的元组"补出
+        # 方法——数组的__eq__实现按元素类型生成，其中对元组元素直接调用元组的
+        # __eq__，而数组实现晚于本函数输出；等到那时再创建方法就没有实现可输出了
+        cls._ensure_array_element_tuple_equality()
+        equality_methods: list[tuple[TupleTypeName, str]] = cls._tuple_equality_methods()
+        # 拼接助手：元组的（见_tuple_append_helpers_text）只在有元组toString时
+        # 输出；数组的（见_array_join_helper_text）只在有数组toString时输出。
+        # 263起两者分开：数组改用一次分配，不再引用元组的逐次拼接助手
+        # （否则只用到数组时生成一个未使用的static函数，C编译器报未使用告警）
         if len(to_string_tuples) > 0:
-            # 拼接助手（见_tuple_append_helpers_text）在前，各类型的实现随后引用它
             results.append(cls._tuple_append_helpers_text())
+        if cls._array_to_string_needed():
+            results.append(cls._array_join_helper_text())
         # 先出声明与$async的实参/返回元组结构体：本函数在头文件生成之后才运行，
         # 此间新登记的（嵌套）元组类型已来不及写进头文件（与数组同一处境，
         # 见_array_async_impl_texts），而同步实现里对嵌套元组toString的调用、
         # $async包装的签名都要靠这些声明
         for tuple_type in to_string_tuples:
             results.append("\n".join(cls._tuple_to_string_decl_texts(tuple_type)))
+        for tuple_type, equality_suffix in equality_methods:
+            results.append("\n".join(
+                cls._tuple_equality_decl_texts(tuple_type, equality_suffix)))
         for tuple_type in registered:
             name: str = tuple_type.name
             members: list[str] = list(filter(
@@ -10350,10 +11426,14 @@ class SymbolTable:
                 "}"]))
         for tuple_type in to_string_tuples:
             results.append(cls._tuple_to_string_impl_text(tuple_type))
+        for tuple_type, equality_suffix in equality_methods:
+            results.append(cls._tuple_equality_impl_text(tuple_type, equality_suffix))
         # 各元组toString的$async包装置于全部同步实现之后，使其调用的同步函数
         # 已在本单元内定义（与数组同一理由，见array_type_impl_texts）
         for tuple_type in to_string_tuples:
             results.append(cls._tuple_to_string_async_impl_text(tuple_type))
+        for tuple_type, equality_suffix in equality_methods:
+            results.append(cls._tuple_equality_async_impl_text(tuple_type, equality_suffix))
         return results
 
     @classmethod
@@ -10401,6 +11481,196 @@ class SymbolTable:
         ]
 
     @staticmethod
+    def _tuple_equality_decl_texts(tuple_type: TupleTypeName, suffix: str) -> list[str]:
+        """获取一个元组值相等方法的声明、$async声明与实参/返回元组的结构体定义。
+
+        与_tuple_to_string_decl_texts同一形状（置于include guard之外，实参/返回
+        元组按声明类型构造并一并输出）：这些方法可能由数组的__eq__实现或嵌套
+        元组的实现间接用到，调用点所在编译单元未必见过它们的声明。
+        """
+        name: str = tuple_type.name
+        func: str = f"{name}{suffix}"
+        args_tuple: str = SymbolTable._tuple_type_name([name, name])
+        rets_tuple: str = SymbolTable._tuple_type_name([BOOL.name])
+        return [
+            f"void {func}({name} *_this, {name} *other, "
+            f"{BOOL.c_calling_name}*result, {LISTENER_T} *listener);",
+            SymbolTable._tuple_typedef_text(
+                args_tuple, [tuple_type.c_calling_name, tuple_type.c_calling_name]),
+            SymbolTable._tuple_typedef_text(rets_tuple, [BOOL.c_calling_name]),
+            f"void {func}$async({args_tuple} * params, "
+            f"{rets_tuple} * returns, {LISTENER_T} *listener);"
+        ]
+
+    @classmethod
+    def _ensure_tuple_equality_for_type(cls, t: TypeName) -> None:
+        """为类型t中出现的元组补出值相等方法（递归，供数组__eq__实现使用）。
+
+        数组的__eq__实现按元素类型生成、直接调用元素的__eq__：元素是元组或
+        其成员是元组时，那些方法必须在实现输出之前就已创建（见
+        _ensure_array_element_tuple_equality）。只沿**组件类型**递归（元组的
+        成员、数组的元素），不沿新建的实参元组递归，故不会自我增殖。
+        """
+        if isinstance(t, TupleTypeName):
+            # `==`与`!=`的可用性分开判定（开发疑问记录262二.6）
+            if _tuple_can_eq(t):
+                _get_tuple_eq_method(t)
+            if _tuple_can_ne(t):
+                _get_tuple_ne_method(t)
+            if not (_tuple_can_eq(t) or _tuple_can_ne(t)):
+                return
+            for member in t.types:
+                cls._ensure_tuple_equality_for_type(member)
+        elif isinstance(t, ArrayTypeName) and not isinstance(t, EmptyArrayTypeName):
+            cls._ensure_tuple_equality_for_type(t.raw_element_type)
+
+    @classmethod
+    def _ensure_array_element_tuple_equality(cls) -> None:
+        """为所有可比较数组类型的元素（及其组件）补出元组值相等方法。"""
+        with _TYPE_DEF_REGISTRY_LOCK:
+            arrays: list[ArrayTypeName] = list(_ARRAY_TYPE_DEFS.values())
+        for arr_type in arrays:
+            if array_equality_supported(arr_type, "__eq__$_0") \
+                    or array_equality_supported(arr_type, "__ne__$_0"):
+                cls._ensure_tuple_equality_for_type(arr_type.raw_element_type)
+
+    @classmethod
+    def _ensure_tuple_to_string_for_type(cls, t: TypeName) -> None:
+        """为类型t中出现的元组补出toString方法（递归，供数组toString实现使用）。
+
+        数组的toString按元素类型生成、直接调用元素的toString：元素是元组或
+        其成员是元组时，那些方法必须在实现输出之前就已创建（见
+        _ensure_array_element_tuple_to_string）。只沿**组件类型**递归（元组的
+        成员、数组的元素），不沿新建的实参元组递归，故不会自我增殖。
+        """
+        if isinstance(t, TupleTypeName):
+            if not _tuple_can_to_string(t):
+                return
+            _get_tuple_to_string_method(t)
+            for member in t.types:
+                cls._ensure_tuple_to_string_for_type(member)
+        elif isinstance(t, ArrayTypeName) and not isinstance(t, EmptyArrayTypeName):
+            cls._ensure_tuple_to_string_for_type(t.raw_element_type)
+
+    @classmethod
+    def _ensure_array_element_tuple_to_string(cls) -> None:
+        """为所有可渲染数组类型的元素（及其组件）补出元组toString方法。"""
+        for arr_type in cls._registered_array_types():
+            if array_to_string_supported(arr_type):
+                cls._ensure_tuple_to_string_for_type(arr_type.raw_element_type)
+
+    @staticmethod
+    def _registered_array_types() -> list[ArrayTypeName]:
+        """获取已注册数组类型的快照（按类型名排序，输出顺序稳定）。"""
+        with _TYPE_DEF_REGISTRY_LOCK:
+            snapshot: dict[str, ArrayTypeName] = dict(_ARRAY_TYPE_DEFS)
+        return [snapshot[k] for k in sorted(snapshot.keys())]
+
+    @classmethod
+    def _array_to_string_needed(cls) -> bool:
+        """判断是否有数组类型需要按元素的toString（决定是否输出拼接助手）。"""
+        return any(array_to_string_supported(a) for a in cls._registered_array_types())
+
+    @classmethod
+    def _tuple_equality_methods(cls) -> list[tuple[TupleTypeName, str]]:
+        """获取需要生成实现的元组值相等方法（含被嵌套元组间接用到的）。
+
+        与_tuple_to_string_methods同一手法：一个元组的比较会调用其**成员元组**
+        的__eq__，故先让这些成员的方法也被创建，反复扫描直到不再新增。
+        只遍历已创建的方法（不遍历全部登记过的元组），避免输出阶段为程序中
+        每个可比较元组都造一个方法（见_tuple_to_string_method_if_any的说明）。
+        按元组C名与方法后缀排序，避免输出随线程交错变化（见开发疑问记录117）。
+        """
+        methods: list[tuple[MethodName, str]] = []
+        while True:
+            for method, _suffix in methods:
+                tuple_type: TupleTypeName = method.cls
+                for member in tuple_type.types:
+                    cls._ensure_tuple_equality_for_type(member)
+            known: set[tuple[str, str]] = {(m.cls.name, s) for m, s in methods}
+            new_methods: list[tuple[MethodName, str]] = [
+                (m, TUPLE_EQ_SUFFIX) for name, m in _TUPLE_EQ_METHODS.items()
+                if (name, TUPLE_EQ_SUFFIX) not in known]
+            new_methods += [
+                (m, TUPLE_NE_SUFFIX) for name, m in _TUPLE_NE_METHODS.items()
+                if (name, TUPLE_NE_SUFFIX) not in known]
+            if len(new_methods) == 0:
+                # 对外给出(元组类型, 后缀)对：调用方按元组类型取C名与成员
+                return sorted(((m.cls, s) for m, s in methods),
+                              key=lambda x: (x[0].name, x[1]))
+            methods.extend(new_methods)
+
+    @classmethod
+    def _tuple_equality_impl_text(cls, tuple_type: TupleTypeName, suffix: str) -> str:
+        """获取一个元组值相等/不等方法的同步实现文本。
+
+        __eq__：两边为NULL时按同一性比较（都空为真），否则逐个成员用
+        _elem_equality_lines比较，全等写1。
+        __ne__：逐成员用成员的`__ne__`语义比较（开发疑问记录262二.6的答复
+        "改为逐元素__ne__"）：都空或同一个元组写0，任一成员不等写1。
+        """
+        name: str = tuple_type.name
+        func: str = f"{name}{suffix}"
+        want_ne: bool = suffix == TUPLE_NE_SUFFIX
+        mismatch: list[str] = ["*result = 1;", "return;"] if want_ne \
+            else ["*result = 0;", "return;"]
+        lines: list[str] = [
+            f"void {func}({name} *_this, {name} *other, "
+            f"{BOOL.c_calling_name}*result, {LISTENER_T} *listener) {{",
+            f"\t{EXCEPTION_T} *$$exc = listener->exception;",
+            "\tif (_this == NULL || other == NULL) { *result = _this == other ? "
+            + ("0" if want_ne else "1") + " : " + ("1" if want_ne else "0") + "; return; }",
+            # 同一个元组直接相等/不不等（元组不可变，自比较必然相等；与CPython
+            # 的同一性短路一致，NaN成员也因此不会让自比较为假）
+            "\tif (_this == other) { *result = " + ("0" if want_ne else "1") + "; return; }",
+        ]
+        for index, member in enumerate(tuple_type.types):
+            lines.append(f"\t/* 成员 ${index}：{member.source_name} */")
+            lines.extend(_elem_equality_lines(f"_this->${index}", f"other->${index}", member,
+                                              mismatch, "\t", f"$$e{index}",
+                                              "ne" if want_ne else "eq"))
+        lines.append("\t*result = " + ("0" if want_ne else "1") + ";")
+        lines.append("}")
+        return "\n".join(lines)
+
+    @classmethod
+    def _tuple_equality_async_impl_text(cls, tuple_type: TupleTypeName, suffix: str) -> str:
+        """获取一个元组值相等方法的$async包装文本（形状仿_tuple_to_string_async_impl_text）。
+
+        解包实参元组（接收者为$0、另一值为$1）→ 调用同步实现 → 把返回值写回
+        返回元组；同步实现上报的异常经sync_exc_text取回后留在listener上。
+        """
+        name: str = tuple_type.name
+        func: str = f"{name}{suffix}"
+        args_tuple: str = cls._tuple_type_name([name, name])
+        rets_tuple: str = cls._tuple_type_name([BOOL.name])
+        indent: str = "\t\t"
+        return "\n".join([
+            f"void {func}$async({args_tuple} * params, "
+            f"{rets_tuple} * returns, {LISTENER_T} *listener) {{",
+            f"\t{EXCEPTION_T} *$$exc = listener->exception;",
+            f"\t{STACK_B_PUSH_FUNC}(listener->currentThreadId);",
+            "\tdo {",
+            f"{indent}{name} *_this = NULL;",
+            f"{indent}{name} *other = NULL;",
+            f"{indent}{BOOL.c_calling_name}result = 0;",
+            f"{indent}_this = params->$0;",
+            f"{indent}other = params->$1;",
+            f"{indent}if ($$exc) goto $$_async_err;",
+            f"{indent}{func}(_this, other, &result, listener);",
+            sync_exc_text(indent),
+            f"{indent}returns->$0 = result;",
+            f"{indent}if ($$exc) goto $$_async_err;",
+            f"{indent}goto $$_async_done;",
+            "\t} while (0);",
+            label_text("$$_async_err"),
+            label_text("$$_async_done"),
+            label_text("$$_async_cleanup"),
+            f"\t{STACK_B_POP_FUNC}(listener->currentThreadId);",
+            "}"
+        ])
+
+    @staticmethod
     def _tuple_release_lines(var_text: str) -> list[str]:
         """获取释放一个字符串临时量的C语句行（返回槽位与临时量同一约定）。
 
@@ -10445,6 +11715,53 @@ class SymbolTable:
         ])
 
     @classmethod
+    def _array_join_helper_text(cls) -> str:
+        """获取数组toString的片段拼接助手（见开发疑问记录263，67.txt二.2）。
+
+        先按片段总长**一次分配**缓冲区，再复制：`[` + 片段 + `, ` + ... + `]`。
+        代价与元素数线性（原先逐次字符串相加，是平方）。NULL片段渲染成
+        `null`：调用点对非字符串的NULL元素（元组/类/接口）写$$e=NULL，与
+        262轮"空值元素渲染成null"的既有输出一致；字符串元素走加引号的助手，
+        永不产生NULL片段（NULL输入渲染为`''`）。片段串与片段表归本助手所有，
+        复制完成后逐个归还元素串引用并回收片段表。
+        """
+        null_text: str = "null"
+        return "\n".join([
+            "/* 数组toString的片段拼接助手（编译器生成，见symbol.py）：按总长一次分配，见开发疑问记录263 */",
+            f"static void {ARRAY_JOIN_FUNC}({STRING_T} **$$parts, viola$lang$uint64 $$count,",
+            f"                                     {STRING_T} **$$result, {LISTENER_T} *listener) {{",
+            "\tviola$lang$uint64 $$total = 2 + ($$count > 0 ? 2 * ($$count - 1) : 0);",
+            "\tfor (viola$lang$uint64 $$i = 0; $$i < $$count; $$i++) {",
+            "\t\tif ($$parts[$$i] != NULL) { $$total += $$parts[$$i]->length; }",
+            f"\t\telse {{ $$total += {len(null_text)}; }}",
+            "\t}",
+            # 分配走OOM助手（见开发疑问记录207五.2）
+            "\tviola$lang$uint16 *$$buf = (viola$lang$uint16 *)"
+            "viola$mallocArray($$total, sizeof(viola$lang$uint16));",
+            "\tviola$lang$uint64 $$pos = 0;",
+            "\t$$buf[$$pos++] = '[';",
+            "\tfor (viola$lang$uint64 $$i = 0; $$i < $$count; $$i++) {",
+            f"\t\t{STRING_T} *$$p = $$parts[$$i];",
+            "\t\tif ($$i > 0) { $$buf[$$pos++] = ','; $$buf[$$pos++] = ' '; }",
+            "\t\tif ($$p != NULL && $$p->length > 0) {",
+            "\t\t\tmemcpy($$buf + $$pos, $$p->data, sizeof(viola$lang$uint16) * $$p->length);",
+            "\t\t\t$$pos += $$p->length;",
+            "\t\t} else if ($$p == NULL) {",
+            "\t\t\t$$buf[$$pos++] = 'n'; $$buf[$$pos++] = 'u';",
+            "\t\t\t$$buf[$$pos++] = 'l'; $$buf[$$pos++] = 'l';",
+            "\t\t}",
+            "\t}",
+            "\t$$buf[$$pos++] = ']';",
+            # 片段串与片段表归本助手所有：复制完成后逐个归还元素串引用并回收片段表
+            "\tfor (viola$lang$uint64 $$i = 0; $$i < $$count; $$i++) {",
+            *["\t\t" + line for line in cls._tuple_release_lines("$$parts[$$i]")],
+            "\t}",
+            "\tfree($$parts);",
+            f"\t*$$result = {STRING_T}$fromOwnedData($$buf, $$total);",
+            "}"
+        ])
+
+    @classmethod
     def _tuple_to_string_impl_text(cls, tuple_type: TupleTypeName) -> str:
         """获取一个元组类型toString的同步实现文本。
 
@@ -10483,11 +11800,18 @@ class SymbolTable:
                 raise InternalCompilerException(
                     f"Element {index} of tuple {name} can not be rendered to a string.",
                     tuple_type.src_info)
-            if "*" in elem_type.c_calling_name:
-                # 对象成员可以是空值（字符串/数组/元组/类，见手册"对象的空值"一节）：
+            if "*" in elem_type.c_calling_name \
+                    and not isinstance(elem_type, ArrayTypeName) \
+                    and elem_type is not globals().get("StringTypeName"):
+                # 对象成员可以是空值（字符串/元组/类，见手册"对象的空值"一节）：
                 # 空值不调用它自己的toString——运行库对空接收者的方法调用会上报
                 # "null receiver: cannot call ..."（见lang/exception.c），而元组成员
-                # 的空值是合法值，渲染成"null"即可（见_tuple_append_helpers_text）
+                # 的空值是合法值，渲染成"null"即可（见_tuple_append_helpers_text）。
+                # **数组除外**：NULL数组按空数组口径（手册"数组与元组的值相等"
+                # 一节），它自己的toString把NULL归一为空数组单例、输出`[]`，
+                # 故照常调用（探针agComp262/s12_null_nested_arrays、s13，
+                # 见开发疑问记录262五·D6）。**字符串除外**：加引号的助手自己
+                # 归一NULL、渲染成`''`（67.txt二.9的答复，见开发疑问记录263）。
                 elem_lines = [
                     f"\tif (_this->${index} == NULL) {{ $$e = NULL; }}",
                     "\telse {",
@@ -10587,7 +11911,7 @@ class SymbolTable:
                 f"(viola$lang$ptr)&{sanitize_c_identifier(arr_name)}$$tag, NULL, 0}};",
                 f"{arr_name} *{empty_name} = &{empty_name}Object;",
             ]))
-            for desc in _array_method_descs(arr_type):
+            for desc in _array_emitted_descs(arr_type):
                 results.append("\n".join(
                     [cls._array_sync_signature_text(arr_name, desc, " {")]
                     + cls._array_method_body_text(arr_name, arr_type.element_type, desc)
@@ -10627,12 +11951,18 @@ class SymbolTable:
             return True
         item = self.clean_namespace(original_name), item[1]
         mangled: str = mangle_bare_c_name(item[0])
-        if mangled != item[0] and (mangled, item[1]) in self.symbols:
-            # 同_lookup_symbol：名字是C关键字或生成的C按裸名调用的库函数名时取改名后的
-            # 形式（形参/返回值以改名后的C名登记，且须遮蔽外层同名绑定，
-            # 见开发疑问记录209二.7与224五.11）
-            item = (mangled, item[1])
-        elif item not in self.symbols and (original_name, item[1]) in self.symbols:
+        if mangled != item[0]:
+            # 同_lookup_symbol：名字是C关键字、生成的C按裸名调用的库函数名或隐式
+            # 形参名时取改名后的形式（形参/返回值以改名后的C名登记，且须遮蔽
+            # 外层同名绑定，见开发疑问记录209二.7、224五.11与260五·A2）。
+            # 例外：语句的局部变量以源码名登记且位于更深的作用域时，源码名绑定
+            # 胜出（否则会被外层的C名绑定顶掉）。
+            mangled_depth: int = self._binding_scope_index((mangled, item[1]))
+            if mangled_depth >= 0:
+                raw_depth: int = self._binding_scope_index(item)
+                if mangled_depth >= raw_depth:
+                    item = (mangled, item[1])
+        if item not in self.symbols and (original_name, item[1]) in self.symbols:
             # 命名空间清理后的名称未命中，但原始限定名存在（import导入的符号）
             item = (original_name, item[1])
         if item not in self.symbols:
@@ -10770,12 +12100,16 @@ class SymbolTable:
         没有这样的宏时返回None。名称由生成C的`rename_define_text`发出：
           - 导入的类与模块级常量/变量：`_import_names`的裸名键（含as别名的
             原名）；值的末段是符号自身名；
+          - **导入的函数**：被导入模块的头文件对无重载序号的函数名发出裸名宏
+            （`#define min viola$math$min`），重载函数同样如此（`min$_1`等
+            带`$`的宏名不与源码标识符相同，不登记）。形参/局部量恰与导入函数
+            同名时同样要被整体宏保护（见开发疑问记录262五·D1）；
           - 本模块自己的类与模块级变量：定义处之后在.c里发出（`#define TOTAL
             main$TOTAL`）；
           - `__global__`（模块初始化函数）。
-        函数/方法的宏名带重载序号（`compute$_0`）、类静态属性的宏名带点号
-        （不发出），都不会与源码标识符相同（源码标识符不允许`$`，见词法），
-        故不在表中。
+        本模块自己书写的函数的宏名带重载序号（`compute$_0`）、类静态属性的
+        宏名带点号（不发出），都不会与源码标识符相同（源码标识符不允许`$`，
+        见词法），故不在表中。
 
         用途：函数定义（含cpart）外面按此表`#undef`这些名字，使同名形参/局部量
         不被宏改写；定义后再按目标C名恢复（见definition.SqDef的
@@ -10783,19 +12117,43 @@ class SymbolTable:
         """
         if self._c_macro_map is None:
             mapping: dict[str, str] = {}
+            # 函数符号按（限定名, 裸源码名）索引：重载函数在符号表里按实参类型
+            # 分条登记、没有`(名, None)`这一条（`viola.math.min`有10个重载），
+            # 直接按`(限定名, None)`取会全部落空（探针agRt262/r04c2_sqrt）。
+            # 被导入模块的头文件对**无重载序号**的self_name发出裸名宏
+            # （`#define min viola$math$min`），故只登记self_name不含`$`的那些。
+            function_macros: dict[str, dict[str, str]] = {}
+            for (sym_name, sym_types), sym_item in self.symbols.items():
+                if not isinstance(sym_item, FunctionName):
+                    continue
+                fn_bare: str = sym_item.self_name
+                if fn_bare == "" or "$" in fn_bare or "." in fn_bare:
+                    continue
+                if sym_item.name == fn_bare:
+                    continue
+                if not isinstance(sym_name, str):
+                    continue
+                function_macros.setdefault(sym_name, {}).setdefault(fn_bare, sym_item.name)
             # 导入符号：按导入表给出的**限定名**取符号（不按裸名末段猜，避免
             # 同名但并未被导入的传递依赖符号被错认），宏名是用户书写的裸名/别名
             # 与被导入符号自身的名字（as别名：宏名是原名，`#define Foo ...`）
             for key, qualified in self._import_names.items():
                 symbol_item = self.symbols.get((qualified, None))
-                if not isinstance(symbol_item, (ClassName, GlobalVariableName)) \
-                        or isinstance(symbol_item, FunctionName):
-                    continue
-                bare: str = symbol_item.self_name
-                if "$" in bare or "." in bare:
-                    continue
-                mapping.setdefault(key, symbol_item.name)
-                mapping.setdefault(bare, symbol_item.name)
+                # FunctionName是GlobalVariableName的子类：**导入的函数**同样要收
+                # （被导入模块的头文件对无重载序号的函数名发出`#define sqrt
+                # viola$math$sqrt`）。漏掉时，形参/局部量恰与导入函数同名的函数
+                # 不会被整体宏保护，而cpart块内又挂起了该宏——两侧不一致、C阶段
+                # 报错（见开发疑问记录262五·D1）。
+                if isinstance(symbol_item, FunctionName) or isinstance(
+                        symbol_item, (ClassName, GlobalVariableName)):
+                    bare: str = symbol_item.self_name
+                    if bare != "" and "$" not in bare and "." not in bare:
+                        mapping.setdefault(key, symbol_item.name)
+                        mapping.setdefault(bare, symbol_item.name)
+                # 重载函数（含`min`这类原生重载）没有`(名, None)`条目：
+                # 按限定名把每个重载的裸self_name宏并进来（见function_macros）
+                for fn_bare, fn_target in function_macros.get(qualified, {}).items():
+                    mapping.setdefault(fn_bare, fn_target)
             own_ns: tuple[str, ...] = tuple(n.name for n in self._namespace)
             own_name: str = "$".join(own_ns)
             # 本模块自己的类/模块级变量：定义处之后在.c里发出同名宏。
@@ -10819,6 +12177,43 @@ class SymbolTable:
                 mapping.setdefault("__global__", own_name + "$__global__")
             self._c_macro_map = mapping
         return self._c_macro_map.get(name)
+
+    def c_macro_names(self) -> list[str]:
+        """获取本编译单元里**全部**"源码名 -> C名"重命名宏的名字。
+
+        用户答复"请不要改写cpart中的代码"（开发疑问记录262二.2）与
+        "请全部挂起"（67.txt二.1，开发疑问记录263）的落点：cpart块内的C是
+        用户手写的，块内按源码名写出的标识符不得被文件作用域的改名宏改写。
+        CStmt._inner_text据此在块前push/undef、块后pop（见该处）。
+
+        名单就是`c_macro_target`的映射键（只取不含`$`/`.`的合法C标识符）：
+          - 导入名的裸名/别名，以及导入的类、模块级变量与函数——被导入模块的
+            头文件在导入条件打开时发出这些宏（`#define exit viola$os$exit`）。
+            **传递依赖**不在映射表中：它们的宏在本编译单元里没有打开，列进来
+            只会在cpart里无谓地`#undef`同名的系统宏（如经由某个模块间接出现
+            的`min`与<windows.h>的min宏）；
+          - **本模块自己的类与模块级变量**（`#define TOTAL main$TOTAL`）。
+            67.txt二.1的答复"请全部挂起"把原先保留的这一类也纳入：cpart里要
+            引用本模块的C名，请写完整的、带`$`的名字（`main$TOTAL`）；
+          - `__global__`（模块初始化函数）。
+        本模块自己的函数在生成C里的宏名带重载序号（`f$_0`），不是源码标识符
+        （源码标识符不允许`$`），故不在表中、也无须挂起。
+        """
+        if self._c_macro_names_cache is not None:
+            return self._c_macro_names_cache
+        # 先按名取一次，确保映射表已建立
+        self.c_macro_target("")
+
+        def valid(name: str) -> bool:
+            return (name != "" and _is_c_identifier_start(name[0])
+                    and all(_is_c_identifier_start(c) or c.isdigit() for c in name[1:]))
+
+        result: set[str] = set()
+        for name in (self._c_macro_map or {}).keys():
+            if valid(name):
+                result.add(name)
+        self._c_macro_names_cache = sorted(result)
+        return self._c_macro_names_cache
 
     def has_instance_property_name(self, name: str) -> bool:
         """判断本符号表里是否有类的**实例成员**叫name（含导入类/泛型实例）。
@@ -10967,6 +12362,18 @@ class SymbolTable:
             return self._symbols[inner][bare, None]
         return None
 
+    def _binding_scope_index(self, key: tuple[str, Optional[tuple[TypeName, ...]]]) -> int:
+        """获取键所在的最深作用域下标；不在任何作用域时返回-1。
+
+        用于"源码名绑定 vs 改名后的C名绑定"的遮蔽判定（见_lookup_symbol与
+        __contains__）：作用域自后向前查，返回的下标越大表示绑定越内层，
+        与_SymbolsView的"内层优先"合并语义一致。
+        """
+        for i in range(len(self._symbols) - 1, -1, -1):
+            if key in self._symbols[i]:
+                return i
+        return -1
+
     def _lookup_symbol(self, items: tuple[str, Optional[tuple[TypeName, ...]]],
                        shadow_name: Optional[str] = None) -> NamedSymbol:
         """
@@ -10981,18 +12388,41 @@ class SymbolTable:
         orig_item: str = item
         item = self.clean_namespace(item)
         mangled: str = mangle_bare_c_name(item)
-        if mangled != item and (mangled, types) in self.symbols:
-            # 用户写的名字是C关键字（如形参`float`、局部变量`long`）或生成的C按裸名
-            # 调用的库函数名（`free`/`pow`等，见mangle_bare_c_name与开发疑问记录
-            # 224五.11）：该符号在C侧已改名，而形参/返回值槽位由definition以C名
-            # 登记，故按源码名查找时取改名后的形式。优先于原名的查找：名字与C
-            # 关键字相同时符号表里可能另有外层绑定（如基类型`float`），内层绑定
-            # 应当遮蔽它（见开发疑问记录209二.7）。
-            # 判据必须与definition/symbol两处**登记侧**的改名函数一致：原先这里
-            # 只认C关键字，`free`形参登记成`free$c`而查找用`free`，合法程序因此
-            # 报`Name free is not defined.`（见开发疑问记录224五的agHunt224实证）
-            item = mangled
-        elif (item, types) not in self.symbols and (orig_item, types) in self.symbols:
+        if mangled != item:
+            # 用户写的名字是C关键字（如形参`float`、局部变量`long`）、生成的C按裸名
+            # 调用的库函数名（`free`/`pow`等）或隐式形参名（`listener`），见
+            # mangle_bare_c_name。这类符号在C侧已改名，而登记侧有两处口径：
+            #   - 形参/返回值槽位/default存储由definition以**C名**登记
+            #     （`listener$c`）；
+            #   - 语句里的局部变量由statement以**源码名**登记（`listener`），
+            #     变量对象的C名才是`listener$c`（见DeclStmt的登记处）。
+            # 原先只要C名键在任意作用域命中就取它，于是内层的源码名绑定会被
+            # **外层**同C名绑定顶掉：`sq kw(int32 listener = 3)`的default存储
+            # 登记为`listener$c`（根作用域），另一函数的局部`int32 listener`
+            # 登记为`listener`（内层），查找局部时前者先命中，报"declared in
+            # module main.kw$_0"（`free`同样中招，见开发疑问记录260五·A2）。
+            # 按作用域深度取更深的那个：C名绑定严格更深（或同层）才取C名，
+            # 源码名绑定更深时保持源码名。作用域深度用来比较合并视图的遮蔽关系
+            # （见_SymbolsView的"内层优先"），与_merged_symbols的合并顺序一致。
+            mangled_depth: int = self._binding_scope_index((mangled, types))
+            if mangled_depth >= 0:
+                raw_depth: int = self._binding_scope_index((item, types))
+                take_mangled: bool = mangled_depth > raw_depth
+                if mangled_depth == raw_depth:
+                    # 同层：优先**源码可见**的绑定。`default`形参的存储是根作用域
+                    # 里的内部全局量（`main.kw$_0.$default$listener$c`），与
+                    # 用户写的模块级变量`listener`同层；若无条件取C名，函数体里
+                    # 读模块级变量会命中那个不可见的内部存储，报"declared in
+                    # module main.kw$_0"（开发疑问记录260五·A2的续例）。
+                    binding: Optional[NamedSymbol] = self._symbols[mangled_depth].get((mangled, types))
+                    take_mangled = binding is not None and self.is_source_visible(binding)
+                if take_mangled:
+                    # 判据必须与definition/symbol两处**登记侧**的改名函数一致：
+                    # 原先这里只认C关键字，`free`形参登记成`free$c`而查找用
+                    # `free`，合法程序因此报`Name free is not defined.`（见
+                    # 开发疑问记录224五的agHunt224实证）
+                    item = mangled
+        if (item, types) not in self.symbols and (orig_item, types) in self.symbols:
             # 命名空间清理后的名称未命中，但原始限定名存在（import导入的
             # viola.*等内置命名空间模块的符号以限定名注册）
             item = orig_item
@@ -11034,6 +12464,12 @@ class SymbolTable:
                     own = list(filter(lambda m: m.cls.name == self[cls_name, None].name, concrete))
                     if len(own) == 1:
                         return own[0]
+                # 本类自己声明的方法优先于继承或从接口并入的**抽象**副本（见开发
+                # 疑问记录261五·D5）：抽象类对接口方法的再声明（`abstract fn
+                # area()`）与接口副本同名同参数，按名查找方法声明时两者都命中
+                own_any = list(filter(lambda m: m.cls.name == self[cls_name, None].name, result))
+                if len(own_any) == 1:
+                    return own_any[0]
                 raise CompilerException(
                     SymbolTable._ambiguous_method_message(
                         cls_name, attr_name, types, result, self, self[cls_name, None]),
@@ -11290,6 +12726,9 @@ class SymbolTable:
         # 发出`#define Foo helper$Foo`，函数定义里的同名形参/局部量会被改写
         # （开发疑问记录253二.4）。值为宏的目标C名；缓存为None表示尚未建立。
         self._c_macro_map: Optional[dict[str, str]] = None
+        # cpart块挂起用的"导入名 -> C名"宏名表（惰性建立，见c_macro_names）：
+        # 渲染期每个cpart块都要取一次，按符号表整表扫描会很贵（块数×符号数）
+        self._c_macro_names_cache: Optional[list[str]] = None
         # 本符号表里类的实例成员名集合（惰性建立，见has_instance_property_name）：
         # 宏保护遇到这些名字时跳过（结构体定义与访问点必须同一宏状态）
         self._instance_property_names: Optional[set[str]] = None
@@ -11911,7 +13350,13 @@ class SymbolTable:
         （含自身）访问，跨模块访问报编译时错误。
         模块以符号的命名空间与当前符号表的命名空间是否一致来判定
         （导入符号以限定名注册，命名空间即其来源模块）。
+
+        编译器内部解析（读符号表条目/重放登记记录，见internal_resolution）
+        不作此检查：被导入模块的 public 函数签名可以引用它自己的私有别名，
+        导入方从未写出该名字（探针 p1；见开发疑问记录263五·D14）。
         """
+        if self._internal_resolution_depth > 0:
+            return
         modifier: Modifier = getattr(symbol, "modifier", None)
         if modifier is None or modifier == Modifier.PUBLIC:
             return
@@ -12913,11 +14358,30 @@ class SymbolTable:
                     self._read_item(item)
             finally:
                 self._reading_own_entry = False
+        # 接口抽象方法副本的去重还要覆盖"本类没有声明任何方法"的情形（见
+        # drop_shadowed_interface_method_copies与开发疑问记录261五·D5）：
+        # _read_method_decl里每次登记后都会去重，但方法条目一个都没有的类
+        # （`class Sub extends Base impl I {}`，实现由祖先提供）不会触发——
+        # 继承来的实现与接口副本并存时，`obj.method`取值会报
+        # "multiple overloads"。此处对全部类对象再跑一次（幂等）。
+        seen_classes: set[int] = set()
+        for scope in self._symbols:
+            for symbol in scope.values():
+                if not isinstance(symbol, ClassName) or len(symbol.interfaces) == 0:
+                    continue
+                if id(symbol) in seen_classes:
+                    continue
+                seen_classes.add(id(symbol))
+                symbol.drop_shadowed_interface_method_copies()
         # 全部条目读入后补出编译器生成的析构方法（见_register_auto_destructors）
         self._register_auto_destructors()
         # 全部条目读入后解析本模块的类型别名：指向本模块之后才定义的类型的别名
         # 同样可以解析，指向未知类型的别名在此报出（见开发疑问记录157）
         for alias in self._pending_aliases:
+            # 报错位置指向别名声明处：待解析的别名在全部条目读完后才校验，
+            # 此刻_src_info停在别处（实测会报line 0 col 0，见开发疑问记录
+            # 263五·D14）
+            self._src_info = alias.src_info.copy()
             self._resolve_alias(alias)
         self._pending_aliases.clear()
         self.add(FunctionName(
@@ -13300,13 +14764,29 @@ class SymbolTable:
 
     def _read_global_var_decl(self, item: list[str]) -> None:
         """
-        读取全局变量。记载格式如下：
+        读取全局变量。记载格式如下（每条声明一行）：
         <变量类型>%<变量名> [public | protected | private]
+
+        一条`VAR`条目可以有多行声明（`int32 a, int32 b;` 每个名字一行，见
+        global_parser._parse_const_def）。原先只读 item[0]，第二个及以后的
+        名字因此不进符号表——同模块可用（命令流会声明它们），跨模块导入/按
+        限定名访问报`Name ... is not defined`（探针 p10/p11，见开发疑问记录
+        263五·D15）。这里逐行登记全部非空声明。
         """
-        item: list[str] = item[0].split("%")
-        name_parts: list[str] = item[1].split(" ")
+        for entry in item:
+            if entry.strip() == "":
+                continue
+            self._read_one_global_var(entry)
+
+    def _read_one_global_var(self, entry: str) -> None:
+        """登记一条模块级变量声明（见_read_global_var_decl）。"""
+        parts: list[str] = entry.split("%")
+        if len(parts) < 2:
+            raise CompilerException(
+                f"Invalid global variable declaration entry: {entry.strip()}", self._src_info)
+        name_parts: list[str] = parts[1].split(" ")
         item_name: str = name_parts[0]
-        item_type: str = item[0]
+        item_type: str = parts[0]
         var_namespace, var_self_name = SymbolTable._split_qualified_name(item_name)
         if len(var_namespace) == 0:
             # 未限定的变量名使用本模块的命名空间
@@ -13374,6 +14854,26 @@ class SymbolTable:
         """
         return dict(map(lambda kv: (kv[1].raw_name, kv[1].target_name), self._type_aliases.items()))
 
+    def _check_alias_access(self, alias: "TypeAliasName",
+                            referrer_ns: tuple[str, ...]) -> None:
+        """检查引用方模块是否有权引用类型别名alias（见_resolve_alias）。
+
+        与check_module_access同一口径，但"当前模块"取引用方（链上某个别名的
+        定义模块），而不是本符号表的模块；编译器内部解析（internal_resolution）
+        不做检查。
+        """
+        if self._internal_resolution_depth > 0:
+            return
+        modifier: Optional[Modifier] = getattr(alias, "modifier", None)
+        if modifier is None or modifier == Modifier.PUBLIC:
+            return
+        alias_ns: tuple[str, ...] = tuple(n.name for n in alias.namespace)
+        if alias_ns == referrer_ns:
+            return
+        raise CompilerException(
+            f"Can not access {'private' if modifier == Modifier.PRIVATE else 'protected'} "
+            f"member {SymbolTable._symbol_display_name(alias)} from another module.", self._src_info)
+
     def _resolve_alias(self, symbol: NamedSymbol) -> NamedSymbol:
         """
         把类型别名解析为被别名的类型（见开发疑问记录157）。
@@ -13385,7 +14885,19 @@ class SymbolTable:
         using A = B; using B = A;），报出而不进入无限解析。
         """
         seen: set[int] = set()
+        # 模块级可见性（第263轮起别名可带 public/protected/private）：别名在
+        # 查找处被解析为目标的类型，若不检查，私有的别名会被跨模块照常使用
+        # （探针 probe_alias_vis）。链上的每个别名按其**引用方**的模块判定：
+        # 第一个别名由当前模块引用；之后每个目标别名由链上前一个别名所在的模块
+        # 引用——`private using Inner = int32; public using Outer = Inner;` 同在
+        # 一个模块里，Outer 的引用方就是该模块，内部引用自然放行（探针
+        # probe_alias_chain）；而 `mid.vla` 里写 `inner.Secret` 的引用方是 mid，
+        # 私有的 inner.Secret 被拒（探针 p5）。编译器内部解析（读别的模块的
+        # 符号表条目，见internal_resolution）不做此检查（探针 p1）
+        referrer_ns: tuple[str, ...] = tuple(n.name for n in self._namespace)
         while isinstance(symbol, TypeAliasName):
+            self._check_alias_access(symbol, referrer_ns)
+            referrer_ns = tuple(n.name for n in symbol.namespace)
             # 报错文本里的别名按源码写法给出（见display_type_name与开发疑问记录
             # 230五.16）：原先取raw_name，本模块的别名因此显示成`main.A`
             if id(symbol) in seen:
@@ -13595,6 +15107,11 @@ class SymbolTable:
                 self.add(v, k, None)
         self.add(method, symbol_key, args)
         cls.add_method(method_name, method)
+        # 方法条目在CLASS条目之后才逐个读入（_read_class_decl的类体循环只处理
+        # 属性；见_read_item的METHOD分派）：接口抽象方法的副本与实现者自己的
+        # 声明在此刻才同时出现在方法表里，故去重放在每次登记之后
+        # （见drop_shadowed_interface_method_copies与开发疑问记录261五·D5）。
+        cls.drop_shadowed_interface_method_copies()
         _restore_method_generic_args()
 
     def _pre_register_class_items(self, items: list[str]) -> None:
@@ -13959,6 +15476,45 @@ class SymbolTable:
             if is_owner_tracked_class(cls) and OWNER_THREAD_FIELD_NAME not in cls.properties:
                 cls.add_property(self._src_info, OWNER_THREAD_FIELD_NAME, UINT64,
                                  Modifier.PRIVATE, False)
+        if len(cls._interfaces) > 0:
+            # (a) 接口的**其余**父接口（`interface C extends A, B`里的B，见开发
+            # 疑问记录261五·D5）：extends列表只有首个进入父链（parent=A），其余
+            # 记在_interfaces里。它们的抽象方法必须同样并入本接口的方法表，否则
+            # `c.b()`报"Method not found: C.b()"，实现类的检查也漏掉b（经B调用
+            # 时按C的槽位数组执行了别的下标）。
+            # (b) 类impl的接口：接口声明的抽象方法若本类/祖先没有实现，作为抽象
+            # 方法并入方法表——抽象类里`this.area()`要能解析并按虚分派到具体
+            # 子类（探针o01_inherit_chain）；具体类漏实现由ClassDef的接口检查
+            # 报出。已有实现（含从祖先进来的副本）按虚方法身份去重，不多出一条。
+            # 两处同一去重口径：本类型自己声明的优先、父链已并入的次之，
+            # 其余按虚方法身份先到者胜。
+            extra_interfaces: list[ClassName] = []
+            if cls.is_interface:
+                for interface in cls._interfaces:
+                    if interface.is_interface \
+                            and interface.name not in map(lambda i: i.name, extra_interfaces):
+                        extra_interfaces.append(interface)
+                    interface._collect_interfaces(extra_interfaces, {cls.name, interface.name})
+            else:
+                extra_interfaces = list(cls._interfaces)
+            for interface in extra_interfaces:
+                if not interface.is_interface:
+                    continue
+                for key, method in interface.methods.items():
+                    if not method.is_abstract or method.is_static \
+                            or method.bare_name in ("__del__", "__new__") or key in cls._methods:
+                        continue
+                    # 按裸方法名+不含接收者的形参类型去重（C名带所在类前缀，
+                    # 不同接口的同名副本前缀不同；见drop_shadowed_interface_
+                    # method_copies的说明）
+                    if any(existing.bare_name == method.bare_name
+                           and existing_key[1][1:] == key[1][1:]
+                           for existing_key, existing in cls._methods.items()):
+                        continue
+                    cls._methods[key] = method
+                for generic_template, generic_instances in interface._generic_methods.items():
+                    if generic_template not in cls._generic_methods:
+                        cls._generic_methods[generic_template] = generic_instances
         item_loc: int = 2
         while not item[item_loc] == "END CLASS":
             item_text: list[str] = item[item_loc].split(" ")
@@ -13984,6 +15540,9 @@ class SymbolTable:
             if item_loc == len(item) - 1:
                 raise CompilerException(f"Unexpected end of class {cls_name}", self._src_info)
             item_loc += 1
+        # 类体读完：去掉被本类自己声明遮蔽的接口抽象方法副本（见开发疑问记录
+        # 261五·D5与ClassName.drop_shadowed_interface_method_copies）
+        cls.drop_shadowed_interface_method_copies()
         if parent is not None:
             # 在解析完类体后复制父类属性（含object的$refCount、$parent），
             # 子类重新声明的同名属性优先（属性遮蔽）
@@ -14224,14 +15783,17 @@ class SymbolTable:
         is_protected: bool = "protected" in item
         if not is_public and not is_private and not is_protected:
             is_public = True
+        # 措辞用中性的"Declaration"（见开发疑问记录264二.9）：本方法同时服务于
+        # 方法、属性、自由函数与类声明，原先一律写"Method"，自由函数
+        # `public private fn f()`的报错因此把函数说成方法。
         if is_public and is_private:
-            raise CompilerException("Method cannot be both public and private at the same time.", self._src_info)
+            raise CompilerException("Declaration cannot be both public and private at the same time.", self._src_info)
         if is_public and is_protected:
-            raise CompilerException("Method cannot be both public and protected at the same time.", self._src_info)
+            raise CompilerException("Declaration cannot be both public and protected at the same time.", self._src_info)
         if is_private and is_protected:
-            raise CompilerException("Method cannot be both private and protected at the same time.", self._src_info)
+            raise CompilerException("Declaration cannot be both private and protected at the same time.", self._src_info)
         if not is_public and not is_private and not is_protected:
-            raise CompilerException("Method must be either public, private or protected.", self._src_info)
+            raise CompilerException("Declaration must be either public, private or protected.", self._src_info)
         if is_public:
             modifier: Modifier = Modifier.PUBLIC
         elif is_private:

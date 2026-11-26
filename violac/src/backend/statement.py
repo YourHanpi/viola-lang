@@ -165,6 +165,9 @@ def infer_array_literal_element_type(value: Optional[Expression], target: TypeNa
     不一致（生成的C代码报指针类型警告，结果也不可靠），故不向内层推断；该形式
     的元素类型不一致问题见开发疑问记录158。
     """
+    # 括号透明：`([])`、`(([[1], []]))`与字面量本身同义（开发疑问记录264五·D34）
+    while isinstance(value, BracketsOp):
+        value = value.inner_expression
     if isinstance(value, ArrayRef) and isinstance(target, ArrayTypeName):
         value.set_inferred_element_type(target.element_type)
 
@@ -184,7 +187,18 @@ def convert_array_value(value: Optional[Expression], target: TypeName,
     """
     if value is None:
         return value
+    if isinstance(value, BracketsOp) and isinstance(value.inner_expression, ArrayRef):
+        # 括号包着的数组字面量：括号只表达结合方式，适配按内层进行
+        # （括号内的字面量没有优先级问题，改写后可直接返回；开发疑问记录264
+        # 五·D34）
+        return convert_array_value(value.inner_expression, target, symbol_table)
     if isinstance(value, ArrayRef):
+        if not isinstance(target, ArrayTypeName):
+            # 目标不是数组（ptr/object 等）：仍交给convert_array_argument——
+            # 非空数组按既有口径原样返回；元素类型未知的空字面量在这里报普通
+            # 编译错误而不是生成未定义的空数组C类型（见开发疑问记录264五·D25；
+            # 原先needs_array_conversion对非数组目标恒为假，此处直接短路返回）。
+            return convert_array_argument(value, target, symbol_table)
         if not needs_array_conversion(value.return_type, target):
             return value
         return convert_array_argument(value, target, symbol_table)
@@ -3958,6 +3972,13 @@ class ThrowStmt(Statement):
         return result
 
     def optimize(self) -> "Statement":
+        # 抛出表达式同样要优化（见开发疑问记录264五·D28）：原先只优化finally体，
+        # `throw ValueError([] == [] ? "x" : "y");`里的空数组折叠从不执行，
+        # 渲染出未定义的空数组C类型（C阶段use of undeclared identifier）；
+        # `[].length()`等新折叠同样受影响。
+        throw_expr: Optional[Expression] = getattr(self, "_to_throw_expr", None)
+        if throw_expr is not None:
+            self._to_throw_expr = throw_expr.optimize()
         self._finally_stmt_list = [finally_stmt.optimize() for finally_stmt in self._finally_stmt_list]
         return self
 
@@ -4409,6 +4430,50 @@ def _contains_c_identifier(text: str, name: str) -> bool:
             return True
         index = text.find(name, index + 1)
     return False
+
+
+def _c_identifiers(text: str) -> set[str]:
+    """获取C文本里出现过的全部标识符（跳过字符串/字符字面量与注释）。
+
+    cpart块的"源码名 -> C名"改名宏挂起名单按本集合与宏名求交：只挂起块里
+    真正写到的名字（用户答复"请不要改写cpart中的代码"，见开发疑问记录
+    262二.2），避免为每个cpart块列出整张符号表的宏（生成的C会随块数×符号数
+    膨胀）。
+    """
+    result: set[str] = set()
+    index: int = 0
+    length: int = len(text)
+    while index < length:
+        char: str = text[index]
+        if char in "\"'":
+            quote: str = char
+            index += 1
+            while index < length:
+                if text[index] == "\\":
+                    index += 2
+                    continue
+                if text[index] == quote:
+                    index += 1
+                    break
+                index += 1
+            continue
+        if char == "/" and index + 1 < length:
+            if text[index + 1] == "/":
+                end: int = text.find("\n", index + 2)
+                index = length if end < 0 else end
+                continue
+            if text[index + 1] == "*":
+                end = text.find("*/", index + 2)
+                index = length if end < 0 else end + 2
+                continue
+        if char.isascii() and (char.isalpha() or char == "_"):
+            start: int = index
+            while index < length and _is_c_identifier_part(text[index]):
+                index += 1
+            result.add(text[start:index])
+            continue
+        index += 1
+    return result
 
 
 def _c_identifier_usage(text: str, name: str) -> tuple[int, int, list[Optional[str]]]:
@@ -4963,6 +5028,21 @@ class CStmt(Statement):
             "/* cpart块：以下为用户手写的C，按用户自己的编译选项诊断 */",
             DIAGNOSTIC_SUPPRESSION_END_TEXT,
         ]
+        # 文件作用域的**全部**改名宏在cpart块内挂起：用户答复"请不要改写
+        # cpart中的代码"（开发疑问记录262二.2）与"请全部挂起"（67.txt二.1，
+        # 开发疑问记录263）。块内写`exit`就应当是C的exit，而不是
+        # `from viola.os import exit`导入的那个（C阶段"参数不足"）；本模块
+        # 自己的类/模块级变量同样不再按裸名改写——要引用本模块的C名，请在
+        # cpart里写完整的、带`$`的名字（`main$TOTAL`、`main$Foo`）。
+        # push/undef在前、pop在后，块结束后宏状态原样恢复；局部变量的名字
+        # 映射（下面）在其后定义，同名时以局部量优先（push/undef/define的
+        # 顺序保证）。
+        mentioned: set[str] = _c_identifiers(text)
+        module_macros: list[str] = [
+            name for name in self._symbol_table.c_macro_names() if name in mentioned]
+        for name in module_macros:
+            parts.append(f'#pragma push_macro("{name}")')
+            parts.append(f"#undef {name}")
         mapping: list[tuple[str, str]] = self.c_part_name_mapping
         if len(mapping) > 0:
             # 名字映射以`#define`给出（预处理阶段替换，无运行时开销），
@@ -4984,6 +5064,8 @@ class CStmt(Statement):
                 parts.append(f"#define {name} {c_name}")
         parts.append(text)
         for name, _ in reversed(mapping):
+            parts.append(f'#pragma pop_macro("{name}")')
+        for name in reversed(module_macros):
             parts.append(f'#pragma pop_macro("{name}")')
         parts.append(DIAGNOSTIC_SUPPRESSION_BEGIN_TEXT)
         return "\n".join(parts)
@@ -7560,6 +7642,10 @@ class BlockStmt(Statement):
             self._processing_mode = _ProcessingMode.TRY_CATCH
         elif isinstance(stmt, CondStmt) and stmt.cond_kw != _CondKw.IF:
             self._validate_conditional_mode(stmt)
+            # elif/else分支互斥，不能像首个if分支那样推进本块的线性变量状态，
+            # 但分支体的读写要并入本块的排序视角（见_merge_exclusive_branch_variables
+            # 与开发疑问记录264五·D21）
+            self._merge_exclusive_branch_variables(stmt)
             return
         elif isinstance(stmt, CatchStmt) or isinstance(stmt, FinallyStmt):
             self._validate_try_catch_mode(stmt)
@@ -7674,6 +7760,33 @@ class BlockStmt(Statement):
         self._input_variables -= self._inner_variables.keys()
         self._input_variables -= set(
             k for k, v in self._outer_variables.items() if v == VariableState.ASSIGNED)
+
+    def _merge_exclusive_branch_variables(self, stmt: Statement) -> None:
+        """把elif/else分支的读写并入本块的排序视角（见开发疑问记录264五·D21）。
+
+        elif/else与if分支互斥，不能像首个if分支那样推进本块的线性变量状态
+        （add_stmt对首个if分支走的是普通路径）；但本块作为fn体依赖排序的
+        一条语句时，根判据（FnBlockStmt._sort_new_variables读new_variables）
+        与依赖排序（used_variables读input_variables）必须看到分支体的读写。
+        原先分支体在_validate_conditional_mode之后直接return：嵌套形状
+        `if(c){r=false;} else { if(c){...} else {r=true;} }`的外层else体作为
+        一个包装块没有new_variables，不是依赖排序的根，整条被丢弃——fn静默
+        返回错值（实测miniFn(false)得false、应为true）。只登记"外层已声明、
+        尚未赋值"的变量（与if分支写入_new_variables的判据一致）；分支体内
+        声明的局部变量属于分支自己的块，不并入。
+        """
+        self._input_variables |= stmt.input_variables
+        self._input_variables -= self._inner_variables.keys()
+        self._input_variables -= set(
+            k for k, v in self._outer_variables.items() if v == VariableState.ASSIGNED)
+        for k, v in stmt.variables_states.items():
+            if k.name == "_" or k.is_global:
+                continue
+            if k in self._outer_variables \
+                    and self._outer_variables[k] == VariableState.DECLARED \
+                    and v > VariableState.DECLARED \
+                    and k not in self._new_variables:
+                self._new_variables.append(k)
 
     def _normal_wait_text(self, listener_name: str, restores: list[str], releases: list[str],
                           success_texts: list[str]) -> str:
@@ -9020,17 +9133,20 @@ class BlockStmt(Statement):
             self._finalize_deferred_listener_waits()
 
     def _validate_try_catch_mode(self, stmt: Statement) -> None:
-        if self._processing_mode != _ProcessingMode.TRY_CATCH:
+        # 子句只能依附到**紧邻的**TryStmt上（开发疑问记录261五·D1）：原先只看
+        # `_processing_mode == TRY_CATCH`就取`self._stmt[-1]`，而普通语句不会把
+        # 该模式复位——`try{}catch{}`之后的`print(...)`留在TRY_CATCH模式里，其后的
+        # 散落`catch`/`finally`把OpStmt当成TryStmt，以AttributeError（Python回溯）
+        # 崩在编译器里。现在按"最后一条语句确实是TryStmt"判定，散落子句得到与
+        # 开头位置相同的定向报错。
+        try_stmt: Optional[Statement] = self._stmt[-1] if len(self._stmt) > 0 else None
+        if self._processing_mode != _ProcessingMode.TRY_CATCH or not isinstance(try_stmt, TryStmt):
             raise CompilerException(
                 "Except statement and finally statement should be after a try statement.", stmt.src_info
             )
         if isinstance(stmt, CatchStmt):
-            # noinspection PyTypeChecker
-            try_stmt: TryStmt = self._stmt[-1]
             try_stmt.add_except_stmt(stmt)
         elif isinstance(stmt, FinallyStmt):
-            # noinspection PyTypeChecker
-            try_stmt: TryStmt = self._stmt[-1]
             try_stmt.set_finally_stmt(stmt)
             self._processing_mode = _ProcessingMode.NORMAL
         else:
@@ -9663,6 +9779,26 @@ class CastOp(Expression):
         return self._expr.release_text
 
     @property
+    def transfers_ownership(self) -> bool:
+        """静态转换对所有权透明（见开发疑问记录264五·D37）。
+
+        `(as int32[][]) ([[1], []])` 这类静态数组转换只是指针转换、不复制对象：
+        内层数组字面量转交的所有权应继续交给接收槽位。原先CastOp用基类默认
+        False，槽位按"retain + 临时量由语句释放"处理，而字面量的临时量不在
+        任何释放集合里——ASan/LSan 报每个被静态转换包住的数组/元组字面量泄漏
+        一个对象（probe_fix3 实测 d/e 各40字节）。动态转换（向下转换）会做
+        运行期检查并复制/返回新值，不在此列。
+        """
+        return not self._is_dynamic_cast and self._expr.transfers_ownership
+
+    @property
+    def transferred_temp(self) -> Optional[VariableName]:
+        """静态转换转交所有权的承载临时变量取内层表达式（同上）。"""
+        if self._is_dynamic_cast:
+            return None
+        return self._expr.transferred_temp
+
+    @property
     def return_type(self) -> TypeName:
         return self._type_name
 
@@ -9751,6 +9887,11 @@ class CastOp(Expression):
         self._check_var_decls = []
         self._array_check_text = None
         if isinstance(source_type, ArrayTypeName) and isinstance(self._type_name, ArrayTypeName):
+            # 数组字面量按目标元素类型推断（含嵌套的空字面量）：`(as int32[][])
+            # [[1], []]`的`[]`原先停在EmptyArrayTypeName，渲染出未定义的C类型
+            # （见开发疑问记录264五·D33）。推断后重新取类型再做协变/不变检查。
+            infer_array_literal_element_type(self._expr, self._type_name)
+            source_type = self._expr.return_type
             return self.__check_array_cast(source_type)
         result = not source_type.convertible_to(self._type_name, self._symbol_table.symbols)
         if result:

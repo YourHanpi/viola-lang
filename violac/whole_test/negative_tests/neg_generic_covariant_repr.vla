@@ -1,0 +1,15 @@
+// 泛型实例协变要求类型实参的C表示相同（开发疑问记录261五·D2）：
+// Box::<int32>赋给Box::<int64>会让目标实例按int64读int32成员（静默错值/越界读），
+// 现在按编译错误拒绝。
+// 期望报错：BoxCov261::<int32> cannot be assigned to BoxCov261::<int64>
+class BoxCov261::<T> {
+    public T v;
+    public sq __new__(T x) -> (this) { this.v = x; }
+    public fn get() -> (T r) { r = this.v; }
+}
+
+sq main() -> () {
+    BoxCov261::<int32> a = BoxCov261::<int32>(5);
+    BoxCov261::<int64> b = a;
+    _ = b;
+}

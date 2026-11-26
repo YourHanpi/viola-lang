@@ -93,10 +93,12 @@
 //     ENOTDIR/ELOOP/ENAMETOOLONG上报成异常，而CPython的posixpath.realpath
 //     （非strict）把循环里的OSError**全部吞掉**——现改为逐分量lstat的移植
 //     （见viola/os/path.vla的realpath声明处与报告对照表）。
-//   另：Windows的CRT把"把文件当目录用"与"过长路径"两种形状折叠成ENOENT，
-//   本库在errno之外用GetFullPathNameW/GetFileAttributesW再判一次，把它们报成
-//   POSIX口径的Not a directory/Filename too long（见开发疑问记录212二.9，
-//   识别依据与CPython对照见报告）。
+//   另：Windows的CRT把"尾随分隔符的文件当目录用"（file/）与"过长路径"两种形状
+//   折叠成ENOENT，本库在errno之外用GetFullPathNameW/GetFileAttributesW再判一次，
+//   分别报成POSIX口径的Not a directory/Filename too long（见开发疑问记录212二.9）。
+//   255轮差分更正：**非尾随**的file/sub在stat/lstat等入口与CPython一致地报
+//   FileNotFoundError，不再改成Not a directory；过长路径仍报Filename too long
+//   （CPython 3.14.7给FileNotFoundError，属有意偏离）；详见手册"路径处理"一节。
 
 import cpart "runtime.h";
 from viola.io import file;
@@ -425,9 +427,10 @@ sq rmdir(string path) -> ();
 //     目录"也一并吞掉），与CPython的shutil.rmtree(path, ignore_errors=True)同。
 sq rmtree(string path, bool ignore_errors = false) -> ();
 // 获取路径状态（失败时抛可捕获异常；成功仍返回Stat）
-// （自开发疑问记录212二.9起，Windows上被CRT折叠成"目标不存在"的两种形状
-// ——"把文件当目录用"与"过长路径"——由本库自己识别，分别报
-// "Not a directory"/"Filename too long"）
+// （自开发疑问记录212二.9起，Windows上被CRT折叠成"目标不存在"的形状由本库自己
+// 识别：**尾随分隔符**的"把文件当目录用"（file/）报"Not a directory"、过长路径报
+// "Filename too long"；**非尾随**的file/sub与CPython一致报FileNotFoundError，
+// 见255轮差分更正与手册"路径处理"）
 // （216轮：Windows上的字段口径改为与CPython 3.14.7逐字段对齐——改前走
 // _wstat64，与CPython有四处系统性差异：①st_dev/st_ino为盘序号/0，现取
 // FILE_ID_INFO的64位卷序列号与FileId低64位（实测C:\Windows与CPython逐位相同）；
