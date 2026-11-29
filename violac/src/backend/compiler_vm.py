@@ -11,7 +11,9 @@ from utils import SourceInfo, InternalCompilerException, VIOLA_INIT, COMPILER_PA
 from utils.file_marks import SYMBOL_TABLE_POSTFIX, COMMAND_POSTFIX, CACHE_DIR, MODULE_RECORD_POSTFIX, \
     set_file_lock, break_stale_file_lock, remove_file_lock, get_cache_path
 from utils.cache_io import read_text_or_none, note_cache_rebuild_attempt
-from utils.compiler_fingerprint import record_matches_current_compiler, dependency_source_stamp
+from utils.compiler_fingerprint import (
+    record_matches_current_compiler, record_matches_dependency_sources,
+    cache_matches_dependency_sources, dependency_source_stamp)
 from utils.text_utils import strip_trailing_overload_suffix
 from utils.name_marks import is_rewritten_name, split_rewritten_name
 from utils.logger import Logger, LogLevel, LOGGER_CONTROLLER
@@ -82,7 +84,11 @@ class CompilerVM:
                 definition.CPartSqDef(self._src_info, self._symbol_table, self._symbol_table.namespace,
                                       self._var_state_table.assigned_variables, cmd[0], " ".join(cmd[1:]).split("%"))),
             "CLASS": lambda cmd: self.__make_class(cmd),
-            "CPART_IMPORT": lambda cmd: self.__make(definition.CPartImportDef(self._src_info, self._symbol_table, cmd[0])),
+            # 空载荷（`MAKE DEF CPART_IMPORT `）没有cmd[0]（前端第265轮起已拒绝，
+            # 见开发疑问记录265五·D42）：传空串让CPartImportDef报普通编译错误，
+            # 而不是以IndexError崩出Python回溯。
+            "CPART_IMPORT": lambda cmd: self.__make(definition.CPartImportDef(
+                self._src_info, self._symbol_table, cmd[0] if len(cmd) > 0 else "")),
             "FROM_IMPORT": lambda cmd: self.__make(
                 definition.FromImportDef(self._src_info, self._symbol_table, workspace, cmd[0], cmd[1:])),
             # 隐式导入（编译器注入，见frontend/global_parser.__load_implicit_import）
@@ -532,7 +538,6 @@ class CompilerVM:
         :param output_path: 生成产物的路径（不含后缀）。
         :return: 跳过的任务结果；记录无法重放时改为重新编译该模块。
         """
-        self._logger.debug(f"Skipped: {src_path}")
         try:
             replayed: bool = symbol.replay_module_record(cache_path + MODULE_RECORD_POSTFIX, src_path,
                                                          cache_path + SYMBOL_TABLE_POSTFIX)
@@ -545,6 +550,9 @@ class CompilerVM:
                                                 f"Cannot read the module record of {src_path}; "
                                                 f"delete the cache directory (--clear-cache) and try again")
         if replayed:
+            # Keep this log truthful: a failed replay falls back to compilation and must
+            # not be reported as a completed skip (the incremental test runner checks it).
+            self._logger.debug(f"Skipped: {src_path}")
             # 跳过的模块同样要进入__main__.c的全局初始化调用与头文件引入
             # （__main__.c每次编译都重新生成，见开发疑问记录200二.7）
             self._project.add_skipped_module(src_path)
@@ -608,7 +616,8 @@ class CompilerVM:
             dependency_mtime: float = dependency_source_stamp(cache_path)
         except OSError:
             dependency_mtime = 0.0
-        return cache_mtime >= max(src_mtime, dependency_mtime)
+        return cache_mtime >= max(src_mtime, dependency_mtime) \
+            and cache_matches_dependency_sources(cache_path)
 
     @staticmethod
     def _check_skip(src_path: str, dst_path: str, cache_path: str) -> bool:
@@ -635,6 +644,9 @@ class CompilerVM:
             return False
         if not record_matches_current_compiler(cache_path + MODULE_RECORD_POSTFIX):
             return False
+        if not record_matches_dependency_sources(
+                cache_path + MODULE_RECORD_POSTFIX, cache_path):
+            return False
         if not symbol.is_module_skippable(cache_path):
             return False
         # 判据同_cache_is_fresh：产物必须比源文件新才可跳过。
@@ -652,7 +664,9 @@ class CompilerVM:
             dependency_mtime: float = dependency_source_stamp(cache_path)
         except OSError:
             dependency_mtime = 0.0
-        return dst_mtime >= max(src_mtime, dependency_mtime)
+        return dst_mtime >= max(src_mtime, dependency_mtime) \
+            and record_matches_dependency_sources(
+                cache_path + MODULE_RECORD_POSTFIX, cache_path)
 
     def _exec_line(self, cmd: str) -> None:
         """解析并执行单行编译命令。"""
@@ -763,6 +777,20 @@ class CompilerVM:
         cls_def: definition.ClassDef = self._stack[-2]
         static_value: expression.Expression = self._stack[-1]
         declared_prop = cls_def.decl.properties.get(cmd[0])
+        if isinstance(static_value.return_type, symbol.TupleTypeName) \
+                and len(static_value.return_type.types) == 0 \
+                and expression.is_void_call_expression(static_value):
+            # 72.txt二.1答复(c)：静态属性也是数据槽——声明类型能容纳空元组
+            # （`public static () s = nov();`）时允许，把调用当语句执行、
+            # 槽位写NULL；其余目标类型仍拒绝（写进去会被C按错误的类型重解释）。
+            prop_type = declared_prop.type if declared_prop is not None else None
+            if not (isinstance(prop_type, symbol.TupleTypeName)
+                    and len(prop_type.types) == 0):
+                raise CompilerException(
+                    "Can not initialize a variable with a call that returns no values (void): "
+                    "the call has no value to store (write the call as a statement instead, "
+                    "or declare the static property with type '()').",
+                    static_value.src_info)
         if declared_prop is not None:
             # 初值按**声明的类型**推断数组字面量的元素类型（见开发疑问记录242
             # 二.7(c)）：`static public Box::<T>[] sibs = [];`的空字面量此前没有

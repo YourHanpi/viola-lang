@@ -1,0 +1,29 @@
+// Regression for the composite T69 trigger: two modules expose a class named Base,
+// and module_left also declares an overloaded module-level sq function named toJson.
+from viola.io import *;
+from viola.os import exit;
+import module_left;
+import module_right;
+import module_forward;
+
+sq check(bool condition, string label) -> () {
+    if (!condition) {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+sq main() -> () {
+    module_left.Base left("${LEFT_TEXT}", ${LEFT_VALUE});
+    module_right.Base right("${RIGHT_TEXT}", ${RIGHT_VALUE});
+    check(left.toJson() == "${LEFT_TEXT}:${LEFT_VALUE}", "left Base method");
+    check(right.toJson() == "${RIGHT_TEXT}:${RIGHT_VALUE}", "right Base method");
+    check(module_left.toJson(left) == "${LEFT_TEXT}:${LEFT_VALUE}",
+          "module-level overload taking left Base");
+    check(module_left.toJson("${LEFT_TEXT}") == "${LEFT_TEXT}",
+          "module-level overload taking string");
+    module_forward.Later later("forward-${PID}");
+    check(module_forward.labelOf(later) == "forward-${PID}",
+          "imported function signature references a later class");
+    print("module_dupsym271 ${PID} ok\n");
+}

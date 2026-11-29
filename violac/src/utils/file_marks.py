@@ -10,8 +10,8 @@ IMPORTS_POSTFIX: str = ".vlaimports"
 CACHE_DIR: str = "__viola_cache__"
 MAKE_CONFIG_POSTFIX: str = ".vlamk.toml"
 # 模块注册记录（与.vlasymtab同目录的旁文件）：记录模块在编译时登记到全局注册表的
-# 复合类型与泛型实例化请求，使模块被跳过（目标头文件已是最新）时仍能把它的登记
-# 重新登记一遍，见开发疑问记录200二.7
+# 复合类型、泛型实例化请求与惰性元组方法，使模块被跳过（目标头文件已是最新）时
+# 仍能把它的登记重新登记一遍，见开发疑问记录200二.7
 MODULE_RECORD_POSTFIX: str = ".vlareg"
 LOG_DIR: str = "__log__"
 # 缓存格式版本：写在工作区缓存目录下的CACHE_VERSION_FILENAME中。编译器启动时
@@ -299,7 +299,17 @@ LOG_DIR: str = "__log__"
 # 同步变化）、链式更新与fn体源顺序变量检查、导入类绑定的前向调用数据流扩展、
 # 内置string参与async串行化——生成的C、运行库头文件与缓存的类型名文本都变了，
 # 故连同缓存一并清空。
-CACHE_VERSION: str = "viola-0.1-alpha2-cache-67"
+# （269轮）内置string新增capitalize/title/center/casefold/partition/rpartition的
+# 原生注册（symbol.py）：内置方法$async声明与参数/返回元组结构体的文本（随每个
+# 模块头文件输出）随之变化，故连同缓存一并清空。
+# 版本73（271轮）：各阶段缓存旁新增.vlasrc源树内容摘要，模块注册记录也新增D|摘要；
+# 复用缓存前校验工作区及VIOLA_HOME中全部.vla的内容，而不只比较mtime，修复同时间戳
+# 改写仍命中旧缓存的问题（开发疑问记录271·D2）。旧缓存无摘要，统一清空。
+# 版本74（271轮）：模块注册记录新增Q|元组惰性方法请求，跳过模块时恢复其toString/
+# __eq__/__ne__实现；旧记录不含这些请求，会导致缓存跳过后链接缺少实现，故统一清空。
+# 版本75（272轮）：.vlaimports末尾增加内容摘要，并绑定同一代.vlasymtab；合法截断、
+# 删行或导入表/符号表代际不一致时按缓存未命中重解析（开发疑问记录77·T73复核）。
+CACHE_VERSION: str = "viola-0.1-alpha2-cache-75"
 CACHE_VERSION_FILENAME: str = "$cache_version"
 # 泛型实例C名序号表（工作区缓存目录下）：两趟编译的第一趟得出序号分配后写入，
 # 第二趟与后续各次编译沿用，使序号只取决于实例集合而不取决于请求顺序，且

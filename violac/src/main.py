@@ -6,6 +6,7 @@ from frontend.utils import required_recursion_limit
 from maker.build_driver import print_build_help, run_build
 from utils import CommandException
 from utils.logger import LOGGER_CONTROLLER, Logger, LogLevel, LogMessage
+from utils.workspace_lock import workspace_compile_lock
 
 import os
 import sys
@@ -187,7 +188,14 @@ def main() -> None:
         entry_path: str = kwargs.get("i", "")
         _check_entry_path(entry_path, workspace, kwargs["o"])
         try:
-            MainController(workspace, entry_path, kwargs["o"], threads_num, kwargs).run()
+            if os.environ.get("VIOLA_INTERNAL_WORKSPACE_LOCK_HELD") == "1":
+                # build/run holds the same lock across compile, link and optional execution.
+                MainController(workspace, entry_path, kwargs["o"], threads_num, kwargs).run()
+            else:
+                # Cache, module registry and generic indexes are workspace-wide; serialize
+                # complete compile sessions, including --clear-cache (development record 271·D3).
+                with workspace_compile_lock(workspace):
+                    MainController(workspace, entry_path, kwargs["o"], threads_num, kwargs).run()
         except RecursionError:
             # 编译器自己的C栈耗尽（见开发疑问记录214五）：写产物阶段沿语句树/
             # 表达式树/类型树递归下降，深到约900~1000层就撞上CPython的C栈软预算
@@ -202,7 +210,28 @@ def main() -> None:
             sys.exit(1)
     elif args[0] in ("build", "run"):
         # 编译Viola->C并用C编译器与运行库一起链接（可选运行），见maker/build_driver.py
-        run_build(args[1:], kwargs, run_after=(args[0] == "run"))
+        target: str = args[1] if len(args) > 1 else "."
+        workspace: str = os.path.abspath(
+            os.path.dirname(target) if os.path.isfile(target) and target.endswith(".vla") else target)
+        if not os.path.isdir(workspace):
+            # Let build_driver preserve its normal "project directory not found" diagnostic.
+            # Trying to place a lock under a nonexistent workspace would instead leak an
+            # unrelated FileNotFoundError before argument validation.
+            run_build(args[1:], kwargs, run_after=(args[0] == "run"))
+            return
+        with workspace_compile_lock(workspace):
+            # The child compile process belongs to this locked build and must not try to
+            # acquire the same non-reentrant workspace lock.
+            env_name = "VIOLA_INTERNAL_WORKSPACE_LOCK_HELD"
+            old_value = os.environ.get(env_name)
+            os.environ[env_name] = "1"
+            try:
+                run_build(args[1:], kwargs, run_after=(args[0] == "run"))
+            finally:
+                if old_value is None:
+                    os.environ.pop(env_name, None)
+                else:
+                    os.environ[env_name] = old_value
     else:
         UtilsController().run(args[0], args[1:], kwargs)
         if args[0] == "help":

@@ -1,4 +1,6 @@
-// 形参表没有void特例（68.txt二.7/B5的答复，开发疑问记录264）。
-// 期望报错：void cannot be used as a parameter type.
+// 形参表没有void特例（68.txt二.7/B5，开发疑问记录264）：`void`是类型名，
+// 形参仍须写成"类型 名字"，`fn f(void)`按缺少形参名拒绝
+// （第268轮起`fn f(void x)`合法，见72.txt二.2）。
+// 期望报错：Unexpected token: )
 fn f(void) -> () {
 }

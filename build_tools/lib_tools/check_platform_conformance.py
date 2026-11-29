@@ -88,6 +88,13 @@ _R_LIB_VALUE = ("CPython在该平台上没有可等价比较的名字，本库�
                 "（见os.vla的类声明与平台清单）")
 _R_EXTRA_IMPL = ("CPython在该平台上**没有**该接口（215轮实测），本库按用户裁定"
                  "额外实现/给出明确异常（见os.vla该函数的声明注释与214二.15）")
+_R_ENVIRON_HELPER = ("environ类的模块级原生辅助函数：CPython的os.environ是映射对象，"
+                     "本库没有映射类型，故用静态方法类environ+这些自由函数实现"
+                     "（见os.vla的environ声明处）；它们不是CPython的模块级接口")
+_R_WALK_INTERNAL = ("scandir/walk的内部实现细节：scandirNative是原生辅助入口，"
+                    "scandirEntries/walkSplit/walkInto/walkDescend是递归工具函数，"
+                    "WalkResult是walk每层的结果类；CPython的对位实现是C内部函数/"
+                    "生成器，没有公开名字（见os.vla，自第269轮起）")
 
 # 平台键：win32（Windows）/ posix（Linux 等 POSIX）
 _WIN: str = "win32"
@@ -108,32 +115,36 @@ def _names(text: str) -> list[str]:
 
 # --- 0.1 范围外（CPython 有、本库没有）：按 CPython 的族分组，便于阅读 ---
 _SCOPE_OS_WIN: list[str] = _names("""
-    DirEntry GenericAlias Mapping MutableMapping PathLike
+    GenericAlias Mapping MutableMapping PathLike
     EX_OK F_OK R_OK W_OK X_OK TMP_MAX
     O_NOINHERIT O_RANDOM O_SEQUENTIAL O_SHORT_LIVED O_TEMPORARY O_TEXT
     P_DETACH P_NOWAIT P_NOWAITO P_OVERLAY P_WAIT
     SEEK_CUR SEEK_END SEEK_SET
-    abort add_dll_directory cpu_count device_encoding environ error
+    abort add_dll_directory device_encoding error
     execl execle execlp execlpe execv execve execvp execvpe
     fsdecode fsencode fspath fsync get_blocking get_exec_path
     get_handle_inheritable get_inheritable get_terminal_size getlogin
-    getpid getppid kill linesep listdrives listmounts listvolumes name
-    process_cpu_count putenv readinto reload_environ replace scandir
+    getppid kill linesep listdrives listmounts listvolumes name
+    process_cpu_count putenv readinto reload_environ
     set_blocking set_handle_inheritable set_inheritable
     spawnl spawnle spawnv spawnve startfile strerror
     supports_bytes_environ supports_dir_fd supports_effective_ids
     supports_fd supports_follow_symlinks terminal_size
     times times_result umask uname_result unsetenv urandom
-    waitpid waitstatus_to_exitcode walk
+    waitpid waitstatus_to_exitcode
     # 注：`truncate`（路径版）自216轮起已实现（原来登记在本表里），故已从
     #     本表移除——留在表里会被判为"表项已过期"（工具会打印提示，不判失败）。
+    #     `getpid`/`cpu_count`/`environ` 自第268轮起已实现（getpid/cpu_count为
+    #     模块级函数，environ为静态方法类；见os.vla），故同样已从本表移除。
+    #     `scandir`/`walk`/`DirEntry` 自第269轮起已实现（DirEntry为普通Viola
+    #     类，walk返回WalkResult数组；见os.vla），同样已从本表移除。
 """)
 _SCOPE_OS_POSIX: list[str] = _names("""
     CLD_CONTINUED CLD_DUMPED CLD_EXITED CLD_KILLED CLD_STOPPED CLD_TRAPPED
     CLONE_FILES CLONE_FS CLONE_NEWCGROUP CLONE_NEWIPC CLONE_NEWNET CLONE_NEWNS
     CLONE_NEWPID CLONE_NEWTIME CLONE_NEWUSER CLONE_NEWUTS CLONE_SIGHAND
     CLONE_SYSVSEM CLONE_THREAD CLONE_VM
-    DirEntry EFD_CLOEXEC EFD_NONBLOCK EFD_SEMAPHORE
+    EFD_CLOEXEC EFD_NONBLOCK EFD_SEMAPHORE
     EX_CANTCREAT EX_CONFIG EX_DATAERR EX_IOERR EX_NOHOST EX_NOINPUT EX_NOPERM
     EX_NOUSER EX_OK EX_OSERR EX_OSFILE EX_PROTOCOL EX_SOFTWARE EX_TEMPFAIL
     EX_UNAVAILABLE EX_USAGE
@@ -160,19 +171,18 @@ _SCOPE_OS_POSIX: list[str] = _names("""
     WCONTINUED WCOREDUMP WEXITED WEXITSTATUS WIFCONTINUED WIFEXITED WIFSIGNALED
     WIFSTOPPED WNOHANG WNOWAIT WSTOPPED WSTOPSIG WTERMSIG WUNTRACED W_OK
     XATTR_CREATE XATTR_REPLACE XATTR_SIZE_MAX X_OK
-    abort altsep confstr confstr_names copy_file_range cpu_count ctermid
-    device_encoding environ environb error eventfd eventfd_read eventfd_write
+    abort altsep confstr confstr_names copy_file_range ctermid
+    device_encoding environb error eventfd eventfd_read eventfd_write
     execl execle execlp execlpe execv execve execvp execvpe fork forkpty
     fsdecode fsencode fspath fstatvfs fsync fwalk get_blocking get_exec_path
     get_inheritable get_terminal_size getegid getenv getenvb geteuid
-    getgrouplist getgroups getloadavg getlogin getpgid getpgrp getpid getppid
+    getgrouplist getgroups getloadavg getlogin getpgid getpgrp getppid
     getpriority getrandom getresgid getresuid getsid getxattr grantpt initgroups
     kill killpg linesep listxattr lockf login_tty memfd_create name nice
     pathconf_names pidfd_open pipe2 posix_fadvise posix_fallocate posix_openpt
     posix_spawn posix_spawnp pread preadv process_cpu_count ptsname putenv
     pwrite pwritev readinto readv register_at_fork reload_environ removexattr
-    replace
-    scandir sched_get_priority_max sched_get_priority_min sched_getaffinity
+    sched_get_priority_max sched_get_priority_min sched_getaffinity
     sched_getparam sched_getscheduler sched_param sched_rr_get_interval
     sched_setaffinity sched_setparam sched_setscheduler sched_yield sendfile
     set_blocking set_inheritable setegid seteuid setgid setgroups setns setpgid
@@ -184,22 +194,27 @@ _SCOPE_OS_POSIX: list[str] = _names("""
     timerfd_gettime timerfd_gettime_ns timerfd_settime timerfd_settime_ns times
     times_result umask uname uname_result unlockpt unsetenv unshare
     urandom wait wait3 wait4 waitid waitid_result waitpid waitstatus_to_exitcode
-    walk writev
+    writev
+    # 注：`getpid`/`cpu_count`/`environ` 自第268轮起已实现（见Windows表的说明）；
+    #     `scandir`/`walk`/`DirEntry` 自第269轮起已实现（同上）。
 """)
 # os.path 侧的范围外名字（两平台基本一致，逐平台列出以便"过期表项"检查）
 # 注：sep/altsep/curdir/pardir/extsep/devnull/defpath 不在这里——它们是
 #     "路径常量族"，单独归入 _R_PATH_CONST（见下）。
 _SCOPE_PATH_WIN: list[str] = _names("""
-    isdevdrive isreserved lexists relpath
-    samestat splitdrive splitroot supports_unicode_filenames
+    isdevdrive isreserved lexists
+    samestat splitroot supports_unicode_filenames
     # 注：`normcase`/`expanduser`/`expandvars` 自241轮起已实现（见开发疑问记录
-    #     45.txt二.4的答复"应当补充实现"），故已从本表移除——留在表里会被判为
-    #     "表项已过期"（工具会打印提示，不判失败）。
+    #     45.txt二.4的答复"应当补充实现"）；`splitdrive` 自267轮起已实现
+    #     （见71.txt二.9的答复"可以"），故都已从本表移除——留在表里会被判为
+    #     "表项已过期"（工具会打印提示，不判失败）。`relpath` 自第268轮起已实现
+    #     （见path.vla的声明处）。
 """)
 _SCOPE_PATH_POSIX: list[str] = _names("""
-    isdevdrive lexists relpath samestat
-    splitdrive splitroot supports_unicode_filenames
-    # 注：`normcase`/`expanduser`/`expandvars` 自241轮起已实现（同上）。
+    isdevdrive lexists samestat
+    splitroot supports_unicode_filenames
+    # 注：`normcase`/`expanduser`/`expandvars` 自241轮起已实现；`splitdrive`
+    #     自267轮起已实现（同上）；`relpath` 自第268轮起已实现。
 """)
 # CPython 在 os 与 os.path 两侧都有的路径常量族；本库 0.1 只给了 os.path.pathsep
 _PATH_CONSTS: list[str] = _names("""
@@ -226,6 +241,19 @@ _ABSENT_POSIX: list[str] = _names("""
     # 注：sleep/time/exit 在**两个平台**上CPython的os都没有（实测3.14.7与3.14.4
     #     的hasattr均为False），本库给了（0.1的补充接口）；Windows侧同样列在
     #     _ABSENT_WIN里——本表按平台分别登记，故两处都要写。
+""")
+# 本库有、CPython 没有：environ 类的方法体调用的模块级原生辅助函数
+# （CPython 的 os.environ 是映射对象，本库用静态方法类实现，见 os.vla）
+_ENVIRON_HELPERS: list[str] = _names("""
+    environGet environHas environSet environUnset environKeys
+""")
+# 本库有、CPython 没有：scandir/walk的内部实现细节（自第269轮起，见os.vla）。
+# scandirNative是原生辅助入口（一次系统调用取齐名字/路径/类型位）；
+# scandirEntries/walkSplit/walkInto/walkDescend是装配与遍历的递归工具函数；
+# WalkResult是walk每层的结果类。CPython的对位实现是C内部函数/生成器，
+# 没有公开名字（os.walk只yield三元组，没有WalkResult这个名字）。
+_WALK_INTERNAL: list[str] = _names("""
+    scandirNative scandirEntries walkSplit walkInto walkDescend WalkResult
 """)
 _POSIX_CONST_WIN: list[str] = _names("""
     O_ACCMODE O_ASYNC O_CLOEXEC O_DIRECT O_DIRECTORY O_DSYNC O_NDELAY
@@ -259,6 +287,12 @@ def _documented() -> dict[str, dict[str, dict[str, str]]]:
     fill(_WIN, "os", _ABSENT_WIN, _R_ABSENT)
     fill(_WIN, "os", _EXTRA_IMPL_WIN, _R_EXTRA_IMPL)
     fill(_POSIX, "os", _ABSENT_POSIX, _R_ABSENT)
+    # environ 的模块级原生辅助函数：两平台都有、CPython 都没有（见上）
+    fill(_WIN, "os", _ENVIRON_HELPERS, _R_ENVIRON_HELPER)
+    fill(_POSIX, "os", _ENVIRON_HELPERS, _R_ENVIRON_HELPER)
+    # scandir/walk 的内部辅助函数与结果类：两平台都有、CPython 都没有（见上）
+    fill(_WIN, "os", _WALK_INTERNAL, _R_WALK_INTERNAL)
+    fill(_POSIX, "os", _WALK_INTERNAL, _R_WALK_INTERNAL)
     fill(_WIN, "os", _POSIX_CONST_WIN, _R_POSIX_CONST)
     fill(_POSIX, "os", _POSIX_CONST_POSIX, _R_POSIX_CONST)
     # 路径常量族：CPython 在 os 与 os.path 两侧都有，本库只给了 os.path.pathsep
@@ -292,16 +326,26 @@ STALE_ALLOWED: frozenset[str] = frozenset({
 _CONST_PATTERN = re.compile(
     r"^(?:public\s+)?(?:uint8|uint16|uint32|uint64|int8|int16|int32|int64|"
     r"string|bool|byte|float32|float64|double)\s+([A-Za-z_][A-Za-z0-9_]*)\s*;$")
-_CLASS_START = re.compile(r"^wrapper\s+class\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{$")
+# 模块级类声明：wrapper类与普通类都算（普通类如os.vla的environ——CPython的
+# os.environ是映射对象，本库用静态方法类实现；类体的方法不算模块级名字）
+_CLASS_START = re.compile(
+    r"^(?:wrapper\s+)?class\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{$")
+# 带函数体的模块级函数声明（sq/fn）：collect_decls只覆盖分号结尾的原生声明，
+# 而scandir/walk与其递归工具函数自第269轮起在os.vla里以Viola源码实现（带函数体，
+# 见开发疑问记录269）——它们也是"本库声明的名字"，否则scandir/walk会被误报为
+# "CPython有/本库没有"。名字重复（原生声明也匹配）不影响结果（set去重）。
+_FUNC_WITH_BODY = re.compile(
+    r"^(?:public\s+)?(?:sq|fn)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:::|\()")
 
 
 def library_names(decl_path: str) -> list[str]:
-    """取一个声明文件里声明的全部名字（模块级函数、常量、wrapper类）。
+    """取一个声明文件里声明的全部名字（模块级函数、常量、类）。
 
-    类体内的字段与方法**都**不算（它们是类的成员，不是模块级名字——CPython侧的
-    `stat_result.st_mode` 同理）。方法由gen_async_wrappers.collect_decls一并
-    返回（它同时服务于check_runtime_decls：类体内的原生方法也要有C实现），
-    故此处按FuncDecl.is_method排除（见开发疑问记录218二.4）。
+    类（wrapper类与普通类）的名字算模块级名字（如os.vla的environ与CPython的
+    os.environ对位）；类体内的字段与方法**都不**算（它们是类的成员，不是模块级
+    名字——CPython侧的`stat_result.st_mode`同理）。方法由gen_async_wrappers.
+    collect_decls一并返回（它同时服务于check_runtime_decls：wrapper类体内的
+    原生方法也要有C实现），故此处按FuncDecl.is_method排除（见开发疑问记录218二.4）。
     """
     names: set[str] = set()
     for decl in collect_decls([decl_path], LIBS_ROOT):
@@ -321,6 +365,9 @@ def library_names(decl_path: str) -> list[str]:
                     depth = 1
                     continue
                 match = _CONST_PATTERN.match(text)
+                if match is not None:
+                    names.add(match.group(1))
+                match = _FUNC_WITH_BODY.match(text)
                 if match is not None:
                     names.add(match.group(1))
             depth += text.count("{") - text.count("}")

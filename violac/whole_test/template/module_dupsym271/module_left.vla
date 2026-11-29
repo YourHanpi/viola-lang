@@ -1,0 +1,22 @@
+class Base {
+    string label;
+    int32 value;
+
+    public sq __new__(string label, int32 value) -> (this) {
+        this.label = label;
+        this.value = value;
+    }
+
+    public fn toJson() -> (string result) {
+        result = this.label + ":" + this.value.toString();
+    }
+}
+
+// Same name as Base.toJson, with two overloads at module scope.
+sq toJson(Base value) -> (string result) {
+    result = value.toJson();
+}
+
+sq toJson(string value) -> (string result) {
+    result = value;
+}

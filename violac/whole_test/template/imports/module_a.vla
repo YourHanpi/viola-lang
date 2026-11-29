@@ -11,3 +11,7 @@ sq ${MODULE_FUNC_A}(string msg) -> () {
 fn ${MODULE_FUNC_B}(int a, int b) -> (int result) {
     result = a * b + ${MODULE_CONST_A};
 }
+
+// 模块级变量：main以`from 模块1 import 变量名`显式导入（见main.vla的说明），
+// 回归"显式from导入模块级变量"的按需加载（开发疑问记录265五·D52）。
+public int32 ${MODULE_VAR_A} = ${MODULE_VAR_A_VALUE};

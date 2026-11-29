@@ -141,6 +141,33 @@ wrapper class IndexError extends LookupError {
     public sq __del__() -> ();
 }
 
+// Unicode错误（CPython的UnicodeError，见开发疑问记录269二.9的答复"考虑引入
+// UnicodeError"）：继承链与CPython 3.14一致——UnicodeError extends ValueError，
+// UnicodeEncodeError/UnicodeDecodeError extends UnicodeError。catch按$parent链
+// 匹配，故catch (ValueError e)接得住本族全部三个类，catch (UnicodeError e)
+// 接得住两个子类。
+// string.encode/decode的非法输入与io.file的编码转换失败已换为本族上报（269轮
+// 换族落地：读路径/decode→UnicodeDecodeError、写路径/encode→UnicodeEncodeError，
+// 报文文本不变；未知编码名仍LookupError，见开发疑问记录269三.15）。
+wrapper class UnicodeError extends ValueError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// 编码失败（CPython的UnicodeEncodeError）：把字符串按目标编码写成字节时遇到
+// 无法表示的字符（如ascii编码非ASCII字符）。
+wrapper class UnicodeEncodeError extends UnicodeError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// 解码失败（CPython的UnicodeDecodeError）：把字节按声明编码读成字符串时遇到
+// 非法字节序列（如utf-8的非法起始字节、utf-16的奇数字节数）。
+wrapper class UnicodeDecodeError extends UnicodeError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
 // 类型错误（CPython的TypeError，见开发疑问记录228二.1的答复）：
 // 函数值调用（运行期才知道形参表）的两类实参错误——实参的静态类型与形参
 // 类型不符（argumentTypeError）、关键字名不在形参表中（keywordNameError）。
@@ -161,7 +188,7 @@ wrapper class TypeError extends Exception {
 //     catch (viola.lang.exception.Exception e) { ... }            // 仍然捕获（父类）
 // 继承自Exception（与OverflowError同一族：都是算术范围条件，CPython的分族同形
 // ——ZeroDivisionError属于ArithmeticError，不在RuntimeError之下）。
-// 报文与CPython一致："integer division or modulo by zero"。
+// 报文与CPython 3.14.7一致："division by zero"。
 // 位置（$file/$line）由生成的调用点给出，what()末尾因此带"\n\tat <文件> line <行>"。
 class ZeroDivisionError extends Exception {
     // 构造函数：分配对象并初始化基类成员（message）。

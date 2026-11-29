@@ -188,6 +188,51 @@ void viola$lang$string$replace$_1(viola$lang$string *_this, viola$lang$string *o
                                   viola$lang$string *new, viola$lang$uint32 count,
                                   viola$lang$string **result, viola$threads$Listener *listener);
 
+/* 前后缀移除与字节编解码（与CPython的同名方法对齐，实现见string.c）。
+   removeprefix/removesuffix在空前缀（后缀）或不匹配时返回原值的新引用；
+   encode返回新建的uint8数组（长度0时data为NULL，与空数组的既有约定一致），
+   decode是静态方法、返回新建的字符串。编码名支持utf-8/utf8、
+   ascii/us-ascii、latin-1/iso-8859-1（大小写不敏感），未知编码上报
+   LookupError，无法编解码的输入上报ValueError。 */
+void viola$lang$string$removeprefix$_0(viola$lang$string *_this, viola$lang$string *prefix,
+                                       viola$lang$string **result, viola$threads$Listener *listener);
+void viola$lang$string$removesuffix$_0(viola$lang$string *_this, viola$lang$string *suffix,
+                                       viola$lang$string **result, viola$threads$Listener *listener);
+void viola$lang$string$encode$_0(viola$lang$string *_this, viola$lang$uint8$$array **result,
+                                 viola$threads$Listener *listener);
+void viola$lang$string$encode$_1(viola$lang$string *_this, viola$lang$string *encoding,
+                                 viola$lang$uint8$$array **result, viola$threads$Listener *listener);
+void viola$lang$string$decode$_0(viola$lang$uint8$$array *data, viola$lang$string **result,
+                                 viola$threads$Listener *listener);
+void viola$lang$string$decode$_1(viola$lang$uint8$$array *data, viola$lang$string *encoding,
+                                 viola$lang$string **result, viola$threads$Listener *listener);
+
+/* 第269轮新增（CPython对齐，见开发疑问记录269）：
+   capitalize/title/casefold只映射ASCII字母（与lower/upper/swapcase的既有
+   口径一致，非ASCII码点原样保留，属已知偏离）；center的填充字符取fillChar的
+   第一个码元（空串按空格，与ljust/rjust同）；partition按首次出现切成三段
+   （未找到给(原串,'','')），rpartition按最后一次出现（未找到给('','',原串)），
+   空分隔符抛ValueError("empty separator")（与split同一文案）。 */
+void viola$lang$string$capitalize$_0(viola$lang$string *_this, viola$lang$string **result,
+                                     viola$threads$Listener *listener);
+void viola$lang$string$title$_0(viola$lang$string *_this, viola$lang$string **result,
+                                viola$threads$Listener *listener);
+void viola$lang$string$center$_0(viola$lang$string *_this, viola$lang$uint32 width,
+                                 viola$lang$string **result, viola$threads$Listener *listener);
+void viola$lang$string$center$_1(viola$lang$string *_this, viola$lang$uint32 width,
+                                 viola$lang$string *fillChar, viola$lang$string **result,
+                                 viola$threads$Listener *listener);
+void viola$lang$string$casefold$_0(viola$lang$string *_this, viola$lang$string **result,
+                                   viola$threads$Listener *listener);
+void viola$lang$string$partition$_0(viola$lang$string *_this, viola$lang$string *sep,
+                                    viola$lang$string **before, viola$lang$string **middle,
+                                    viola$lang$string **after,
+                                    viola$threads$Listener *listener);
+void viola$lang$string$rpartition$_0(viola$lang$string *_this, viola$lang$string *sep,
+                                     viola$lang$string **before, viola$lang$string **middle,
+                                     viola$lang$string **after,
+                                     viola$threads$Listener *listener);
+
 /* 值到字符串的转换（x.toString()按x的静态类型解析到这些静态函数，
    见开发疑问记录166）。参数为值本身，结果为新建的字符串。 */
 void viola$lang$string$_int32ToString$_0(viola$lang$int32 value, viola$lang$string **result,

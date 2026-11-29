@@ -1,0 +1,267 @@
+// json270basic 模板：viola.util.json 第一期（纯库地基）的回归（74.txt二.2答复、
+// 见开发疑问记录270）。
+//
+// 覆盖（8个变体只改变数值、字符串内容与标签文本）：
+//   (1) parse各标量（null/true/false/int/float/string）与嵌套数组/对象；
+//   (2) 字符串转义（\" \\ \/ \b \f \n \r \t、\uXXXX、代理对合成、孤立代理、
+//       控制字符\u0000-\u001f）与重复键取后值（保持首次位置）；
+//   (3) 嵌套深度上限（JsonValue.MAX_DEPTH=200）：200层可解析、201层抛ValueError；
+//   (4) 非法输入各形态抛ValueError且文案带"line L column C (char N)"
+//       （Expecting value/Extra data/Unterminated string/Invalid \escape/
+//       Invalid \uXXXX escape/Invalid control character/Expecting ':'/
+//       Expecting ','/Illegal trailing comma）；
+//   (5) dumps紧凑与pretty（CPython的", "/": "与indent口径；空容器）；
+//   (6) NaN/Infinity/-Infinity往返（allow_nan口径）与大整数字面量回退JsonFloat
+//       （既定决定：语言没有任意精度整数）；
+//   (7) 含中文与emoji的字符串（ensure_ascii转义往返）；
+//   (8) dumps(parse(x)) == x 往返恒等（一组精选样本）；
+//   (9) 上述接口的异步调用（async parse/dumps，覆盖native_async.c的C助手包装）。
+from viola.io import *;
+import viola.util.json;
+import viola.lang.exception;
+import viola.math;
+import viola.os;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+// parse并断言成功，返回值
+sq parseOk(string text, string label) -> (viola.util.json.JsonValue result) {
+    try {
+        result = viola.util.json.parse(text);
+        check(true, label);
+    } catch (ValueError e) {
+        check(false, label + " (" + e.what() + ")");
+        result = viola.util.json.JsonNull();
+    }
+}
+
+// parse并断言失败，返回**异常正文**（e.message——不含what()追加的"\n\tat
+// <文件> line <行>"位置行；Viola源码里的throw由ThrowStmt写入位置，运行库
+// 上报点的what()不带位置行，故这里统一用message做文案比对）
+sq parseFail(string text, string label) -> (string result) {
+    try {
+        viola.util.json.JsonValue v = viola.util.json.parse(text);
+        check(false, label + " (没有抛ValueError, 得到" + viola.util.json.dumps(v) + ")");
+        result = "";
+    } catch (ValueError e) {
+        check(true, label);
+        result = e.message;
+    }
+}
+
+// 文案是否带位置后缀（"line L column C (char N)"形状，N按码元计）
+fn hasPosition(string what) -> (bool result) {
+    uint32 line = what.find(": line ");
+    uint32 ch = what.find(" (char ");
+    result = line < what.length() && ch < what.length() && what.length() > 1u32
+          && what[what.length() - 1u32] == ")";
+}
+
+// dumps(parse(x))与期望文本一致
+sq roundTrip(string text, string expect, string label) -> () {
+    viola.util.json.JsonValue v = parseOk(text, label);
+    check(viola.util.json.dumps(v) == expect, label);
+}
+
+sq main() -> () {
+    // ============ (1) 各标量与嵌套 ============
+    viola.util.json.JsonValue vn = parseOk("null", "${LABEL_PARSE_NULL}");
+    check(vn.isNull(), "${LABEL_NULL_KIND}");
+    check(vn.kind() == viola.util.json.JsonValue.KIND_NULL, "${LABEL_NULL_CONST}");
+    viola.util.json.JsonValue vt = parseOk("true", "${LABEL_PARSE_TRUE}");
+    check(vt.kind() == viola.util.json.JsonValue.KIND_BOOL && vt.asBool(), "${LABEL_TRUE_PAYLOAD}");
+    viola.util.json.JsonValue vf = parseOk("false", "${LABEL_PARSE_FALSE}");
+    check(vf.kind() == viola.util.json.JsonValue.KIND_BOOL && !vf.asBool(), "${LABEL_FALSE_PAYLOAD}");
+    viola.util.json.JsonValue v0 = parseOk("0", "${LABEL_PARSE_ZERO}");
+    check(v0.kind() == viola.util.json.JsonValue.KIND_INT && v0.asInt() == 0, "${LABEL_ZERO_PAYLOAD}");
+    viola.util.json.JsonValue vp = parseOk("${INT_A}", "${LABEL_PARSE_POS}");
+    check(vp.kind() == viola.util.json.JsonValue.KIND_INT && vp.asInt() == ${INT_A}, "${LABEL_POS_PAYLOAD}");
+    viola.util.json.JsonValue vneg = parseOk("-${INT_A}", "${LABEL_PARSE_NEG}");
+    check(vneg.kind() == viola.util.json.JsonValue.KIND_INT && vneg.asInt() == 0 - ${INT_A}, "${LABEL_NEG_PAYLOAD}");
+    viola.util.json.JsonValue vfl = parseOk("${FLOAT_A}", "${LABEL_PARSE_FLOAT}");
+    check(vfl.kind() == viola.util.json.JsonValue.KIND_FLOAT, "${LABEL_FLOAT_KIND}");
+    check(vfl.asFloat() == ${FLOAT_A}, "${LABEL_FLOAT_PAYLOAD}");
+    check(parseOk("42", "${LABEL_ASFLOAT_INT}").asFloat() == 42.0, "${LABEL_ASFLOAT_INT}");
+    viola.util.json.JsonValue vs = parseOk("\"${STR_A}\"", "${LABEL_PARSE_STR}");
+    check(vs.kind() == viola.util.json.JsonValue.KIND_STRING && vs.asString() == "${STR_A}", "${LABEL_STR_PAYLOAD}");
+    // 嵌套数组/对象
+    viola.util.json.JsonValue vnest = parseOk("[1, [2, [3, []]], {\"k\": [{\"m\": ${INT_A}}]}]", "${LABEL_PARSE_NEST}");
+    check(vnest.kind() == viola.util.json.JsonValue.KIND_ARRAY, "${LABEL_NEST_KIND}");
+    viola.util.json.JsonValue[] ne = vnest.asArray();
+    check(ne.length() == 3u64, "${LABEL_NEST_LEN}");
+    check(ne[0].asInt() == 1, "${LABEL_NEST0}");
+    check(ne[1].asArray().length() == 2u64, "${LABEL_NEST1}");
+    check(ne[1].asArray()[1].asArray()[1].asArray().length() == 0u64, "${LABEL_NEST_EMPTY}");
+    check(ne[2].kind() == viola.util.json.JsonValue.KIND_OBJECT, "${LABEL_NEST_OBJ}");
+    // ============ (2) 转义与重复键 ============
+    viola.util.json.JsonValue vesc = parseOk("\"a\\\"b\\\\c\\/d\\b\\f\\n\\r\\t\\u0041\\u00e9\"", "${LABEL_PARSE_ESC}");
+    check(vesc.asString() == "a\"b\\c/d" + viola.util.json.fromUnit((as uint16)8)
+          + viola.util.json.fromUnit((as uint16)12) + "\n\r\tAé", "${LABEL_ESC_PAYLOAD}");
+    // 代理对合成（非BMP一个码点、两个码元）
+    viola.util.json.JsonValue vpair = parseOk("\"\\ud83d\\ude00\"", "${LABEL_PARSE_PAIR}");
+    viola.util.json.JsonValue vpairSrc = parseOk("\"😀\"", "${LABEL_PARSE_PAIR_RAW}");
+    check(vpair.asString() == vpairSrc.asString(), "${LABEL_PAIR_ROUNDTRIP}");
+    check(vpair.asString().length() == 2u64, "${LABEL_PAIR_UNITS}");
+    // 孤立代理（扩展，往返保真）
+    viola.util.json.JsonValue vlone = parseOk("\"\\ud800\"", "${LABEL_PARSE_LONE}");
+    check(vlone.asString().length() == 1u64, "${LABEL_LONE_UNITS}");
+    check(viola.util.json.dumps(vlone) == "\"\\ud800\"", "${LABEL_LONE_DUMPS}");
+    // 控制字符\u0000-\u001f逐个转义
+    viola.util.json.JsonValue vctl = parseOk("\"\\u0000\\u0001\\u0009\\u000a\\u001f\"", "${LABEL_PARSE_CTL}");
+    check(viola.util.json.dumps(vctl) == "\"\\u0000\\u0001\\t\\n\\u001f\"", "${LABEL_CTL_DUMPS}");
+    // 重复键：后值覆盖前值、保持首次位置（CPython dict口径）
+    viola.util.json.JsonValue vdup = parseOk("{\"a\":1,\"b\":2,\"a\":3}", "${LABEL_PARSE_DUP}");
+    string[] dk;
+    viola.util.json.JsonValue[] dv;
+    dk, dv = vdup.asObject();
+    check(dk.length() == 2u64 && dv.length() == 2u64, "${LABEL_DUP_LEN}");
+    check(dk[0] == "a" && dk[1] == "b", "${LABEL_DUP_ORDER}");
+    check(dv[0].asInt() == 3 && dv[1].asInt() == 2, "${LABEL_DUP_LAST}");
+    viola.util.json.JsonObject getObject =
+        (as viola.util.json.JsonObject)parseOk("{\"present\":7}", "${LABEL_OBJECT_GET_DEFAULT_HIT}");
+    viola.util.json.JsonValue getFallback = viola.util.json.JsonString("fallback");
+    check(getObject.get("missing", getFallback).asString() == "fallback",
+          "${LABEL_OBJECT_GET_DEFAULT_MISS}");
+    check(getObject.get("present", getFallback).asInt() == 7,
+          "${LABEL_OBJECT_GET_DEFAULT_HIT}");
+    // ============ (3) 深度上限 ============
+    check(viola.util.json.JsonValue.MAX_DEPTH == 200u32, "${LABEL_DEPTH_CONST}");
+    viola.util.json.JsonValue adjustedDepth = viola.util.json.parseWithMaxDepth("[[0]]", 2u32);
+    check(adjustedDepth.asArray().length() == 1u64, "${LABEL_DEPTH_ADJUST_OK}");
+    string adjustedDepthError;
+    try {
+        viola.util.json.parseWithMaxDepth("[[[0]]]", 2u32);
+        check(false, "${LABEL_DEPTH_ADJUST_FAIL}");
+        adjustedDepthError = "";
+    } catch (ValueError e) {
+        check(true, "${LABEL_DEPTH_ADJUST_FAIL}");
+        adjustedDepthError = e.message;
+    }
+    check(adjustedDepthError.find("nesting depth exceeds the limit of 2") == 0u32,
+          "${LABEL_DEPTH_ADJUST_TEXT}");
+    // 200层可解析（运行期用repeat拼出）
+    string d200o = "[".repeat(200u64);
+    string d200c = "]".repeat(200u64);
+    viola.util.json.JsonValue vdeep = parseOk(d200o + d200c, "${LABEL_DEPTH_OK}");
+    check(vdeep.kind() == viola.util.json.JsonValue.KIND_ARRAY, "${LABEL_DEPTH_KIND}");
+    // 201层抛ValueError（文案注明超出嵌套上限）
+    string w201 = parseFail("[".repeat(201u64) + "]".repeat(201u64), "${LABEL_DEPTH_OVER}");
+    check(w201.find("nesting depth exceeds the limit of 200") == 0u32, "${LABEL_DEPTH_TEXT}");
+    check(hasPosition(w201), "${LABEL_DEPTH_POS}");
+    // ============ (4) 非法输入各形态 ============
+    string w1 = parseFail("", "${LABEL_ERR_EMPTY}");
+    check(w1 == "Expecting value: line 1 column 1 (char 0)", "${LABEL_ERR_EMPTY_TEXT}");
+    string w2 = parseFail("  ", "${LABEL_ERR_WS}");
+    check(w2 == "Expecting value: line 1 column 3 (char 2)", "${LABEL_ERR_WS_TEXT}");
+    string w3 = parseFail("nul", "${LABEL_ERR_LIT}");
+    check(w3 == "Expecting value: line 1 column 1 (char 0)", "${LABEL_ERR_LIT_TEXT}");
+    string w4 = parseFail("01", "${LABEL_ERR_LEADZERO}");
+    check(w4 == "Extra data: line 1 column 2 (char 1)", "${LABEL_ERR_LEADZERO_TEXT}");
+    string w5 = parseFail("1.", "${LABEL_ERR_DOT}");
+    check(w5 == "Extra data: line 1 column 2 (char 1)", "${LABEL_ERR_DOT_TEXT}");
+    string w6 = parseFail("1e", "${LABEL_ERR_EXP}");
+    check(w6 == "Extra data: line 1 column 2 (char 1)", "${LABEL_ERR_EXP_TEXT}");
+    string w7 = parseFail("-", "${LABEL_ERR_MINUS}");
+    check(w7 == "Expecting value: line 1 column 1 (char 0)", "${LABEL_ERR_MINUS_TEXT}");
+    string w8 = parseFail("[1 2]", "${LABEL_ERR_COMMA}");
+    check(w8 == "Expecting ',' delimiter: line 1 column 4 (char 3)", "${LABEL_ERR_COMMA_TEXT}");
+    string w9 = parseFail("{\"a\" 1}", "${LABEL_ERR_COLON}");
+    check(w9 == "Expecting ':' delimiter: line 1 column 6 (char 5)", "${LABEL_ERR_COLON_TEXT}");
+    string w10 = parseFail("{a:1}", "${LABEL_ERR_KEY}");
+    check(w10 == "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)", "${LABEL_ERR_KEY_TEXT}");
+    string w11 = parseFail("\"abc", "${LABEL_ERR_UNTERM}");
+    check(w11 == "Unterminated string starting at: line 1 column 1 (char 0)", "${LABEL_ERR_UNTERM_TEXT}");
+    string w12 = parseFail("\"a\\x41\"", "${LABEL_ERR_ESC}");
+    check(w12 == "Invalid \\escape: line 1 column 3 (char 2)", "${LABEL_ERR_ESC_TEXT}");
+    string w13 = parseFail("\"a\\u12\"", "${LABEL_ERR_UESC}");
+    check(w13 == "Invalid \\uXXXX escape: line 1 column 4 (char 3)", "${LABEL_ERR_UESC_TEXT}");
+    string w14 = parseFail("\"a\nb\"", "${LABEL_ERR_CTL}");
+    check(w14 == "Invalid control character at: line 1 column 3 (char 2)", "${LABEL_ERR_CTL_TEXT}");
+    string w15 = parseFail("[1,]", "${LABEL_ERR_TRAIL_A}");
+    check(w15 == "Illegal trailing comma before end of array: line 1 column 3 (char 2)", "${LABEL_ERR_TRAIL_A_TEXT}");
+    string w16 = parseFail("{\"a\":1,}", "${LABEL_ERR_TRAIL_O}");
+    check(w16 == "Illegal trailing comma before end of object: line 1 column 7 (char 6)", "${LABEL_ERR_TRAIL_O_TEXT}");
+    string w17 = parseFail("[1] x", "${LABEL_ERR_EXTRA}");
+    check(w17 == "Extra data: line 1 column 5 (char 4)", "${LABEL_ERR_EXTRA_TEXT}");
+    string w18 = parseFail("﻿{}", "${LABEL_ERR_BOM}");
+    check(w18 == "Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)", "${LABEL_ERR_BOM_TEXT}");
+    // ============ (5) dumps紧凑与pretty ============
+    viola.util.json.JsonValue vea = parseOk("[]", "${LABEL_DUMPS_EMPTY_A}");
+    check(viola.util.json.dumps(vea) == "[]", "${LABEL_DUMPS_EMPTY_A}");
+    viola.util.json.JsonValue veo = parseOk("{}", "${LABEL_DUMPS_EMPTY_B}");
+    check(viola.util.json.dumps(veo) == "{}", "${LABEL_DUMPS_EMPTY_B}");
+    viola.util.json.JsonValue vobj = parseOk("{\"k1\": [1, 2, 3], \"k2\": {\"m\": null}}", "${LABEL_DUMPS_OBJ}");
+    check(viola.util.json.dumps(vobj) == "{\"k1\": [1, 2, 3], \"k2\": {\"m\": null}}", "${LABEL_DUMPS_COMPACT}");
+    check(viola.util.json.dumps(vobj, "  ") == "{\n  \"k1\": [\n    1,\n    2,\n    3\n  ],\n  \"k2\": {\n    \"m\": null\n  }\n}", "${LABEL_DUMPS_PRETTY2}");
+    check(viola.util.json.dumps(vobj, "") == viola.util.json.dumps(vobj), "${LABEL_DUMPS_PRETTY_EMPTY}");
+    check(viola.util.json.dumps(parseOk("[[1]]", "${LABEL_DUMPS_NEST}"), "\t") == "[\n\t[\n\t\t1\n\t]\n]", "${LABEL_DUMPS_PRETTY_TAB}");
+    // 空对象/数组在pretty里不换行
+    viola.util.json.JsonValue vem = parseOk("{\"a\": {}, \"b\": []}", "${LABEL_DUMPS_EM}");
+    check(viola.util.json.dumps(vem, "  ") == "{\n  \"a\": {},\n  \"b\": []\n}", "${LABEL_DUMPS_EM_TEXT}");
+    // ============ (6) NaN/Infinity与大整数 ============
+    viola.util.json.JsonValue vnan = parseOk("NaN", "${LABEL_PARSE_NAN}");
+    check(vnan.kind() == viola.util.json.JsonValue.KIND_FLOAT && vnan.asFloat() != vnan.asFloat(), "${LABEL_NAN_PAYLOAD}");
+    check(viola.util.json.dumps(vnan) == "NaN", "${LABEL_NAN_DUMPS}");
+    viola.util.json.JsonValue vinf = parseOk("Infinity", "${LABEL_PARSE_INF}");
+    check(vinf.asFloat() == viola.math.inf && viola.util.json.dumps(vinf) == "Infinity", "${LABEL_INF_ROUNDTRIP}");
+    viola.util.json.JsonValue vninf = parseOk("-Infinity", "${LABEL_PARSE_NINF}");
+    check(vninf.asFloat() == 0.0 - viola.math.inf && viola.util.json.dumps(vninf) == "-Infinity", "${LABEL_NINF_ROUNDTRIP}");
+    // 大整数字面量回退JsonFloat（既定决定：语言没有任意精度整数）
+    viola.util.json.JsonValue vbig = parseOk("9223372036854775808", "${LABEL_PARSE_BIGINT}");
+    check(vbig.kind() == viola.util.json.JsonValue.KIND_FLOAT, "${LABEL_BIGINT_KIND}");
+    check(viola.util.json.dumps(vbig) == "9.223372036854776e+18", "${LABEL_BIGINT_DUMPS}");
+    viola.util.json.JsonValue vmax = parseOk("9223372036854775807", "${LABEL_PARSE_IMAX}");
+    check(vmax.kind() == viola.util.json.JsonValue.KIND_INT && vmax.asInt() == 9223372036854775807, "${LABEL_IMAX_PAYLOAD}");
+    viola.util.json.JsonValue vmin = parseOk("-9223372036854775808", "${LABEL_PARSE_IMIN}");
+    check(vmin.kind() == viola.util.json.JsonValue.KIND_INT && vmin.asInt() == 0 - 9223372036854775807 - 1, "${LABEL_IMIN_PAYLOAD}");
+    // 浮点最短往返（f64口径）
+    check(viola.util.json.dumps(parseOk("0.1", "${LABEL_F01}")) == "0.1", "${LABEL_F01_TEXT}");
+    check(viola.util.json.dumps(parseOk("1e16", "${LABEL_F1E16}")) == "1e+16", "${LABEL_F1E16_TEXT}");
+    check(viola.util.json.dumps(parseOk("1e-5", "${LABEL_F1E5}")) == "1e-05", "${LABEL_F1E5_TEXT}");
+    check(viola.util.json.dumps(parseOk("-0.0", "${LABEL_FNEG0}")) == "-0.0", "${LABEL_FNEG0_TEXT}");
+    check(viola.util.json.dumps(parseOk("1.0", "${LABEL_F1P0}")) == "1.0", "${LABEL_F1P0_TEXT}");
+    // ============ (7) 中文与emoji（ensure_ascii往返） ============
+    viola.util.json.JsonValue vcjk = parseOk("\"${CJK_A_RAW}\"", "${LABEL_PARSE_CJK}");
+    check(vcjk.asString() == "${CJK_A_RAW}", "${LABEL_CJK_PAYLOAD}");
+    // ensure_ascii：非ASCII逐码元转\uXXXX（中文1码元、emoji代理对2码元、é1码元）
+    check(viola.util.json.dumps(vcjk) == "\"${CJK_A_ESC}\"", "${LABEL_CJK_DUMPS}");
+    // 再解析：深度相等（内容与码元个数都一致）
+    viola.util.json.JsonValue vcjk2 = parseOk(viola.util.json.dumps(vcjk), "${LABEL_CJK_REPARSE}");
+    check(vcjk2 == vcjk, "${LABEL_CJK_REPARSE_EQ}");
+    // ============ (8) 往返恒等 ============
+    roundTrip("null", "null", "${LABEL_RT_NULL}");
+    roundTrip("true", "true", "${LABEL_RT_TRUE}");
+    roundTrip("42", "42", "${LABEL_RT_INT}");
+    roundTrip("-7", "-7", "${LABEL_RT_INT_NEG}");
+    roundTrip("0.5", "0.5", "${LABEL_RT_FLOAT}");
+    roundTrip("\"${STR_A}\"", "\"${STR_A}\"", "${LABEL_RT_STR}");
+    roundTrip("[]", "[]", "${LABEL_RT_EMPTY_A}");
+    roundTrip("{}", "{}", "${LABEL_RT_EMPTY_O}");
+    roundTrip("[1, 2, 3]", "[1, 2, 3]", "${LABEL_RT_ARR}");
+    roundTrip("{\"a\": 1, \"b\": 2}", "{\"a\": 1, \"b\": 2}", "${LABEL_RT_OBJ}");
+    roundTrip("{\"k\": [{\"m\": [true, null, 1.5]}]}", "{\"k\": [{\"m\": [true, null, 1.5]}]}", "${LABEL_RT_NEST}");
+    // ============ (9) 异步调用 ============
+    async viola.util.json.JsonValue ajson = viola.util.json.parse("{\"${KEY_A}\": [1, 2.5, \"${STR_A}\"]}");
+    check(ajson.kind() == viola.util.json.JsonValue.KIND_OBJECT, "${LABEL_ASYNC_KIND}");
+    async string acompact = viola.util.json.dumps(ajson);
+    check(acompact == "{\"${KEY_A}\": [1, 2.5, \"${STR_A}\"]}", "${LABEL_ASYNC_DUMPS}");
+    async string apretty = viola.util.json.dumps(ajson, "  ");
+    check(apretty.find("\"${KEY_A}\": [") > 0u32, "${LABEL_ASYNC_PRETTY}");
+    // 异步路径上的孤立代理与NaN（C助手fromUnit/formatFloat的$async包装）
+    async viola.util.json.JsonValue alone = viola.util.json.parse("\"\\ud800\"");
+    check(alone.asString().length() == 1u64, "${LABEL_ASYNC_LONE}");
+    async viola.util.json.JsonValue anan = viola.util.json.parse("NaN");
+    async float64 ananv = anan.asFloat();
+    check(ananv != ananv, "${LABEL_ASYNC_NAN}");
+    async string anand = viola.util.json.dumps(anan);
+    check(anand == "NaN", "${LABEL_ASYNC_NAN_DUMPS}");
+
+    print("json270basic done ${PID}\n");
+}

@@ -1,0 +1,14 @@
+// The signature intentionally precedes the class declaration. A library module can
+// compile itself, and importers must pre-register the foreign class before reading
+// this function signature.
+fn labelOf(Later value) -> (string result) {
+    result = value.label;
+}
+
+class Later {
+    public string label;
+
+    public sq __new__(string label) -> (this) {
+        this.label = label;
+    }
+}

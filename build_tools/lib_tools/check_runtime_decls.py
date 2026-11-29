@@ -56,6 +56,11 @@ DECL_FILES: list[str] = [
     os.path.join("viola", "os.vla"),
     os.path.join("viola", "os", "path.vla"),
     os.path.join("viola", "lang", "exception.vla"),
+    # JSON库的C助手声明（float64最短往返repr与单码元构串；270轮新增，与
+    # gen_async_wrappers.py用法的文件清单保持一致）
+    os.path.join("viola", "util", "json.vla"),
+    # hashmap的SipHash-2-4 C助手声明（字符串键，271轮，与异步包装清单一致）
+    os.path.join("viola", "util", "hashmap.vla"),
 ]
 # 运行库根目录（--root）与实现所在目录
 LIBS_ROOT: str = os.path.join("viola_libs")
@@ -373,7 +378,7 @@ def check_class_type_info_layout() -> tuple[list[str], list[str], int, int]:
 def check_native_async_fresh(decls: list[FuncDecl]) -> Optional[str]:
     """检查提交的native_async.c是否为生成器的最新输出（见开发疑问记录228一.35、二.2）。
 
-    用与生成器docstring相同的8个声明文件（即DECL_FILES；调用方已收集为decls）
+    用与生成器docstring相同的10个声明文件（即DECL_FILES；调用方已收集为decls）
     渲染一次，在临时文件里与viola_libs/viola/native_async.c逐字节比较（先按
     字节把行尾CRLF归一化为LF，避免Windows上的换行差异）。返回None表示一致，
     否则返回一行说明。临时文件在finally里删除。

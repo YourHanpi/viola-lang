@@ -384,6 +384,8 @@ cpart方法声明   = 类成员cpart方法前缀 "sq" 标识符
   `void cannot be used as a parameter type.`，返回表里与其它项混写（如
   `-> (void, int32 x)`）报 `void must be the only item of a return type list ...`
   （68.txt二.7/B5 的答复，见开发疑问记录264；改前 `void x` 被接受、混写被静默忽略）。
+  第265轮起该判据按**解析后的类型**：别名与 `()` 作形参同样被拒（265二.4）；
+  `void` 作泛型实参合法（`Pointer::<void>`、`Box::<void>`）。
 - `this` 只能作为 `__new__` 构造函数的**唯一返回项**；第264轮起形参表里的 `this`
   与其它函数返回表里的 `this`（含 `-> (this, int32 x)`、`(this,)`）报
   `this is only allowed as the constructor return type.`（68.txt二.7/B6 的答复，见
@@ -758,15 +760,27 @@ B4. **位运算结合性/优先级测试**（第263轮已按修复后实现核�
 解析为 `a | (b ^ (c & d))`；`a & b == c | d` 解析为 `(a & (b == c)) | d`；
 `a == b & c` 解析为 `(a == b) & c`。
 
-B5. **`void` 只能作为返回表的独立项（第264轮已收紧）**：`-> (void)` 等价于无返回项；
-形参位置的 `void`（`fn f(void)`、`fn f(void x)`）报
-`void cannot be used as a parameter type.`，返回表里与其它项混写
-（`-> (void, int32 x)`）报 `void must be the only item of a return type list ...`
-（68.txt二.7 的答复"其余写法均应拒绝"，见开发疑问记录264）。手册相应改为
-"`void` 只能作为返回表的独立项"。判据是**书写拼写**：`void` 作为参数类型文本被拒；
-`()`（空元组）参数本身合法，`using V = void; fn f(V x)` 按别名解析成空元组类型，
-不在拒绝之列（`Pointer::<void>`/`Box::<void>` 仍按"Type ... not found"拒绝，
-`Pointer::<()>` 可用）。
+B5. **`void` 是 `()` 的完整别名（第268轮按72.txt二.2的答复放开）**：
+`void`不是关键字，只是零成员元组类型`()`的别名，二者在**全部位置**同义：
+`void x;`、类字段`public void v;`、模块级`void g;`、`using V = void; V x;`
+都是合法的数据变量；`fn f(void x)`/`fn f(() x)`是普通的空元组形参；
+`-> (void r)`/`-> (() r)`是**有名字的**空元组返回槽，可与其它返回项并存
+（`-> (void r, int32 x)`）。**没有返回值**仍只能写成不带名字的独立返回项
+`-> ()`/`-> (void)`；`-> (void, int32 x)`仍是"void与其它返回项混写"的编译
+错误（`void must be the only item of a return type list ...`）；`fn f(void)`
+因缺形参名按普通语法错误拒绝。别名的**名字**不能是 `void`/`auto`（265五·D50）；
+`using V = void;`（void作用目标）合法。`void`作为**泛型实参**合法，
+`Pointer::<void>`/`Box::<void>` 与 `Pointer::<()>`/`Box::<()>` 等价。
+**没有返回值的调用**（被调方声明零个返回值）只能用于**单个能容纳空元组的
+数据槽**：`() x = nov();`、`auto x = nov();`、`() x; x = nov();`、
+`public static () s = nov();`、`async () x = nov();`都把调用按语句执行、
+槽位写NULL（72.txt二.1答复(c)）；非空目标与多目标仍拒绝。表达式位置
+（实参、元组/数组字面量元素、对象更新成员值、接收者、`==`/`!=`操作数）按
+空元组值NULL使用。`() x = [];`与`()[] xs = ();`有定向诊断（72.txt二.8）。
+**复合位置与函数类型**：`(void, int32)`/`((), int32)`的元组成员、
+`void[]`/`()[]`的数组元素、函数类型的void形参都合法；第266轮起 `()[]` 的
+**裸声明**也按类型形状识别，`()[] a;` 与 `()[] a = [];` 都可编译；
+第267轮起同一判据也接受**裸`() a;`**，`() a = ();` 同样可声明。
 
 B6. **`this` 作为形参/返回项（第264轮已收紧）**：`this` 只能作为 `__new__` 的唯一
 返回项。形参表里的 `this`（`fn f(this)`、`fn f(this int32 x)`）与非构造函数返回表里
@@ -845,15 +859,21 @@ before the keyword arguments.`（68.txt二.7，见开发疑问记录264；改前
 报）。`f(1, a = 2)`、纯关键字调用与关键字之间的顺序仍不受影响；重复关键字、未知
 关键字仍由后端检查。分隔符/右括号处的空实参仍报原来的 `Unexpected token`。
 
-B18. **`from ... import` 的宽松处（第264轮已收紧）**：`from m import a, *;` 与
-`from m import *, a;` 报 `Wildcard imports must stand alone.`；`from m import a,;`
+B18. **`from ... import` 的宽松处（第264轮已收紧，第265轮补上漏检的逗号）**：
+`from m import a, *;`、`from m import *, a;` 与 `from m import * a;` 都报
+`Wildcard imports must stand alone.`；`from m import a b;`（以及
+`from m import a as x b;`）报 `Expected a comma between imported names
+(write 'from m import a, b;').`（第265轮起，265五·D43）；`from m import a,;`
 报 `A trailing comma is not allowed in an import list.`；`import a.;` 的尾随点报
 `Expected an identifier after '.'.`；`import ;` 报
 `Expected a module name after 'import'.`，`from m import ;` 报
 `Expected an imported name after 'import'.`（68.txt二.7，见开发疑问记录264）。
-`from m import *;`、`from m import a, b;` 仍合法。`import cpart ...` 的C原文是
-原样文本，不做这些校验（例如 `import cpart <stdio.h>.;` 会把多余的点带进
-`#include`，只由C编译器告警）。
+`from m import *;`、`from m import a, b;`（含项之间夹注释/换行）仍合法。
+`import cpart ...` 的C原文是原样文本，不做这些校验（例如
+`import cpart <stdio.h>.;` 会把多余的点带进 `#include`，只由C编译器告警）；
+但空原文（`import cpart ;`、只有注释）第265轮起报
+`Expected a C include after 'import cpart': ...`（265五·D42；改前后端以
+IndexError 崩出Python回溯）。
 
 B19. **接口/类头部（第264轮已收紧）**：接口上的 `impl J` 报
 `Interfaces inherit with 'extends': 'impl' is not allowed on an interface.`；
@@ -900,6 +920,24 @@ B26. **模块级裸块/`if`/`try` 上的可见性前缀（第263轮已修复）*
 `public { int32 x = 1; }` 被静默接受、前缀还贴到块内变量条目上。第263轮起
 `_parse_const_def` 只允许前缀作用于声明语句（首命令 `MAKE STMT DECL`），
 其余形状报 `Unexpected prefix: ...`。
+
+B27. **第267轮的边界（`()`值/泛型方法与重载）**：零成员元组的NULL槽位与`()`
+字面量相等（恒等值，`==`true、`!=`false）；单个返回项类型为`()`的调用（含泛型
+实例）作为值时有真实返回槽位（不再渲染成NULL）。通过接口或抽象类的静态类型
+调用**泛型方法**在编译期拒绝（泛型方法无虚表槽位、静态声明无函数体；经具体类
+类型调用正常）。带关键字实参的方法调用按"位置+关键字覆盖的形参个数"优先选择
+不依赖默认值的重载（与自由函数同一规则）。`= cpart sq <裸标识符>;`只在字符串
+记号上剥引号（首尾字符相同的裸标识符不再被截断）。
+
+B28. **第268轮的边界（void别名与无返回值调用的数据槽）**：`void`是`()`的
+完整别名（见B5）：数据变量/字段/模块级变量/别名、形参、有名返回项都接受两种
+写法；不带名字的独立`-> (void)`仍是"没有返回值"。没有返回值的调用可以初始化/
+赋值给单个能容纳空元组的数据槽（`() x = nov();`、`auto x = nov();`、
+`x = nov();`、`public static () s = nov();`、`async () x = nov();`），调用按
+语句执行、槽位写NULL；非空目标与多目标拒绝。`() x = [];`与`()[] xs = ();
+的定向诊断见B5。类头错误恢复在"任何不可能出现在类头与`{`之间的记号"处
+停止（字面量、语句级关键字、运算符、`}`等；第269轮起，72.txt二.9与73.txt
+二.11），不把后续`{...}`当类体吞掉。
 
 ## 附录 C：实现核对位置
 

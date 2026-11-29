@@ -7,7 +7,7 @@
 虚函数表）不再执行、它发起的泛型实例化不再生成、它注册的复合类型不再有实现
 （见开发疑问记录200二.7）。本运行器断言第二次编译：
 
-    1. 编译成功，且确实走了跳过路径（编译日志中出现各模块的"Skipped: "）；
+    1. 编译成功，且helper.vla的模块记录成功重放后确实被跳过；
     2. __main__.c仍引入每个模块的头文件、仍调用每个模块的$__global__；
     3. 编译链接后程序运行成功，且输出与第一次编译完全相同。
 
@@ -25,7 +25,7 @@ import subprocess
 import sys
 
 # 链接方式与run_full_test.py一致：生成的C文件与运行库一起交给C编译器
-from run_full_test import RUNTIME_SOURCES, GCC_FLAGS, CC_CMD, get_c_sources, LIBM_FLAGS
+from run_full_test import RUNTIME_SOURCES, GCC_FLAGS, CC_CMD, get_c_sources, LINK_LIB_FLAGS
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.join(BASE_DIR, "incremental_test_project")
@@ -71,7 +71,7 @@ def link_and_run() -> tuple[bool, str, str]:
     r = subprocess.run(
         [*CC_CMD, *GCC_FLAGS, f"-I{os.path.join(VIOLA_LIBS, 'viola')}", f"-I{OUTPUT_DIR}",
          f"-include{os.path.join(VIOLA_LIBS, 'viola', 'runtime.h')}",
-         "-o", exe, *sources, "-lpthread", *LIBM_FLAGS],
+         "-o", exe, *sources, *LINK_LIB_FLAGS],
         capture_output=True, text=True, timeout=600
     )
     if r.returncode != 0:
@@ -151,6 +151,25 @@ def main() -> None:
     skipped: list[str] = [line.strip() for line in output.split("\n") if "Skipped: " in line]
     if len(skipped) == 0:
         print("FAIL(compile2) 第二次编译没有跳过任何模块（增量路径未被走到）")
+        print(output[-4000:])
+        sys.exit(1)
+    # helper.vla owns the module-level initializer and cross-module generic/tuple
+    # registrations under test. A skip message from some unrelated runtime module is
+    # insufficient evidence that this workspace module took the incremental path.
+    helper_path = os.path.normcase(os.path.abspath(os.path.join(PROJECT_DIR, "helper.vla")))
+
+    def logged_source_paths(marker: str) -> set[str]:
+        return {
+            os.path.normcase(os.path.abspath(line.split(marker, 1)[1].strip()))
+            for line in output.splitlines() if marker in line
+        }
+
+    if helper_path not in logged_source_paths("Skipped: "):
+        print("FAIL(compile2) helper.vla没有成功跳过（或模块记录重放失败后重新编译）")
+        print(output[-4000:])
+        sys.exit(1)
+    if helper_path in logged_source_paths("Successfully compiled: "):
+        print("FAIL(compile2) helper.vla同时出现成功跳过和重新编译")
         print(output[-4000:])
         sys.exit(1)
     # 3. 被跳过的模块也要留在主入口文件里：否则模块级初始化不执行

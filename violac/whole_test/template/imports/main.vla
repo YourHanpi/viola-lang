@@ -1,4 +1,5 @@
 from viola.io import *;
+import viola.os;
 // Viola Imports Test Template - Main File
 // Tests: import and from...import statements
 
@@ -6,6 +7,12 @@ import ${MODULE_1};
 import ${MODULE_2};
 from ${MODULE_3} import ${IMPORTED_SYMBOL_1}, ${IMPORTED_SYMBOL_2};
 from ${MODULE_4} import *;
+// 显式from导入**模块级变量**（开发疑问记录265五·D52）：原先按需加载的
+// 匹配把条目里的"名字 可见性"整段与要导入的名字比较，恒不相等，一个条目都
+// 不加载（`Name <模块>.<变量> is not defined.`）。这里从**只**以import导入的
+// 模块1取变量（模块4已有通配导入，会掩盖该缺陷）；变量名由生成器给出
+// （见template_runner/imports.py）。
+from ${MODULE_1} import ${MODULE_VAR_A};
 
 sq main() -> () {
     // Call function from module 1
@@ -22,6 +29,13 @@ sq main() -> () {
 
     // Call function imported via wildcard from module 4
     int ${RESULT_VAR_3} = ${WILDCARD_FUNC}(${WILDCARD_ARG});
+
+    // 显式导入的模块级变量读回正确的值（生成器把它设为100..999之间的随机数）
+    int ${RESULT_VAR_4} = ${MODULE_VAR_A};
+    if (${RESULT_VAR_4} < 100 || ${RESULT_VAR_4} > 999) {
+        print("FAILED: explicitly imported variable has a wrong value\n");
+        viola.os.exit(1);
+    }
 
     // Print verification
     print("${PRINT_MESSAGE}");

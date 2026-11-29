@@ -10,8 +10,9 @@ from .symbol import NamespaceName, TypeName, ArrayTypeName, TupleTypeName, Class
     VariableName, VariableStateTable, type_def_class_names, class_forward_decl_text, runtime_type_tag_expression, \
     FunctionTypeName
 from utils import SourceInfo, CompilerException, InternalCompilerException, COMPILER_PARAMS, VIOLA_INIT
-from utils.file_marks import get_cache_path, COMMAND_POSTFIX, IMPORTS_POSTFIX
+from utils.file_marks import get_cache_path, COMMAND_POSTFIX, IMPORTS_POSTFIX, SYMBOL_TABLE_POSTFIX
 from utils.cache_io import read_lines_or_none
+from utils.import_cache import read_import_cache
 
 import os
 import re
@@ -1939,13 +1940,20 @@ class Project:
         "任何模块里的模块级fn main"近似，会误伤库里恰好叫main的辅助函数）。被跳过的
         模块不进_source_files（见add_skipped_module），增量编译命中解析缓存时本检查
         不跑；缓存版本已随本轮递增，实际会重建。
+
+        入口缺失同样要拒绝（269-D5，见开发疑问记录74.txt五）：入口文件里一个main
+        都没有时，顶层语句被编进模块初始化（__global__），而__main__.c仍照常拼出
+        `<入口命名空间>$main$_0(listener)`——该函数不存在，原先直到C编译才报
+        implicit declaration/undefined reference。改前本检查直接放行。
         """
         entry_file: Optional[SourceFile] = self._source_files.get(self._entry_path)
         if entry_file is None:
             return
+        found_main: bool = False
         for item in entry_file.definitions:
             if not item.is_main:
                 continue
+            found_main = True
             if isinstance(item, FnDef):
                 raise CompilerException(
                     "The function main must be a \"sq\" function, not \"fn\": main is the program "
@@ -1957,6 +1965,12 @@ class Project:
                 raise CompilerException(
                     "The entry point main must take no parameters and have no return values "
                     "(write \"sq main() -> () {\").", item.src_info)
+        if not found_main:
+            raise CompilerException(
+                "The entry point main is not defined: the entry file has no "
+                "\"sq main() -> ()\", so the generated entry call would reference a "
+                "function that does not exist (write \"sq main() -> () { ... }\" and "
+                "put the statements to run inside it).", entry_file.src_info)
 
     def finish(self) -> None:
         """完成项目构建，完成主入口文件的生成。"""
@@ -2119,13 +2133,10 @@ class Project:
                         parts[3], self_dot, known_dots)
                     if dependency_dot is not None:
                         add_dependency(dollar_by_dot[dependency_dot])
-            import_lines: Optional[list[str]] = read_lines_or_none(
-                cache_base + IMPORTS_POSTFIX, COMPILER_PARAMS["encoding"])
-            if import_lines is not None:
-                for line in import_lines:
-                    if "=" not in line:
-                        continue
-                    value: str = line.strip().split("=", 1)[1]
+            import_map: Optional[dict[str, str]] = read_import_cache(
+                cache_base + IMPORTS_POSTFIX, cache_base + SYMBOL_TABLE_POSTFIX)
+            if import_map is not None:
+                for value in import_map.values():
                     dependency_dot = self._resolve_dot_module(value, self_dot, known_dots)
                     if dependency_dot is not None:
                         add_dependency(dollar_by_dot[dependency_dot])

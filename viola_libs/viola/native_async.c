@@ -88,6 +88,21 @@ typedef struct {
 } viola$collections$Tuple$13$viola$io$file$16$viola$lang$int64;
 #endif
 
+#ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$13$viola$io$file$16$viola$lang$int64$16$viola$lang$int32
+#define _VIOLA_TUPLE_T_viola$collections$Tuple$13$viola$io$file$16$viola$lang$int64$16$viola$lang$int32
+typedef struct {
+	viola$lang$atomic_uint32 $refCount;
+	viola$lang$ptr $parent;
+	viola$lang$ptr $$vtable;
+	viola$lang$uint64 size;
+	void (*$del)(void *_this, viola$threads$Listener *listener);
+	viola$io$file *  $0;
+	viola$lang$int64  $1;
+	viola$lang$int32  $2;
+
+} viola$collections$Tuple$13$viola$io$file$16$viola$lang$int64$16$viola$lang$int32;
+#endif
+
 #ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$13$viola$io$file$17$viola$lang$string
 #define _VIOLA_TUPLE_T_viola$collections$Tuple$13$viola$io$file$17$viola$lang$string
 typedef struct {
@@ -114,6 +129,20 @@ typedef struct {
 	viola$lang$uint8$$array *  $1;
 
 } viola$collections$Tuple$13$viola$io$file$23$viola$lang$uint8$$array;
+#endif
+
+#ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$13$viola$io$file$24$viola$lang$string$$array
+#define _VIOLA_TUPLE_T_viola$collections$Tuple$13$viola$io$file$24$viola$lang$string$$array
+typedef struct {
+	viola$lang$atomic_uint32 $refCount;
+	viola$lang$ptr $parent;
+	viola$lang$ptr $$vtable;
+	viola$lang$uint64 size;
+	void (*$del)(void *_this, viola$threads$Listener *listener);
+	viola$io$file *  $0;
+	viola$lang$string$$array *  $1;
+
+} viola$collections$Tuple$13$viola$io$file$24$viola$lang$string$$array;
 #endif
 
 #ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$13$viola$os$Stat
@@ -796,6 +825,22 @@ typedef struct {
 } viola$collections$Tuple$18$viola$lang$float64$18$viola$lang$float64;
 #endif
 
+#ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$18$viola$lang$float64$18$viola$lang$float64$18$viola$lang$float64$18$viola$lang$float64
+#define _VIOLA_TUPLE_T_viola$collections$Tuple$18$viola$lang$float64$18$viola$lang$float64$18$viola$lang$float64$18$viola$lang$float64
+typedef struct {
+	viola$lang$atomic_uint32 $refCount;
+	viola$lang$ptr $parent;
+	viola$lang$ptr $$vtable;
+	viola$lang$uint64 size;
+	void (*$del)(void *_this, viola$threads$Listener *listener);
+	viola$lang$float64  $0;
+	viola$lang$float64  $1;
+	viola$lang$float64  $2;
+	viola$lang$float64  $3;
+
+} viola$collections$Tuple$18$viola$lang$float64$18$viola$lang$float64$18$viola$lang$float64$18$viola$lang$float64;
+#endif
+
 #ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$23$viola$lang$uint8$$array
 #define _VIOLA_TUPLE_T_viola$collections$Tuple$23$viola$lang$uint8$$array
 typedef struct {
@@ -809,6 +854,20 @@ typedef struct {
 } viola$collections$Tuple$23$viola$lang$uint8$$array;
 #endif
 
+#ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$23$viola$lang$uint8$$array$17$viola$lang$string
+#define _VIOLA_TUPLE_T_viola$collections$Tuple$23$viola$lang$uint8$$array$17$viola$lang$string
+typedef struct {
+	viola$lang$atomic_uint32 $refCount;
+	viola$lang$ptr $parent;
+	viola$lang$ptr $$vtable;
+	viola$lang$uint64 size;
+	void (*$del)(void *_this, viola$threads$Listener *listener);
+	viola$lang$uint8$$array *  $0;
+	viola$lang$string *  $1;
+
+} viola$collections$Tuple$23$viola$lang$uint8$$array$17$viola$lang$string;
+#endif
+
 #ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$24$viola$lang$string$$array
 #define _VIOLA_TUPLE_T_viola$collections$Tuple$24$viola$lang$string$$array
 typedef struct {
@@ -820,6 +879,21 @@ typedef struct {
 	viola$lang$string$$array *  $0;
 
 } viola$collections$Tuple$24$viola$lang$string$$array;
+#endif
+
+#ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$24$viola$lang$string$$array$24$viola$lang$string$$array$23$viola$lang$uint8$$array
+#define _VIOLA_TUPLE_T_viola$collections$Tuple$24$viola$lang$string$$array$24$viola$lang$string$$array$23$viola$lang$uint8$$array
+typedef struct {
+	viola$lang$atomic_uint32 $refCount;
+	viola$lang$ptr $parent;
+	viola$lang$ptr $$vtable;
+	viola$lang$uint64 size;
+	void (*$del)(void *_this, viola$threads$Listener *listener);
+	viola$lang$string$$array *  $0;
+	viola$lang$string$$array *  $1;
+	viola$lang$uint8$$array *  $2;
+
+} viola$collections$Tuple$24$viola$lang$string$$array$24$viola$lang$string$$array$23$viola$lang$uint8$$array;
 #endif
 
 #ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$24$viola$lang$uint16$$array
@@ -940,6 +1014,19 @@ typedef struct {
 } viola$collections$Tuple$32$viola$lang$exception$LookupError;
 #endif
 
+#ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$33$viola$lang$exception$UnicodeError
+#define _VIOLA_TUPLE_T_viola$collections$Tuple$33$viola$lang$exception$UnicodeError
+typedef struct {
+	viola$lang$atomic_uint32 $refCount;
+	viola$lang$ptr $parent;
+	viola$lang$ptr $$vtable;
+	viola$lang$uint64 size;
+	void (*$del)(void *_this, viola$threads$Listener *listener);
+	viola$lang$exception$UnicodeError *  $0;
+
+} viola$collections$Tuple$33$viola$lang$exception$UnicodeError;
+#endif
+
 #ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$36$viola$lang$exception$FileExistsError
 #define _VIOLA_TUPLE_T_viola$collections$Tuple$36$viola$lang$exception$FileExistsError
 typedef struct {
@@ -1003,6 +1090,32 @@ typedef struct {
 	viola$lang$exception$NotADirectoryError *  $0;
 
 } viola$collections$Tuple$39$viola$lang$exception$NotADirectoryError;
+#endif
+
+#ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$39$viola$lang$exception$UnicodeDecodeError
+#define _VIOLA_TUPLE_T_viola$collections$Tuple$39$viola$lang$exception$UnicodeDecodeError
+typedef struct {
+	viola$lang$atomic_uint32 $refCount;
+	viola$lang$ptr $parent;
+	viola$lang$ptr $$vtable;
+	viola$lang$uint64 size;
+	void (*$del)(void *_this, viola$threads$Listener *listener);
+	viola$lang$exception$UnicodeDecodeError *  $0;
+
+} viola$collections$Tuple$39$viola$lang$exception$UnicodeDecodeError;
+#endif
+
+#ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$39$viola$lang$exception$UnicodeEncodeError
+#define _VIOLA_TUPLE_T_viola$collections$Tuple$39$viola$lang$exception$UnicodeEncodeError
+typedef struct {
+	viola$lang$atomic_uint32 $refCount;
+	viola$lang$ptr $parent;
+	viola$lang$ptr $$vtable;
+	viola$lang$uint64 size;
+	void (*$del)(void *_this, viola$threads$Listener *listener);
+	viola$lang$exception$UnicodeEncodeError *  $0;
+
+} viola$collections$Tuple$39$viola$lang$exception$UnicodeEncodeError;
 #endif
 
 #ifndef _VIOLA_TUPLE_T_viola$collections$Tuple$41$viola$lang$exception$UnsupportedOperation
@@ -1086,6 +1199,15 @@ void viola$math$remainder(viola$lang$float64 x, viola$lang$float64 y, viola$lang
 void viola$math$isfinite(viola$lang$float64 x, viola$lang$bool * result, viola$threads$Listener *listener);
 void viola$math$isinf(viola$lang$float64 x, viola$lang$bool * result, viola$threads$Listener *listener);
 void viola$math$isnan(viola$lang$float64 x, viola$lang$bool * result, viola$threads$Listener *listener);
+void viola$math$isclose(viola$lang$float64 a, viola$lang$float64 b, viola$lang$float64 rel_tol, viola$lang$float64 abs_tol, viola$lang$bool * result, viola$threads$Listener *listener);
+void viola$math$isqrt(viola$lang$int64 n, viola$lang$uint64 * result, viola$threads$Listener *listener);
+void viola$math$exp2(viola$lang$float64 x, viola$lang$float64 * result, viola$threads$Listener *listener);
+void viola$math$copysign(viola$lang$float64 x, viola$lang$float64 y, viola$lang$float64 * result, viola$threads$Listener *listener);
+void viola$math$fsum(viola$lang$float64$$array * a, viola$lang$float64 * result, viola$threads$Listener *listener);
+void viola$math$cbrt(viola$lang$float64 x, viola$lang$float64 * result, viola$threads$Listener *listener);
+void viola$math$expm1(viola$lang$float64 x, viola$lang$float64 * result, viola$threads$Listener *listener);
+void viola$math$nextafter(viola$lang$float64 x, viola$lang$float64 toward, viola$lang$float64 * result, viola$threads$Listener *listener);
+void viola$math$ulp(viola$lang$float64 x, viola$lang$float64 * result, viola$threads$Listener *listener);
 void viola$stat$S_ISBLK(viola$lang$uint32 mode, viola$lang$bool * result, viola$threads$Listener *listener);
 void viola$stat$S_ISCHR(viola$lang$uint32 mode, viola$lang$bool * result, viola$threads$Listener *listener);
 void viola$stat$S_ISDIR(viola$lang$uint32 mode, viola$lang$bool * result, viola$threads$Listener *listener);
@@ -1170,6 +1292,19 @@ void viola$lang$string$swapcase$_0(viola$lang$string * _this, viola$lang$string 
 void viola$lang$string$zfill$_0(viola$lang$string * _this, viola$lang$uint32 length, viola$lang$string ** result, viola$threads$Listener *listener);
 void viola$lang$string$replace$_1(viola$lang$string * _this, viola$lang$string * oldSub, viola$lang$string * newSub, viola$lang$uint32 count, viola$lang$string ** result, viola$threads$Listener *listener);
 void viola$lang$string$_objectToString$_0(viola$lang$ptr value, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$lang$string$removeprefix$_0(viola$lang$string * _this, viola$lang$string * prefix, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$lang$string$removesuffix$_0(viola$lang$string * _this, viola$lang$string * suffix, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$lang$string$encode$_0(viola$lang$string * _this, viola$lang$uint8$$array ** result, viola$threads$Listener *listener);
+void viola$lang$string$encode$_1(viola$lang$string * _this, viola$lang$string * encoding, viola$lang$uint8$$array ** result, viola$threads$Listener *listener);
+void viola$lang$string$decode$_0(viola$lang$uint8$$array * data, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$lang$string$decode$_1(viola$lang$uint8$$array * data, viola$lang$string * encoding, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$lang$string$capitalize$_0(viola$lang$string * _this, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$lang$string$title$_0(viola$lang$string * _this, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$lang$string$center$_0(viola$lang$string * _this, viola$lang$uint32 width, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$lang$string$center$_1(viola$lang$string * _this, viola$lang$uint32 width, viola$lang$string * fillChar, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$lang$string$casefold$_0(viola$lang$string * _this, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$lang$string$partition$_0(viola$lang$string * _this, viola$lang$string * sep, viola$lang$string ** before, viola$lang$string ** middle, viola$lang$string ** after, viola$threads$Listener *listener);
+void viola$lang$string$rpartition$_0(viola$lang$string * _this, viola$lang$string * sep, viola$lang$string ** before, viola$lang$string ** middle, viola$lang$string ** after, viola$threads$Listener *listener);
 void viola$lang$string$__del__$_0(viola$lang$string * _this, viola$threads$Listener *listener);
 void viola$io$print$print(viola$lang$string * text, viola$threads$Listener *listener);
 void viola$io$print$perror(viola$lang$string * text, viola$threads$Listener *listener);
@@ -1181,7 +1316,24 @@ void viola$io$file$readBytes(viola$io$file * f, viola$lang$int64 length, viola$l
 void viola$io$file$write(viola$io$file * f, viola$lang$string * content, viola$threads$Listener *listener);
 void viola$io$file$writeBytes(viola$io$file * f, viola$lang$uint8$$array * content, viola$threads$Listener *listener);
 void viola$io$file$__new__$_0(viola$lang$string * path, viola$lang$string * mode, viola$lang$string * encoding, viola$io$file ** _this, viola$threads$Listener *listener);
+void viola$io$file$close$_0(viola$io$file * _this, viola$threads$Listener *listener);
+void viola$io$file$flush$_0(viola$io$file * _this, viola$threads$Listener *listener);
+void viola$io$file$seek$_0(viola$io$file * _this, viola$lang$int64 offset, viola$threads$Listener *listener);
+void viola$io$file$seek$_1(viola$io$file * _this, viola$lang$int64 offset, viola$lang$int32 whence, viola$threads$Listener *listener);
+void viola$io$file$tell$_0(viola$io$file * _this, viola$lang$int64 * result, viola$threads$Listener *listener);
+void viola$io$file$truncate$_0(viola$io$file * _this, viola$lang$int64 * result, viola$threads$Listener *listener);
+void viola$io$file$truncate$_1(viola$io$file * _this, viola$lang$int64 size, viola$lang$int64 * result, viola$threads$Listener *listener);
+void viola$io$file$fileno$_0(viola$io$file * _this, viola$lang$int32 * result, viola$threads$Listener *listener);
+void viola$io$file$readline$_0(viola$io$file * _this, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$io$file$readline$_1(viola$io$file * _this, viola$lang$int64 size, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$io$file$readlines$_0(viola$io$file * _this, viola$lang$string$$array ** result, viola$threads$Listener *listener);
+void viola$io$file$writelines$_0(viola$io$file * _this, viola$lang$string$$array * lines, viola$threads$Listener *listener);
 void viola$io$file$__del__$_0(viola$io$file * _this, viola$threads$Listener *listener);
+void viola$os$environGet(viola$lang$string * name, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$os$environHas(viola$lang$string * name, viola$lang$bool * result, viola$threads$Listener *listener);
+void viola$os$environSet(viola$lang$string * name, viola$lang$string * value, viola$threads$Listener *listener);
+void viola$os$environUnset(viola$lang$string * name, viola$threads$Listener *listener);
+void viola$os$environKeys(viola$lang$string$$array ** result, viola$threads$Listener *listener);
 void viola$os$access(viola$lang$string * path, viola$lang$uint32 mode, viola$lang$bool * result, viola$threads$Listener *listener);
 void viola$os$chdir(viola$lang$string * path, viola$threads$Listener *listener);
 void viola$os$chflags(viola$lang$string * path, viola$lang$uint32 flags, viola$threads$Listener *listener);
@@ -1190,6 +1342,7 @@ void viola$os$chown(viola$lang$string * path, viola$lang$uint32 uid, viola$lang$
 void viola$os$chroot(viola$lang$string * path, viola$threads$Listener *listener);
 void viola$os$close(viola$lang$int32 fd, viola$threads$Listener *listener);
 void viola$os$closerange(viola$lang$int32 fd1, viola$lang$int32 fd2, viola$threads$Listener *listener);
+void viola$os$cpu_count(viola$lang$int64 * result, viola$threads$Listener *listener);
 void viola$os$dup(viola$lang$int32 fd, viola$lang$int32 * result, viola$threads$Listener *listener);
 void viola$os$dup2(viola$lang$int32 fd1, viola$lang$int32 fd2, viola$lang$int32 * result, viola$threads$Listener *listener);
 void viola$os$fchdir(viola$lang$int32 fd, viola$threads$Listener *listener);
@@ -1203,6 +1356,7 @@ void viola$os$ftruncate(viola$lang$int32 fd, viola$lang$int64 size, viola$thread
 void viola$os$getcwd(viola$lang$string ** result, viola$threads$Listener *listener);
 void viola$os$getcwdb(viola$lang$string ** result, viola$threads$Listener *listener);
 void viola$os$getgid(viola$lang$uint32 * result, viola$threads$Listener *listener);
+void viola$os$getpid(viola$lang$int64 * result, viola$threads$Listener *listener);
 void viola$os$getuid(viola$lang$uint32 * result, viola$threads$Listener *listener);
 void viola$os$isatty(viola$lang$int32 fd, viola$lang$bool * result, viola$threads$Listener *listener);
 void viola$os$lchflags(viola$lang$string * path, viola$lang$uint32 flags, viola$threads$Listener *listener);
@@ -1210,6 +1364,7 @@ void viola$os$lchmod(viola$lang$string * path, viola$lang$uint32 mode, viola$thr
 void viola$os$lchown(viola$lang$string * path, viola$lang$uint32 uid, viola$lang$uint32 gid, viola$threads$Listener *listener);
 void viola$os$link(viola$lang$string * path, viola$lang$string * newPath, viola$threads$Listener *listener);
 void viola$os$listdir(viola$lang$string * path, viola$lang$string$$array ** result, viola$threads$Listener *listener);
+void viola$os$scandirNative(viola$lang$string * path, viola$lang$string$$array ** names, viola$lang$string$$array ** paths, viola$lang$uint8$$array ** kinds, viola$threads$Listener *listener);
 void viola$os$lseek(viola$lang$int32 fd, viola$lang$int64 offset, viola$lang$int32 whence, viola$lang$int64 * result, viola$threads$Listener *listener);
 void viola$os$lstat(viola$lang$string * path, viola$os$Stat ** result, viola$threads$Listener *listener);
 void viola$os$major(viola$lang$uint32 dev, viola$lang$uint32 * result, viola$threads$Listener *listener);
@@ -1230,6 +1385,7 @@ void viola$os$remove(viola$lang$string * path, viola$threads$Listener *listener)
 void viola$os$removedirs(viola$lang$string * path, viola$threads$Listener *listener);
 void viola$os$rename(viola$lang$string * oldPath, viola$lang$string * newPath, viola$threads$Listener *listener);
 void viola$os$renames(viola$lang$string * oldPath, viola$lang$string * newPath, viola$threads$Listener *listener);
+void viola$os$replace(viola$lang$string * oldPath, viola$lang$string * newPath, viola$threads$Listener *listener);
 void viola$os$rmdir(viola$lang$string * path, viola$threads$Listener *listener);
 void viola$os$rmtree(viola$lang$string * path, viola$lang$bool ignore_errors, viola$threads$Listener *listener);
 void viola$os$stat(viola$lang$string * path, viola$os$Stat ** result, viola$threads$Listener *listener);
@@ -1272,9 +1428,11 @@ void viola$os$path$join(viola$lang$string$$array * paths, viola$lang$string ** r
 void viola$os$path$normcase(viola$lang$string * path, viola$lang$string ** result, viola$threads$Listener *listener);
 void viola$os$path$normpath(viola$lang$string * path, viola$lang$string ** result, viola$threads$Listener *listener);
 void viola$os$path$realpath(viola$lang$string * path, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$os$path$relpath(viola$lang$string * path, viola$lang$string * start, viola$lang$string ** result, viola$threads$Listener *listener);
 void viola$os$path$samefile(viola$lang$string * path1, viola$lang$string * path2, viola$lang$bool * result, viola$threads$Listener *listener);
 void viola$os$path$sameopenfile(viola$lang$int32 fd1, viola$lang$int32 fd2, viola$lang$bool * result, viola$threads$Listener *listener);
 void viola$os$path$split(viola$lang$string * path, viola$lang$string$$array ** result, viola$threads$Listener *listener);
+void viola$os$path$splitdrive(viola$lang$string * path, viola$lang$string$$array ** result, viola$threads$Listener *listener);
 void viola$os$path$splitext(viola$lang$string * path, viola$lang$string$$array ** result, viola$threads$Listener *listener);
 void viola$lang$exception$Exception$__new__$_0(viola$lang$string * message, viola$lang$exception$Exception ** _this, viola$threads$Listener *listener);
 void viola$lang$exception$Exception$what$_0(viola$lang$exception$Exception * _this, viola$lang$string ** result, viola$threads$Listener *listener);
@@ -1299,8 +1457,17 @@ void viola$lang$exception$LookupError$__new__$_0(viola$lang$string * message, vi
 void viola$lang$exception$LookupError$__del__$_0(viola$lang$exception$LookupError * _this, viola$threads$Listener *listener);
 void viola$lang$exception$IndexError$__new__$_0(viola$lang$string * message, viola$lang$exception$IndexError ** _this, viola$threads$Listener *listener);
 void viola$lang$exception$IndexError$__del__$_0(viola$lang$exception$IndexError * _this, viola$threads$Listener *listener);
+void viola$lang$exception$UnicodeError$__new__$_0(viola$lang$string * message, viola$lang$exception$UnicodeError ** _this, viola$threads$Listener *listener);
+void viola$lang$exception$UnicodeError$__del__$_0(viola$lang$exception$UnicodeError * _this, viola$threads$Listener *listener);
+void viola$lang$exception$UnicodeEncodeError$__new__$_0(viola$lang$string * message, viola$lang$exception$UnicodeEncodeError ** _this, viola$threads$Listener *listener);
+void viola$lang$exception$UnicodeEncodeError$__del__$_0(viola$lang$exception$UnicodeEncodeError * _this, viola$threads$Listener *listener);
+void viola$lang$exception$UnicodeDecodeError$__new__$_0(viola$lang$string * message, viola$lang$exception$UnicodeDecodeError ** _this, viola$threads$Listener *listener);
+void viola$lang$exception$UnicodeDecodeError$__del__$_0(viola$lang$exception$UnicodeDecodeError * _this, viola$threads$Listener *listener);
 void viola$lang$exception$TypeError$__new__$_0(viola$lang$string * message, viola$lang$exception$TypeError ** _this, viola$threads$Listener *listener);
 void viola$lang$exception$TypeError$__del__$_0(viola$lang$exception$TypeError * _this, viola$threads$Listener *listener);
+void viola$util$json$formatFloat(viola$lang$float64 x, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$util$json$fromUnit(viola$lang$uint16 unit, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$util$hashmap$hashString(viola$lang$string * value, viola$lang$uint64 * result, viola$threads$Listener *listener);
 
 void viola$math$sqrt$async(viola$collections$Tuple$18$viola$lang$float64 * $$params, viola$collections$Tuple$18$viola$lang$float64 * $$returns,
                           viola$threads$Listener *listener) {
@@ -4115,6 +4282,390 @@ void viola$math$isnan$async(viola$collections$Tuple$18$viola$lang$float64 * $$pa
 		x = $$params->$0;
 		if ($$exc) goto $$_async_err;
 		viola$math$isnan(x, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$math$isclose$async(viola$collections$Tuple$18$viola$lang$float64$18$viola$lang$float64$18$viola$lang$float64$18$viola$lang$float64 * $$params, viola$collections$Tuple$15$viola$lang$bool * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$float64 a;
+		viola$lang$float64 b;
+		viola$lang$float64 rel_tol;
+		viola$lang$float64 abs_tol;
+		viola$lang$bool result;
+		a = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		b = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		rel_tol = $$params->$2;
+		if ($$exc) goto $$_async_err;
+		abs_tol = $$params->$3;
+		if ($$exc) goto $$_async_err;
+		viola$math$isclose(a, b, rel_tol, abs_tol, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$math$isqrt$async(viola$collections$Tuple$16$viola$lang$int64 * $$params, viola$collections$Tuple$17$viola$lang$uint64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$int64 n;
+		viola$lang$uint64 result;
+		n = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$math$isqrt(n, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$math$exp2$async(viola$collections$Tuple$18$viola$lang$float64 * $$params, viola$collections$Tuple$18$viola$lang$float64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$float64 x;
+		viola$lang$float64 result;
+		x = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$math$exp2(x, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$math$copysign$async(viola$collections$Tuple$18$viola$lang$float64$18$viola$lang$float64 * $$params, viola$collections$Tuple$18$viola$lang$float64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$float64 x;
+		viola$lang$float64 y;
+		viola$lang$float64 result;
+		x = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		y = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$math$copysign(x, y, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$math$fsum$async(viola$collections$Tuple$25$viola$lang$float64$$array * $$params, viola$collections$Tuple$18$viola$lang$float64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$float64$$array * a = NULL;
+		viola$lang$float64 result;
+		a = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$math$fsum(a, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$math$cbrt$async(viola$collections$Tuple$18$viola$lang$float64 * $$params, viola$collections$Tuple$18$viola$lang$float64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$float64 x;
+		viola$lang$float64 result;
+		x = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$math$cbrt(x, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$math$expm1$async(viola$collections$Tuple$18$viola$lang$float64 * $$params, viola$collections$Tuple$18$viola$lang$float64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$float64 x;
+		viola$lang$float64 result;
+		x = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$math$expm1(x, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$math$nextafter$async(viola$collections$Tuple$18$viola$lang$float64$18$viola$lang$float64 * $$params, viola$collections$Tuple$18$viola$lang$float64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$float64 x;
+		viola$lang$float64 toward;
+		viola$lang$float64 result;
+		x = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		toward = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$math$nextafter(x, toward, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$math$ulp$async(viola$collections$Tuple$18$viola$lang$float64 * $$params, viola$collections$Tuple$18$viola$lang$float64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$float64 x;
+		viola$lang$float64 result;
+		x = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$math$ulp(x, &result, listener);
 		if ($$exc == NULL) { $$exc = listener->exception; }
 		else if (listener->exception != NULL && listener->exception != $$exc) {
 			viola$lang$exception$Exception *$$_syncExc = listener->exception;
@@ -7720,6 +8271,574 @@ $$_async_cleanup: ;
 	viola$threads$popStackB(listener->currentThreadId);
 }
 
+void viola$lang$string$removeprefix$_0$async(viola$collections$Tuple$17$viola$lang$string$17$viola$lang$string * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * _this = NULL;
+		viola$lang$string * prefix = NULL;
+		viola$lang$string * result = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		prefix = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$removeprefix$_0(_this, prefix, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$string$removesuffix$_0$async(viola$collections$Tuple$17$viola$lang$string$17$viola$lang$string * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * _this = NULL;
+		viola$lang$string * suffix = NULL;
+		viola$lang$string * result = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		suffix = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$removesuffix$_0(_this, suffix, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$string$encode$_0$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$23$viola$lang$uint8$$array * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * _this = NULL;
+		viola$lang$uint8$$array * result = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$encode$_0(_this, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$string$encode$_1$async(viola$collections$Tuple$17$viola$lang$string$17$viola$lang$string * $$params, viola$collections$Tuple$23$viola$lang$uint8$$array * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * _this = NULL;
+		viola$lang$string * encoding = NULL;
+		viola$lang$uint8$$array * result = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		encoding = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$encode$_1(_this, encoding, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$string$decode$_0$async(viola$collections$Tuple$23$viola$lang$uint8$$array * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$uint8$$array * data = NULL;
+		viola$lang$string * result = NULL;
+		data = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$decode$_0(data, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$string$decode$_1$async(viola$collections$Tuple$23$viola$lang$uint8$$array$17$viola$lang$string * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$uint8$$array * data = NULL;
+		viola$lang$string * encoding = NULL;
+		viola$lang$string * result = NULL;
+		data = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		encoding = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$decode$_1(data, encoding, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$string$capitalize$_0$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * _this = NULL;
+		viola$lang$string * result = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$capitalize$_0(_this, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$string$title$_0$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * _this = NULL;
+		viola$lang$string * result = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$title$_0(_this, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$string$center$_0$async(viola$collections$Tuple$17$viola$lang$string$17$viola$lang$uint32 * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * _this = NULL;
+		viola$lang$uint32 width;
+		viola$lang$string * result = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		width = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$center$_0(_this, width, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$string$center$_1$async(viola$collections$Tuple$17$viola$lang$string$17$viola$lang$uint32$17$viola$lang$string * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * _this = NULL;
+		viola$lang$uint32 width;
+		viola$lang$string * fillChar = NULL;
+		viola$lang$string * result = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		width = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		fillChar = $$params->$2;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$center$_1(_this, width, fillChar, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$string$casefold$_0$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * _this = NULL;
+		viola$lang$string * result = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$casefold$_0(_this, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$string$partition$_0$async(viola$collections$Tuple$17$viola$lang$string$17$viola$lang$string * $$params, viola$collections$Tuple$17$viola$lang$string$17$viola$lang$string$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * _this = NULL;
+		viola$lang$string * sep = NULL;
+		viola$lang$string * before = NULL;
+		viola$lang$string * middle = NULL;
+		viola$lang$string * after = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		sep = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$partition$_0(_this, sep, &before, &middle, &after, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = before;
+		$$returns->$1 = middle;
+		$$returns->$2 = after;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$string$rpartition$_0$async(viola$collections$Tuple$17$viola$lang$string$17$viola$lang$string * $$params, viola$collections$Tuple$17$viola$lang$string$17$viola$lang$string$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * _this = NULL;
+		viola$lang$string * sep = NULL;
+		viola$lang$string * before = NULL;
+		viola$lang$string * middle = NULL;
+		viola$lang$string * after = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		sep = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$lang$string$rpartition$_0(_this, sep, &before, &middle, &after, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = before;
+		$$returns->$1 = middle;
+		$$returns->$2 = after;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
 void viola$lang$string$__del__$_0$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$ * $$returns,
                           viola$threads$Listener *listener) {
 	viola$lang$exception$Exception *$$exc = listener->exception;
@@ -8193,6 +9312,511 @@ $$_async_cleanup: ;
 	viola$threads$popStackB(listener->currentThreadId);
 }
 
+void viola$io$file$close$_0$async(viola$collections$Tuple$13$viola$io$file * $$params, viola$collections$Tuple$ * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$returns;
+		viola$io$file * _this = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$io$file$close$_0(_this, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$io$file$flush$_0$async(viola$collections$Tuple$13$viola$io$file * $$params, viola$collections$Tuple$ * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$returns;
+		viola$io$file * _this = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$io$file$flush$_0(_this, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$io$file$seek$_0$async(viola$collections$Tuple$13$viola$io$file$16$viola$lang$int64 * $$params, viola$collections$Tuple$ * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$returns;
+		viola$io$file * _this = NULL;
+		viola$lang$int64 offset;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		offset = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$io$file$seek$_0(_this, offset, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$io$file$seek$_1$async(viola$collections$Tuple$13$viola$io$file$16$viola$lang$int64$16$viola$lang$int32 * $$params, viola$collections$Tuple$ * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$returns;
+		viola$io$file * _this = NULL;
+		viola$lang$int64 offset;
+		viola$lang$int32 whence;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		offset = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		whence = $$params->$2;
+		if ($$exc) goto $$_async_err;
+		viola$io$file$seek$_1(_this, offset, whence, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$io$file$tell$_0$async(viola$collections$Tuple$13$viola$io$file * $$params, viola$collections$Tuple$16$viola$lang$int64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$io$file * _this = NULL;
+		viola$lang$int64 result;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$io$file$tell$_0(_this, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$io$file$truncate$_0$async(viola$collections$Tuple$13$viola$io$file * $$params, viola$collections$Tuple$16$viola$lang$int64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$io$file * _this = NULL;
+		viola$lang$int64 result;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$io$file$truncate$_0(_this, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$io$file$truncate$_1$async(viola$collections$Tuple$13$viola$io$file$16$viola$lang$int64 * $$params, viola$collections$Tuple$16$viola$lang$int64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$io$file * _this = NULL;
+		viola$lang$int64 size;
+		viola$lang$int64 result;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		size = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$io$file$truncate$_1(_this, size, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$io$file$fileno$_0$async(viola$collections$Tuple$13$viola$io$file * $$params, viola$collections$Tuple$16$viola$lang$int32 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$io$file * _this = NULL;
+		viola$lang$int32 result;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$io$file$fileno$_0(_this, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$io$file$readline$_0$async(viola$collections$Tuple$13$viola$io$file * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$io$file * _this = NULL;
+		viola$lang$string * result = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$io$file$readline$_0(_this, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$io$file$readline$_1$async(viola$collections$Tuple$13$viola$io$file$16$viola$lang$int64 * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$io$file * _this = NULL;
+		viola$lang$int64 size;
+		viola$lang$string * result = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		size = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$io$file$readline$_1(_this, size, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$io$file$readlines$_0$async(viola$collections$Tuple$13$viola$io$file * $$params, viola$collections$Tuple$24$viola$lang$string$$array * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$io$file * _this = NULL;
+		viola$lang$string$$array * result = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$io$file$readlines$_0(_this, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$io$file$writelines$_0$async(viola$collections$Tuple$13$viola$io$file$24$viola$lang$string$$array * $$params, viola$collections$Tuple$ * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$returns;
+		viola$io$file * _this = NULL;
+		viola$lang$string$$array * lines = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		lines = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$io$file$writelines$_0(_this, lines, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
 void viola$io$file$__del__$_0$async(viola$collections$Tuple$13$viola$io$file * $$params, viola$collections$Tuple$ * $$returns,
                           viola$threads$Listener *listener) {
 	viola$lang$exception$Exception *$$exc = listener->exception;
@@ -8210,6 +9834,210 @@ void viola$io$file$__del__$_0$async(viola$collections$Tuple$13$viola$io$file * $
 			viola$lang$exception$raise(listener, $$_syncExc);
 			$$exc = listener->exception;
 		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$os$environGet$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * name = NULL;
+		viola$lang$string * result = NULL;
+		name = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$os$environGet(name, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$os$environHas$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$15$viola$lang$bool * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * name = NULL;
+		viola$lang$bool result;
+		name = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$os$environHas(name, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$os$environSet$async(viola$collections$Tuple$17$viola$lang$string$17$viola$lang$string * $$params, viola$collections$Tuple$ * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$returns;
+		viola$lang$string * name = NULL;
+		viola$lang$string * value = NULL;
+		name = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		value = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$os$environSet(name, value, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$os$environUnset$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$ * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$returns;
+		viola$lang$string * name = NULL;
+		name = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$os$environUnset(name, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$os$environKeys$async(viola$collections$Tuple$ * $$params, viola$collections$Tuple$24$viola$lang$string$$array * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$params;
+		viola$lang$string$$array * result = NULL;
+		viola$os$environKeys(&result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
 		if ($$exc) goto $$_async_err;
 		goto $$_async_done;
 	} while (0);
@@ -8549,6 +10377,45 @@ void viola$os$closerange$async(viola$collections$Tuple$16$viola$lang$int32$16$vi
 			viola$lang$exception$raise(listener, $$_syncExc);
 			$$exc = listener->exception;
 		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$os$cpu_count$async(viola$collections$Tuple$ * $$params, viola$collections$Tuple$16$viola$lang$int64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$params;
+		viola$lang$int64 result;
+		viola$os$cpu_count(&result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
 		if ($$exc) goto $$_async_err;
 		goto $$_async_done;
 	} while (0);
@@ -9115,6 +10982,45 @@ $$_async_cleanup: ;
 	viola$threads$popStackB(listener->currentThreadId);
 }
 
+void viola$os$getpid$async(viola$collections$Tuple$ * $$params, viola$collections$Tuple$16$viola$lang$int64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$params;
+		viola$lang$int64 result;
+		viola$os$getpid(&result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
 void viola$os$getuid$async(viola$collections$Tuple$ * $$params, viola$collections$Tuple$17$viola$lang$uint32 * $$returns,
                           viola$threads$Listener *listener) {
 	viola$lang$exception$Exception *$$exc = listener->exception;
@@ -9388,6 +11294,51 @@ void viola$os$listdir$async(viola$collections$Tuple$17$viola$lang$string * $$par
 			$$exc = listener->exception;
 		}
 		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$os$scandirNative$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$24$viola$lang$string$$array$24$viola$lang$string$$array$23$viola$lang$uint8$$array * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * path = NULL;
+		viola$lang$string$$array * names = NULL;
+		viola$lang$string$$array * paths = NULL;
+		viola$lang$uint8$$array * kinds = NULL;
+		path = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$os$scandirNative(path, &names, &paths, &kinds, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = names;
+		$$returns->$1 = paths;
+		$$returns->$2 = kinds;
 		if ($$exc) goto $$_async_err;
 		goto $$_async_done;
 	} while (0);
@@ -10236,6 +12187,49 @@ void viola$os$renames$async(viola$collections$Tuple$17$viola$lang$string$17$viol
 		newPath = $$params->$1;
 		if ($$exc) goto $$_async_err;
 		viola$os$renames(oldPath, newPath, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$os$replace$async(viola$collections$Tuple$17$viola$lang$string$17$viola$lang$string * $$params, viola$collections$Tuple$ * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$returns;
+		viola$lang$string * oldPath = NULL;
+		viola$lang$string * newPath = NULL;
+		oldPath = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		newPath = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$os$replace(oldPath, newPath, listener);
 		if ($$exc == NULL) { $$exc = listener->exception; }
 		else if (listener->exception != NULL && listener->exception != $$exc) {
 			viola$lang$exception$Exception *$$_syncExc = listener->exception;
@@ -11998,6 +13992,50 @@ $$_async_cleanup: ;
 	viola$threads$popStackB(listener->currentThreadId);
 }
 
+void viola$os$path$relpath$async(viola$collections$Tuple$17$viola$lang$string$17$viola$lang$string * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * path = NULL;
+		viola$lang$string * start = NULL;
+		viola$lang$string * result = NULL;
+		path = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		start = $$params->$1;
+		if ($$exc) goto $$_async_err;
+		viola$os$path$relpath(path, start, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
 void viola$os$path$samefile$async(viola$collections$Tuple$17$viola$lang$string$17$viola$lang$string * $$params, viola$collections$Tuple$15$viola$lang$bool * $$returns,
                           viola$threads$Listener *listener) {
 	viola$lang$exception$Exception *$$exc = listener->exception;
@@ -12096,6 +14134,47 @@ void viola$os$path$split$async(viola$collections$Tuple$17$viola$lang$string * $$
 		path = $$params->$0;
 		if ($$exc) goto $$_async_err;
 		viola$os$path$split(path, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$os$path$splitdrive$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$24$viola$lang$string$$array * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * path = NULL;
+		viola$lang$string$$array * result = NULL;
+		path = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$os$path$splitdrive(path, &result, listener);
 		if ($$exc == NULL) { $$exc = listener->exception; }
 		else if (listener->exception != NULL && listener->exception != $$exc) {
 			viola$lang$exception$Exception *$$_syncExc = listener->exception;
@@ -13100,6 +15179,249 @@ $$_async_cleanup: ;
 	viola$threads$popStackB(listener->currentThreadId);
 }
 
+void viola$lang$exception$UnicodeError$__new__$_0$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$33$viola$lang$exception$UnicodeError * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * message = NULL;
+		viola$lang$exception$UnicodeError * _this = NULL;
+		message = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$lang$exception$UnicodeError$__new__$_0(message, &_this, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = _this;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$exception$UnicodeError$__del__$_0$async(viola$collections$Tuple$33$viola$lang$exception$UnicodeError * $$params, viola$collections$Tuple$ * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$returns;
+		viola$lang$exception$UnicodeError * _this = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$lang$exception$UnicodeError$__del__$_0(_this, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$exception$UnicodeEncodeError$__new__$_0$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$39$viola$lang$exception$UnicodeEncodeError * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * message = NULL;
+		viola$lang$exception$UnicodeEncodeError * _this = NULL;
+		message = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$lang$exception$UnicodeEncodeError$__new__$_0(message, &_this, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = _this;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$exception$UnicodeEncodeError$__del__$_0$async(viola$collections$Tuple$39$viola$lang$exception$UnicodeEncodeError * $$params, viola$collections$Tuple$ * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$returns;
+		viola$lang$exception$UnicodeEncodeError * _this = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$lang$exception$UnicodeEncodeError$__del__$_0(_this, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$exception$UnicodeDecodeError$__new__$_0$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$39$viola$lang$exception$UnicodeDecodeError * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * message = NULL;
+		viola$lang$exception$UnicodeDecodeError * _this = NULL;
+		message = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$lang$exception$UnicodeDecodeError$__new__$_0(message, &_this, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = _this;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$lang$exception$UnicodeDecodeError$__del__$_0$async(viola$collections$Tuple$39$viola$lang$exception$UnicodeDecodeError * $$params, viola$collections$Tuple$ * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$returns;
+		viola$lang$exception$UnicodeDecodeError * _this = NULL;
+		_this = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$lang$exception$UnicodeDecodeError$__del__$_0(_this, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
 void viola$lang$exception$TypeError$__new__$_0$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$30$viola$lang$exception$TypeError * $$returns,
                           viola$threads$Listener *listener) {
 	viola$lang$exception$Exception *$$exc = listener->exception;
@@ -13158,6 +15480,129 @@ void viola$lang$exception$TypeError$__del__$_0$async(viola$collections$Tuple$30$
 			viola$lang$exception$raise(listener, $$_syncExc);
 			$$exc = listener->exception;
 		}
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$util$json$formatFloat$async(viola$collections$Tuple$18$viola$lang$float64 * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$float64 x;
+		viola$lang$string * result = NULL;
+		x = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$util$json$formatFloat(x, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$util$json$fromUnit$async(viola$collections$Tuple$17$viola$lang$uint16 * $$params, viola$collections$Tuple$17$viola$lang$string * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$uint16 unit;
+		viola$lang$string * result = NULL;
+		unit = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$util$json$fromUnit(unit, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$util$hashmap$hashString$async(viola$collections$Tuple$17$viola$lang$string * $$params, viola$collections$Tuple$17$viola$lang$uint64 * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		viola$lang$string * value = NULL;
+		viola$lang$uint64 result;
+		value = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$util$hashmap$hashString(value, &result, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
+		$$returns->$0 = result;
 		if ($$exc) goto $$_async_err;
 		goto $$_async_done;
 	} while (0);

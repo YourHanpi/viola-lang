@@ -7,7 +7,10 @@ from utils.file_marks import TOKEN_POSTFIX, PARSING_LOCK_POSTFIX, SYMBOL_TABLE_P
 from utils.cache_io import read_lines_or_none, read_text_or_none, note_cache_rebuild_attempt, \
     write_text_atomic_resilient, acquire_file_lock, note_rebuild_cycle, clear_rebuild_cycles, \
     MAX_REBUILD_CYCLES
-from utils.compiler_fingerprint import dependency_source_stamp
+from utils.import_cache import read_import_cache
+from utils.compiler_fingerprint import (
+    dependency_source_stamp, cache_matches_dependency_sources,
+    write_cache_dependency_fingerprint)
 from utils.logger import Logger
 from utils.name_marks import mark_rewritten_name
 from utils.task import TaskResult, TaskResultState
@@ -32,6 +35,15 @@ _AMBIGUOUS_IMPORT_PREFIX: str = "$ambiguous$"
 # 它们按"与模块无关的行"安全跳过。
 _AMBIGUOUS_NAMESPACE_SEPARATOR: str = "|"
 _AMBIGUOUS_NAMESPACE_DOT: str = "$"
+# 与backend.symbol.SymbolTable._NAMESPACES_WITHOUT_IMPORT保持一致：这些命名空间
+# 里的类在后端按裸self_name登记，复合类型里的名字也必须保留裸写法，不能改成
+# `viola.lang.x.Type`（后端类型解析器无法把点分路径还原到该裸名键）。
+_MODULE_TYPE_NAMESPACES_WITHOUT_IMPORT: tuple[str, ...] = (
+    "viola.lang.exception",
+    "viola.lang",
+    "viola.io",
+    "viola.collections",
+)
 
 
 def _set_loc_command(parse_func: __PARSER_UTILS_TYPE) -> __PARSER_UTILS_TYPE:
@@ -121,6 +133,46 @@ _KEYWORD_TOKEN_TYPES: set[str] = {
     "THROW", "TRUE", "TRY", "UNSAFE", "USING", "WRAPPER"
 }
 _EXPR_SPLITTERS: set[str] = {"COMMA", "L_BRACKET", "L_SQUARE_BRACKET", "L_CURLY_BRACKET", "QUESTION", "COLON"}
+
+# 类头错误恢复（__skip_class_header_and_body）的停止集合：扫描类体左花括号途中
+# 遇到这些记号就停（见开发疑问记录269与73.txt二.11的答复"尽可能这么做"）。
+# 类头（`class 名字 [泛型形参表] [extends 类型] [impl 类型表]`）里只会出现
+# IDENTIFIER/DOT/COMMA（名字与分隔）、GENERIC_START/GT/RSHIFT（泛型实参表及其
+# 收尾，`>>`由_parse_type按两层计数）、L_BRACKET/R_BRACKET/L_SQUARE_BRACKET/
+# R_SQUARE_BRACKET/ARROW（extends/impl类型的元组、数组后缀与函数类型）、
+# EXTENDS/IMPL与作为扫描目标的L_CURLY_BRACKET——这些记号之外的任何记号都说明
+# 类头已经残缺、后面的`{...}`属于后续模块级代码（数组/元组/更新式/字面量块
+# 等），不能当类体吞掉。两点刻意的例外：
+# - INTERFACE不在集合里：`static interface I { ... }`报错时游标正停在interface
+#   关键字上（见_parse_class），而_handle_error的重启记号只有FN/SQ/CLASS/ENUM，
+#   停在这里会让类体里的fn被当顶层定义再解析（正是开发疑问记录266二.8要消除
+#   的级联）；
+# - CLASS/ENUM/FN/SQ保持停止：它们是_handle_error的重启记号，停在这里后续定义
+#   会被正常重解析（如`static class`报错后该类自身按普通类再解析一遍，报错
+#   不重复）。
+_CLASS_HEADER_STOP_TYPES: frozenset[str] = frozenset({
+    # 字面量与布尔关键字：不可能出现在类型名或类头关键字的位置
+    "INT32", "INT_N", "UINT_N", "SIZE_T", "FLOAT", "DOUBLE",
+    "STRING", "LONG_STRING", "RAW_STRING", "TRUE", "FALSE",
+    # 其它顶层定义/语句的开始记号（CLASS/ENUM/FN/SQ即266轮起的停止记号；
+    # INTERFACE的例外见上）
+    "IMPORT", "FROM", "USING", "CPART",
+    "PUBLIC", "PROTECTED", "PRIVATE", "STATIC", "ABSTRACT", "FINAL", "EXPORT",
+    "UNSAFE", "WRAPPER",
+    "IF", "ELIF", "ELSE", "TRY", "CATCH", "FINALLY", "THROW", "RETURN", "ASYNC",
+    "AS", "SUPER", "THIS",
+    "CLASS", "ENUM", "FN", "SQ",
+    # 分号说明这个类没有类体（`class C::<>;`）；右花括号不可能属于类头；
+    # `\{`转义只出现在字符串记号内部
+    "SEMICOLON", "R_CURLY_BRACKET", "ESCAPED_CURLY_BRACKET",
+    # 赋值/更新式之后的`{`属于表达式（268轮已收），其余运算符同理：类头里
+    # 只有泛型与括号，没有中缀/前缀运算（GT/RSHIFT除外——泛型收尾，见上）
+    "ASSIGN", "UPDATE",
+    "ADD", "SUB", "MUL", "MATMUL", "DIV", "MOD", "POW",
+    "AND", "BIT_AND", "OR", "BIT_OR", "BIT_XOR",
+    "EQ", "NE", "LT", "LE", "GE", "LSHIFT",
+    "NOT", "INVERSE", "QUESTION", "COLON", "SCOPE",
+})
 
 # 结束记号类型到源码文本的映射：_collect_until在记号耗尽时用它报出期望的记号，
 # 否则用户只看到"Unexpected EOF"而不知道缺了什么（见开发疑问记录207五.6）
@@ -340,7 +392,8 @@ def _cache_is_fresh(cache_path: str, src_path: str) -> bool:
         dependency_mtime: float = dependency_source_stamp(cache_path)
     except OSError:
         dependency_mtime = 0.0
-    return cache_mtime >= max(src_mtime, dependency_mtime)
+    return cache_mtime >= max(src_mtime, dependency_mtime) \
+        and cache_matches_dependency_sources(cache_path)
 
 
 # 每个编译单元自动导入的模块（见开发疑问记录205一.3(b)与206一.2）。
@@ -556,9 +609,9 @@ class GlobalParser:
             # 见开发疑问记录211五.16）：此时按"缓存未命中"处理，落到下面
             # 重新解析（记号流还在，不必重新词法），而不是抛FileNotFoundError
             # 把整次编译以内部错误打断、丢掉真正的报错正文
-            imports_readable: bool = self._record_import_module_paths(file_path)
-            result = ParsingResult.try_read(file_path) if imports_readable else None
-            if result is not None:
+            result = ParsingResult.try_read(file_path)
+            if result is not None and self._record_import_module_paths(
+                    file_path, src_path, result.imports):
                 return result
             if not note_cache_rebuild_attempt("parse", file_path + SYMBOL_TABLE_POSTFIX):
                 # 重建多次仍读不到缓存（如写出被拒、磁盘故障）：报出真正的错误
@@ -578,7 +631,7 @@ class GlobalParser:
             self._add_task(["violac", "lex", src_path])
             return None
         result = self.parse(tokens)
-        self._dump_symbol_type_list(file_path)
+        self._dump_symbol_type_list(file_path, src_path)
         if result is not None:
             self._invalidate_expr_command_cache(file_path)
         return result
@@ -712,7 +765,14 @@ class GlobalParser:
                                 "object is constructed.")
                     break
         self._expr_tokens.append(expr_tokens)
-        return f"RAW {len(self._expr_tokens) - 1} {self._src_info.location} {''.join([token.text for token in expr_tokens]).replace('\n', ' ').replace('\t', ' ')}"
+        # RAW里的位置取**切片首记号**的位置：部分调用方在收集完切片后已经把游标
+        # 移到了结束符之后（如_parse_property先`_next()`越过分号再记切片），此时
+        # self._src_info指向下一个成员甚至类的`}`，表达式里的错误会指到与出错
+        # 表达式无关的位置（实测"写在类体最后的静态属性初值"RAW位置是类体右花
+        # 括号8:1）。切片为空（理论上不出现）时退回当前位置。
+        location: str = expr_tokens[0].src_info.location if len(expr_tokens) > 0 \
+            else self._src_info.location
+        return f"RAW {len(self._expr_tokens) - 1} {location} {''.join([token.text for token in expr_tokens]).replace('\n', ' ').replace('\t', ' ')}"
 
     def _add_task(self, task_command: list[str]) -> None:
         """
@@ -844,7 +904,7 @@ class GlobalParser:
         self._raise(f"Unexpected EOF: expected {_expected_texts(end_token_type)}")
         return None
 
-    def _dump_symbol_type_list(self, file_path: str) -> None:
+    def _dump_symbol_type_list(self, file_path: str, src_path: str) -> None:
         """
         将符号类型表写入文件。
         :param file_path: 文件路径（不含后缀）。
@@ -859,7 +919,9 @@ class GlobalParser:
             lines.append(f"{name}%{t}%{type_args}")
         # 原子写出（见开发疑问记录128）：读者即便未持锁，也不会读到写了一半的内容
         # 缓存文件的写出对"缓存目录刚被并发进程清空"容错（见utils.cache_io）
-        write_text_atomic_resilient(file_path + SYMBOL_TYPE_POSTFIX, "\n".join(lines))
+        symbol_types_path: str = file_path + SYMBOL_TYPE_POSTFIX
+        if write_text_atomic_resilient(symbol_types_path, "\n".join(lines)):
+            write_cache_dependency_fingerprint(symbol_types_path)
 
     @contextmanager
     def _cache_read_lock(self, cache_path: str, timeout: float = 30.0) -> Iterator[bool]:
@@ -914,24 +976,34 @@ class GlobalParser:
         """
         return [token for token in tokens if "_BLANK" not in token.type and "_COMMENT" not in token.type]
     
-    def _record_import_module_paths(self, cache_file_path: str) -> bool:
+    def _record_import_module_paths(self, cache_file_path: str, src_path: str,
+                                    imports: Optional[dict[str, str]] = None) -> bool:
         """
         从导入缓存（.vlaimports）恢复被导入模块的路径并记录，
         供parse_to_file安排其编译任务（模块解析命中缓存时使用）。
         :param cache_file_path: 缓存路径（不含后缀）。
-        :return: 导入表读到（或本就不存在）时返回True；文件在读取的一瞬间消失/
-                 内容不可用时返回False——调用方据此按"缓存未命中"重建该模块
-                 （见开发疑问记录211五.16）。
+        :param src_path: 该缓存对应的源文件路径。
+        :return: 导入表完整、与符号表同代且新鲜时返回True；否则返回False并重建缓存。
         """
-        imports_path = cache_file_path + IMPORTS_POSTFIX
-        if not os.path.exists(imports_path):
-            return True
-        lines: Optional[list[str]] = read_lines_or_none(imports_path, COMPILER_PARAMS["encoding"])
-        if lines is None:
+        imports_path: str = cache_file_path + IMPORTS_POSTFIX
+        symbol_table_path: str = cache_file_path + SYMBOL_TABLE_POSTFIX
+        if not _cache_is_fresh(imports_path, src_path):
             return False
+        try:
+            imports_mtime: float = os.path.getmtime(imports_path)
+            symbol_table_mtime: float = os.path.getmtime(symbol_table_path)
+        except OSError:
+            return False
+        # ParsingResult.write先写符号表、最后写导入表（同一解析代际）。导入表
+        # 比符号表旧说明缓存文件集不完整，必须重解析，避免按空/旧映射编译。
+        if imports_mtime < symbol_table_mtime:
+            return False
+        if imports is None:
+            imports = read_import_cache(imports_path, symbol_table_path)
+            if imports is None:
+                return False
         root_paths: list[str] = self._root_paths()
-        for line in lines:
-            value = line.strip().split("=", 1)[1] if "=" in line else ""
+        for value in imports.values():
             # 导入缓存的值是符号限定名（如viola.io.file），
             # 逐级截短以找到所属模块（直接检查文件存在性，
             # 不走_find_import以免对非模块名记录错误；大小写敏感，见开发疑问记录226二.9）
@@ -1079,6 +1151,107 @@ class GlobalParser:
         """
         return self._tokens[self._current]
 
+    def __skip_class_header_and_body(self) -> None:
+        """类声明在头部报错时跳过它的类体（见开发疑问记录266二.8）。
+
+        `static interface I { ... }`的static前缀在_parse_class最前面就被拒绝，
+        游标停在该声明上；错误恢复只跳到下一个FN/SQ/CLASS/ENUM，类体里的
+        `fn f(...);`因此被当成**顶层**定义再解析，末尾的`}`又被报一次
+        `Unexpected token: }`（探针p_iface_static2）。这里先找到类体的左花括号
+        （途中遇到_CLASS_HEADER_STOP_TYPES里的记号就停，不越界——该集合是"任何
+        不可能出现在类头与`{`之间的记号"，见开发疑问记录269与73.txt二.11），
+        再从它起按花括号配平、消费掉整个类体。与__skip_class_body_after_error
+        同一用途，区别只是本函数从"头部尚未消费"的位置开始扫描。
+        """
+        while self._current < self._tokens_num:
+            if self._match_type("L_CURLY_BRACKET"):
+                break
+            # 头部先遇到分号说明这个类根本没有类体（`class C::<>;`）：此后
+            # 出现的`{`属于后续语句（如模块级对象更新式），不能当下一个类体吞掉。
+            # 第268轮补：更新式/赋值/其它顶层定义前的`{`同样不是类体——畸形类
+            # 没有类体又没写分号时（`class C`后直接是`v => {...};`），原先扫描
+            # 会把更新式的`{...}`当类体吞掉（72.txt二.9的答复"尽可能收紧"）。
+            # 第269轮起停止集合扩大到"任何不可能出现在类头与`{`之间的记号"
+            # （73.txt二.11的答复"尽可能这么做"）：完整集合与例外说明见
+            # _CLASS_HEADER_STOP_TYPES的注释。
+            if len(_CLASS_HEADER_STOP_TYPES & set(self._get_current().type)) > 0:
+                return
+            self._next()
+        if not self._match_type("L_CURLY_BRACKET"):
+            return
+        depth: int = 0
+        index: int = self._current
+        while index < self._tokens_num:
+            token_type: tuple[str, ...] = self._tokens[index].type
+            if "L_CURLY_BRACKET" in token_type:
+                depth += 1
+            elif "R_CURLY_BRACKET" in token_type:
+                depth -= 1
+                if depth == 0:
+                    while self._current < index:
+                        self._next()
+                    if index < self._tokens_num:
+                        self._next()
+                    return
+            index += 1
+        while self._current < self._tokens_num:
+            self._next()
+
+    def __skip_import_line_after_error(self) -> None:
+        """导入行报错后跳过本行剩余记号（见开发疑问记录266二.8）。
+
+        `from m. import a;`的尾随点由_parse_name报出后，原先直接返回None；
+        错误恢复（_handle_error_from_import）只跳到下一个IMPORT/FROM/FN/...，
+        停在行内的`import`上，于是`import a`被当成一条新的导入语句解析、报出
+        `Cannot find module a`（重复两次）——与真实原因（点号后没有标识符）
+        无关的级联。这里把本行消费到分号（含分号）；没写分号时停在下一个顶层
+        定义记号上，不吞掉后面的定义。
+        """
+        while self._current < self._tokens_num:
+            if self._match_type("SEMICOLON"):
+                self._next()
+                return
+            # 不在此停在IMPORT/FROM上：报错的这一行里往往就有一个`import`
+            # （`from m. import a;`），停在它上面会让顶层循环把后半行当成新
+            # 导入语句再解析一次——级联的正是这一步
+            if self._match_types(["FN", "SQ", "CLASS", "ENUM"]):
+                return
+            self._next()
+
+    def __skip_class_body_after_error(self, body_start: int) -> None:
+        """类体里的成员解析报错后，跳过本类体剩余的记号（见开发疑问记录266二.8）。
+
+        类体里某个成员报错时_parse_class_body原先直接返回None，游标停在出错
+        成员的中途；parse的错误恢复（_handle_error）只跳到下一个FN/SQ/CLASS/
+        ENUM，于是类体里稍后的构造函数/方法被当作**顶层定义**再解析一遍，报出
+        与真实原因无关的级联（`auto x;`报错后，构造函数上的`-> (this)`被报
+        `this is only allowed as the constructor return type.`，探针
+        p_auto_field2）。这里从类体左花括号之后的位置重新按花括号配平扫描
+        （嵌套的方法体一并计入），把本类体的右花括号连同其前的记号一起消费掉；
+        本文件已记过错误（_error_count>0），解析结果不会进入后端，故跳过不影响
+        其它诊断。**只在确实报过错时调用**：成员解析也可能因为"需要先解析导入
+        的模块"返回None（self._tasks非空），那种情况必须保留记号、等重新入队
+        后从头再解析。
+        :param body_start: 类体左花括号之后第一个记号的下标。
+        """
+        depth: int = 1
+        index: int = body_start
+        while index < self._tokens_num:
+            token_type: tuple[str, ...] = self._tokens[index].type
+            if "L_CURLY_BRACKET" in token_type:
+                depth += 1
+            elif "R_CURLY_BRACKET" in token_type:
+                depth -= 1
+                if depth == 0:
+                    break
+            index += 1
+        # 用_next推进（它跳过空白/注释并同步_src_info），停在类体的右花括号上，
+        # 再前进一次越过它
+        while self._current < index:
+            self._next()
+        if index < self._tokens_num:
+            self._next()
+
     def _handle_error(self) -> None:
         """
         跳过错误记号直到下一个顶层定义（FN/SQ/CLASS/ENUM）。
@@ -1170,7 +1343,15 @@ class GlobalParser:
             elif head_type == "VAR":
                 line_parts: list[str] = line.split("%")
                 if len(line_parts) > 1:
-                    entry_name = line_parts[1]
+                    # 变量条目的首行是"类型%名字[ 可见性修饰符]"（见
+                    # _parse_decl_stmt的symbol与_qualify_symbol_entry）：按需
+                    # 加载的匹配要用空格前的**名字**。原先整段（如"a public"）
+                    # 与to_load里的"a"比较恒不相等，`from helper import a;`
+                    # （a是模块级public变量）因而一个条目都不加载，后端报
+                    # `Name helper.a is not defined.`；`import helper`后按限定名
+                    # 访问与`from helper import *`都不受影响（探针agV/tmp7，
+                    # 见开发疑问记录265五·D52）。
+                    entry_name = line_parts[1].split(" ")[0]
                 matched = matched or (entry_name is not None and entry_name in to_load)
             else:
                 self._logger.warning(f"Unknown symbol table head: {head}")
@@ -1180,8 +1361,7 @@ class GlobalParser:
                 to_load_locations.append(head_line)
             while current_line < total_lines and text_list[current_line].strip() != "---":
                 current_line += 1
-        # 收集模块自身定义的符号名（用于条目中的类型限定）
-        module_names: set[str] = set()
+        # 收集模块自身定义的类型名（用于条目中的类型限定）
         module_type_names: set[str] = set()
         _, symbol_types_path, _, _ = file_path
         # 符号类型表在读取的一瞬间消失/读不出来时按"没有该表"处理（与文件本就不
@@ -1195,7 +1375,6 @@ class GlobalParser:
                 if "%" in text:
                     name_parts: list[str] = text.split("%")
                     bare_name: str = name_parts[0].split(".")[-1]
-                    module_names.add(bare_name)
                     if len(name_parts) > 1 and name_parts[1] in ("CLASS", "TYPE_ALIAS", "ENUM"):
                         module_type_names.add(bare_name)
         # 被导入符号签名中引用的同模块类型一并加载（见开发疑问记录165）：
@@ -1243,7 +1422,8 @@ class GlobalParser:
                 cursor += 1
             # from...import的符号同样需要模块命名空间限定，
             # 否则后端会以导入方模块的命名空间注册符号
-            qualified: list[str] = GlobalParser._qualify_symbol_entry(head_type, entry, namespace, module_names)
+            qualified: list[str] = GlobalParser._qualify_symbol_entry(
+                head_type, entry, namespace, module_type_names)
             # 同一模块同时以import与from...import导入时（手册给出的两种形式），
             # 同一符号会产生内容相同的重复条目：后端读回时以"Function ... already
             # exists"拒绝非原生函数的重复声明（见开发疑问记录162），故此处只保留
@@ -1268,17 +1448,49 @@ class GlobalParser:
         return True
 
     @staticmethod
-    def _qualify_type_name(type_name: str, namespace: str, module_names: set[str]) -> str:
+    def _qualify_type_name(type_name: str, namespace: str, module_type_names: set[str],
+                           generic_names: Optional[set[str]] = None) -> str:
         """
-        若类型名属于导入模块，则加上模块命名空间限定。
-        :param type_name: 类型名。
+        将复合类型写法中属于导入模块的每个类型名加上模块命名空间限定。
+        限定名中点号后的标识符不改写；当前函数/类的泛型参数也不改写，
+        因为它们会遮蔽同名的模块类型。
+        :param type_name: 类型写法（可为数组、元组、泛型或函数类型）。
         :param namespace: 模块命名空间。
-        :param module_names: 模块自身定义的符号名集合。
+        :param module_type_names: 模块自身定义的类型名集合。
+        :param generic_names: 当前声明的泛型参数名集合。
         :return: 限定后的类型名。
         """
-        if type_name in module_names:
-            return namespace + "." + type_name
-        return type_name
+        if type_name == "" or len(module_type_names) == 0:
+            return type_name
+        if any(namespace == prefix or namespace.startswith(prefix + ".")
+               for prefix in _MODULE_TYPE_NAMESPACES_WITHOUT_IMPORT):
+            return type_name
+        shadowed_names: set[str] = generic_names if generic_names is not None else set()
+        qualified: list[str] = []
+        index: int = 0
+        while index < len(type_name):
+            ch: str = type_name[index]
+            if ch.isalpha() or ch == "_":
+                start: int = index
+                index += 1
+                while index < len(type_name) and (type_name[index].isalnum()
+                                                    or type_name[index] in "_$"):
+                    index += 1
+                name: str = type_name[start:index]
+                is_part_of_qualified_name: bool = (
+                    (start > 0 and type_name[start - 1] == ".")
+                    or (index < len(type_name) and type_name[index] == ".")
+                )
+                is_module_type: bool = (
+                    name in module_type_names
+                    and name not in shadowed_names
+                    and not is_part_of_qualified_name
+                )
+                qualified.append(f"{namespace}.{name}" if is_module_type else name)
+                continue
+            qualified.append(ch)
+            index += 1
+        return "".join(qualified)
 
     @staticmethod
     def _entry_type_names(head: str, entry: list[str]) -> list[str]:
@@ -1335,7 +1547,8 @@ class GlobalParser:
         这里按标识符切分：`$`参与标识符（避免把内部C名`viola$lang$int32`
         拆出`viola`/`int32`误匹配），紧跟`.`之后的标识符属于其它模块的限定名
         （如`othermod.Foo`里的`Foo`）跳过；其余标识符与模块自身类型名逐个
-        比对。返回去重后的名字列表（顺序按出现顺序）。
+        比对。限定名链的首段与后续段都跳过（避免它恰好与本模块类型同名）。
+        返回去重后的名字列表（顺序按出现顺序）。
         """
         if type_text == "" or len(module_type_names) == 0:
             return []
@@ -1351,9 +1564,10 @@ class GlobalParser:
                 while index < length and (text[index].isalnum() or text[index] in "_$"):
                     index += 1
                 name: str = text[start:index]
-                if start > 0 and text[start - 1] == ".":
-                    # 点号限定名：`othermod.Foo`的Foo不属于被导入模块；
-                    # 但`viola.lang.exception.Exception`整条也不是本模块类型
+                if (start > 0 and text[start - 1] == ".") or \
+                        (index < length and text[index] == "."):
+                    # 点号限定名的所有部分都不属于被导入模块：既跳过
+                    # `othermod.Foo`的Foo，也跳过可能与本地类型同名的othermod。
                     continue
                 if name in module_type_names and name not in result:
                     result.append(name)
@@ -1362,18 +1576,24 @@ class GlobalParser:
         return result
 
     @staticmethod
-    def _qualify_symbol_entry(head: str, entry: list[str], namespace: str, module_names: set[str]) -> list[str]:
+    def _qualify_symbol_entry(head: str, entry: list[str], namespace: str,
+                              module_type_names: set[str]) -> list[str]:
         """
         对导入模块的单个符号条目做模块命名空间限定，供 `import X;` 使用。
         :param head: 条目头（FUNCTION/METHOD/VAR/CLASS等）。
         :param entry: 条目内容（不含条目头与尾部分隔符）。
         :param namespace: 模块命名空间。
-        :param module_names: 模块自身定义的符号名集合。
+        :param module_type_names: 模块自身定义的类型名集合。
         :return: 限定后的条目内容。
         """
         if not entry:
             return []
         result: list[str] = entry.copy()
+        generic_names: set[str] = set()
+        if head in ["FUNC", "FUNCTION", "METHOD"] and len(result) > 1:
+            generic_names = set(result[1].split())
+        elif head == "CLASS" and len(result) > 1:
+            generic_names = set(result[1].split())
         if head in ["FUNC", "FUNCTION", "METHOD"]:
             # 名称行：函数名或"类名 方法名"（后接修饰符）
             name_parts: list[str] = result[0].split(" ")
@@ -1388,13 +1608,14 @@ class GlobalParser:
                     continue
                 segments: list[str] = result[i].split("%")
                 for j in range(0, len(segments), 2):
-                    segments[j] = GlobalParser._qualify_type_name(segments[j], namespace, module_names)
+                    segments[j] = GlobalParser._qualify_type_name(
+                        segments[j], namespace, module_type_names, generic_names)
                 result[i] = "%".join(segments)
         elif head == "VAR":
             for i in range(len(result)):
                 parts: list[str] = result[i].split("%")
                 if len(parts) > 1:
-                    parts[0] = GlobalParser._qualify_type_name(parts[0], namespace, module_names)
+                    parts[0] = GlobalParser._qualify_type_name(parts[0], namespace, module_type_names)
                     if "." not in parts[1]:
                         parts[1] = namespace + "." + parts[1]
                     result[i] = "%".join(parts)
@@ -1406,7 +1627,8 @@ class GlobalParser:
             if "." not in alias_target[0]:
                 alias_target[0] = namespace + "." + alias_target[0]
             if len(alias_target) > 1:
-                alias_target[1] = GlobalParser._qualify_type_name(alias_target[1], namespace, module_names)
+                alias_target[1] = GlobalParser._qualify_type_name(
+                    alias_target[1], namespace, module_type_names)
             name_line[0] = "%".join(alias_target)
             result[0] = " ".join(name_line)
         elif head == "ENUM":
@@ -1417,7 +1639,8 @@ class GlobalParser:
             if "." not in enum_parts[0]:
                 enum_parts[0] = namespace + "." + enum_parts[0]
             if len(enum_parts) > 1:
-                enum_parts[1] = GlobalParser._qualify_type_name(enum_parts[1], namespace, module_names)
+                enum_parts[1] = GlobalParser._qualify_type_name(
+                    enum_parts[1], namespace, module_type_names)
             name_line[0] = "%".join(enum_parts)
             result[0] = " ".join(name_line)
         elif head == "CLASS":
@@ -1426,8 +1649,9 @@ class GlobalParser:
             cls_parent: list[str] = name_line[0].split("%")
             if "." not in cls_parent[0]:
                 cls_parent[0] = namespace + "." + cls_parent[0]
-            if len(cls_parent) > 1 and cls_parent[1] in module_names:
-                cls_parent[1] = namespace + "." + cls_parent[1]
+            if len(cls_parent) > 1:
+                cls_parent[1] = GlobalParser._qualify_type_name(
+                    cls_parent[1], namespace, module_type_names, generic_names)
             name_line[0] = "%".join(cls_parent)
             result[0] = " ".join(name_line)
             # 属性行：<位置> 类型%名称 [修饰符]（泛型行不含位置标记，跳过）
@@ -1438,7 +1662,8 @@ class GlobalParser:
                 parts = line.split(" ")
                 if len(parts) > 1 and ":" in parts[0] and "%" in parts[1]:
                     type_parts: list[str] = parts[1].split("%")
-                    type_parts[0] = GlobalParser._qualify_type_name(type_parts[0], namespace, module_names)
+                    type_parts[0] = GlobalParser._qualify_type_name(
+                        type_parts[0], namespace, module_type_names, generic_names)
                     parts[1] = "%".join(type_parts)
                     result[i] = " ".join(parts)
         return result
@@ -1454,15 +1679,16 @@ class GlobalParser:
         if file_path is None:
             return []
         _, symbol_types_path, _, _ = file_path
-        module_names: set[str] = set()
+        module_type_names: set[str] = set()
         # 符号类型表读不到时按"没有该表"处理（与文件本就不存在同一语义，
         # 见开发疑问记录211五.16）
         symbol_type_lines: Optional[list[str]] = read_lines_or_none(symbol_types_path, COMPILER_PARAMS["encoding"]) \
             if os.path.exists(symbol_types_path) else None
         for text in (symbol_type_lines if symbol_type_lines is not None else []):
             kv_list: list[str] = text.strip().split("%")
-            if len(kv_list) > 0 and kv_list[0]:
-                module_names.add(kv_list[0])
+            if len(kv_list) > 1 and kv_list[0] and \
+                    kv_list[1] in ("CLASS", "TYPE_ALIAS", "ENUM"):
+                module_type_names.add(kv_list[0])
         symbols: list[str] = []
         current_line: int = 0
         total_lines: int = len(text_list)
@@ -1480,7 +1706,8 @@ class GlobalParser:
             while current_line < total_lines and text_list[current_line].strip() != "---":
                 entry.append(text_list[current_line])
                 current_line += 1
-            qualified: list[str] = self._qualify_symbol_entry(head_type, entry, namespace, module_names)
+            qualified: list[str] = self._qualify_symbol_entry(
+                head_type, entry, namespace, module_type_names)
             if not self._add_loaded_entry(head_type, qualified):
                 # 同一模块的重复导入（见_load_symbol）：只保留首份
                 continue
@@ -2167,9 +2394,19 @@ class GlobalParser:
         self._next()
         codes = "".join(codes).split("\n")
         result = ["MAKE STMT C"]
+        has_text: bool = False
         for code in codes:
             if code.strip():
                 result.append(f"CALL ADD_TEXT {code}")
+                has_text = True
+        if not has_text:
+            # 空的cpart体（`cpart { }`、`cpart sq f() -> (void) { }`）：没有
+            # ADD_TEXT的C语句其is_finished为假（见CStmt.is_finished），加入语句块
+            # 时被BlockStmt.add_stmt报成内部口径的`Statement is not finished.`
+            # ——用户写的是一段合法（且为空）的C代码，却看不出与cpart有关。
+            # 输出一条C的空语句`;`，既让语句完成，也不改变语义（见开发疑问记录
+            # 265与69.txt一·T20；模块级空cpart原先恰好走不经该检查的路径）。
+            result.append("CALL ADD_TEXT ;")
         result.append("CALL FINISH")
         return result, []
 
@@ -2225,7 +2462,14 @@ class GlobalParser:
     def _parse_class(self, prefixes: list[str]) -> Optional[tuple[list[str], list[str]]]:
         """解析类定义（class ClassName { ... }）。"""
         if "static" in prefixes:
-            self._raise("Unexpected prefix for class: static")
+            # interface复用本解析器（调用方在prefixes里加"interface"）：报文
+            # 按实际声明种类给，不再把interface报成class（探针agB/pd_static_
+            # interface，见开发疑问记录265五·O6）。
+            self._raise(f"Unexpected prefix for "
+                        f"{'interface' if 'interface' in prefixes else 'class'}: static")
+            # 类体里的成员不能被当成顶层定义再解析一次（见__skip_class_header_
+            # and_body与开发疑问记录266二.8）
+            self.__skip_class_header_and_body()
             return None
         commands: list[str] = []
         symbol: list[str] = ["CLASS"]
@@ -2234,10 +2478,19 @@ class GlobalParser:
         self._next()
         if not self._match_type("IDENTIFIER"):
             self._raise_unexpected_token()
+            # 类头错误后跳过类体，避免成员被当作顶层定义再解析（见
+            # __skip_class_header_and_body与开发疑问记录266二.8）
+            self.__skip_class_header_and_body()
             return None
         class_name = self._get_current().text
         # 模块级本地类覆盖同名的导入绑定（见开发疑问记录53二.2的答复）
         self._shadow_import(class_name)
+        existing_symbol_type: Optional[tuple[str, list[str]]] = self._symbol_types.get(class_name)
+        if existing_symbol_type is not None and existing_symbol_type[0] == "FUNCTION":
+            self._raise(
+                f"Type {class_name} and module-level function {class_name} cannot share a name.")
+            self.__skip_class_header_and_body()
+            return None
         commands.append(f"MAKE DEF CLASS {class_name}")
         self._next()
         generic_args: list[str] = []
@@ -2248,6 +2501,7 @@ class GlobalParser:
                 if self._match_type("IDENTIFIER"):
                     if expect_comma:
                         self._raise_unexpected_token()
+                        self.__skip_class_header_and_body()
                         return None
                     # 泛型参数位允许限定名（`class G::<helper.Color>`）：判据由
                     # 后端按"该名字当前能解析到一个类型"给出，前端只负责把点号
@@ -2265,6 +2519,7 @@ class GlobalParser:
                         self._next()
                         if not self._match_type("IDENTIFIER"):
                             self._raise_unexpected_token(expected="an identifier after '.'")
+                            self.__skip_class_header_and_body()
                             return None
                         name_parts.append(self._get_current().text)
                     if len(name_parts) > 1:
@@ -2278,14 +2533,17 @@ class GlobalParser:
                 elif self._match_type("COMMA"):
                     if not expect_comma:
                         self._raise_unexpected_token()
+                        self.__skip_class_header_and_body()
                         return None
                     expect_comma = False
                 elif self._current >= self._tokens_num:
                     # 类的泛型实参表没有闭合的`>`（见开发疑问记录221(a)）
                     self._raise_unexpected_token(expected="'>'")
+                    self.__skip_class_header_and_body()
                     return None
                 else:
                     self._raise_unexpected_token()
+                    self.__skip_class_header_and_body()
                     return None
                 self._next()
             if len(generic_args) == 0 or not expect_comma:
@@ -2293,6 +2551,7 @@ class GlobalParser:
                 # （`class C::<>`/`class C::<T,>`；见开发疑问记录264二.7）。
                 # 位置停在收尾的`>`上。
                 self._raise("A generic parameter list cannot be empty or end with a comma.")
+                self.__skip_class_header_and_body()
                 return None
             self._parser_generic_table.add(class_name, generic_args)
             self._next()
@@ -2314,13 +2573,20 @@ class GlobalParser:
                     # 开发疑问记录264二.7）。位置停在`impl`关键字上。
                     self._raise("Interfaces inherit with 'extends': 'impl' is not allowed "
                                 "on an interface.")
+                    self.__skip_class_header_and_body()
                     return None
                 self._next()
                 while True:
                     parent_start_info: SourceInfo = self._src_info.copy()
+                    parent_errors_before: int = self._error_count
                     parent_name: Optional[str] = self._parse_type()
                     if parent_name is None:
-                        self._raise_unexpected_token()
+                        # _parse_type失败时通常已报过错（如`class C extends {`的
+                        # `{ : this is not a type name`）：再报一次裸的
+                        # `Unexpected token` 是同一处错误的重复诊断
+                        if self._error_count == parent_errors_before:
+                            self._raise_unexpected_token()
+                        self.__skip_class_header_and_body()
                         return None
                     if keyword == "IMPL":
                         interface_names.append(parent_name)
@@ -2331,6 +2597,7 @@ class GlobalParser:
                             self._src_info.set_loc(*parent_start_info.location_tuple)
                             self._src_info.set_text(parent_start_info.src_text)
                             self._raise("Classes cannot extend multiple parent classes.")
+                            self.__skip_class_header_and_body()
                             return None
                         parent_names.append(parent_name)
                     if self._match_type("COMMA"):
@@ -2350,6 +2617,9 @@ class GlobalParser:
             else:
                 # 类体必须由`{`开始（见开发疑问记录221(a)）
                 self._raise_unexpected_token(expected="'{'")
+                # 若后面还有看起来像类体的`{`，一并跳过；没有时扫描在下一个
+                # 顶层定义处停下，不吞掉后续定义（见__skip_class_header_and_body）
+                self.__skip_class_header_and_body()
                 return None
             body_result = self._parse_class_body(class_name, prefixes)
         finally:
@@ -2379,14 +2649,25 @@ class GlobalParser:
         # 220/221(b)）
         body_open_info: SourceInfo = self._get_current().src_info.copy()
         self._next()
+        # 类体第一个记号的下标：成员解析报错后按它重新配平扫描、跳过本类体
+        # （见__skip_class_body_after_error与开发疑问记录266二.8）
+        body_first_index: int = self._current
         while self._current < self._tokens_num:
+            errors_before: int = self._error_count
             prefixes = self._parse_prefixes(["ABSTRACT", "CPART", "STATIC", "PUBLIC", "PROTECTED", "PRIVATE", "FINAL", "EXPORT", "UNSAFE"])
             if prefixes is None:
+                if self._error_count > errors_before:
+                    self.__skip_class_body_after_error(body_first_index)
                 return None
             if self._match_type("SQ") or self._match_type("FN"):
                 result: Optional[tuple[list[str], list[str]]] = self._parse_method(
                     class_name, prefixes, class_prefixes)
                 if not result:
+                    # 只在**报过错**时跳过类体：返回None也可能只是"要先解析导入
+                    # 的模块"（self._tasks非空），那时记号必须留给重新入队后的
+                    # 完整解析（见__skip_class_body_after_error）
+                    if self._error_count > errors_before:
+                        self.__skip_class_body_after_error(body_first_index)
                     return None
                 func_command += result[0]
                 func_symbol += result[1]
@@ -2407,6 +2688,8 @@ class GlobalParser:
             else:
                 result = self._parse_property(class_name, prefixes, "interface" in class_prefixes)
                 if not result:
+                    if self._error_count > errors_before:
+                        self.__skip_class_body_after_error(body_first_index)
                     return None
                 prop_command += result[0]
                 prop_symbol += result[1]
@@ -2659,6 +2942,11 @@ class GlobalParser:
         if len(unexpected) > 0:
             self._raise(f"Unexpected prefix: {' '.join(unexpected)}")
         command: list[str] = ["MAKE DEF CONST"]
+        # 本语句首个记号的位置：模块级变量（VAR）的符号条目原先不写位置，后端
+        # 读回时_src_info停在上一条条目上，声明处的语义检查因此报0:0或指向
+        # 前一个函数（见开发疑问记录266二.8的探索探针n_void_global*）。记录头
+        # 写位置后，_read_item按同一格式读出，报错落在本声明上。
+        record_start: tuple[int, int, int, int] = self._get_current().src_info.location_tuple
         stmt_result = self._parse_stmt()
         if stmt_result is None:
             return None
@@ -2700,7 +2988,7 @@ class GlobalParser:
                 self._raise(f"Unexpected prefix: {' '.join(prefixes)}")
                 return None
             return command + ["CALL FINISH"], ["---"]
-        symbol = ["VAR"] + stmt_result[1]
+        symbol = [_record_head("VAR", record_start, self._src_info.location_tuple)] + stmt_result[1]
         # 每个声明的名字都要处理：`int32 a = 1, b = 2;`的后续目标同样可能覆盖
         # 导入名（见开发疑问记录53二.2的答复），可见性前缀也要写到每一项上
         has_declaration: bool = False
@@ -3182,9 +3470,20 @@ class GlobalParser:
         based_type: str = "int32"
         self._next()
         if self._match_type("EXTENDS"):
+            # `extends`关键字的位置：缺基于类型名时按它报出（见下）
+            extends_info: SourceInfo = self._src_info.copy()
             self._next()
             name: Optional[str] = self._parse_name()
             if name is None:
+                return None
+            if name == "":
+                # `enum E extends {`：`_parse_name`没有标识符可读时返回空串
+                # （不是None），改前空串一路成为基于类型，后端在默认位置0:0报
+                # `Enum E has no based type.`（探针agB/mf_enum_extends_empty，
+                # 见开发疑问记录265五·D44）。
+                self._src_info.set_loc(*extends_info.location_tuple)
+                self._src_info.set_text(extends_info.src_text)
+                self._raise("Expected a based type name after 'extends'.")
                 return None
             based_type = name
             # _parse_name已消费基础类型名（它越过名称停在下一个记号上），
@@ -3454,6 +3753,10 @@ class GlobalParser:
         self._next()
         module_path: Optional[str] = self._parse_name()
         if module_path is None:
+            # 尾随点等错误已由_parse_name报出：把本行剩余记号消费掉，避免
+            # `import a`被当成新导入语句再解析（见__skip_import_line_after_error
+            # 与开发疑问记录266二.8）
+            self.__skip_import_line_after_error()
             return None
         if not self._match_type("IMPORT"):
             self._raise_unexpected_token()
@@ -3470,6 +3773,20 @@ class GlobalParser:
                 # `from 模块 import 名字表`在文件末尾处断开：期望的是"名字"、
                 # `*`、`,`或收尾的`;`（见开发疑问记录221(a)）
                 self._raise_unexpected_token(expected="an imported name, '*' or ';'")
+                return None
+            # 通配符必须独占导入表（B18）：`from m import *, a;`与`from m import * a;`
+            # 两种顺序都按同一条文案报出。改前只有`a, *`这一种被拦（`*`分支检查
+            # 已有符号），`*, a`报`Unexpected token: ,`、`* a`被静默接受
+            # （见开发疑问记录265五·D43）。
+            if is_wildcard and (self._match_type("IDENTIFIER") or self._match_type("COMMA")):
+                self._raise("Wildcard imports must stand alone.")
+                return None
+            # 导入项之间必须以逗号分隔：`from m import a b;`原先两个名字都被静默
+            # 接受（IDENTIFIER分支未检查前一项是否已要求逗号），`a as x b`同理
+            # （见开发疑问记录265五·D43）。
+            if expect_comma and self._match_type("IDENTIFIER"):
+                self._raise("Expected a comma between imported names "
+                            "(write 'from m import a, b;').")
                 return None
             if self._match_type("COMMA") and expect_comma:
                 # 逗号后必须还有导入项：`from m import a,;` 的尾随逗号是编译错误
@@ -3636,6 +3953,12 @@ class GlobalParser:
             # 模块级本地函数覆盖同名的导入绑定（见开发疑问记录53二.2的答复）：
             # 在解析泛型形参之前登记，导入时留下的泛型表不会残留在本函数名下
             self._shadow_import(func_name)
+            existing_symbol_type: Optional[tuple[str, list[str]]] = self._symbol_types.get(func_name)
+            if existing_symbol_type is not None and \
+                    existing_symbol_type[0] in ("CLASS", "TYPE_ALIAS", "ENUM"):
+                self._raise(
+                    f"Type {func_name} and module-level function {func_name} cannot share a name.")
+                return None
         if func_type == "SQ" and func_name == "__new__" and is_method:
             func_type = "CONSTRUCTOR"
         elif func_type == "SQ" and func_name == "__del__" and is_method:
@@ -3801,9 +4124,14 @@ class GlobalParser:
         if not self._match_type("IDENTIFIER") and not self._match_type("STRING"):
             self._raise_unexpected_token()
             return None
+        is_string_token: bool = "STRING" in self._get_current().type
         c_name: str = self._get_current().text
-        # 字符串记号含引号
-        if len(c_name) > 1 and c_name[0] == c_name[-1]:
+        # 字符串记号含引号：只在**字符串**记号上剥引号。原先不看记号种类，
+        # 裸标识符的首尾字符相同时也会被当作引号剥掉——`fn inc(...) = cpart sq
+        # abc_a;`被绑到`bc_`上（链接期undefined symbol；若被截断的名字恰好存在，
+        # 还会静默调用另一个C函数；两字符的`aa`更是剥成空串），见探针
+        # agExpl267/bind_cname与开发疑问记录267五·E1。
+        if is_string_token and len(c_name) > 1 and c_name[0] == c_name[-1]:
             c_name = c_name[1:-1]
         self._next()
         if not self._match_type("SEMICOLON"):
@@ -3879,6 +4207,8 @@ class GlobalParser:
         import_info: SourceInfo = self._src_info.copy()
         self._next()
         if self._match_type("CPART"):
+            # `cpart`关键字自身的位置：空的include文本要指到这里（见下）
+            cpart_info: SourceInfo = self._src_info.copy()
             self._next()
             name_buffer: list[str] = []
             while self._current < self._tokens_num and not self._match_type("SEMICOLON"):
@@ -3889,8 +4219,21 @@ class GlobalParser:
                 # 记录221(a)）
                 self._raise_unexpected_token(expected="';'")
                 return None
+            include_text: str = "".join(name_buffer)
+            if include_text.strip() == "":
+                # `import cpart ;`（含只有注释的形状：注释不产生文本记号）：
+                # 改前命令流是`MAKE DEF CPART_IMPORT `（无载荷），后端按
+                # cmd[0]取include文本时以IndexError崩出Python回溯（探针
+                # agB/lx_import_cpart_empty，见开发疑问记录265五·D42）。
+                # 这里按`cpart`关键字的位置报出。
+                self._src_info.set_loc(*cpart_info.location_tuple)
+                self._src_info.set_text(cpart_info.src_text)
+                self._raise("Expected a C include after 'import cpart': write the "
+                            "header as it appears in '#include', e.g. "
+                            "import cpart <stdio.h>; or import cpart \"local.h\";")
+                return None
             self._next()
-            return [f"MAKE DEF CPART_IMPORT {''.join(name_buffer)}", "CALL ADD_DEF"], []
+            return [f"MAKE DEF CPART_IMPORT {include_text}", "CALL ADD_DEF"], []
         module_path: Optional[str] = self._parse_name()
         if module_path is None:
             return None
@@ -4958,6 +5301,16 @@ class GlobalParser:
             self._raise_unexpected_token("Expected an alias name. ", expected="an alias name")
             return None
         alias_name: str = self._get_current().text
+        if alias_name in ("void", "auto"):
+            # 这两个词在**类型位置**有专门含义（void即空元组`()`、auto为自动
+            # 推断），后端/前端的类型解析先于符号表查别名，以它们命名的别名
+            # 永远用不上：`using void = int32;`原先被静默接受，而`void x = 5;`
+            # 仍按void的既有规则拒绝（探针agB/using_void_only与
+            # using_void_alias_local，见开发疑问记录265五·D50）。按"不可用作
+            # 别名"报出；`using V = void;`（void作用目标）不受影响。
+            self._raise(f"The type name '{alias_name}' can not be used as an alias "
+                        f"name: it has a special meaning in type position.")
+            return None
         self._next()
         if not self._match_type("ASSIGN"):
             self._raise_unexpected_token("Expected '='. ", expected="'='")
@@ -5064,17 +5417,19 @@ class GlobalParser:
                 if type_decl is None:
                     return None
                 if type_decl == "void":
-                    # void类型等效于()：不产生参数或返回值。返回表里它必须是
-                    # **唯一的项**（`-> (void)`；与其它项混写如
-                    # `-> (void, int32 x)` 是编译错误，见开发疑问记录264二.7的B5）
-                    if is_return_list:
+                    # void是`()`的别名（72.txt二.2的答复"这不是关键字，只是`()`
+                    # 的别名"）：可以作数据变量类型与**有名**返回项（`void x;`、
+                    # `-> (void r)`）。返回表里**不带名字**的`void`仍是"没有
+                    # 返回值"的独立标记（`-> (void)`），必须唯一（B5）；带名字
+                    # 时按普通空元组类型项处理。
+                    if is_return_list and not self._match_type("IDENTIFIER"):
                         if len(symbol) > 0 or void_count > 0:
                             raise_void_mix(type_start_info)
                             return None
                         void_count = 1
                         void_info = type_start_info
-                    expect_comma = True
-                    continue
+                        expect_comma = True
+                        continue
                 if is_return_list and void_count > 0:
                     # `-> (void, int32 x)`：void与其它返回项混写（B5）
                     raise_void_mix(void_info if void_info is not None else type_start_info)
@@ -5145,14 +5500,9 @@ class GlobalParser:
                 type_decl = self._parse_type()
                 if type_decl is None:
                     return None
-                if type_decl == "void":
-                    # B5：void 只能作为返回表的独立项，不能作形参类型
-                    # （`fn f(void)`原先报`Unexpected token: )`，`fn f(void x)`
-                    # 一路放行；见开发疑问记录264二.7）。位置指到void记号。
-                    self._src_info.set_loc(*type_start_info.location_tuple)
-                    self._src_info.set_text(type_start_info.src_text)
-                    self._raise("void cannot be used as a parameter type.")
-                    return None
+                # 第268轮起`void`是`()`的别名，可以作形参类型（72.txt二.2）：
+                # `fn f(void x)`与`fn f(() x)`同义，都是普通的零成员元组形参；
+                # 没有名字的`fn f(void)`与其它类型一样按缺少形参名报错。
                 if not self._match_type("IDENTIFIER"):
                     self._raise_unexpected_token()
                     return None
@@ -5202,7 +5552,7 @@ class GlobalParser:
         self._logger.error(str(CompilerException(message, self._src_info)))
 
     def _fill_src_text(self) -> None:
-        """诊断缺少源码行时，按需从源文件补上报错位置所在的那一行（见开发疑问记录221(e)）。
+        """诊断按报错位置所在的那一行补上源文本（见开发疑问记录221(e)与265五·D41）。
 
         记号若来自记号缓存，它的src_info里没有源文本：TokenStreamIO只序列化记号的
         文本与位置，不序列化源文本（把整行文本写进每条记号记录会让记号缓存膨胀一倍
@@ -5213,10 +5563,16 @@ class GlobalParser:
         读法与词法分析器一致（同一编码、通用换行），故行号口径与词法器相同。词法阶段
         的诊断本身带源文本（词法器就地设置），不会走到这里；后台位置（如
         _collect_until只设位置不设文本）报错时也由此处补上正确的行。
+
+        第265轮起**总是按报错位置重读那一行**（改前"已有源文本就不动"）。表达式
+        解析器的`_set_loc_command`系列装饰器在每次子表达式解析成功后把`_src_info`的
+        文本设成**刚消费的记号切片**，而位置仍停在其后的记号上；父级随后就在该记号
+        上报错时，控制台显示的是上一段表达式文本（跨行时甚至是另一行的内容），插入符
+        还对不上（探针agB/stale_text_across_lines、b14_octal_078：`078`显示成`07`、
+        插入符停在行尾之外）。源文件里的那一行才是"报错位置所在的源码行"，各处刻意
+        set_text的调用也都指向同一行（指向先前记号时该记号的行就是报错位置的行）。
+        读不到文件时（单元测试的假路径等）保留已有文本。
         """
-        if self._src_info.src_text != "":
-            # 已有源文本（词法阶段设置，或表达式解析器刻意设置的表达式原文）：不动
-            return
         line_number: int = self._src_info.lineno
         if line_number < 1:
             return
@@ -5224,7 +5580,7 @@ class GlobalParser:
             with open(self._src_info.path, "r", encoding=COMPILER_PARAMS["encoding"]) as file:
                 lines: list[str] = file.read().split("\n")
         except OSError:
-            # 源文件打不开（如单元测试里用"<test>"这样的假路径）：维持没有源码行的原样
+            # 源文件打不开（如单元测试里用"<test>"这样的假路径）：保留已有文本
             return
         if line_number <= len(lines):
             self._src_info.set_text(lines[line_number - 1])
@@ -5557,6 +5913,22 @@ class GlobalParser:
             return -1
         if "L_BRACKET" in token_buffer[pos].type:
             pos += 1
+            if pos < len(token_buffer) and "R_BRACKET" in token_buffer[pos].type:
+                # 空元组类型`()`（与void等价）：作为**成员类型**或顶层类型都是
+                # 合法的类型语法（`((), int32) t;`、`(int32, ()) t;`）。原先这里
+                # 要求括号里至少两个元素（或"一个元素 + 尾随逗号"），`()`被当作
+                # 非类型形状，元组类型**裸声明**因此落到表达式解析器报
+                # `Unexpected token: t`（带初始化器的写法由段计数识别，不受影响；
+                # 探针agA/pv11b与vt2，见开发疑问记录265五·D48）。
+                pos += 1
+                # 数组后缀`[]`同样粘在类型上（`()[] a;`，见开发疑问记录266
+                # 二.3的答复"考虑放开"）：空元组的早退分支原先直接返回，后缀
+                # 留给调用方当成表达式，`()[] a;`因此报`Unexpected token: a`。
+                while pos + 1 < len(token_buffer) and \
+                        "L_SQUARE_BRACKET" in token_buffer[pos].type and \
+                        "R_SQUARE_BRACKET" in token_buffer[pos + 1].type:
+                    pos += 2
+                return pos
             has_comma: bool = False
             while True:
                 pos = GlobalParser.__skip_type_shape(token_buffer, pos)
@@ -5653,23 +6025,34 @@ class GlobalParser:
         pos: int = 1
         has_comma: bool = False
         trailing_comma: bool = False
-        while True:
-            pos = GlobalParser.__skip_type_shape(token_buffer, pos)
-            if pos < 0 or pos >= len(token_buffer):
-                return False
-            if "R_BRACKET" in token_buffer[pos].type:
-                break
-            if "COMMA" not in token_buffer[pos].type:
-                return False
-            if pos + 1 < len(token_buffer) and "R_BRACKET" in token_buffer[pos + 1].type:
-                # 尾随逗号（一元组类型`(T,)`）：括号到此闭合，括号里只有一个类型名。
-                # 与常规分支同一口径，跳出后pos停在那个`)`上（其后的`pos += 1`越过它）
-                trailing_comma = True
+        is_empty_tuple_type: bool = False
+        if len(token_buffer) > 1 and "R_BRACKET" in token_buffer[1].type:
+            # 以空元组类型`()`开头的声明（`()[] a;`，见开发疑问记录266二.3的
+            # 答复"考虑放开"）：括号里没有成员，`()`自身就是完整类型，游标直接
+            # 落在右括号之后，再交给下面的数组后缀/函数类型/变量名判定。
+            # 第267轮起用户答复"考虑支持`()`类型变量"（71.txt二.7），裸声明
+            # `() a;`同样合法（见下方single_element判据的例外）；第268轮起
+            # 写出的`void`也按`()`的别名接受（72.txt二.2）。
+            pos = 2
+            is_empty_tuple_type = True
+        else:
+            while True:
+                pos = GlobalParser.__skip_type_shape(token_buffer, pos)
+                if pos < 0 or pos >= len(token_buffer):
+                    return False
+                if "R_BRACKET" in token_buffer[pos].type:
+                    break
+                if "COMMA" not in token_buffer[pos].type:
+                    return False
+                if pos + 1 < len(token_buffer) and "R_BRACKET" in token_buffer[pos + 1].type:
+                    # 尾随逗号（一元组类型`(T,)`）：括号到此闭合，括号里只有一个类型名。
+                    # 与常规分支同一口径，跳出后pos停在那个`)`上（其后的`pos += 1`越过它）
+                    trailing_comma = True
+                    pos += 1
+                    break
+                has_comma = True
                 pos += 1
-                break
-            has_comma = True
             pos += 1
-        pos += 1
         # 函数类型（`(形参组) -> (返回组)`，见开发疑问记录218：`[]`绑定完整的
         # 前置类型，故`(int) -> (int)[] fns;`是"函数类型的数组"声明）：形参组
         # 之后跟`->`时跳过箭头与返回组。返回组与形参组不同——单个元素（`(int)`）
@@ -5681,16 +6064,23 @@ class GlobalParser:
             if pos >= len(token_buffer) or "L_BRACKET" not in token_buffer[pos].type:
                 return False
             pos += 1
-            while True:
-                pos = GlobalParser.__skip_type_shape(token_buffer, pos)
-                if pos < 0 or pos >= len(token_buffer):
-                    return False
-                if "R_BRACKET" in token_buffer[pos].type:
-                    pos += 1
-                    break
-                if "COMMA" not in token_buffer[pos].type:
-                    return False
+            if pos < len(token_buffer) and "R_BRACKET" in token_buffer[pos].type:
+                # 空的返回组`()`（`() -> () f;`，无返回值的过程指针；
+                # 见开发疑问记录266二.2/二.3对空元组类型的放开）：返回组
+                # 为零个元素，与形参组不同——返回组的单个元素不带尾随逗号
+                # 也是合法类型，故这里只需直接越过闭合括号。
                 pos += 1
+            else:
+                while True:
+                    pos = GlobalParser.__skip_type_shape(token_buffer, pos)
+                    if pos < 0 or pos >= len(token_buffer):
+                        return False
+                    if "R_BRACKET" in token_buffer[pos].type:
+                        pos += 1
+                        break
+                    if "COMMA" not in token_buffer[pos].type:
+                        return False
+                    pos += 1
         # 类型之后的数组后缀`[]`（`(int, int)[] a;`、`(int,)[] q;`、
         # `(int) -> (int)[] fns;`）：方括号自本轮起与圆括号同等计为括号
         # （见__get_segments_num与开发疑问记录236），这几种形状的段计数因此
@@ -5710,7 +6100,7 @@ class GlobalParser:
         # 带箭头或数组后缀时无此二义（C风格转换语句不含`->`，`(int64)d;`也不含
         # `]`），不受该约束。
         single_element: bool = not has_comma and not trailing_comma \
-            and not is_function_type and not has_array_suffix
+            and not is_function_type and not has_array_suffix and not is_empty_tuple_type
         if pos < len(token_buffer) and "ASSIGN" in token_buffer[pos].type:
             return True
         if single_element:

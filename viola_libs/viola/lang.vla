@@ -166,6 +166,55 @@ wrapper class string {
     // 而它无人定义）。声明处与内置注册的形参/返回值必须一致，否则编译器报
     // "Native function ... does not match the builtin binding."
     public static fn _objectToString(ptr value) -> (string result);
+    // 移除前缀（与CPython的str.removeprefix一致：空前缀或不匹配时返回原值）
+    public fn removeprefix(string prefix) -> (string result);
+    // 移除后缀（与CPython的str.removesuffix一致：空后缀或不匹配时返回原值）
+    public fn removesuffix(string suffix) -> (string result);
+    // 编码为字节数组（与CPython的str.encode一致，默认UTF-8）
+    public fn encode() -> (uint8[] result);
+    // 按encoding编码为字节数组：编码名与io.open的encoding参数共用同一份解析器
+    // 与编解码层（开发疑问记录269三）——全平台utf-8/ascii/latin-1/utf-16家族，
+    // Windows另有系统代码页、POSIX另有iconv认识的编码（见io.vla的open说明；
+    // 大小写不敏感，'_'/'.'/空格按'-'处理）。一次性严格转换（utf-8的孤立代理
+    // 也报错，与open的surrogateescape口径不同）。未知编码抛LookupError，
+    // 无法编码的字符抛UnicodeEncodeError
+    public fn encode(string encoding) -> (uint8[] result);
+    // 把字节数组解码为字符串（静态方法；与CPython的bytes.decode一致，默认UTF-8）
+    public static fn decode(uint8[] data) -> (string result);
+    // 把字节数组按encoding解码为字符串：编码名同encode（与open同一解析器）；
+    // 未知编码抛LookupError，非法字节序列抛UnicodeDecodeError
+    public static fn decode(uint8[] data, string encoding) -> (string result);
+    // ================= 第269轮新增（72.txt二.6第三批、73.txt二.7的答复
+    // "可以把前置条件成熟的都补上"；CPython对齐，见开发疑问记录269） =================
+    // 首字符大写、其余小写（CPython str.capitalize口径；**仅ASCII字母**——与
+    // upper/lower/swapcase的既有口径一致，非ASCII码点原样保留：
+    // "ßx".capitalize()得"ßx"而CPython得"Ssx"，属已知偏离）
+    public fn capitalize() -> (string result);
+    // 每个"词"的首字符大写、词内其余小写（CPython str.title口径；词边界是
+    // **非cased字符**——本库按ASCII字母判定cased，故数字/下划线/连字符/撇号
+    // 都断开词："they're"得"They'Re"、"ab12cd"得"Ab12Cd"、"a_b-c"得"A_B-C"；
+    // 非ASCII码点原样保留，口径同capitalize）
+    public fn title() -> (string result);
+    // 居中对齐：用空格在两侧填充到width长度（CPython str.center口径：总填充量
+    // 为奇数时，多出的一个给左还是给右取决于**原长的奇偶**——原长为偶数给左侧，
+    // "ab".center(9)得"    ab   "；原长为奇数给右侧，"a".center(4)得" a  "；
+    // width不大于原长时原样返回；width是uint32——与ljust/rjust同一口径，不要
+    // 传负数）
+    public fn center(uint32 width) -> (string result);
+    // 同上，填充字符取fillChar的第一个码元（空串按空格处理——与ljust/rjust的
+    // 既有口径一致；CPython对非单字符fillchar抛TypeError，本库是无异常偏离，
+    // 见开发疑问记录269）
+    public fn center(uint32 width, string fillChar) -> (string result);
+    // 大小写折叠（CPython str.casefold口径的ASCII部分；**只折叠ASCII字母**——
+    // "ß".casefold()得"ß"而CPython得"ss"、"Straße"得"straße"而CPython得"strasse"，
+    // 属已知偏离，见开发疑问记录269）
+    public fn casefold() -> (string result);
+    // 按sep的**首次**出现切成三段（CPython str.partition口径：未找到时给
+    // (原串, '', '')；空分隔符抛ValueError("empty separator")，与split同一文案）
+    public fn partition(string sep) -> (string before, string middle, string after);
+    // 按sep的**最后一次**出现切成三段（CPython str.rpartition口径：未找到时给
+    // ('', '', 原串)；空分隔符抛ValueError("empty separator")，与split同一文案）
+    public fn rpartition(string sep) -> (string before, string middle, string after);
     // 释放字符串数据
     public sq __del__() -> ();
 }

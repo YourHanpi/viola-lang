@@ -239,14 +239,14 @@ sq main() -> () {
 
     // 整数的除零/模零抛可捕获异常（见开发疑问记录226二.2）：改前是C的UB——
     // POSIX上SIGFPE（rc=136）、Windows上0xC0000094，stderr为空、try/catch接不住，
-    // 整个进程死掉。报文与CPython一致（"integer division or modulo by zero"）。
+    // 整个进程死掉。报文与CPython 3.14.7一致（"division by zero"）。
     bool divZeroCaught;
     try {
         int32 badDivZero = 100 / zero32(id32(3));
         check(badDivZero == 0, "unreachable: integer division by zero returned");
         divZeroCaught = false;
     } catch (ZeroDivisionError e) {
-        divZeroCaught = e.what().startsWith("integer division or modulo by zero");
+        divZeroCaught = e.what().startsWith("division by zero");
     }
     check(divZeroCaught, "integer division by zero throws ZeroDivisionError");
     bool modZeroCaught;

@@ -1334,7 +1334,7 @@ sq ficSec14NoCall() -> () {
     } catch (Exception e) {
         s2 = e.what();
     }
-    check(s2.startsWith("integer division or modulo by zero"),
+    check(s2.startsWith("division by zero"),
           "14b: divide-by-zero argument surfaces");
     check(viola.os.path.exists("${SEC14_MARKER}") == false,
           "14b: callee must not run when the argument divided by zero");
@@ -1399,7 +1399,7 @@ sq ficSec15NoCall() -> () {
     } catch (Exception e) {
         s2 = e.what();
     }
-    check(s2.startsWith("integer division or modulo by zero"),
+    check(s2.startsWith("division by zero"),
           "15b: array-literal divide-by-zero surfaces");
     check(viola.os.path.exists("${SEC14_MARKER}") == false,
           "15b: callee must not run for a failing array literal");

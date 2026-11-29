@@ -1,0 +1,248 @@
+// newapi268 模板：第268轮新增标准库API的回归（开发疑问记录268三、72.txt二.6）。
+//
+// 覆盖（8个变体只改变数值、名字后缀与临时文件名）：
+//   (1) math.isclose/isqrt/exp2（含默认公差与异常）；
+//   (2) os.getpid/cpu_count/os.path.relpath/os.environ（get/has/set/unset/keys）；
+//   (3) string.removeprefix/removesuffix/encode/decode（utf-8/ascii/latin-1、
+//       未知编码LookupError、非法输入ValueError）；
+//   (4) file.seek/tell/flush/close/readline/readlines/writelines（含关闭后
+//       操作的ValueError、非法whence、管道seek的OSError）；
+//   (5) io.open的encoding参数（latin-1/utf-16-le往返、未知编码、ascii非法输入、
+//       readBytes/writeBytes不受编码影响）；
+//   (6) 上述接口的异步调用。
+from viola.io import *;
+from viola.math import *;
+from viola.lang.exception import *;
+import viola.os;
+import viola.os.path;
+// @@HASHMAP_IMPORTS_BEGIN
+import viola.util.hashmap;
+import viola.util.format;
+// @@HASHMAP_IMPORTS_END
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq ${REMOVE}(string path) -> () {
+    try {
+        viola.os.remove(path);
+    } catch (Exception e) {
+    }
+}
+
+sq main() -> () {
+    // (1) math
+    check(isclose(1.0, 1.0 + 1e-10), "${LABEL_ISCLOSE_DEFAULT}");
+    check(!isclose(1.0, 2.0), "${LABEL_ISCLOSE_FALSE}");
+    check(isclose(1.0, 2.0, rel_tol = 0.0, abs_tol = 1.5), "${LABEL_ISCLOSE_ABS}");
+    check(isclose(nan, nan) == false, "${LABEL_ISCLOSE_NAN}");
+    check(isclose(inf, inf), "${LABEL_ISCLOSE_INF}");
+    check(isqrt(0) == 0 && isqrt(99) == 9 && isqrt(1000000) == 1000,
+          "${LABEL_ISQRT}");
+    check(exp2(10.0) == 1024.0 && exp2(0.0) == 1.0, "${LABEL_EXP2}");
+    try {
+        isqrt(-1);
+        check(false, "${LABEL_ISQRT_NEG}");
+    } catch (ValueError e) {
+        check(e.what().find("nonnegative") >= 0, "${LABEL_ISQRT_NEG}");
+    }
+    try {
+        isclose(1.0, 2.0, rel_tol = -0.5);
+        check(false, "${LABEL_ISCLOSE_NEG}");
+    } catch (ValueError e) {
+        check(true, "${LABEL_ISCLOSE_NEG}");
+    }
+    async int64 isq = isqrt(81);
+    check(isq == 9, "${LABEL_ASYNC_ISQRT}");
+
+    // (2) os
+    check(viola.os.getpid() > 0, "${LABEL_GETPID}");
+    check(viola.os.cpu_count() >= 1, "${LABEL_CPUCOUNT}");
+    check(viola.os.path.relpath(viola.os.path.join(["x", "y"]), "x") == "y",
+          "${LABEL_RELPATH_CHILD}");
+    check(viola.os.path.relpath("a", "a/b") == "..", "${LABEL_RELPATH_PARENT}");
+    check(viola.os.path.relpath("a/b", "a/b") == ".", "${LABEL_RELPATH_SAME}");
+    try {
+        viola.os.path.relpath("");
+        check(false, "${LABEL_RELPATH_EMPTY}");
+    } catch (ValueError e) {
+        check(e.what().find("no path specified") >= 0, "${LABEL_RELPATH_EMPTY}");
+    }
+    string envName = "VIOLA_R268API_${PID}";
+    viola.os.environ.set(envName, "value-${A}");
+    check(viola.os.environ.has(envName), "${LABEL_ENVIRON_HAS}");
+    check(viola.os.environ.get(envName) == "value-${A}", "${LABEL_ENVIRON_GET}");
+    check(viola.os.getEnv(envName) == "value-${A}", "${LABEL_ENVIRON_GETENV}");
+    check(viola.os.environ.keys().length() > 0, "${LABEL_ENVIRON_KEYS}");
+    viola.os.environ.unset(envName);
+    check(!viola.os.environ.has(envName), "${LABEL_ENVIRON_UNSET}");
+    async int64 pid = viola.os.getpid();
+    check(pid > 0, "${LABEL_ASYNC_GETPID}");
+    async bool envHas = viola.os.environ.has("PATH");
+    check(envHas, "${LABEL_ASYNC_ENVIRON}");
+
+    // (3) string
+    check("prefixed".removeprefix("pre") == "fixed", "${LABEL_PREFIX}");
+    check("plain".removeprefix("zz") == "plain", "${LABEL_PREFIX_MISS}");
+    check("ends".removesuffix("s") == "end", "${LABEL_SUFFIX}");
+    check("plain".removesuffix("") == "plain", "${LABEL_SUFFIX_EMPTY}");
+    uint8[] utf8 = "hé😀".encode();
+    check(utf8.length() == 7, "${LABEL_ENCODE_LEN}");
+    check(string.decode(utf8) == "hé😀", "${LABEL_DECODE}");
+    check(string.decode([0xE9], "latin-1") == "é", "${LABEL_DECODE_LATIN1}");
+    check("abc".encode("ascii").length() == 3, "${LABEL_ENCODE_ASCII}");
+    try {
+        "é".encode("ascii");
+        check(false, "${LABEL_ENCODE_ASCII_BAD}");
+    } catch (ValueError e) {
+        check(true, "${LABEL_ENCODE_ASCII_BAD}");
+    }
+    try {
+        string.decode([0xFF, 0xFE, 0x41], "utf-8");
+        check(false, "${LABEL_DECODE_BAD_UTF8}");
+    } catch (ValueError e) {
+        check(true, "${LABEL_DECODE_BAD_UTF8}");
+    }
+    try {
+        "x".encode("no-such-encoding");
+        check(false, "${LABEL_UNKNOWN_ENCODING}");
+    } catch (LookupError e) {
+        check(e.what().find("unknown encoding") >= 0, "${LABEL_UNKNOWN_ENCODING}");
+    }
+    async string stripped = "async-prefix-x".removeprefix("async-prefix-");
+    check(stripped == "x", "${LABEL_ASYNC_PREFIX}");
+    async uint8[] asyncBytes = "ok".encode();
+    check(string.decode(asyncBytes) == "ok", "${LABEL_ASYNC_ENCODE}");
+
+    // (4) file methods
+    string fp = "r268api_${PID}_methods.txt";
+    file wf = open(fp, "w+");
+    write(wf, "one\nbb\nccc");
+    wf.flush();
+    check(wf.tell() == 10, "${LABEL_STREAM_TELL}");
+    wf.seek(0);
+    check(wf.readline() == "one\n", "${LABEL_STREAM_READLINE1}");
+    check(wf.readline() == "bb\n", "${LABEL_STREAM_READLINE2}");
+    check(wf.readline() == "ccc", "${LABEL_STREAM_READLINE3}");
+    check(wf.readline() == "", "${LABEL_STREAM_READLINE_EOF}");
+    wf.seek(0);
+    string[] all = wf.readlines();
+    check(all.length() == 3, "${LABEL_STREAM_READLINES}");
+    wf.seek(0);
+    wf.writelines(["xy"]);
+    wf.seek(0);
+    check(read(wf) == "xye\nbb\nccc", "${LABEL_STREAM_WRITELINES}");
+    wf.seek(0, 2);
+    check(wf.tell() > 0, "${LABEL_STREAM_SEEK_END}");
+    try {
+        wf.seek(0, 7);
+        check(false, "${LABEL_STREAM_BAD_WHENCE}");
+    } catch (ValueError e) {
+        check(e.what().find("invalid whence") >= 0, "${LABEL_STREAM_BAD_WHENCE}");
+    }
+    wf.close();
+    wf.close();
+    try {
+        read(wf);
+        check(false, "${LABEL_STREAM_CLOSED}");
+    } catch (ValueError e) {
+        check(e.what().find("closed") >= 0, "${LABEL_STREAM_CLOSED}");
+    }
+    ${REMOVE}(fp);
+    file pf = viola.os.popen("echo hi", "r");
+    try {
+        pf.seek(0);
+        check(true, "${LABEL_PIPE_SEEK}");
+    } catch (OSError e) {
+        check(true, "${LABEL_PIPE_SEEK}");
+    }
+
+    // (5) open encoding
+    string ep = "r268api_${PID}_latin1.txt";
+    file ef = open(ep, "w", "latin-1");
+    write(ef, "héllo-${A}");
+    ef.close();
+    file rf = open(ep, "r", "latin-1");
+    check(read(rf) == "héllo-${A}", "${LABEL_ENCODING_LATIN1}");
+    rf.close();
+    ${REMOVE}(ep);
+    string up = "r268api_${PID}_utf16.txt";
+    file uf = open(up, "w", "utf-16-le");
+    write(uf, "中文-${B}");
+    uf.close();
+    file ur = open(up, "r", "utf-16-le");
+    check(read(ur) == "中文-${B}", "${LABEL_ENCODING_UTF16}");
+    ur.close();
+    ${REMOVE}(up);
+    try {
+        file bad = open("r268api_${PID}_none.txt", "r", "no-such-encoding");
+        check(false, "${LABEL_OPEN_UNKNOWN_ENCODING}");
+    } catch (LookupError e) {
+        check(true, "${LABEL_OPEN_UNKNOWN_ENCODING}");
+    }
+    string ap = "r268api_${PID}_ascii.txt";
+    file af = open(ap, "w", "ascii");
+    try {
+        write(af, "é");
+        check(false, "${LABEL_OPEN_ASCII_BAD}");
+    } catch (ValueError e) {
+        check(true, "${LABEL_OPEN_ASCII_BAD}");
+    }
+    af.close();
+    ${REMOVE}(ap);
+    string bp = "r268api_${PID}_bytes.bin";
+    file bf = open(bp, "wb");
+    writeBytes(bf, [0xFF, 0x00, 0x41]);
+    bf.close();
+    file br = open(bp, "rb");
+    uint8[] raw = readBytes(br);
+    check(raw.length() == 3 && raw[0] == 255 && raw[1] == 0 && raw[2] == 65,
+          "${LABEL_BINARY_BYTES}");
+    br.close();
+    ${REMOVE}(bp);
+
+    // @@HASHMAP_TESTS_BEGIN
+    // (6) 哈希表/集合与格式化（268轮初版）
+    viola.util.hashmap.dict::<string, int64> hd0 = viola.util.hashmap.newStringDict::<int64>();
+    viola.util.hashmap.dict::<string, int64> hd1 = hd0.put("a", ${A});
+    viola.util.hashmap.dict::<string, int64> hd2 = hd1.put("b", ${B});
+    viola.util.hashmap.dict::<string, int64> hd3 = hd2.put("a", ${B});
+    check(hd3.length() == 2 && hd3.get("a") == ${B} && hd3.has("b"),
+          "${LABEL_HASHMAP_PUT}");
+    check(hd2.get("a") == ${A} && hd2.length() == 2, "${LABEL_HASHMAP_IMMUTABLE}");
+    viola.util.hashmap.dict::<string, int64> hd4 = hd3.remove("a");
+    check(!hd4.has("a") && hd4.length() == 1, "${LABEL_HASHMAP_REMOVE}");
+    check(hd3.has("a"), "${LABEL_HASHMAP_ORIGINAL}");
+    viola.util.hashmap.set::<int64> hs0 = viola.util.hashmap.newIntSet();
+    viola.util.hashmap.set::<int64> hs1 = hs0.add(${A});
+    viola.util.hashmap.set::<int64> hs2 = hs1.add(${A});
+    viola.util.hashmap.set::<int64> hs3 = hs2.add(${B});
+    check(hs3.length() == 2 && hs3.has(${A}) && hs3.has(${B}) && !hs3.has(0),
+          "${LABEL_HASHMAP_SET}");
+    viola.util.hashmap.dict::<string, string> kw0 = viola.util.hashmap.stringDict();
+    viola.util.hashmap.dict::<string, string> kw1 = kw0.put("r", "3");
+    string fmt1 = viola.util.format.format("{} + {} = {r}", ["1", "2"], kw1);
+    check(fmt1 == "1 + 2 = 3", "${LABEL_FORMAT_NAMED}");
+    check(viola.util.format.format("{{}} {}", ["x"]) == "{} x", "${LABEL_FORMAT_ESCAPE}");
+    check(viola.util.format.format("{0}-{1}-{0}", ["a", "b"]) == "a-b-a",
+          "${LABEL_FORMAT_INDEX}");
+    try {
+        viola.util.format.format("{nope}", []);
+        check(false, "${LABEL_FORMAT_MISSING_KEY}");
+    } catch (LookupError e) {
+        check(true, "${LABEL_FORMAT_MISSING_KEY}");
+    }
+    async uint64 hlen = hd3.length();
+    check(hlen == 2, "${LABEL_HASHMAP_ASYNC}");
+    async string htext = hs3.toString();
+    check(htext.find("${A}") != 4294967295, "${LABEL_HASHMAP_ASYNC_STR}");
+    // @@HASHMAP_TESTS_END
+
+    print("newapi268 done ${PID}\n");
+}

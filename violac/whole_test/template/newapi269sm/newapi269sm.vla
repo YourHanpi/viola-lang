@@ -1,0 +1,148 @@
+// newapi269sm 模板：第269轮新增标准库API的回归（73.txt二.7答复、见开发疑问记录269）。
+//
+// 覆盖（8个变体只改变数值、名字后缀与标签文本）：
+//   (1) string.capitalize/title/casefold（ASCII口径；非ASCII原样保留的已知偏离）；
+//   (2) string.center（奇数填充多出的一个按CPython口径分配：marg为奇数时原长为
+//       偶数给左侧、为奇数给右侧，即left = marg/2 + (marg & width & 1)；宽度
+//       不大于原长时原样返回）；
+//   (3) string.partition/rpartition（含未找到与空分隔符ValueError）；
+//   (4) math.copysign/fsum/cbrt/expm1/nextafter/ulp（含nan/inf/±0/次正规边界，
+//       以及fsum溢出给inf、inf-inf给nan、expm1上溢给inf的不抛偏离）；
+//   (5) 上述接口的异步调用。
+from viola.io import *;
+from viola.math import *;
+from viola.lang.exception import *;
+import viola.os;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq main() -> () {
+    // (1) 大小写
+    check("hello".capitalize() == "Hello", "${LABEL_CAP}");
+    check("hELLO wORLD".capitalize() == "Hello world", "${LABEL_CAP_REST}");
+    check("".capitalize() == "", "${LABEL_CAP_EMPTY}");
+    check("a".capitalize() == "A" && "A".capitalize() == "A", "${LABEL_CAP_SINGLE}");
+    check("1abc".capitalize() == "1abc", "${LABEL_CAP_DIGIT}");
+    // 已知偏离：非ASCII原样保留（CPython得"Ssx"/"ǅabc"），见开发疑问记录269
+    check("ßx".capitalize() == "ßx", "${LABEL_CAP_NONASCII}");
+    check("they're".title() == "They'Re", "${LABEL_TITLE_APOSTROPHE}");
+    check("ab12cd".title() == "Ab12Cd", "${LABEL_TITLE_DIGIT}");
+    check("HELLO world".title() == "Hello World", "${LABEL_TITLE_BASIC}");
+    check("".title() == "", "${LABEL_TITLE_EMPTY}");
+    check("25abc".title() == "25Abc" && "a_b-c".title() == "A_B-C", "${LABEL_TITLE_BOUNDARY}");
+    check("HELLO".casefold() == "hello", "${LABEL_CASEFOLD}");
+    check("HeLLo WorLD123".casefold() == "hello world123", "${LABEL_CASEFOLD_MIX}");
+    check("".casefold() == "", "${LABEL_CASEFOLD_EMPTY}");
+    // 已知偏离：只折叠ASCII（CPython："Straße"→"strasse"），见开发疑问记录269
+    check("Straße".casefold() == "straße", "${LABEL_CASEFOLD_NONASCII}");
+
+    // (2) center
+    check("ab".center(8) == "   ab   ", "${LABEL_CENTER_EVEN}");
+    check("ab".center(9) == "    ab   ", "${LABEL_CENTER_ODD}");
+    check("a".center(4) == " a  ", "${LABEL_CENTER_ODDLEN}");
+    check("ab".center(7, "*") == "***ab**", "${LABEL_CENTER_FILL}");
+    check("ab".center(2) == "ab" && "ab".center(0) == "ab", "${LABEL_CENTER_SHORT}");
+    check("".center(4) == "    ", "${LABEL_CENTER_EMPTY}");
+    check("ab".center(6, "") == "  ab  ", "${LABEL_CENTER_EMPTYFILL}");
+
+    // (3) partition/rpartition
+    string pb, string pm, string pa = "abc=def".partition("=");
+    check(pb == "abc" && pm == "=" && pa == "def", "${LABEL_PART}");
+    string qb, string qm, string qa = "abc".partition("=");
+    check(qb == "abc" && qm == "" && qa == "", "${LABEL_PART_MISS}");
+    string eb, string em, string ea = "".partition("=");
+    check(eb == "" && em == "" && ea == "", "${LABEL_PART_EMPTY}");
+    string fb, string fm, string fa = "=abc".partition("=");
+    check(fb == "" && fm == "=" && fa == "abc", "${LABEL_PART_FIRST}");
+    string gb, string gm, string ga = "abc=".partition("=");
+    check(gb == "abc" && gm == "=" && ga == "", "${LABEL_PART_LAST}");
+    string hb, string hm, string ha = "a=b=c".partition("=");
+    check(hb == "a" && hm == "=" && ha == "b=c", "${LABEL_PART_TWO}");
+    string mb, string mm, string ma = "abcXYZdef".partition("XYZ");
+    check(mb == "abc" && mm == "XYZ" && ma == "def", "${LABEL_PART_MULTI}");
+    string rb, string rm, string ra = "a=b=c".rpartition("=");
+    check(rb == "a=b" && rm == "=" && ra == "c", "${LABEL_RPART}");
+    string sb, string sm, string sa = "abc".rpartition("=");
+    check(sb == "" && sm == "" && sa == "abc", "${LABEL_RPART_MISS}");
+    try {
+        "abc".partition("");
+        check(false, "${LABEL_PART_EMPTYSEP}");
+    } catch (ValueError e) {
+        check(e.what() == "empty separator", "${LABEL_PART_EMPTYSEP}");
+    }
+    try {
+        "abc".rpartition("");
+        check(false, "${LABEL_RPART_EMPTYSEP}");
+    } catch (ValueError e) {
+        check(e.what() == "empty separator", "${LABEL_RPART_EMPTYSEP}");
+    }
+
+    // (4) math
+    check(copysign(2.5, -0.0) == -2.5 && copysign(2.5, 1.0) == 2.5, "${LABEL_COPYSIGN}");
+    check(isnan(copysign(nan, -1.0)), "${LABEL_COPYSIGN_NAN}");
+    check(copysign(inf, 0.0) == inf && copysign(0.0, -1.0) == -0.0, "${LABEL_COPYSIGN_INF}");
+    check(copysign(1.0, copysign(0.0, -1.0)) == -1.0, "${LABEL_COPYSIGN_ZEROSIGN}");
+
+    check(fsum([]) == 0.0, "${LABEL_FSUM_EMPTY}");
+    check(fsum([1.0, 2.0, 3.0]) == 6.0, "${LABEL_FSUM_BASIC}");
+    check(fsum([1e-16, 1.0, 1e16]) == 10000000000000002.0, "${LABEL_FSUM_EXACT}");
+    check(fsum([1e308, -1e308, 1e308]) == 1e308, "${LABEL_FSUM_NOOVERFLOW}");
+    check(fsum([0.1, 0.2]) == 0.1 + 0.2, "${LABEL_FSUM_SMALL}");
+    check(fsum([inf]) == inf && fsum([-inf]) == -inf, "${LABEL_FSUM_INF}");
+    check(isnan(fsum([nan])) && isnan(fsum([nan, 1.0])), "${LABEL_FSUM_NAN}");
+    // 不抛偏离：CPython抛OverflowError("intermediate overflow in fsum")
+    check(fsum([1e308, 1e308]) == inf, "${LABEL_FSUM_OVERFLOW}");
+    // 不抛偏离：CPython抛ValueError("-inf + inf in fsum")
+    check(isnan(fsum([inf, -inf])) && isnan(fsum([inf, -inf, inf])), "${LABEL_FSUM_INFCONFLICT}");
+
+    // cbrt：Viola绑C库的cbrt（glibc对27给精确3.0），CPython 3.14用自己的实现
+    // （对27给3.0000000000000004）——1 ulp的已知末位差异，按isclose断言
+    check(isclose(cbrt(27.0), 3.0, rel_tol = 1e-15) &&
+          isclose(cbrt(-8.0), -2.0, rel_tol = 1e-15), "${LABEL_CBRT}");
+    check(cbrt(0.0) == 0.0 && copysign(1.0, cbrt(-0.0)) == -1.0, "${LABEL_CBRT_ZERO}");
+    check(isnan(cbrt(nan)) && cbrt(inf) == inf && cbrt(-inf) == -inf, "${LABEL_CBRT_SPECIAL}");
+
+    check(expm1(0.0) == 0.0, "${LABEL_EXPM1_ZERO}");
+    check(isclose(expm1(1e-10), 1.0000000000500001e-10), "${LABEL_EXPM1_SMALL}");
+    check(expm1(-inf) == -1.0 && isnan(expm1(nan)), "${LABEL_EXPM1_SPECIAL}");
+    // 不抛偏离：CPython抛OverflowError("math range error")
+    check(expm1(1000.0) == inf, "${LABEL_EXPM1_OVERFLOW}");
+
+    check(nextafter(0.0, 1.0) == 5e-324, "${LABEL_NEXTAFTER_MIN}");
+    check(nextafter(1.0, 0.0) == 0.9999999999999999, "${LABEL_NEXTAFTER_DOWN}");
+    check(nextafter(1.7976931348623157e308, inf) == inf, "${LABEL_NEXTAFTER_OVERFLOW}");
+    check(nextafter(-1.7976931348623157e308, -inf) == -inf, "${LABEL_NEXTAFTER_NEG_OVERFLOW}");
+    check(isnan(nextafter(nan, 1.0)) && nextafter(inf, 0.0) == 1.7976931348623157e308,
+          "${LABEL_NEXTAFTER_SPECIAL}");
+
+    check(ulp(0.0) == 5e-324 && ulp(-0.0) == 5e-324, "${LABEL_ULP_ZERO}");
+    check(ulp(1.0) == 2.220446049250313e-16 && ulp(-1.0) == 2.220446049250313e-16,
+          "${LABEL_ULP_ONE}");
+    check(ulp(1.7976931348623157e308) == 1.99584030953472e292, "${LABEL_ULP_MAX}");
+    check(ulp(5e-324) == 5e-324 && ulp(1e-310) == 5e-324, "${LABEL_ULP_SUBNORMAL}");
+    check(ulp(inf) == inf && ulp(-inf) == inf && isnan(ulp(nan)), "${LABEL_ULP_SPECIAL}");
+
+    // (5) 异步调用
+    async string acap = "async hello".capitalize();
+    check(acap == "Async hello", "${LABEL_ASYNC_CAP}");
+    async string ab, string am, string aa = "x=y=z".rpartition("=");
+    check(ab == "x=y" && am == "=" && aa == "z", "${LABEL_ASYNC_RPART}");
+    async float64 afs = fsum([0.1, 0.2, 0.3]);
+    check(isclose(afs, 0.6, rel_tol = 1e-15), "${LABEL_ASYNC_FSUM}");
+    check(afs == 0.6, "${LABEL_ASYNC_FSUM_EXACT}");
+    async float64 acs = copysign(4.0, -0.0);
+    check(acs == -4.0, "${LABEL_ASYNC_COPYSIGN}");
+    async float64 aulp = ulp(2.0);
+    check(aulp == 4.440892098500626e-16, "${LABEL_ASYNC_ULP}");
+    async float64 anext = nextafter(2.0, 3.0);
+    check(anext > 2.0 && anext < 2.0 + 1e-15, "${LABEL_ASYNC_NEXTAFTER}");
+
+    print("newapi269sm done ${PID}\n");
+}

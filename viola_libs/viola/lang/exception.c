@@ -130,6 +130,23 @@ viola$dynamic$ClassTypeInfo viola$lang$exception$TypeError$$vtable = {
     (viola$dynamic$TypeInfo *)&viola$lang$exception$Exception$$vtable,
     "viola.lang.exception.TypeError", VIOLA_TYPE_KIND_CLASS, NULL,
     (void *)&viola$lang$exception$TypeError$__del__$_0, NULL, VIOLA_CLASS_FLAG_UNSAFE_MANAGED, NULL};
+/* UnicodeError族（见开发疑问记录269二.9的答复"考虑引入UnicodeError"）：继承链对齐
+   CPython 3.14——UnicodeError的$parent是ValueError（故catch (ValueError e)接得住
+   本族全部三个类），UnicodeEncodeError/UnicodeDecodeError的$parent是UnicodeError
+   （故catch (UnicodeError e)接得住两个子类）。三个类同样不增加字段，构造只是
+   换一个虚表，析构只是换一个"本类虚表"的实参（与本文件其余子类同一写法）。 */
+viola$dynamic$ClassTypeInfo viola$lang$exception$UnicodeError$$vtable = {
+    (viola$dynamic$TypeInfo *)&viola$lang$exception$ValueError$$vtable,
+    "viola.lang.exception.UnicodeError", VIOLA_TYPE_KIND_CLASS, NULL,
+    (void *)&viola$lang$exception$UnicodeError$__del__$_0, NULL, VIOLA_CLASS_FLAG_UNSAFE_MANAGED, NULL};
+viola$dynamic$ClassTypeInfo viola$lang$exception$UnicodeEncodeError$$vtable = {
+    (viola$dynamic$TypeInfo *)&viola$lang$exception$UnicodeError$$vtable,
+    "viola.lang.exception.UnicodeEncodeError", VIOLA_TYPE_KIND_CLASS, NULL,
+    (void *)&viola$lang$exception$UnicodeEncodeError$__del__$_0, NULL, VIOLA_CLASS_FLAG_UNSAFE_MANAGED, NULL};
+viola$dynamic$ClassTypeInfo viola$lang$exception$UnicodeDecodeError$$vtable = {
+    (viola$dynamic$TypeInfo *)&viola$lang$exception$UnicodeError$$vtable,
+    "viola.lang.exception.UnicodeDecodeError", VIOLA_TYPE_KIND_CLASS, NULL,
+    (void *)&viola$lang$exception$UnicodeDecodeError$__del__$_0, NULL, VIOLA_CLASS_FLAG_UNSAFE_MANAGED, NULL};
 
 /* 构造函数与析构函数：分配对象、写入本类的虚表（见newExceptionObject）；
    析构走exceptionDelete（转发 + 清理）。
@@ -267,6 +284,42 @@ void viola$lang$exception$TypeError$__del__$_0(
     exceptionDelete((viola$lang$exception$Exception *)_this, listener,
                     &viola$lang$exception$TypeError$$vtable);
 }
+void viola$lang$exception$UnicodeError$__new__$_0(
+        viola$lang$string *message, viola$lang$exception$UnicodeError **this,
+        viola$threads$Listener *listener) {
+    (void)listener;
+    newExceptionObject(&viola$lang$exception$UnicodeError$$vtable, message,
+                       (viola$lang$exception$Exception **)this);
+}
+void viola$lang$exception$UnicodeError$__del__$_0(
+        viola$lang$exception$UnicodeError *_this, viola$threads$Listener *listener) {
+    exceptionDelete((viola$lang$exception$Exception *)_this, listener,
+                    &viola$lang$exception$UnicodeError$$vtable);
+}
+void viola$lang$exception$UnicodeEncodeError$__new__$_0(
+        viola$lang$string *message, viola$lang$exception$UnicodeEncodeError **this,
+        viola$threads$Listener *listener) {
+    (void)listener;
+    newExceptionObject(&viola$lang$exception$UnicodeEncodeError$$vtable, message,
+                       (viola$lang$exception$Exception **)this);
+}
+void viola$lang$exception$UnicodeEncodeError$__del__$_0(
+        viola$lang$exception$UnicodeEncodeError *_this, viola$threads$Listener *listener) {
+    exceptionDelete((viola$lang$exception$Exception *)_this, listener,
+                    &viola$lang$exception$UnicodeEncodeError$$vtable);
+}
+void viola$lang$exception$UnicodeDecodeError$__new__$_0(
+        viola$lang$string *message, viola$lang$exception$UnicodeDecodeError **this,
+        viola$threads$Listener *listener) {
+    (void)listener;
+    newExceptionObject(&viola$lang$exception$UnicodeDecodeError$$vtable, message,
+                       (viola$lang$exception$Exception **)this);
+}
+void viola$lang$exception$UnicodeDecodeError$__del__$_0(
+        viola$lang$exception$UnicodeDecodeError *_this, viola$threads$Listener *listener) {
+    exceptionDelete((viola$lang$exception$Exception *)_this, listener,
+                    &viola$lang$exception$UnicodeDecodeError$$vtable);
+}
 
 /* 类别 -> 虚表（下标即runtime.h的viola$lang$exception$Kind取值） */
 static viola$dynamic$ClassTypeInfo *const viola$lang$exception$kindVtables[] = {
@@ -282,6 +335,13 @@ static viola$dynamic$ClassTypeInfo *const viola$lang$exception$kindVtables[] = {
     &viola$lang$exception$IndexError$$vtable,
     &viola$lang$exception$LookupError$$vtable,
     &viola$lang$exception$TypeError$$vtable,
+    /* UnicodeError族（见开发疑问记录269二.9）：与runtime.h的Kind枚举同序追加在
+       末尾（既有取值不变）。string.encode/decode与io.file的编码转换失败点已
+       换为本族（269轮换族已落地：读路径→UnicodeDecodeError、写路径/encode→
+       UnicodeEncodeError，报文文本不变；见开发疑问记录269三.15）。 */
+    &viola$lang$exception$UnicodeError$$vtable,
+    &viola$lang$exception$UnicodeEncodeError$$vtable,
+    &viola$lang$exception$UnicodeDecodeError$$vtable,
 };
 
 /* 按errno选择类别（见runtime.h该函数的说明）：映射口径与CPython的
@@ -870,7 +930,7 @@ void viola$lang$exception$nullValueReport(viola$threads$Listener *listener,
 }
 
 /* 整数除零（见开发疑问记录226二.2）：构造viola.lang.exception.ZeroDivisionError
-   并上报到listener，报文与CPython一致（"integer division or modulo by zero"）。
+   并上报到listener，报文与CPython 3.14.7一致（"division by zero"）。
 
    **改前的行为**：整数`/`、`%`的除数为0时执行的是C的整数除法——那是UB：x86上
    SIGFPE（POSIX上rc=136、Windows上0xC0000094），stderr为空，try/catch接不住，
@@ -895,7 +955,7 @@ void viola$lang$exception$zeroDivisionError(viola$lang$exception$ExceptionCtor c
     if (listener == NULL) {
         return;
     }
-    message = viola$lang$string$fromCharString("integer division or modulo by zero");
+    message = viola$lang$string$fromCharString("division by zero");
     /* 编译器生成的函数（含构造函数）开头有一道守卫：listener上已有未处理异常时
        跳过整个函数体。带着待传播的异常调用构造函数的话，对象不会被构造、出参仍是
        未初始化的值。故构造期间把槽位临时清空、构造完再还原（与nullReceiverError

@@ -771,3 +771,266 @@ void viola$math$isnan(viola$lang$float64 x, viola$lang$bool *result,
     (void)listener;
     *result = isnan(x);
 }
+/* ================= 第268轮新增：isclose / isqrt / exp2 ================= */
+
+/* isclose的默认参数（编译器生成的默认实参引用这些全局变量，见os.c的同类定义） */
+viola$lang$float64 viola$math$isclose$$default$rel_tol = 1e-09;
+viola$lang$float64 viola$math$isclose$$default$abs_tol = 0.0;
+
+/* CPython math.isclose：a==b直接为真；否则任一为无穷/NaN时为假（NaN与自身也
+   不相等，按CPython给False）；公差为负抛ValueError（幅度同CPython，文本
+   "tolerances must be non-negative"）。比较顺序与CPython 3.14一致：
+   diff <= |rel_tol*b|、diff <= |rel_tol*a|、diff <= abs_tol。
+   NaN穿过所有比较得到False。 */
+void viola$math$isclose(viola$lang$float64 a, viola$lang$float64 b,
+                        viola$lang$float64 rel_tol, viola$lang$float64 abs_tol,
+                        viola$lang$bool *result, viola$threads$Listener *listener) {
+    double diff;
+    if (rel_tol < 0.0 || abs_tol < 0.0) {
+        *result = 0;
+        raiseDomainError(listener, "tolerances must be non-negative");
+        return;
+    }
+    if (a == b) {
+        *result = 1;
+        return;
+    }
+    if (isinf(a) || isinf(b) || isnan(a) || isnan(b)) {
+        *result = 0;
+        return;
+    }
+    diff = fabs(b - a);
+    if (diff <= fabs(rel_tol * b) || diff <= fabs(rel_tol * a) || diff <= abs_tol) {
+        *result = 1;
+        return;
+    }
+    *result = 0;
+}
+
+/* 整数平方根：逐位恢复法（不经过double，避免2^64附近的精度损失）。
+   负数按CPython math.isqrt抛ValueError；文本与CPython一致
+   （"isqrt() argument must be nonnegative"）。 */
+void viola$math$isqrt(viola$lang$int64 n, viola$lang$uint64 *result,
+                      viola$threads$Listener *listener) {
+    viola$lang$uint64 x;
+    viola$lang$uint64 root = 0;
+    viola$lang$uint64 bit = (viola$lang$uint64)1 << 62;
+    if (n < 0) {
+        *result = 0;
+        raiseDomainError(listener, "isqrt() argument must be nonnegative");
+        return;
+    }
+    x = (viola$lang$uint64)n;
+    while (bit > x) {
+        bit >>= 2;
+    }
+    while (bit != 0) {
+        if (x >= root + bit) {
+            x -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    *result = root;
+}
+
+/* exp2：与CPython的math.exp2对齐——上溢（有限输入得到inf，如exp2(1024)）
+   抛OverflowError("math range error")；下溢返回0.0、不抛；+inf/-inf/nan输入
+   按IEEE原样穿过（CPython同样不抛）。
+   第268轮差分测试发现：原先按其它一元浮点函数的"给inf"口径，CPython在此抛
+   异常（见开发疑问记录268五·D1）。**不能只看errno**：本机UCRT的exp2上溢
+   不置errno（实测zig cc/UCRT：exp2(1024)=inf、errno=0），故判据用
+   "输入有限、结果为inf"；glibc上该判据与errno判据一致。 */
+void viola$math$exp2(viola$lang$float64 x, viola$lang$float64 *result,
+                     viola$threads$Listener *listener) {
+    double r = exp2(x);
+    if (isinf(r) && !isinf(x) && !isnan(x)) {
+        *result = r;
+        raiseOverflowError(listener, "math range error");
+        return;
+    }
+    *result = r;
+}
+
+/* ================= 第269轮新增：copysign/fsum/cbrt/expm1/nextafter/ulp
+   （72.txt二.6第三批、73.txt二.7答复；见开发疑问记录269） ================= */
+
+/* copysign(x, y)：返回与x同幅度、符号与y相同的值（CPython math.copysign）。
+   nan的符号位同样随y（copysign(nan, -1.0)给-nan，CPython同）；±0的符号
+   也按IEEE处理（copysign(2.5, -0.0)给-2.5）。本函数不抛异常。 */
+MATH_BINARY_FUNC(copysign, copysign)
+
+/* cbrt(x)：立方根（CPython math.cbrt；负数给负根，nan/±inf原样穿过；
+   不抛异常——无溢出/域错误形状）。 */
+MATH_UNARY_FUNC(cbrt, cbrt)
+
+/* expm1(x)：e^x - 1（x接近0时更精确；CPython math.expm1）。
+   上溢给inf、**不抛**（CPython抛OverflowError("math range error")——与
+   exp(1000)给inf的既有偏离同族，按本库"浮点域/范围错误不抛"的既有口径，
+   见lang/exception.vla的注释；exp2的上溢抛异常是既有特例，不外推）。
+   expm1(-inf)给-1.0、nan原样穿过。 */
+MATH_UNARY_FUNC(expm1, expm1)
+
+/* nextafter(x, toward)：沿toward方向的下一个可表示浮点数（CPython
+   math.nextafter）。上溢给±inf、不抛——与CPython一致（3.14实测：
+   nextafter(DBL_MAX, inf)给inf、nextafter(-DBL_MAX, -inf)给-inf，均不抛）；
+   nextafter(0, 1)给最小次正规数5e-324、nan原样穿过、nextafter(inf, 0)给
+   DBL_MAX。 */
+MATH_BINARY_FUNC(nextafter, nextafter)
+
+/* ulp(x)：x的ULP（相邻可表示浮点数的间距；CPython math.ulp，3.14实测）：
+     · nan原样返回；±inf给+inf（取|x|）；
+     · ±0与次正规数给5e-324（最小次正规数2^-1074）；
+     · 其余取|x|的二进制指数e（frexp），ulp = 2^(e-53)；次正规范围
+       （e-53 < -1074）钳到2^-1074。
+   不抛异常。 */
+static double viola_math_ulp_impl(double x) {
+    if (isnan(x)) {
+        return x;
+    }
+    if (isinf(x)) {
+        return fabs(x);        /* +inf（CPython：ulp(-inf) == inf） */
+    }
+    double ax = fabs(x);
+    if (ax == 0.0) {
+        return 4.9406564584124654e-324;   /* 2^-1074（最小次正规数） */
+    }
+    int e = 0;
+    (void)frexp(ax, &e);
+    int k = e - 53;            /* 尾数53位 → ulp的指数 */
+    if (k < -1074) {
+        k = -1074;             /* 次正规范围的间距恒为2^-1074 */
+    }
+    return ldexp(1.0, k);      /* 2的整数次幂，处处精确（无舍入） */
+}
+
+void viola$math$ulp(viola$lang$float64 x, viola$lang$float64 *result,
+                    viola$threads$Listener *listener) {
+    (void)listener;
+    *result = (viola$lang$float64)viola_math_ulp_impl(x);
+}
+
+/* fsum(a)：精确求和——移植CPython 3.14 mathmodule.c的math_fsum（Shewchuk
+   partials算法；见viola_libs/viola/math.vla的声明注释），保留其精度口径：
+     · 部分和表32项、按幅度有序、lo != 0才保留、末尾的half-even修正
+       （[1e-16, 1, 1e16]会给2.0而非1.0，保证交换性）；
+     · 非有限元素记入special_sum并重置部分和表（与CPython同），含inf给同号
+       inf、含nan给nan、空数组给0.0。
+   两处按本库"浮点域/范围错误不抛"的既有口径改为不抛（见开发疑问记录269）：
+     · 中间部分和上溢（x != 0且!isfinite(x)而元素本身有限）直接给±inf
+       （CPython抛OverflowError("intermediate overflow in fsum")）；
+     · 同时含+inf与-inf（CPython的inf_sum为nan）给nan——此时special_sum
+       本身已是nan，直接返回它（CPython抛ValueError("-inf + inf in fsum")）。 */
+#define VIOLA_FSUM_PARTIALS 32
+
+void viola$math$fsum(viola$lang$float64$$array *a, viola$lang$float64 *result,
+                     viola$threads$Listener *listener) {
+    (void)listener;
+    double stack_ps[VIOLA_FSUM_PARTIALS];
+    double *ps = stack_ps;
+    size_t capacity = VIOLA_FSUM_PARTIALS;
+    size_t n = 0;
+    double special_sum = 0.0;
+    uint64_t count = (a != NULL) ? a->size : 0;
+    for (uint64_t k = 0; k < count; k++) {
+        double x = a->data[k];
+        double xsave = x;
+        size_t i = 0;
+        /* 与现有部分和做2-sum（hi/lo对），保持部分和表非零、非重叠、
+           按幅度严格递增（与CPython math_fsum的内层循环一致） */
+        for (size_t j = 0; j < n; j++) {
+            double y = ps[j];
+            if (fabs(x) < fabs(y)) {
+                double t = x;
+                x = y;
+                y = t;
+            }
+            double hi = x + y;
+            double yr = hi - x;
+            double lo = y - yr;
+            if (lo != 0.0) {
+                ps[i++] = lo;
+            }
+            x = hi;
+        }
+        n = i;
+        if (x != 0.0) {
+            if (!isfinite(x)) {
+                if (isfinite(xsave)) {
+                    /* 中间部分和上溢：CPython抛OverflowError("intermediate
+                       overflow in fsum")；本库不抛，给±inf（其余有限部分和
+                       不改变±inf，故直接返回） */
+                    if (ps != stack_ps) {
+                        free(ps);
+                    }
+                    *result = (viola$lang$float64)x;
+                    return;
+                }
+                /* 元素本身是inf/nan：与CPython同——记入special_sum并重置
+                   部分和表（非有限元素不与有限部分和混合） */
+                special_sum += xsave;
+                n = 0;
+            } else {
+                if (n == capacity) {
+                    /* 表满：与CPython的_fsum_realloc同——容量倍增（对抗性输入
+                       可以让部分和表超过32项，不能直接丢弃x，否则结果不再精确）。
+                       分配与扩容走OOM助手（见开发疑问记录207五.2） */
+                    size_t newCapacity = capacity * 2;
+                    if (ps == stack_ps) {
+                        ps = (double *)viola$mallocArray(newCapacity, sizeof(double));
+                        memcpy(ps, stack_ps, n * sizeof(double));
+                    } else {
+                        ps = (double *)viola$realloc(ps, newCapacity * sizeof(double));
+                    }
+                    capacity = newCapacity;
+                }
+                ps[n++] = x;
+            }
+        }
+    }
+    if (special_sum != 0.0) {
+        /* 含非有限元素：inf给同号inf、nan给nan；+inf与-inf并存时special_sum
+           本身为nan（CPython抛ValueError("-inf + inf in fsum")，本库不抛，
+           见math.vla） */
+        if (ps != stack_ps) {
+            free(ps);
+        }
+        *result = (viola$lang$float64)special_sum;
+        return;
+    }
+    double hi = 0.0;
+    if (n > 0) {
+        double lo = 0.0;
+        hi = ps[--n];
+        /* sum_exact：自顶向下做2-sum，和变得不精确时停止（CPython同） */
+        while (n > 0) {
+            double x = hi;
+            double y = ps[--n];
+            hi = x + y;
+            double yr = hi - x;
+            lo = y - yr;
+            if (lo != 0.0) {
+                break;
+            }
+        }
+        /* half-even修正：让[1e-16, 1, 1e16]舍到2.0而不是1.0（保证交换性，
+           与CPython math_fsum一致） */
+        if (n > 0 && ((lo < 0.0 && ps[n - 1] < 0.0) ||
+                      (lo > 0.0 && ps[n - 1] > 0.0))) {
+            double y = lo * 2.0;
+            double x = hi + y;
+            double yr = x - hi;
+            if (y == yr) {
+                hi = x;
+            }
+        }
+    }
+    if (ps != stack_ps) {
+        free(ps);
+    }
+    *result = (viola$lang$float64)hi;
+}
+
+#undef VIOLA_FSUM_PARTIALS

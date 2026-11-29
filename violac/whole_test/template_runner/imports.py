@@ -66,6 +66,12 @@ def generate(project_id: str) -> None:
     main_content = main_content.replace("${RESULT_VAR_1}", f"res1_{pid}")
     main_content = main_content.replace("${RESULT_VAR_2}", f"res2_{pid}")
     main_content = main_content.replace("${RESULT_VAR_3}", f"res3_{pid}")
+    # 显式from导入的模块级变量（见template/imports/main.vla的说明）：名字与值
+    # 必须与module_a里的一致（module_a在下面生成，用同一对替换值）
+    var_a_name: str = f"module_a_val_{pid}"
+    var_a_value: int = random.randint(100, 999)
+    main_content = main_content.replace("${MODULE_VAR_A}", var_a_name)
+    main_content = main_content.replace("${RESULT_VAR_4}", f"res4_{pid}")
     main_content = main_content.replace("${PRINT_MESSAGE}", f"Imports test #{pid} completed")
 
     with open(os.path.join(output_dir, "main.vla"), "w", encoding="utf-8") as f:
@@ -82,6 +88,8 @@ def generate(project_id: str) -> None:
     mod_a_content = mod_a_content.replace("${MODULE_SUFFIX_A}", "")
     mod_a_content = mod_a_content.replace("${MODULE_FUNC_B}", f"calc_{pid}")
     mod_a_content = mod_a_content.replace("${MODULE_CONST_A}", str(random.randint(1, 100)))
+    mod_a_content = mod_a_content.replace("${MODULE_VAR_A}", var_a_name)
+    mod_a_content = mod_a_content.replace("${MODULE_VAR_A_VALUE}", str(var_a_value))
 
     with open(os.path.join(output_dir, f"{mod1}.vla"), "w", encoding="utf-8") as f:
         f.write(mod_a_content)

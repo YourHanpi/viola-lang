@@ -9,21 +9,9 @@ PROJECTS_DIR = os.path.join(BASE_DIR, "template_projects")
 OUTPUT_ROOT = os.path.join(BASE_DIR, "test_compiled")
 COMPILER = os.path.join(BASE_DIR, "..", "src", "main.py")
 VIOLA_LIBS = os.path.abspath(os.path.join(BASE_DIR, "..", "..", "viola_libs"))
-# POSIX上数学库需显式链接（见开发疑问记录213二.15）：Windows的CRT内含libm
-LIBM_FLAGS = [] if os.name == "nt" else ["-lm"]
-
-RUNTIME_SOURCES = [
-    os.path.join("viola", "runtime.c"),
-    os.path.join("viola", "threads.c"),
-    os.path.join("viola", "lang", "global_resource_manager.c"),
-    os.path.join("viola", "lang", "string.c"),
-    os.path.join("viola", "lang", "exception.c"),
-    os.path.join("viola", "io", "print.c"),
-    os.path.join("viola", "io", "file.c"),
-    os.path.join("viola", "math.c"),
-    os.path.join("viola", "os.c"),
-]
-GCC_FLAGS = ["-std=gnu99", "-Wall", "-Wextra", "-O2"]
+sys.path.insert(0, BASE_DIR)
+from run_full_test import (  # noqa: E402
+    CC_CMD, GCC_FLAGS, LINK_LIB_FLAGS, RUNTIME_SOURCES, get_c_sources)
 
 project = sys.argv[1] if len(sys.argv) > 1 else "hello_world_0"
 project_dir = os.path.join(PROJECTS_DIR, project)
@@ -60,17 +48,13 @@ if r.returncode != 0:
     print(r.stderr[-2000:])
     sys.exit(1)
 
-sources = []
-for root, _, files in os.walk(output_dir):
-    for f in files:
-        if f.endswith(".c"):
-            sources.append(os.path.join(root, f))
+sources = get_c_sources(output_dir)
 sources.extend(os.path.join(VIOLA_LIBS, s) for s in RUNTIME_SOURCES)
 exe = os.path.join(output_dir, "main.exe" if os.name == "nt" else "main")
 r = subprocess.run(
-    ["gcc", *GCC_FLAGS, f"-I{os.path.join(VIOLA_LIBS, 'viola')}",
+    [*CC_CMD, *GCC_FLAGS, f"-I{os.path.join(VIOLA_LIBS, 'viola')}",
      f"-include{os.path.join(VIOLA_LIBS, 'viola', 'runtime.h')}",
-     "-o", exe, *sources, "-lpthread", *LIBM_FLAGS],
+     "-o", exe, *sources, *LINK_LIB_FLAGS],
     capture_output=True, text=True, timeout=120
 )
 print("gcc rc =", r.returncode)

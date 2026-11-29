@@ -133,6 +133,33 @@ def is_multi_return_call(value: Optional["Expression"]) -> bool:
         and not value._is_async
 
 
+def is_void_call_expression(value: Optional["Expression"]) -> bool:
+    """判断表达式是否是"没有返回值"的调用（void调用，见开发疑问记录267二.7）。
+
+    `()`自第267轮起是合法的数据变量类型（`() x;`），而写出的`void`仍非法。
+    两者在C层是同一个零成员结构体，区别在**值**：`()`是真值（元组元素/成员、
+    `()`字面量、类型为`()`的变量都可以整体赋值），被调方声明了零个返回值的
+    调用（`fn f() -> ()`）则根本没有值可读——它的返回类型同样是空元组，但
+    生成的C不会写任何返回槽位。声明/赋值处（DeclStmt/AssignStmt）与静态属性
+    初值（compiler_vm.__call_add_static_prop）都用本判据拒绝这种"没有值"的
+    用法（`auto x = nov();`、`() x = nov();`、`public static () s = nov();`）。
+
+    判据是被调方**声明**的返回值个数（CallOp.declared_return_count）：间接
+    调用取不到类型时为0，按"不是void调用"处理（它的值来自函数类型的返回组，
+    有槽位可读）。括号与解包标记对值是透明的；下标访问（ItemOp）继承自
+    CallOp、但读的是容器元素（元组成员读取的声明返回值个数为0），不在此列。
+    """
+    while True:
+        if isinstance(value, UnpackExpr):
+            value = getattr(value, "_to_unpack", None)
+        elif isinstance(value, BracketsOp):
+            value = value.inner_expression
+        else:
+            break
+    return isinstance(value, CallOp) and not isinstance(value, ItemOp) \
+        and value.declared_return_count == 0
+
+
 # 取某类型对某接口的槽位数组的运行库入口（见开发疑问记录170(c)）
 INTERFACE_VFUNC_FUNC: str = "viola$lang$interfaceVfunc"
 FUNC_CALL_T: str = "viola$threads$FuncCall"
@@ -1129,7 +1156,28 @@ def convert_array_argument(value: "Expression", target: TypeName, symbol_table: 
         if isinstance(target, ArrayTypeName):
             literal.set_inferred_element_type(target.element_type)
         elif _is_untyped_empty_array(literal) and not isinstance(target, ArrayTypeName):
-            raise CompilerException("Element type not specified", literal.src_info)
+            # 文案补充目标类型与可用写法（见开发疑问记录265二.8/二.10）：
+            # `pick([])`（pick只有int32形参）、`ptr p; p = [];`原先只报内部口径的
+            # "Element type not specified"，看不出是哪个目标拒收了空字面量，
+            # 也不知道该写什么。保留原句作前缀（既有负向用例按片段匹配）。
+            # 目标是自动推断（丢弃变量`_ = [];`的AutoTypeName）时用户并没有写
+            # "auto"，点名目标只会显示内部写法，改为"此处没有元素类型"。
+            if isinstance(target, AutoTypeName):
+                raise CompilerException(symbol_module.EMPTY_ARRAY_NO_ELEMENT_TYPE_MESSAGE,
+                                        literal.src_info)
+            if isinstance(target, TupleTypeName) and len(target.types) == 0:
+                # 72.txt二.8：`() x = [];`——空元组值没有成员，空数组字面量也
+                # 没有元素类型；按建议补元素类型并不能修正"零成员元组不是数组"，
+                # 直接给出定向文案（数组写法见例子）。
+                raise CompilerException(
+                    "Can not initialize a value of type () with the empty array literal: "
+                    "a zero-member tuple has no elements (write an array type instead, "
+                    "e.g. `()[] a = [];`).", literal.src_info)
+            raise CompilerException(
+                f"Element type not specified: the empty array literal can not be "
+                f"converted to {symbol_module.display_type_name(target, symbol_table)} "
+                f"(write the array type explicitly, e.g. `int32[] a = [];`).",
+                literal.src_info)
     if isinstance(literal, TupleRef) and isinstance(target, TupleTypeName):
         # 成员类型与目标一致时不改写，生成代码与原先逐字节相同；但仍调用一次
         # 推断，把期望成员类型下推给嵌套的空数组字面量（见开发疑问记录264五·D18）
@@ -1780,10 +1828,40 @@ def auto_tuple_literal_error(tuple_value: "Expression", symbol_table: "SymbolTab
         type_name: str = symbol_module.display_type_name(tuple_value.return_type, symbol_table)
     except CompilerException:
         type_name = "tuple"
+    # 空元组字面量`()`：按"写出的类型 + `()`初值"给例子。原先固定写
+    # `(1, "a")`，而`auto x = ();`的类型是`()`——按建议改写成
+    # `() tup = (1, "a");`仍然编不过（见开发疑问记录267五·H4）。
+    if isinstance(tuple_value.return_type, TupleTypeName) \
+            and len(tuple_value.return_type.types) == 0:
+        example: str = "`() tup = ();`"
+    else:
+        example = f"`{type_name} tup = (1, \"a\");`"
     return CompilerException(
         f"Can not infer the type of an 'auto' variable from a tuple literal: write "
-        f"the explicit tuple type instead, e.g. `{type_name} tup = (1, \"a\");`.",
+        f"the explicit tuple type instead, e.g. {example}.",
         src_info)
+
+
+def auto_empty_array_literal_error(src_info: SourceInfo) -> CompilerException:
+    """单个`auto`目标、值为含未定型空字面量的数组字面量时，构造定向编译异常。
+
+    `auto a = [];`、`auto b = [[1], []];`（内层`[]`没有目标类型可下推）原先在
+    渲染阶段报内部的`Element type not specified`，既没说是auto的问题，也没给
+    可用写法（见开发疑问记录264一·T11与265二.10的答复"可以"）。文案与
+    auto_tuple_literal_error同一形状：给出显式类型的写法（见manual_zh.md
+    "数组字面量"一节的空字面量推断规则）。
+    :param src_info: 源代码信息。
+    :return: 编译异常。
+    """
+    return CompilerException(
+        f"Can not infer the type of an 'auto' variable from an empty array literal: "
+        f"write the explicit array type instead, e.g. `int32[] a = [];`.", src_info)
+
+
+def has_untyped_empty_array_literal(value: Optional["Expression"]) -> bool:
+    """判断值（括号透明）是否是含未定型空字面量的数组字面量，见ArrayRef的同名方法。"""
+    inner = _strip_brackets_operand(value)
+    return isinstance(inner, ArrayRef) and inner.has_untyped_empty_literal()
 
 
 def too_few_unpack_targets_error(returns_count: int, targets_count: int,
@@ -4770,6 +4848,24 @@ class ArrayRef(ValueRef):
                 return False
         return True
 
+    def has_untyped_empty_literal(self) -> bool:
+        """判断本数组字面量（含嵌套）里是否还有元素类型未知的空字面量。
+
+        与is_empty_literal_tree不同，本方法对"部分元素为空"的字面量也为真：
+        `[[1], []]`的外层元素类型能从`[1]`推成int32[]，但内层`[]`在**没有
+        目标类型**时仍停在EmptyArrayTypeName上（有目标时由set_inferred_element_
+        type下推，见开发疑问记录264二.3）。`auto a = [[1], []];`因此没有可用的
+        类型，原先渲染阶段才报内部的`Element type not specified`；声明语句据此
+        给出"写显式类型"的定向文案（见开发疑问记录265二.10）。
+        """
+        if isinstance(self._type, EmptyArrayTypeName):
+            return True
+        for value in self._values:
+            inner = _strip_brackets_operand(value)
+            if isinstance(inner, ArrayRef) and inner.has_untyped_empty_literal():
+                return True
+        return False
+
     def _can_infer_element_type(self, element_type: TypeName) -> tuple[bool, bool]:
         """判断本数组字面量能否按期望的元素类型改写（只读，不改动任何状态）。
 
@@ -7308,7 +7404,10 @@ class AttrOp(Expression):
         # found"，看不出真正原因是元素类型未知。
         if isinstance(self._caller.return_type, EmptyArrayTypeName) \
                 and name in _EMPTY_ARRAY_ELEMENT_DEPENDENT_METHODS:
-            raise CompilerException("Element type not specified", self._src_info)
+            # 统一文案（见EMPTY_ARRAY_NO_ELEMENT_TYPE_MESSAGE与开发疑问记录266
+            # 二.4）：位置取空字面量自身（接收者），不再是裸的内部口径。
+            raise CompilerException(symbol_module.EMPTY_ARRAY_NO_ELEMENT_TYPE_MESSAGE,
+                                    self._caller.return_type.src_info)
         args = [self._symbol_table.clean_namespace(t.replace("$", ".")) for t in arg_type_list]
         cls_methods = caller_type.methods
         if self._arg_type_objs is not None and len(self._arg_type_objs) == len(args):
@@ -7316,9 +7415,17 @@ class AttrOp(Expression):
             static_arg_types = self._arg_type_objs
         else:
             static_arg_types = list(map(lambda tn: self._symbol_table[tn, None], args))
-        # 先尝试静态方法（直接查找类的方法表，覆盖内置类、元组、数组等）
+        # 先尝试静态方法（直接查找类的方法表，覆盖内置类、元组、数组等）。
+        # 带**关键字实参**时不走这条快速路径（见267五·E3）：它只按位置实参的
+        # **个数**匹配，`c.pick(1, y = 5)`会把"位置实参个数相符、但没有关键字
+        # 形参y"的`pick(int32 x)`选出来，随后在关键字名校验处报
+        # `Function pick has no argument named y.`——而带两个形参的
+        # `pick(int32 x, int32 y)`明明存在（自由函数的同名重载正常，因为它没有
+        # 这条快速路径）。关键字实参参与重载选择时交给下面的符号表find_methods
+        # （它按名字与类型过滤关键字实参）。
         matches: list[MethodName] = []
-        for (m_name, m_types), method in cls_methods.items():
+        quick_candidates = cls_methods.items() if len(kwarg_type_dict) == 0 else []
+        for (m_name, m_types), method in quick_candidates:
             if m_name != name or not method.is_static:
                 continue
             if len(m_types) == len(static_arg_types):
@@ -7326,7 +7433,7 @@ class AttrOp(Expression):
                     matches.append(method)
         # 再尝试动态方法（首参为调用者自身）
         dynamic_arg_types = [caller_type] + static_arg_types
-        for (m_name, m_types), method in cls_methods.items():
+        for (m_name, m_types), method in quick_candidates:
             if m_name != name or method.is_static:
                 continue
             if len(m_types) == len(dynamic_arg_types):
@@ -7493,6 +7600,82 @@ class AttrOp(Expression):
                             f"cannot be converted to "
                             f"{symbol_module.display_type_name(target, self._symbol_table)}.",
                             self._src_info)
+        # 方法位置实参是**没有元素类型的空数组字面量**（开发疑问记录266二.5）：
+        # 方法本身存在、只是该实参的类型不符，但find_methods在实参转换处就把
+        # 候选整条剔除了，调用点只剩`Method not found: P.take([])`——看不出
+        # "空字面量需要一个元素类型"。自由函数同形给的是一句定向文案
+        # （`Element type not specified: ... can not be converted to int32 ...`，
+        # 见convert_array_argument）；这里按同样的"实参→形参"判据给同一句式。
+        # 位置实参与关键字实参都要看（自由函数路径对两者都给这句文案）：候选
+        # 必须存在、提供的实参个数与形参表一致（与find_methods的精确匹配同口径；
+        # 带默认值的形状不在此列，保持原报错）。目标本身是数组时空字面量可转换
+        # （能匹配就不会走到这里），跳过。
+        if static_arg_type_objs is not None:
+            kwarg_objs: dict[str, TypeName] = self._kwarg_type_objs or {}
+            empty_positional: list[int] = [
+                index for index, arg_type in enumerate(static_arg_type_objs)
+                if isinstance(arg_type, EmptyArrayTypeName)]
+            empty_kwargs: list[tuple[str, TypeName]] = [
+                (key, arg_type) for key, arg_type in kwarg_objs.items()
+                if isinstance(arg_type, EmptyArrayTypeName)]
+            if len(empty_positional) > 0 or len(empty_kwargs) > 0:
+                for (candidate_name, candidate_types), candidate in caller_type.methods.items():
+                    if candidate_name != self._attr:
+                        continue
+                    # 实例方法的形参表首位是接收者（见MethodName.__init__）：
+                    # 与调用点写出的实参对齐时扣掉
+                    params: tuple[TypeName, ...] = candidate_types if candidate.is_static \
+                        else candidate_types[1:]
+                    source_names: list[str] = list(candidate.arg_names) if candidate.is_static \
+                        else list(candidate.arg_names[1:])
+                    if len(source_names) != len(params):
+                        continue
+                    provided: int = len(static_arg_type_objs) + len(kwarg_objs)
+                    if provided > len(params):
+                        continue
+                    # 位置实参覆盖前若干个形参，关键字实参按名覆盖；两者重复指向
+                    # 同一个形参的候选不在此报（由调用点的重复实参诊断负责）。
+                    covered_indices: set[int] = set(range(len(static_arg_type_objs)))
+                    duplicate_kwarg: bool = False
+                    for key in kwarg_objs:
+                        if key not in source_names:
+                            duplicate_kwarg = True
+                            break
+                        index: int = source_names.index(key)
+                        if index in covered_indices:
+                            duplicate_kwarg = True
+                            break
+                        covered_indices.add(index)
+                    if duplicate_kwarg:
+                        continue
+                    # 未覆盖的尾部形参必须都有默认值（带默认形参的方法同样能按
+                    # 这个实参个数调用；见开发疑问记录266二.5与探针
+                    # agAdv266/n_m_default）
+                    if any(name not in candidate.default_params
+                           for index, name in enumerate(source_names)
+                           if index not in covered_indices):
+                        continue
+                    declared: dict[str, TypeName] = candidate.arg_types_dict
+                    if not all(key in declared for key, _ in empty_kwargs):
+                        continue
+                    target_type: Optional[TypeName] = None
+                    empty_source: Optional[TypeName] = None
+                    if len(empty_positional) > 0:
+                        target_type = params[empty_positional[0]]
+                        empty_source = static_arg_type_objs[empty_positional[0]]
+                    else:
+                        target_type = declared[empty_kwargs[0][0]]
+                        empty_source = empty_kwargs[0][1]
+                    if target_type is None or empty_source is None \
+                            or isinstance(target_type, ArrayTypeName) \
+                            or not type_is_fully_concrete(target_type):
+                        continue
+                    raise CompilerException(
+                        f"Element type not specified: the empty array literal can not be "
+                        f"converted to "
+                        f"{symbol_module.display_type_name(target_type, self._symbol_table)} "
+                        f"(write the array type explicitly, e.g. `int32[] a = [];`).",
+                        empty_source.src_info)
         raise CompilerException(
             f"Method not found: {symbol_module.display_type_name(caller_type, self._symbol_table)}.{self._attr}("
             f"{', '.join(self._arg_display_names(arg_type_list)
@@ -11654,6 +11837,72 @@ class CallOp(Expression):
             f"is not callable.",
             self._src_info)
 
+    def _resolve_generic_function_overload(self, expr: VariableRef) -> VariableRef:
+        """按调用实参解析同一类型参数个数下的泛型函数重载。
+
+        GenericCall 在调用参数构造前完成；遇到同数量的泛型重载时，它把声明集合
+        与显式类型实参暂存在VariableRef上。此处已能看到全部值实参，故先用各候选
+        的实例化形参类型解析实参位置上的重载名，再复用SymbolTable.find_functions
+        的普通重载规则，最后只实例化被选中的函数。
+        """
+        info: Optional[tuple[tuple[FunctionName, ...], tuple[TypeName, ...]]] = \
+            getattr(expr, "generic_overload_info", None)
+        if info is None:
+            return expr
+        candidates, type_args = info
+
+        signatures: dict[str, FunctionTypeName] = {
+            candidate.name: candidate.type.instantiation_func_t(list(type_args))
+            for candidate in candidates
+        }
+
+        def hint_types(index: int, kwarg_name: Optional[str]) -> list[TypeName]:
+            result: list[TypeName] = []
+            for candidate in candidates:
+                signature: FunctionTypeName = signatures[candidate.name]
+                if kwarg_name is not None:
+                    if kwarg_name in candidate.arg_names:
+                        result.append(signature.args[candidate.arg_names.index(kwarg_name)])
+                elif 0 <= index < len(signature.args):
+                    result.append(signature.args[index])
+            return result
+
+        resolve_deferred_arg_overloads(self._arg_list, self._kwarg_dict, hint_types)
+        name: str = symbol_module.strip_trailing_overload_suffix(candidates[0].raw_name)
+        matches: list[FunctionName] = self._symbol_table.find_functions(
+            name, self.arg_types, self.kwarg_types, visible_only=True,
+            generic_type_args=type_args)
+        if len(matches) != 1:
+            candidate_text: str = ", ".join(
+                f"{symbol_module.display_function_name(candidate, self._symbol_table)}"
+                f"({', '.join(symbol_module.display_type_name(t, self._symbol_table)
+                              for t in signatures[candidate.name].args)})"
+                for candidate in candidates)
+            if len(matches) > 1:
+                raise CompilerException(
+                    f"Ambiguous call: {symbol_module.display_function_name(candidates[0], self._symbol_table)}"
+                    f"(...) (candidates: {candidate_text})",
+                    self._src_info)
+            actual_args: str = ", ".join(
+                [symbol_module.display_type_name(t, self._symbol_table) for t in self.arg_types]
+                + [f"{arg_name} = {symbol_module.display_type_name(t, self._symbol_table)}"
+                   for arg_name, t in self.kwarg_types.items()])
+            raise CompilerException(
+                f"No matching overload: "
+                f"{symbol_module.display_function_name(candidates[0], self._symbol_table)}"
+                f"({actual_args}) (candidates: {candidate_text})",
+                self._src_info)
+
+        selected_name: str = matches[0].name
+        selected: FunctionName = next(
+            candidate for candidate in candidates if candidate.name == selected_name)
+        instance: FunctionName = self._symbol_table.get_generic_func_instance(selected, type_args)
+        result: VariableRef = VariableRef(self._src_info, self._symbol_table, instance)
+        if any(isinstance(t, GenericArgument) for t in type_args):
+            # 泛型函数体内的递归调用仍需在外层函数实例化时按具体类型重查。
+            result.generic_call_info = (selected, type_args)
+        return result
+
     def set_func(self, expr: Expression) -> None:
 
         """设置被调用的函数表达式，根据表达式类型自动处理分发逻辑。
@@ -11672,6 +11921,9 @@ class CallOp(Expression):
         Raises:
             CompilerException: 缺少参数且无默认值时抛出。
         """
+        if isinstance(expr, VariableRef) and \
+                getattr(expr, "generic_overload_info", None) is not None:
+            expr = self._resolve_generic_function_overload(expr)
         if isinstance(expr, AttrOp):
             # AttrOp被调方的身份须在**任何return_type读取之前**登记：下面的分支
             # 选择（类构造/可调用对象/元组类型/普通函数/AttrOp）会先行读取
@@ -12298,7 +12550,20 @@ class CallOp(Expression):
                 return "NULL"
             return self._returns_list[0].name
         if len(return_types.types) == 0:
-            return "NULL"
+            # 空元组返回类型有两种来源（见第267轮与开发疑问记录267五·H1）：
+            #   ① 被调方声明了**零个**返回值（void调用）——没有值可读，给NULL；
+            #   ② 被调方声明了**一个**返回值、其类型是`()`（如
+            #      `fn make::<T>() -> (T r)`实例化成`make::<()>()`）——这是一个
+            #      真实的返回槽，text要像其它单返回值调用一样给出槽位名。
+            # 两者在类型上都表现为空元组（return_type把单个返回项直接摊平，
+            # 见本类的return_type），只能按**声明的返回值个数**区分。改前一律
+            # 给NULL：`make::<()>(()) == ()`因而恒为false（值为NULL、丢了返回槽
+            # 里的值；探针agAdv267/l18_generic_empty_eq_literal）。
+            if self.declared_return_count == 0:
+                return "NULL"
+            if not self._returns_list:
+                # 值位置却没有承载槽位（理论上不出现）：保持原来的NULL
+                return "NULL"
         if not self._is_async:
             # 同步调用的返回值经指针**直接写入返回值目标**（见front_text与
             # _ret_slot_text），不分配返回元组（返回元组只由异步调用分配，见
@@ -15499,7 +15764,7 @@ class UpdateExpr(Expression):
                    for _, expr in self._expr_list)
 
     def _src_temp_release_lines(self) -> list[str]:
-        """获取"物化出的源临时变量"的释放文本（源不是值表达式且**物化成功**时才有）。
+        """获取源对象"本表达式持有的那一份计数"的释放文本。
 
         源表达式是函数调用等非值表达式时，其返回值由_src_temp_name承载
         （见_materialize_src），该对象的一份计数由本表达式持有：复制（或空更新
@@ -15508,6 +15773,18 @@ class UpdateExpr(Expression):
         中`if (源临时量) { free_text }`一段）；改前更新表达式**没有**这段，
         `mk() => { .v = 3; }`每轮泄漏一个源对象（实测40字节/轮，见开发疑问记录
         243五·7）。
+
+        源是**转交所有权的直接值**（数组/元组字面量、嵌套转换器的结果，判据与
+        ArrayConvertExpr.front_text的elif分支同款，见233轮修复）时同样须归还：
+        它把新对象的那一份计数交给本表达式，而复制只是借用——memcpy浅拷贝与源
+        共享数据区，副本在首个下标/切片更新项处只被free（结构体），源的数据区
+        此后不再被引用；空更新块的"沿用源+另持一次"路径下源计数为2，归还一次后
+        结果持有剩余的一份。改前只有物化源被归还，字面量源不归还——
+        `[1, 2, 3] => { [0] = 7; }`每次泄漏一个字面量容器（实测52字节：40字节
+        结构体+12字节数据区，ASan/LSan探针runtime_test_project；二分定位其为
+        ≤268轮就存在的前置缺陷，见开发疑问记录74.txt五·269-D4）。释放排在正文
+        末尾（全部更新项之后），此时memcpy副本已被free、不再引用源的数据区，
+        按计数释放（归零析构、连带释放数据区）是安全的。
 
         **判据必须与head_text的声明同一份**：_materialize_src在源表达式不支持
         返回槽位时（成员读取`this.data`这类）返回None，但_src_temp_returns已被
@@ -15519,11 +15796,17 @@ class UpdateExpr(Expression):
         与空源守卫的关系：正文整体位于"源非空"守卫内，故本段只对非空源执行；
         `if (临时量)`再加一层防御（数组的NULL是合法空值，其守卫判据不同）。
         """
-        if self._materialize_src() is None:
-            return []
-        temp = LocalVariableName(self._src_info, self._src_temp_name,
-                                 self._src_expr.return_type)
-        return [f"if ({temp.name}) {{ {temp.free_text} }}"]
+        if self._materialize_src() is not None:
+            temp = LocalVariableName(self._src_info, self._src_temp_name,
+                                     self._src_expr.return_type)
+            return [f"if ({temp.name}) {{ {temp.free_text} }}"]
+        if self._src_expr.transfers_ownership:
+            # 转交所有权的直接值源（见docstring）：字面量的临时变量不经
+            # declared_temporaries登记、不进入语句的临时变量释放，只有本处归还
+            src_temp = LocalVariableName(self._src_info, self._src_expr.text,
+                                         self._src_expr.return_type)
+            return [f"if ({src_temp.name}) {{ {src_temp.free_text} }}"]
+        return []
 
     def _attr_old_name(self, index: int) -> str:
         """获取第index个属性更新项的"旧值"暂存变量名（见front_text）。

@@ -5,8 +5,9 @@ from utils.fsm import FSM, StateNode, Token
 from utils.file_marks import MODULE_RECORD_POSTFIX, SYMBOL_TABLE_POSTFIX, IMPORTS_POSTFIX
 # 缓存文件的写出走容错版本（见开发疑问记录211五.16）：缓存是可选产物，写不出
 # （如缓存目录刚被并发进程的--clear-cache清空）不能中断编译，读侧会按未命中重建
-from utils.cache_io import write_text_atomic_resilient, read_text_or_none
-from utils.compiler_fingerprint import fingerprint_line
+from utils.cache_io import write_text_atomic_resilient
+from utils.import_cache import read_import_cache
+from utils.compiler_fingerprint import fingerprint_line, dependency_fingerprint_line
 
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
@@ -119,29 +120,14 @@ def _ambiguous_bare_base_name(name: str) -> str:
     return name
 
 
-def _read_ambiguous_imports(symbol_table_path: str) -> dict[str, tuple[str, str]]:
-    """读取导入表里的"通配导入歧义"保留条目（见_AMBIGUOUS_IMPORT_PREFIX）。"""
-    imports_path: str = symbol_table_path
-    if imports_path.endswith(SYMBOL_TABLE_POSTFIX):
-        imports_path = imports_path[:-len(SYMBOL_TABLE_POSTFIX)]
-    imports_path += IMPORTS_POSTFIX
-    try:
-        text: Optional[str] = read_text_or_none(imports_path, COMPILER_PARAMS["encoding"])
-    except (OSError, UnicodeError):
-        return {}
-    if text is None:
-        return {}
+def _read_ambiguous_imports(imports: dict[str, str]) -> dict[str, tuple[str, str]]:
+    """读取已通过完整性校验的导入映射里的"通配导入歧义"保留条目。"""
     result: dict[str, tuple[str, str]] = {}
-    for line in text.splitlines():
-        line = line.strip()
-        if "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
+    for key, value in imports.items():
         if not key.startswith(_AMBIGUOUS_IMPORT_PREFIX):
             continue
         bare: str = key[len(_AMBIGUOUS_IMPORT_PREFIX):]
-        first, separator, second = value.strip().partition(_AMBIGUOUS_NAMESPACE_SEPARATOR)
+        first, separator, second = value.partition(_AMBIGUOUS_NAMESPACE_SEPARATOR)
         if separator == "":
             second = first
         decode = lambda namespace: namespace.replace(_AMBIGUOUS_NAMESPACE_DOT, ".")
@@ -150,35 +136,21 @@ def _read_ambiguous_imports(symbol_table_path: str) -> dict[str, tuple[str, str]
     return result
 
 
-def _read_import_names(symbol_table_path: str) -> dict[str, str]:
-    """读取导入表（.vlaimports）里的"裸名/别名 -> 限定名"映射（开发疑问记录253二.5）。
+def _read_import_names(imports: dict[str, str]) -> dict[str, str]:
+    """从已校验的导入表读取"裸名/别名 -> 限定名"映射（开发疑问记录253二.5）。
 
-    导入表每行`<裸名或别名>=<限定名>`（如`Bar=helper.Foo`）。`from 模块 import *`
+    导入表数据行`<裸名或别名>=<限定名>`（如`Bar=helper.Foo`）。`from 模块 import *`
     与`from 模块 import 名字`的裸名经前端在**类型位置**改写为限定名，泛型参数表
     这类声明位置则原样进命令流；后端`__real_type_getter`按裸名唯一匹配只认
     符号自身的`self_name`，别名（`as Bar`）与被导入枚举因而解析不到
     （`class G::<Bar>`/`class G::<Color>`被当作"新类型参数名"接受）。这里给出
     导入表原样映射，供该处补一次按限定名的解析。
 
-    通配歧义的保留条目（`$ambiguous$...`）不是可解析的名字，跳过；同名多行时
-    先到先得（与前端"先导入者胜"一致）。
+    通配歧义的保留条目（`$ambiguous$...`）不是可解析的名字，跳过；前端在
+    序列化前按"先导入者胜"合并同名键。
     """
-    imports_path: str = symbol_table_path
-    if imports_path.endswith(SYMBOL_TABLE_POSTFIX):
-        imports_path = imports_path[:-len(SYMBOL_TABLE_POSTFIX)]
-    imports_path += IMPORTS_POSTFIX
-    try:
-        text: Optional[str] = read_text_or_none(imports_path, COMPILER_PARAMS["encoding"])
-    except (OSError, UnicodeError):
-        return {}
-    if text is None:
-        return {}
     result: dict[str, str] = {}
-    for line in text.splitlines():
-        line = line.strip()
-        if "=" not in line:
-            continue
-        name, qualified = (part.strip() for part in line.split("=", 1))
+    for name, qualified in imports.items():
         if name == "" or qualified == "" or name.startswith(_AMBIGUOUS_IMPORT_PREFIX):
             continue
         if "." in name or "$" in name:
@@ -188,10 +160,10 @@ def _read_import_names(symbol_table_path: str) -> dict[str, str]:
     return result
 
 
-def _read_imported_namespaces(symbol_table_path: str) -> set[str]:
-    """读取与符号表同目录的导入表，返回本模块**直接导入**的模块命名空间集合。
+def _read_imported_namespaces(imports: dict[str, str]) -> set[str]:
+    """从已校验的导入表提取本模块**直接导入**的模块命名空间集合。
 
-    导入表（.vlaimports）由前端与符号表同一次写出：每行`<裸名>=<限定名>`，
+    导入表（.vlaimports）由前端与符号表同一次写出：每条数据行`<裸名>=<限定名>`，
     值的末段是成员名、其余是所属模块的命名空间（如`print=viola.io.print`
     →`viola.io`）。前端只为**本模块直接写出**的导入（import/from...import，
     含编译器注入的隐式导入）登记成员——被导入模块自己导入的模块（传递依赖）
@@ -200,26 +172,11 @@ def _read_imported_namespaces(symbol_table_path: str) -> set[str]:
     用途：读条目发生在命令流执行之前（导入定义尚未构造），本模块自己的声明
     会引用被导入模块的类型，读条目期据此解析（见SymbolTable.read_from）。
 
-    文件缺失或读不出内容时返回空集（按"没有直接导入"处理，那是本判据唯一的
-    保守方向；缺失只可能出现在缓存不完整的情形，此时编译会因缓存新鲜度检查
-    重建该模块）。
+    导入表由SymbolTable.read_from在调用本函数前校验；文件缺失或与符号表不属同
+    一代时按缓存未命中处理，不能把缺失映射降级为空集。
     """
-    imports_path: str = symbol_table_path
-    if imports_path.endswith(SYMBOL_TABLE_POSTFIX):
-        imports_path = imports_path[:-len(SYMBOL_TABLE_POSTFIX)]
-    imports_path += IMPORTS_POSTFIX
-    try:
-        text: Optional[str] = read_text_or_none(imports_path, COMPILER_PARAMS["encoding"])
-    except (OSError, UnicodeError):
-        return set()
-    if text is None:
-        return set()
     namespaces: set[str] = set()
-    for line in text.splitlines():
-        line = line.strip()
-        if "=" not in line:
-            continue
-        qualified: str = line.split("=", 1)[1].strip()
+    for qualified in imports.values():
         if "." not in qualified:
             continue
         namespaces.add(qualified.rsplit(".", 1)[0])
@@ -302,6 +259,16 @@ def type_holds_object(var_type: TypeName) -> bool:
         isinstance(var_type, FunctionTypeName)
 
 
+# "空数组字面量没有元素类型"的统一文案（见开发疑问记录265五·D40与266二.4）：
+# 声明/赋值/实参的目标不是数组时给出（带目标类型的变体在expression.py里另拼），
+# 嵌套空树在渲染阶段（destructor_name）与空字面量的方法查找（expression.py的
+# CallOp）也用它——三处都保留"Element type not specified"作前缀，既有负向用例
+# 按片段匹配不受影响。
+EMPTY_ARRAY_NO_ELEMENT_TYPE_MESSAGE: str = (
+    "Element type not specified: the empty array literal has no element type here "
+    "(write the array type explicitly, e.g. `int32[] a = [];`).")
+
+
 def destructor_name(var_type: TypeName) -> str:
     """获取释放该类型对象所用析构函数的C名（不含实参与结尾分号）。
 
@@ -322,7 +289,11 @@ def destructor_name(var_type: TypeName) -> str:
         # EmptyArrayTypeName.element_type同一口径，避免把用户源码错误报成
         # 编译器内部错误。
         if isinstance(var_type, EmptyArrayTypeName):
-            raise CompilerException("Element type not specified", var_type.src_info)
+            # 文案与声明/赋值/实参处的定向文案统一（见EMPTY_ARRAY_NO_ELEMENT_TYPE_
+            # MESSAGE与开发疑问记录266二.4）：`[[]].toString()`等嵌套空树在渲染
+            # 临时量的释放文本时才走到这里，原先只报裸的内部口径，看不出"空
+            # 字面量没有元素类型"与写法。
+            raise CompilerException(EMPTY_ARRAY_NO_ELEMENT_TYPE_MESSAGE, var_type.src_info)
         # 数组的C名称使用$$array形式。名字中直接含元素类型名，故只在元素类型
         # 已完全实例化时可用：泛型函数体中若在实例化之前渲染这段文本，名字里
         # 会残留占位类型（如T$$array$__del__$_0，见开发疑问记录193第4条）。
@@ -682,6 +653,14 @@ def display_type_name(type_name: "TypeName", symbol_table: "SymbolTable") -> str
         canonical: Optional[str] = NUMERIC_TYPE_ALIASES.get(type_name.self_name)
         if canonical is not None:
             return canonical
+    if isinstance(type_name, EmptyArrayTypeName):
+        # 空数组字面量的类型：元素类型尚未推断（内部元素类型名是占位的
+        # `empty`），诊断里原先按ArrayTypeName的通用路径拼成`empty[]`，用户
+        # 看到的是编译器内部写法。源码里这种值的写法就是`[]`（见开发疑问记录
+        # 265二.8，263/264轮的`No matching overload: pick(empty[])`）。
+        # 嵌套空字面量树（`[[]]`的类型是ArrayTypeName(EmptyArrayTypeName)）
+        # 因此显示为`[][]`。
+        return "[]"
     if isinstance(type_name, ArrayTypeName):
         return display_type_name(type_name.raw_element_type, symbol_table) + "[]"
     if isinstance(type_name, TupleTypeName):
@@ -3986,6 +3965,7 @@ def reset_generic_registries() -> None:
     _TUPLE_TO_STRING_METHODS.clear()
     with _MODULE_RECORDS_LOCK:
         _MODULE_RECORDS.clear()
+        _INVALID_MODULE_RECORD_REQUESTS.clear()
 
 
 # ---- 模块注册记录（见开发疑问记录200二.7）----
@@ -4017,15 +3997,20 @@ _RECORDED_TYPE_KEYS: set[tuple[int, str]] = set()
 # 也就无处可来（见replay_module_record）。
 _UNSKIPPABLE_MODULES: set[str] = set()
 
+# Structurally valid F|/C| rows that failed symbol-table validation. A module is
+# recompiled after such a failure; its invalid old rows must not be merged back by
+# flush_module_record, or every later incremental build would reject them again.
+_INVALID_MODULE_RECORD_REQUESTS: dict[str, set[tuple[str, tuple[str, ...]]]] = {}
+
 
 class _ModuleRegistrations:
     """一个模块在本次编译中登记到全局注册表的内容（写出为注册记录文件）。
 
     模块被跳过时（目标头文件已是最新）不会重新编译，它的登记便不再发生：
     定义方模块看不到它发起的实例化请求、__main__.c也不再生成它用到的元组/
-    数组实现（实测第二次不带--clear-cache的编译后，__main__.c不再包含各模块的
-    头文件与$__global__调用）。故按模块记下登记项，跳过时据记录重放
-    （见开发疑问记录200二.7）。
+    数组实现或惰性元组方法（实测第二次不带--clear-cache的编译后，__main__.c
+    不再包含各模块的头文件与$__global__调用）。故按模块记下登记项，跳过时据
+    记录重放（见开发疑问记录200二.7）。
     """
 
     def __init__(self) -> None:
@@ -4035,6 +4020,9 @@ class _ModuleRegistrations:
         # 泛型函数与泛型类的请求分别登记到两个全局请求表，故分开存放
         self.func_requests: dict[str, set[tuple[TypeName, ...]]] = {}
         self.cls_requests: dict[str, set[tuple[TypeName, ...]]] = {}
+        # 元组的惰性编译器内建方法请求（toString/==/!=）：这些方法的实现由全局
+        # 缓存驱动，并非泛型实例化请求；模块被跳过时须按记录重新创建方法。
+        self.tuple_method_requests: set[tuple[str, str]] = set()
 
 
 def begin_module_registration(cache_path: str) -> None:
@@ -4088,6 +4076,17 @@ def _record_instance_request(symbol_c_name: str, t: tuple[TypeName, ...], is_cla
         requests.setdefault(symbol_c_name, set()).add(t)
 
 
+def _record_tuple_method_request(tuple_type: "TupleTypeName", method_kind: str) -> None:
+    """记录本模块对元组惰性内建方法的请求，供增量跳过时恢复。"""
+    owner: Optional[str] = _current_module_owner()
+    if owner is None:
+        return
+    descriptor: str = type_descriptor(tuple_type)
+    with _MODULE_RECORDS_LOCK:
+        _MODULE_RECORDS.setdefault(owner, _ModuleRegistrations()) \
+            .tuple_method_requests.add((method_kind, descriptor))
+
+
 def type_descriptor(t: TypeName) -> str:
     """把类型对象转写为可在符号表中重新解析的类型字符串（注册记录用）。
 
@@ -4118,7 +4117,8 @@ def type_descriptor(t: TypeName) -> str:
     return t.name
 
 
-def _descriptors_of(registrations: "_ModuleRegistrations") -> tuple[set[str], dict[str, set[tuple[str, ...]]]]:
+def _descriptors_of(registrations: "_ModuleRegistrations") -> \
+        tuple[set[str], dict[str, set[tuple[str, ...]]], set[tuple[str, str]]]:
     """把本模块的登记项转换为可写出的类型字符串（先取快照再转换，避免长期持锁）。"""
     with _MODULE_RECORDS_LOCK:
         types: set[tuple[int, str]] = set(registrations.types)
@@ -4126,6 +4126,7 @@ def _descriptors_of(registrations: "_ModuleRegistrations") -> tuple[set[str], di
             {name: set(items) for name, items in registrations.func_requests.items()}
         cls_requests: dict[str, set[tuple[TypeName, ...]]] = \
             {name: set(items) for name, items in registrations.cls_requests.items()}
+        tuple_method_requests: set[tuple[str, str]] = set(registrations.tuple_method_requests)
     type_descriptors: set[str] = set()
     with _TYPE_DEF_REGISTRY_LOCK:
         tuple_defs: dict[str, TupleTypeName] = dict(_TUPLE_TYPE_DEFS)
@@ -4146,7 +4147,7 @@ def _descriptors_of(registrations: "_ModuleRegistrations") -> tuple[set[str], di
         for name, items in requests.items():
             request_descriptors[f"{prefix}|{name}"] = \
                 {tuple(type_descriptor(x) for x in t) for t in items}
-    return type_descriptors, request_descriptors
+    return type_descriptors, request_descriptors, tuple_method_requests
 
 
 def flush_module_record(cache_path: str, src_path: str) -> None:
@@ -4160,8 +4161,8 @@ def flush_module_record(cache_path: str, src_path: str) -> None:
     记录末尾另写出写这份产物的**编译器指纹**（"V|<指纹>"行，见
     utils.compiler_fingerprint与开发疑问记录211五.17(A)）：跳过判定（见
     CompilerVM._check_skip）据它判断产物是否由当前编译器写下，不一致即不跳过。
-    本函数只写出，读侧（record_fingerprint）忽略未知行，_read_module_record
-    也照旧只解析T|/F|/C|行。
+    本函数只写出，读侧（record_fingerprint）忽略未知行；模块记录解析T|/F|/C|
+    泛型登记与Q|元组惰性方法请求。
     :param cache_path: 模块的缓存路径（不含后缀）。
     :param src_path: 模块的源文件路径（记录在文件首行，重放时校验）。
     """
@@ -4171,29 +4172,43 @@ def flush_module_record(cache_path: str, src_path: str) -> None:
         # 本模块没有登记任何项：仍要写出（空）记录，否则它永远无法被跳过
         # （见CompilerVM._check_skip：没有记录就必须重新编译一次）
         registrations = _ModuleRegistrations()
-    types, requests = _descriptors_of(registrations)
-    old = _read_module_record(cache_path + MODULE_RECORD_POSTFIX, src_path)
+    types, requests, tuple_method_requests = _descriptors_of(registrations)
+    # 重编模块时尽量保留旧记录中可独立校验的有效条目；坏行不会重新写回。
+    # 跳过路径使用严格模式，任何结构损坏都必须回退到重编。
+    old = _read_module_record(cache_path + MODULE_RECORD_POSTFIX, src_path, tolerate_malformed=True)
+    with _MODULE_RECORDS_LOCK:
+        invalid_old_requests: set[tuple[str, tuple[str, ...]]] = \
+            _INVALID_MODULE_RECORD_REQUESTS.pop(cache_path, set())
     if old is not None:
-        old_types, old_requests, _old_facts = old
+        old_types, old_requests, _old_facts, old_tuple_method_requests = old
         types |= old_types
         for name, items in old_requests.items():
-            requests.setdefault(name, set()).update(items)
+            requests.setdefault(name, set()).update(
+                item for item in items if (name, item) not in invalid_old_requests)
+        tuple_method_requests |= old_tuple_method_requests
     lines: list[str] = [os.path.abspath(src_path), "---"]
     lines += [f"T|{text}" for text in sorted(types)]
     for name in sorted(requests):
         lines += [f"{name}|{'|'.join(item)}" for item in sorted(requests[name])]
+    lines += [f"Q|{method_kind}|{descriptor}"
+              for method_kind, descriptor in sorted(tuple_method_requests)]
     # 本模块的类登记（见开发疑问记录212二.1）：整份覆盖（不并入旧记录，理由见
     # _read_module_record）。本模块没有被登记过类时写出空集，于是旧的类登记随本次
     # 写出一起消失——这才与"类登记是模块自身源代码的函数"一致
     lines += class_facts_record_lines(cache_path)
+    dependency_line: Optional[str] = dependency_fingerprint_line(cache_path)
+    if dependency_line is not None:
+        lines += [dependency_line]
     # 写下写这份产物的编译器指纹（见utils.compiler_fingerprint与上文的说明）
     lines += [fingerprint_line()]
     write_text_atomic_resilient(cache_path + MODULE_RECORD_POSTFIX, "\n".join(lines) + "\n")
 
 
-def _read_module_record(record_path: str, src_path: str) -> \
-        Optional[tuple[set[str], dict[str, set[tuple[str, ...]]], list[str]]]:
-    """读取注册记录文件，返回（类型字符串集合, 请求表, 类登记行）；文件缺失或不属于该模块时返回None。
+def _read_module_record(record_path: str, src_path: str, *,
+                        tolerate_malformed: bool = False) -> \
+        Optional[tuple[set[str], dict[str, set[tuple[str, ...]]], list[str],
+                       set[tuple[str, str]]]]:
+    """读取注册记录，返回类型、泛型请求、类登记及元组方法请求；无效时返回None。
 
     记录与源文件的对应关系以首行的源文件路径校验：路径不符（模块被移动或记录
     被别的文件覆盖）时按无记录处理，调用方将重新编译该模块。第二行是分隔行
@@ -4213,20 +4228,141 @@ def _read_module_record(record_path: str, src_path: str) -> \
     types: set[str] = set()
     requests: dict[str, set[tuple[str, ...]]] = {}
     class_facts: list[str] = []
+    tuple_method_requests: set[tuple[str, str]] = set()
+    def malformed_line() -> bool:
+        """坏记录在跳过时拒绝整份记录；重编时仅丢弃坏行、保留其余有效登记。"""
+        return not tolerate_malformed
+
     for line in lines[2:]:
+        if line == "":
+            continue
         if line.startswith("T|"):
-            types.add(line[2:])
+            descriptor: str = line[2:]
+            if descriptor.strip() == "":
+                if malformed_line():
+                    return None
+                continue
+            types.add(descriptor)
         elif line.startswith(("K|", "O|")):
             # 类的继承与方法声明（见开发疑问记录212二.1）：与T|/F|/C|不同，这些行
             # **不并入旧记录**（类的登记是模块自身源代码的函数，合并会让被删掉的类
             # 一直留在表里），故读侧单独返回、写出时整份覆盖
+            items: list[str] = line.split("|")
+            valid: bool = False
+            if items[0] == "K":
+                valid = len(items) == 3 and items[1] != ""
+            elif items[0] == "O" and len(items) == 3 and items[1] != "" and items[2] != "":
+                identity: list[str] = items[2].split("%")
+                valid = identity[0].strip() != "" and all(part.strip() != "" for part in identity[1:])
+            if not valid:
+                if malformed_line():
+                    return None
+                continue
             class_facts.append(line)
         elif line.startswith(("F|", "C|")):
             items: list[str] = line.split("|")
             # 键形如"F|泛型符号C名"，其后的各项为一个具体实例的类型实参
-            if len(items) >= 3:
-                requests.setdefault(items[0] + "|" + items[1], set()).add(tuple(items[2:]))
-    return types, requests, class_facts
+            if len(items) < 3 or items[1] == "" or any(item == "" for item in items[2:]):
+                if malformed_line():
+                    return None
+                continue
+            requests.setdefault(items[0] + "|" + items[1], set()).add(tuple(items[2:]))
+        elif line.startswith("Q|"):
+            items = line.split("|")
+            if len(items) != 3 or items[1] not in ("tostring", "eq", "ne") or \
+                    items[2].strip() == "":
+                if malformed_line():
+                    return None
+                continue
+            tuple_method_requests.add((items[1], items[2]))
+        elif line.startswith(("D|", "V|")):
+            # 依赖摘要与编译器指纹由各自的判据读取；两者必须有非空载荷。
+            if line.split("|", 1)[1].strip() == "":
+                if malformed_line():
+                    return None
+        elif not tolerate_malformed and line.split("|", 1)[0] in {
+                "T", "F", "C", "Q", "K", "O", "D", "V"}:
+            # 已知记录族缺少分隔符时按坏记录处理。真正未知的标签仍由其它版本
+            # 的写入方扩展；本读侧只消费自己认识的行（D|/V|由其它判据读取）。
+            return None
+    return types, requests, class_facts, tuple_method_requests
+
+
+def _generic_request_target_error(symbol_table: "SymbolTable", prefix: str, name: str,
+                                  type_args: tuple[TypeName, ...]) -> Optional[str]:
+    """Validate an F|/C| target and its declared type-argument count."""
+    if prefix == "F":
+        functions: dict[int, FunctionName] = {
+            id(item): item for item in symbol_table.symbols.values()
+            if isinstance(item, FunctionName) and not item.is_method and item.name == name
+        }
+        if len(functions) == 0:
+            return f"function target {name} is not in the symbol table"
+        expected: set[int] = {
+            len(item.type.generic_args_str)
+            for item in functions.values()
+            if item.type.generic_args_str is not None and len(item.type.generic_args_str) > 0
+        }
+        if len(expected) == 0:
+            return f"function target {name} is not generic"
+        if any(isinstance(item, GenericMethodMarker) for item in type_args):
+            return f"function target {name} has a method marker as a type argument"
+        if len(type_args) not in expected:
+            return f"function target {name} expects {sorted(expected)} type argument count(s), " \
+                   f"not {len(type_args)}"
+        return None
+
+    classes: dict[int, ClassName] = {
+        id(item): item for item in symbol_table.symbols.values()
+        if isinstance(item, ClassName) and item.name == name
+    }
+    if len(classes) == 0:
+        return f"class target {name} is not in the symbol table"
+
+    method_markers: list[int] = [
+        index for index, item in enumerate(type_args) if isinstance(item, GenericMethodMarker)
+    ]
+    if len(method_markers) > 0:
+        if method_markers != [0]:
+            return f"class target {name} has a misplaced generic-method marker"
+        marker: GenericMethodMarker = type_args[0]
+        try:
+            marker_class: str = marker.cls_name
+            method_name: str = marker.method_bare_name
+            method_arg_count: int = marker.method_arg_count
+        except (IndexError, ValueError):
+            return f"class target {name} has an invalid generic-method marker"
+        if marker_class != name:
+            return f"generic-method marker names {marker_class}, not class {name}"
+        for cls in classes.values():
+            class_arg_count: int = len(cls.generic_args_str or [])
+            if len(type_args) != 1 + class_arg_count + method_arg_count:
+                continue
+            if cls.find_generic_method(method_name, method_arg_count) is not None:
+                return None
+        return f"class target {name} does not declare the requested generic method " \
+               f"{method_name}::<{method_arg_count}> with the recorded argument count"
+
+    if any(isinstance(item, GenericMethodMarker) for item in type_args):
+        return f"class target {name} has a misplaced generic-method marker"
+    for cls in classes.values():
+        declared: Optional[list[str]] = cls.generic_args_str
+        if cls.is_generic and declared is not None and len(type_args) == len(declared):
+            return None
+    declared_counts: list[int] = sorted({
+        len(cls.generic_args_str or []) for cls in classes.values() if cls.is_generic
+    })
+    if len(declared_counts) == 0:
+        return f"class target {name} is not generic"
+    return f"class target {name} expects {declared_counts} type argument count(s), " \
+           f"not {len(type_args)}"
+
+
+def _remember_invalid_module_record_request(cache_path: str, key: str,
+                                           type_args: tuple[str, ...]) -> None:
+    """Exclude a rejected old F|/C| row from the subsequent record merge."""
+    with _MODULE_RECORDS_LOCK:
+        _INVALID_MODULE_RECORD_REQUESTS.setdefault(cache_path, set()).add((key, type_args))
 
 
 def replay_module_record(record_path: str, src_path: str, symbol_table_path: str) -> bool:
@@ -4234,8 +4370,10 @@ def replay_module_record(record_path: str, src_path: str, symbol_table_path: str
 
     重新解析记录中的类型字符串：复合类型的构造器会自行登记（register_tuple_type
     等），泛型实例化请求则登记回请求表，于是本模块不重新编译也与重新编译一样
-    对外可见。类型字符串在记录所属模块的符号表中解析——记录正是该模块编译时
-    写下的，其中的类型都是它当时用到的类型。
+    对外可见。类型字符串在记录所属模块的符号表中按**编译器内部解析**——记录正是
+    该模块编译时写下的，可能含有语言隐式生成的类型（如sq异常处理使用的Exception），
+    或传递导入模块的私有类型；这些名字在源码级不一定对当前模块可见，但记录本身是
+    编译器生成的内部事实，不应因此被判为无法重放。
     :param record_path: 注册记录文件路径。
     :param src_path: 记录所属的源文件路径（用于校验记录归属）。
     :param symbol_table_path: 该模块的符号表缓存文件路径（记录非空时才读取）。
@@ -4246,56 +4384,113 @@ def replay_module_record(record_path: str, src_path: str, symbol_table_path: str
     record = _read_module_record(record_path, src_path)
     if record is None:
         return False
-    types, requests, class_facts = record
-    # 类登记（见开发疑问记录212二.1）是纯文本事实，不需要符号表、也不需要重新
-    # 解析类型：被跳过的模块据此参与"跨模块方法重写"的判据（否则乙模块被跳过时
-    # 甲模块的方法自递归TCO会看不到它的重写者）
-    if len(class_facts) > 0:
-        replay_class_facts_lines(record_path[:-len(MODULE_RECORD_POSTFIX)]
-                                 if record_path.endswith(MODULE_RECORD_POSTFIX) else record_path,
-                                 class_facts)
-    if len(types) == 0 and len(requests) == 0:
+    types, requests, class_facts, tuple_method_requests = record
+    module_cache_path: str = record_path[:-len(MODULE_RECORD_POSTFIX)] \
+        if record_path.endswith(MODULE_RECORD_POSTFIX) else record_path
+    if len(types) == 0 and len(requests) == 0 and len(tuple_method_requests) == 0:
         # 无登记内容的模块（多数模块如此）：不必读符号表
+        if len(class_facts) > 0:
+            replay_class_facts_lines(module_cache_path, class_facts)
         return True
     symtab: SymbolTable = SymbolTable.read_from(symbol_table_path)
     success: bool = True
-    for text in sorted(types):
-        if symtab.resolve_type_name(text) is None:
-            # 本模块解析不了的复合类型：写出产物时要为取名重建类型对象
-            # （见CompilerVM.get），重建出来的可能是别的模块的类型，本模块的符号表
-            # 里没有它。原先按"它由拥有它的那个模块的记录负责恢复"跳过并只记
-            # debug日志——实测这条不变式并不成立（见开发疑问记录211五）：
-            # 记录写入时能解析、重放时失效的类型会让该模块（及其引用者）的实例化
-            # 产物缺失，而模块仍被判为可跳过（确定性复现：同一输入的全量构建与
-            # 跳过构建，__main__.c行数17367 vs 14676，30个`__N$`符号只在全量构建里）。
-            # 现在解析不了即不再视为可跳过：本模块必须真正重编译一次。
-            Logger("Symbol").warning(
-                f"Cannot restore registered type {text} of {src_path} (not in its symbol table): "
-                f"the module will be recompiled.")
-            mark_module_unskippable(record_path[:-len(MODULE_RECORD_POSTFIX)]
-                                    if record_path.endswith(MODULE_RECORD_POSTFIX) else record_path)
-            success = False
-    for key, items in sorted(requests.items()):
-        prefix, _, name = key.partition("|")
-        for item in sorted(items):
-            resolved: list[TypeName] = []
-            for text in item:
-                t: Optional[TypeName] = symtab.resolve_type_name(text)
-                if t is None:
-                    Logger("Symbol").warning(
-                        f"Cannot restore generic instance {name} ({', '.join(item)}) of {src_path} "
-                        f"from its module record.")
-                    success = False
-                    break
-                resolved.append(t)
-            if len(resolved) != len(item):
+    resolved_types: dict[str, TypeName] = {}
+    resolved_tuple_methods: list[tuple[str, TupleTypeName]] = []
+    resolved_generic_requests: list[tuple[str, str, tuple[TypeName, ...]]] = []
+    with symtab.internal_resolution():
+        for text in sorted(types):
+            resolved_type: Optional[TypeName] = symtab.resolve_type_name(text)
+            if resolved_type is None:
+                # 本模块解析不了的复合类型：写出产物时要为取名重建类型对象
+                # （见CompilerVM.get），重建出来的可能是别的模块的类型，本模块的符号表
+                # 里没有它。原先按"它由拥有它的那个模块的记录负责恢复"跳过并只记
+                # debug日志——实测这条不变式并不成立（见开发疑问记录211五）：
+                # 记录写入时能解析、重放时失效的类型会让该模块（及其引用者）的实例化
+                # 产物缺失，而模块仍被判为可跳过（确定性复现：同一输入的全量构建与
+                # 跳过构建，__main__.c行数17367 vs 14676，30个`__N$`符号只在全量构建里）。
+                # 现在解析不了即不再视为可跳过：本模块必须真正重编译一次。
+                Logger("Symbol").warning(
+                    f"Cannot restore registered type {text} of {src_path} (not in its symbol table): "
+                    f"the module will be recompiled.")
+                success = False
+            else:
+                resolved_types[text] = resolved_type
+        for method_kind, descriptor in sorted(tuple_method_requests):
+            tuple_type: Optional[TypeName] = resolved_types.get(descriptor)
+            if tuple_type is None:
+                tuple_type = symtab.resolve_type_name(descriptor)
+            if not isinstance(tuple_type, TupleTypeName):
+                Logger("Symbol").warning(
+                    f"Cannot restore tuple {method_kind} method ({descriptor}) of {src_path} "
+                    f"from its module record.")
+                success = False
                 continue
-            with _GENERIC_REGISTRY_LOCK:
-                if prefix == "F":
-                    _GENERIC_FUNC_INSTANCE_REQUESTS.setdefault(name, set()).add(tuple(resolved))
-                else:
-                    _GENERIC_CLS_INSTANCE_REQUESTS.setdefault(name, set()).add(tuple(resolved))
-    return success
+            if method_kind == "tostring":
+                can_restore: bool = _tuple_can_to_string(tuple_type)
+            else:
+                can_restore = _tuple_can_eq(tuple_type) if method_kind == "eq" else _tuple_can_ne(tuple_type)
+            if not can_restore:
+                Logger("Symbol").warning(
+                    f"Cannot restore tuple {method_kind} method ({descriptor}) of {src_path}: "
+                    "the tuple does not support that method.")
+                success = False
+                continue
+            resolved_tuple_methods.append((method_kind, tuple_type))
+        for key, items in sorted(requests.items()):
+            prefix, _, name = key.partition("|")
+            for item in sorted(items):
+                resolved: list[TypeName] = []
+                for text in item:
+                    try:
+                        t: Optional[TypeName] = symtab.resolve_type_name(text)
+                    except (CompilerException, IndexError, ValueError):
+                        # The descriptor belongs to cache metadata, not user source: a
+                        # malformed marker/type makes this row unusable and triggers a
+                        # module rebuild rather than surfacing as a compiler error.
+                        t = None
+                    if t is None:
+                        Logger("Symbol").warning(
+                            f"Cannot restore generic instance {name} ({', '.join(item)}) of {src_path} "
+                            f"from its module record.")
+                        success = False
+                        break
+                    resolved.append(t)
+                if len(resolved) != len(item):
+                    _remember_invalid_module_record_request(module_cache_path, key, item)
+                    continue
+                resolved_args: tuple[TypeName, ...] = tuple(resolved)
+                target_error: Optional[str] = _generic_request_target_error(
+                    symtab, prefix, name, resolved_args)
+                if target_error is not None:
+                    Logger("Symbol").warning(
+                        f"Cannot restore generic instance {name} ({', '.join(item)}) of {src_path}: "
+                        f"{target_error}; the module will be recompiled.")
+                    success = False
+                    _remember_invalid_module_record_request(module_cache_path, key, item)
+                    continue
+                resolved_generic_requests.append((prefix, name, resolved_args))
+    if not success:
+        # 不把部分重放的类事实、元组方法或泛型请求泄漏给本趟剩余编译；该模块
+        # 将重新编译，下一次再用完整记录走跳过路径。
+        mark_module_unskippable(module_cache_path)
+        return False
+    for method_kind, tuple_type in resolved_tuple_methods:
+        if method_kind == "tostring":
+            _get_tuple_to_string_method(tuple_type, record_request=False)
+        else:
+            suffix: str = TUPLE_EQ_SUFFIX if method_kind == "eq" else TUPLE_NE_SUFFIX
+            _get_tuple_equality_method(tuple_type, suffix, record_request=False)
+    with _GENERIC_REGISTRY_LOCK:
+        for prefix, name, resolved in resolved_generic_requests:
+            if prefix == "F":
+                _GENERIC_FUNC_INSTANCE_REQUESTS.setdefault(name, set()).add(resolved)
+            else:
+                _GENERIC_CLS_INSTANCE_REQUESTS.setdefault(name, set()).add(resolved)
+    # 类登记只有在本记录的类型和实例化请求都已恢复后才提交，避免坏记录里的旧
+    # 继承关系误导跨模块TCO判据。
+    if len(class_facts) > 0:
+        replay_class_facts_lines(module_cache_path, class_facts)
+    return True
 
 
 def mark_module_unskippable(cache_path: str) -> None:
@@ -6648,12 +6843,29 @@ class TupleTypeName(ClassName):
             names.append(type_name.name)
         return TupleTypeName.c_name_of_names(names)
 
-    def __init__(self, src_info: SourceInfo, types: list[TypeName]) -> None:
+    def __init__(self, src_info: SourceInfo, types: list[TypeName],
+                 written_void: bool = False) -> None:
+        """创建元组类型名称。
+
+        written_void：本类型是否由**源码里写出的`void`**解析得到（`void x;`、
+        `using V = void; V x;`、`(void) -> ()`里的void部件）。第268轮起
+        用户答复"void不是关键字，只是`()`的别名"（72.txt二.2），`void`与
+        `()`在**全部位置**都可互换：数据变量、形参、有名返回项、类字段、
+        泛型实参都接受两种写法。书写来源标记保留下来只作诊断/内省用途，
+        不参与相等比较（TypeName按C名比较）与生成的C代码，也不再有任何
+        语义判据按它拒绝。
+        """
         c_name: str = TupleTypeName.c_name_of(types)
         super().__init__(src_info, [], c_name, None, False, False)
         self._type_args: list[TypeName] = types
+        self._written_void: bool = written_void
         # 注册到符号表，以便在头文件中生成结构体定义
         register_tuple_type(self)
+
+    @property
+    def written_void(self) -> bool:
+        """本空元组类型是否由源码里写出的`void`解析得到（见__init__）。"""
+        return self._written_void
 
     @property
     def c_alloc_name(self) -> str:
@@ -8523,6 +8735,11 @@ def _to_string_method_of(var_type: "TypeName") -> Optional[MethodName]:
     return None
 
 
+def _is_empty_tuple_type(t: "TypeName") -> bool:
+    """判断类型是否为void/空元组（0成员元组，见开发疑问记录266二.6）。"""
+    return isinstance(t, TupleTypeName) and len(t.types) == 0
+
+
 def _elem_to_string_lines(elem_text: str, elem_type: "TypeName") -> Optional[list[str]]:
     """获取把表达式elem_text按elem_type渲染成字符串的C语句（不可渲染时None）。
 
@@ -8552,6 +8769,14 @@ def _elem_to_string_lines(elem_text: str, elem_type: "TypeName") -> Optional[lis
         # `Pointer::<T>`在C层是裸指针（void *）：默认转换会把它当对象读$$vtable
         # （偏移16），读到的是任意内存。手册"指针不可渲染"一族
         return None
+    if _is_empty_tuple_type(elem_type):
+        # void/空元组值在容器里渲染成`()`（开发疑问记录266二.6的答复"考虑输出
+        # 为`()`"）：`(void, int32)` 的成员与 `void[]` 的元素都是零成员元组，
+        # 原先落到"NULL→null"的短路、输出`(null, 7)`/`[null]`。空元组没有内容，
+        # 不论其槽位是不是NULL都按`()`给出；调用点对它**不加**空值短路（否则
+        # 仍会渲染成`null`，见_tuple_to_string_impl_text与_array_to_string_body_
+        # lines的同一豁免）。
+        return [f'\t$$e = {STRING_T}$fromCharString("()");']
     string_type = globals().get("StringTypeName")
     if elem_type is string_type:
         # 字符串元素加引号（67.txt二.4的答复"考虑加入引号"，开发疑问记录263）：
@@ -8654,7 +8879,8 @@ def _tuple_to_string_method_if_any(tuple_type: "TupleTypeName") -> Optional[Meth
     return _TUPLE_TO_STRING_METHODS.get(tuple_type.name)
 
 
-def _get_tuple_to_string_method(tuple_type: "TupleTypeName") -> Optional[MethodName]:
+def _get_tuple_to_string_method(tuple_type: "TupleTypeName", *,
+                                record_request: bool = True) -> Optional[MethodName]:
     """获取（必要时创建）某个元组类型的toString方法（不可渲染时为None）。
 
     与__del__同样按元素类型单态化（见_get_tuple_del_method）：实现由编译器生成
@@ -8669,6 +8895,8 @@ def _get_tuple_to_string_method(tuple_type: "TupleTypeName") -> Optional[MethodN
     """
     if not _tuple_can_to_string(tuple_type):
         return None
+    if record_request:
+        _record_tuple_method_request(tuple_type, "tostring")
     cached: Optional[MethodName] = _TUPLE_TO_STRING_METHODS.get(tuple_type.name)
     if cached is not None:
         return cached
@@ -8724,7 +8952,8 @@ def _tuple_equality_method_cached(tuple_type: "TupleTypeName",
 
 
 def _get_tuple_equality_method(tuple_type: "TupleTypeName",
-                               suffix: str) -> Optional[MethodName]:
+                               suffix: str, *,
+                               record_request: bool = True) -> Optional[MethodName]:
     """获取（必要时创建）某个元组类型的__eq__或__ne__方法（不可比较时为None）。
 
     与toString同样按元素类型单态化（见_get_tuple_to_string_method）：
@@ -8737,6 +8966,9 @@ def _get_tuple_equality_method(tuple_type: "TupleTypeName",
             return None
     elif not _tuple_can_eq(tuple_type):
         return None
+    if record_request:
+        _record_tuple_method_request(
+            tuple_type, "eq" if suffix == TUPLE_EQ_SUFFIX else "ne")
     cache: dict[str, MethodName] = _TUPLE_EQ_METHODS if suffix == TUPLE_EQ_SUFFIX \
         else _TUPLE_NE_METHODS
     cached: Optional[MethodName] = cache.get(tuple_type.name)
@@ -9013,6 +9245,36 @@ _add_native_method(StringTypeName, "_stringToString", [StringTypeName], [StringT
 # 未定义toString的类的默认转换：返回"<类名>"（见开发疑问记录175(b)）
 _add_native_method(StringTypeName, "_objectToString", [VOID_PTR], [StringTypeName], ["value"], ["result"],
                    is_static=True)
+# 前后缀移除与字节编解码（与CPython同名方法对齐；实现于viola_libs/viola/lang/string.c）。
+# lang.vla里的声明次序必须与此处一致：新的方法首次出现，重载序号按此顺序编号
+# （encode()是$_0、encode(encoding)是$_1；decode同理）。
+_add_native_method(StringTypeName, "removeprefix", [StringTypeName], [StringTypeName],
+                   ["prefix"], ["result"])
+_add_native_method(StringTypeName, "removesuffix", [StringTypeName], [StringTypeName],
+                   ["suffix"], ["result"])
+_add_native_method(StringTypeName, "encode", [], [ArrayTypeName(VIOLA_INIT, UINT8)], [], ["result"])
+_add_native_method(StringTypeName, "encode", [StringTypeName], [ArrayTypeName(VIOLA_INIT, UINT8)],
+                   ["encoding"], ["result"])
+_add_native_method(StringTypeName, "decode", [ArrayTypeName(VIOLA_INIT, UINT8)], [StringTypeName],
+                   ["data"], ["result"], is_static=True)
+_add_native_method(StringTypeName, "decode", [ArrayTypeName(VIOLA_INIT, UINT8), StringTypeName],
+                   [StringTypeName], ["data", "encoding"], ["result"], is_static=True)
+# 第269轮新增（CPython对齐，见开发疑问记录269与lang.vla的同名声明；lang.vla里的
+# 声明次序必须与此处一致）：capitalize/title/casefold只映射ASCII字母；
+# center的两个重载（无fillChar与带fillChar）；partition/rpartition返回三个
+# string（before/middle/after）。
+_add_native_method(StringTypeName, "capitalize", [], [StringTypeName], [], ["result"])
+_add_native_method(StringTypeName, "title", [], [StringTypeName], [], ["result"])
+_add_native_method(StringTypeName, "center", [UINT32], [StringTypeName], ["width"], ["result"])
+_add_native_method(StringTypeName, "center", [UINT32, StringTypeName], [StringTypeName],
+                   ["width", "fillChar"], ["result"])
+_add_native_method(StringTypeName, "casefold", [], [StringTypeName], [], ["result"])
+_add_native_method(StringTypeName, "partition", [StringTypeName],
+                   [StringTypeName, StringTypeName, StringTypeName],
+                   ["sep"], ["before", "middle", "after"])
+_add_native_method(StringTypeName, "rpartition", [StringTypeName],
+                   [StringTypeName, StringTypeName, StringTypeName],
+                   ["sep"], ["before", "middle", "after"])
 
 
 # 内置类（当前只有string）的原生方法$async声明与所需元组结构体的文本（见开发疑问
@@ -9279,11 +9541,21 @@ IndexErrorTypeName: ClassName = _register_exception_subclass("IndexError", Looku
 # TypeError（见开发疑问记录228二.1的答复）：函数值调用的实参类型不符/关键字名
 # 不在形参表（运行库的argumentTypeError/keywordNameError按本类抛出）
 TypeErrorTypeName: ClassName = _register_exception_subclass("TypeError")
+# UnicodeError族（见开发疑问记录269二.9的答复"考虑引入UnicodeError"）：继承链对齐
+# CPython 3.14——UnicodeError的父类是ValueError，UnicodeEncodeError/UnicodeDecodeError
+# 的父类是UnicodeError（与lang/exception.c里三个虚表的$parent一致），故
+# catch (ValueError e)接得住本族全部三个类、catch (UnicodeError e)接得住两个子类。
+UnicodeErrorTypeName: ClassName = _register_exception_subclass("UnicodeError", ValueErrorTypeName)
+UnicodeEncodeErrorTypeName: ClassName = _register_exception_subclass(
+    "UnicodeEncodeError", UnicodeErrorTypeName)
+UnicodeDecodeErrorTypeName: ClassName = _register_exception_subclass(
+    "UnicodeDecodeError", UnicodeErrorTypeName)
 # 全部异常子类：_init_builtin_types据此登记，别处按需遍历（如"能否被继承"的判据）
 EXCEPTION_SUBCLASS_TYPE_NAMES: list[ClassName] = [
     ValueErrorTypeName, OSErrorTypeName, FileNotFoundErrorTypeName, FileExistsErrorTypeName,
     PermissionErrorTypeName, IsADirectoryErrorTypeName, NotADirectoryErrorTypeName,
     UnsupportedOperationTypeName, LookupErrorTypeName, IndexErrorTypeName, TypeErrorTypeName,
+    UnicodeErrorTypeName, UnicodeEncodeErrorTypeName, UnicodeDecodeErrorTypeName,
 ]
 # ClassTypeInfo由运行库提供的类（见开发疑问记录227二.1）：Exception与其子类。
 # 它们的$$vtable定义在viola/lang/exception.c，与编译器为普通类生成的那个同一
@@ -9454,7 +9726,20 @@ class GenericTable:
             raise InternalCompilerException("Class does not exist.", self._source_info)
         if t in self._class_instances[class_name]:
             raise InternalCompilerException("Class already exists.", self._source_info)
-        new_name: str = f"{class_name.self_name}__{self._instance_index(class_name, t)}"
+        # A generic instance must retain its defining module in the C identifier.
+        # Using only self_name made `left.Box::<Node>` and `right.Box::<Node>` both
+        # become `Box__0`, causing conflicting struct/function declarations at link
+        # time. Keep the historical `Class__N` suffix for compatibility, but base it
+        # on the fully qualified C name. If that still collides with a user symbol
+        # such as a non-generic `Box__0`, fall back to a `$`-only compiler marker
+        # (which source identifiers cannot contain).
+        instance_index: int = self._instance_index(class_name, t)
+        new_name: str = f"{class_name.name}__{instance_index}"
+        symbol_table: Optional[SymbolTable] = self._symbol_table
+        if symbol_table is not None and any(
+                getattr(item, "name", None) == new_name
+                for item in symbol_table.symbols.values()):
+            new_name = f"{class_name.name}$$_G{instance_index}"
 
         def register_shell(shell: ClassName) -> None:
             # 先登记实例再填充成员：成员签名中对本实例的引用
@@ -9488,7 +9773,6 @@ class GenericTable:
             # 不登记时报"Pair::<string, int32> is not defined."（见开发疑问
             # 记录240五/D2）。显式请求的实例随后仍会由get_generic_cls_instance
             # 登记（那里的add_to_root会命中已有条目而跳过）。
-            symbol_table = self._symbol_table
             if symbol_table is not None and (shell.self_name, None) not in symbol_table.symbols:
                 symbol_table.add_to_root(shell, shell.self_name, None)
                 symbol_table._register_instance_type_classes(t)
@@ -9933,8 +10217,9 @@ class _TypeNameParser:
 
     def parse(self, src_info: SourceInfo, type_str: str) -> Optional[TypeName]:
         if type_str.strip() == "void":
-            # void类型等效于()类型（空元组）
-            return TupleTypeName(src_info, [])
+            # void类型等效于()类型（空元组）。第268轮起两者在全部位置同义
+            # （72.txt二.2）；written_void只记录书写来源，见TupleTypeName.__init__。
+            return TupleTypeName(src_info, [], written_void=True)
         self._src_info = src_info
         self._current: int = -1
         self._tokens = self._lexer.lex(src_info, type_str) + [Token("", ["_EOF"], src_info)]
@@ -10008,7 +10293,17 @@ class _TypeNameParser:
             raise CompilerException("real_type_getter not set", self._src_info)
         self._next()
         if self._match_type("IDENTIFIER"):
-            result: Optional[TypeName] = self._real_type_getter(self._tokens[self._current].text)
+            if self._tokens[self._current].text == "void":
+                # `void`作为**组成部件**出现的类型名（`Pointer::<void>`、
+                # `Box::<void>`、`(void, int32)`）：parse()只对整串恰为`void`的
+                # 类型做了特判，部件里的`void`原先走符号表查找，找不到同名类型
+                # 而报`Type Pointer::<void> not found`，与`Pointer::<()>`可用
+                # 自相矛盾。void等价于空元组（见parse与开发疑问记录265二.4的
+                # 答复"作为泛型参数应当支持"），此处按空元组构造；书写来源
+                # 记为void（数据变量判据只拒绝写出的void，见267二.7）。
+                result = TupleTypeName(self._src_info, [], written_void=True)
+            else:
+                result = self._real_type_getter(self._tokens[self._current].text)
             if result is None:
                 return None
         elif self._match_type("("):
@@ -10782,6 +11077,7 @@ class SymbolTable:
                 f"Element type {elem.name} of array {arr_name} can not be rendered.",
                 SourceInfo(""))
         if "*" in elem.c_calling_name and not isinstance(elem, ArrayTypeName) \
+                and not _is_empty_tuple_type(elem) \
                 and elem is not string_type:
             # 空元素是合法值（元组/类/接口）：渲染成"null"，不调用其
             # toString（空接收者检查会上报异常；与元组成员的同一处理）。
@@ -11618,12 +11914,25 @@ class SymbolTable:
             f"void {func}({name} *_this, {name} *other, "
             f"{BOOL.c_calling_name}*result, {LISTENER_T} *listener) {{",
             f"\t{EXCEPTION_T} *$$exc = listener->exception;",
+        ]
+        if len(tuple_type.types) == 0:
+            # 零成员元组只有**一个**值：`()`。NULL槽位与`()`字面量都是这个值
+            # （与容器渲染同一口径：`t[0].toString()`对NULL槽位也给`"()"`，
+            # 见266二.6）。改前沿用了非空元组的"一边NULL即不相等"判据，
+            # `(void,int32) t=(nov(),7); t[0] == ()`因而为false——同一个空元组
+            # 值与NULL槽位被当成不同（开发疑问记录267五·H1的相邻形状）。
+            # 空元组没有成员可比较、也没有"缺失"可言，故恒相等（__ne__恒false）。
+            lines.append("\t(void)_this; (void)other; (void)listener; (void)$$exc;")
+            lines.append("\t*result = " + ("0" if want_ne else "1") + ";")
+            lines.append("}")
+            return "\n".join(lines)
+        lines.append(
             "\tif (_this == NULL || other == NULL) { *result = _this == other ? "
-            + ("0" if want_ne else "1") + " : " + ("1" if want_ne else "0") + "; return; }",
+            + ("0" if want_ne else "1") + " : " + ("1" if want_ne else "0") + "; return; }")
+        lines.append(
             # 同一个元组直接相等/不不等（元组不可变，自比较必然相等；与CPython
             # 的同一性短路一致，NaN成员也因此不会让自比较为假）
-            "\tif (_this == other) { *result = " + ("0" if want_ne else "1") + "; return; }",
-        ]
+            "\tif (_this == other) { *result = " + ("0" if want_ne else "1") + "; return; }")
         for index, member in enumerate(tuple_type.types):
             lines.append(f"\t/* 成员 ${index}：{member.source_name} */")
             lines.extend(_elem_equality_lines(f"_this->${index}", f"other->${index}", member,
@@ -11785,6 +12094,10 @@ class SymbolTable:
             f"\t{STRING_T} *$$acc = NULL;",
             f"\t{STRING_T} *$$e = NULL;",
             "\tif (_this == NULL) {",
+            # 空元组（void）的唯一值就是`()`：它的槽位即使是NULL也按`()`给出，
+            # 与容器内的渲染口径一致（见开发疑问记录266二.6；成员/元素访问
+            # `t[0].toString()`同此）。非空元组的NULL接收者仍输出`null`。
+            f'\t\t*result = {STRING_T}$fromCharString("()");' if len(types) == 0 else
             f'\t\t*result = {STRING_T}$fromCharString("null");',
             "\t\treturn;",
             "\t}",
@@ -11802,6 +12115,7 @@ class SymbolTable:
                     tuple_type.src_info)
             if "*" in elem_type.c_calling_name \
                     and not isinstance(elem_type, ArrayTypeName) \
+                    and not _is_empty_tuple_type(elem_type) \
                     and elem_type is not globals().get("StringTypeName"):
                 # 对象成员可以是空值（字符串/元组/类，见手册"对象的空值"一节）：
                 # 空值不调用它自己的toString——运行库对空接收者的方法调用会上报
@@ -12608,7 +12922,7 @@ class SymbolTable:
         self._type_aliases: dict[str, TypeAliasName] = {}
         # 本模块定义的、待解析校验的别名（见read_from与_read_type_alias_decl）
         self._pending_aliases: list[TypeAliasName] = []
-        # 预扫描趟提前登记的"本模块自己的类"（类名书写形式 -> 类对象，见
+        # 预扫描趟提前登记的本模块/导入模块类（条目类名 -> 类对象，见
         # _pre_register_class_items）：正式趟读到该条目时取出并复用同一个对象
         self._pre_registered_classes: dict[str, ClassName] = {}
         # 预扫描趟提前登记的枚举（枚举名书写形式 -> 枚举对象，见
@@ -13446,7 +13760,8 @@ class SymbolTable:
         return results[0]
 
     def find_functions(self, name: str, args: list[str] | list[TypeName], kwargs: dict[str, str | TypeName],
-                       find_method: bool = False, visible_only: bool = False) -> (
+                       find_method: bool = False, visible_only: bool = False,
+                       generic_type_args: Optional[tuple[TypeName, ...]] = None) -> (
             list[FunctionName] | list[MethodName]
     ):
         """
@@ -13461,6 +13776,8 @@ class SymbolTable:
             import那个模块）不参与解析——否则`import amod;`后可以直接按裸名
             调用amod内部导入的bmod的函数（见开发疑问记录230二.3的答复）。
             编译器内部的按名解析传False（读符号表条目等）。
+        generic_type_args: 非None时按显式给出的泛型类型实参实例化每个同名泛型
+            函数签名，再用普通重载规则依据值实参选函数。
         """
         # noinspection PyTypeChecker
         orig_name: str = name
@@ -13503,18 +13820,44 @@ class SymbolTable:
         }
         args_length: int = len(args_declaration)
         args_tuple: tuple[TypeName, ...] = tuple(args_declaration)
+        if generic_type_args is None:
+            symbol_items = self.symbols.items()
+        else:
+            # Generic overloads are compared only after their explicitly supplied type
+            # arguments have substituted the signature. Use temporary declarations so
+            # parallel compiler work never observes a partially rewritten symbol.
+            symbol_items: list[tuple[tuple, FunctionName]] = []
+            seen_generic_functions: set[str] = set()
+            for (key_name, key_types), function in self.symbols.items():
+                if not isinstance(function, FunctionName) or key_types is None:
+                    continue
+                declared_args: list[str] = [
+                    item for item in (function.type.generic_args_str or []) if item != ""
+                ]
+                if len(declared_args) != len(generic_type_args) or function.name in seen_generic_functions:
+                    continue
+                seen_generic_functions.add(function.name)
+                concrete_type: FunctionTypeName = function.type.instantiation_func_t(
+                    list(generic_type_args))
+                instantiated: FunctionName = copy(function)
+                instantiated._type = concrete_type
+                instantiated._arg_types = dict(zip(instantiated.arg_names, concrete_type.args))
+                # Include the C name in the key: alpha-renamed declarations with
+                # equivalent instantiated signatures must remain distinct candidates.
+                symbol_items.append(
+                    ((key_name, tuple(concrete_type.args), function.name), instantiated))
         # `types`为None的键（无重载的函数在符号表中另有这样一个键，见add_symbol）
         # 不是重载签名，不能参与匹配：末段补限定名后它可能恰好命中，
         # 而对它取len/下标会以"object of type 'NoneType' has no len()"崩溃
         # （见开发疑问记录204五）
-        matches: dict[tuple[str, tuple[TypeName, ...]], FunctionName | MethodName] = dict(
+        matches: dict[tuple, FunctionName | MethodName] = dict(
             filter(
                 lambda x: x[0][1] is not None \
                           and (x[0][0] == name or x[0][0] == orig_name or x[1].name == name) \
                           and len(x[0][1]) >= args_length and all(
                     map(lambda i: args_tuple[i].convertible_to(x[0][1][i], self.symbols), range(args_length))
                 ),
-                self.symbols.items()
+                symbol_items
             )
         )
         matches = dict(filter(lambda x: all(y in x[1].arg_names for y in kwargs.keys()), matches.items()))
@@ -13671,7 +14014,7 @@ class SymbolTable:
     @staticmethod
     def _promote_numeric_overload(
             args: tuple[TypeName, ...], kwargs: dict[str, TypeName],
-            matches: dict[tuple[str, tuple[TypeName, ...]], FunctionName | MethodName]
+            matches: dict[tuple, FunctionName | MethodName]
     ) -> Optional[FunctionName | MethodName]:
         """没有精确匹配时，按数值提升挑选候选重载（见开发疑问记录227）。
 
@@ -13963,6 +14306,18 @@ class SymbolTable:
         # 位置实参的精确匹配恰好只认前者，关键字路径（positional_trivial，见
         # _prefer_exact_types）却可能让两者并列而报Ambiguous method call。
         methods = SymbolTable._prefer_most_derived_receiver(list(methods.values()))
+        # 参数数量精确匹配优先（与find_functions的arity_matches同一规则，见
+        # 开发疑问记录267五·E3）：形参个数恰等于"位置实参+关键字实参"覆盖的
+        # 个数的重载，优先于依靠默认参数接收该调用的重载。`pick(int32 x)`与
+        # `pick(int32 x, int32 y = 2)`下`c.pick(x = 3)`两个候选都成立，
+        # 改前报`Ambiguous method call`，而自由函数的同形调用选单参数重载。
+        # 接收者在实例方法的声明类型里占一个形参位置，arg_types（动态窗口）
+        # 与kwargs_types的个数和恰与声明个数同口径。
+        covered_length: int = len(arg_types) + len(kwargs_types)
+        arity_exact: list[MethodName] = [
+            m for m in methods if len(m.type.args) == covered_length]
+        if len(arity_exact) > 0:
+            methods = arity_exact
         # 形参类型精确匹配优先：基本数据类型之间彼此都可转换，按转换判定会同时
         # 命中多个重载（int32实参同时匹配method(int)与method(double)），故精确
         # 匹配的重载优先于需要转换的重载（与find_functions的重载解析规则一致，
@@ -14271,6 +14626,23 @@ class SymbolTable:
                     "Method", f"{display_type_name(caller, self)}.{bare_name}",
                                             caller.generic_method_arg_counts(bare_name), len(t)),
                 self._src_info)
+        if template.is_abstract and not template.is_static:
+            # 通过**接口/抽象类**的静态类型调用泛型方法：泛型方法没有虚表槽位，
+            # 按静态类型直接调用声明所在类——而该声明没有函数体，实例化出来的
+            # 是一个空体（返回值保持零值：字符串空串、数值0、对象NULL）。改前
+            # 静默给出零值（探针agExpl267/iface_gen：接口与抽象类两种接收者上
+            # 三种具体类型实参全部零值，实现从未执行；见开发疑问记录267五·E2）。
+            # 与"泛型方法仍按变量的静态类型调用"的口径一致，这里在调用点报错：
+            # 要么经具体类类型调用，要么给抽象声明写函数体。
+            # **静态**方法不在本判据内：接口/抽象类的静态方法按规则必须有函数体
+            # （静态抽象方法在声明处就被拒绝），静态分派调用的是真实实现。
+            caller_text: str = display_type_name(caller, self)
+            raise CompilerException(
+                f"Method {caller_text}.{bare_name} is abstract and generic: a generic "
+                f"method is called by the static type of its receiver, and the static "
+                f"type {caller_text} has no implementation to call (call it through a "
+                f"concrete class type, or give the abstract method a body).",
+                self._src_info)
         if any(isinstance(x, GenericArgument) for x in (*class_args, *t)):
             # 符号表一并交给伪实例的默认形参占位（见PseudoMethodDefaultParamName）：
             # 实例化时要按它查具体实例
@@ -14316,27 +14688,37 @@ class SymbolTable:
         path: 符号表文件的路径。
         """
         with open(path, "r", encoding=COMPILER_PARAMS["encoding"]) as f:
-            data: list[str] = f.read().split("---")[:-1]
+            symbol_table_text: str = f.read()
+        data: list[str] = symbol_table_text.split("---")[:-1]
         metadata: list[str] = data[0].split("\n")
         self = cls(metadata[0], metadata[1])
+        cache_path: str = path[:-len(SYMBOL_TABLE_POSTFIX)] \
+            if path.endswith(SYMBOL_TABLE_POSTFIX) else path
+        imports_path: str = cache_path + IMPORTS_POSTFIX
+        imports: Optional[dict[str, str]] = read_import_cache(
+            imports_path, path, symbol_table_text)
+        if imports is None:
+            # 缺少/截断/与符号表不属同一代的导入缓存会让声明按错误的可见命名空间
+            # 重放；调用方按缓存未命中重新解析（见utils.import_cache）。
+            raise FileNotFoundError(imports_path)
         # 读条目发生在命令流执行之前，此刻导入定义还没构造——而**本模块自己的**
         # 声明（父类、形参、字段的类型）会引用被导入模块的类型（如
         # `from base import A;` 之后的 `class B extends A`）。导入表由前端与
         # 符号表同一次写出（.vlaimports，键为裸名、值为限定名），这里据此先把
         # "直接导入过的命名空间"登记上，使那些声明照常解析
-        # （见开发疑问记录230二.3；文件缺失时按"未知"处理，见_read_imported_namespaces）
-        self._visible_imported_namespaces |= _read_imported_namespaces(path)
+        # （见开发疑问记录230二.3；文件不完整时按缓存未命中处理）
+        self._visible_imported_namespaces |= _read_imported_namespaces(imports)
         # 导入表的裸名/别名映射（见_read_import_names与开发疑问记录253二.5）
-        self._import_names.update(_read_import_names(path))
+        self._import_names.update(_read_import_names(imports))
         # 通配导入歧义（见_read_ambiguous_imports）：字面量阶段只记录，真正以
         # 裸名解析且查不到内层绑定时才报（开发疑问记录249二.12）
-        self._ambiguous_imports.update(_read_ambiguous_imports(path))
-        # 预扫描趟：先把本模块自己的类对象建好并登记，再读条目（见
+        self._ambiguous_imports.update(_read_ambiguous_imports(imports))
+        # 预扫描趟：先把本模块与导入符号表中的类对象建好并登记，再读条目（见
         # _pre_register_class_items与开发疑问记录46二.7(a)）。条目按源码顺序读入，
-        # 而成员类型/方法签名可以引用**本模块之后才声明**的类，没有这一趟就报
-        # "Type X not found"。别名条目早有同类处理（见下面的_pending_aliases），
-        # 那里只能事后补解析；类的成员类型必须在建有属性的当时就是同一个类对象，
-        # 故改为提前登记。
+        # 而成员类型/方法签名可以引用**本模块或导入模块之后才声明**的类，没有
+        # 这一趟就报"Type X not found"。别名条目早有同类处理（见下面的
+        # _pending_aliases），那里只能事后补解析；类的成员类型必须在建有属性的
+        # 当时就是同一个类对象，故改为提前登记。
         self._pre_register_class_items(data[1:])
         # 读条目期间的名称解析属于编译器内部（见internal_resolution）：条目里
         # 的签名会引用"本模块没导入、但被导入模块引用到"的类型（传递依赖），
@@ -14375,6 +14757,10 @@ class SymbolTable:
                 symbol.drop_shadowed_interface_method_copies()
         # 全部条目读入后补出编译器生成的析构方法（见_register_auto_destructors）
         self._register_auto_destructors()
+        # JSON是显式选择的标准库能力：导入viola.util.json的模块中，普通类会在
+        # 后端生成$serialize/$deserialize及源码可调用的toJsonValue/fromJsonValue。
+        # 放在所有CLASS/METHOD条目之后，确保字段、继承关系和用户构造器签名均完整。
+        self._register_auto_json_methods()
         # 全部条目读入后解析本模块的类型别名：指向本模块之后才定义的类型的别名
         # 同样可以解析，指向未知类型的别名在此报出（见开发疑问记录157）
         for alias in self._pending_aliases:
@@ -14394,6 +14780,92 @@ class SymbolTable:
             False
         ), "__global__", [])
         return self
+
+    def _register_auto_json_methods(self) -> None:
+        """为显式启用JSON的普通类登记编译器生成的方法。
+
+        CLASS条目先给字段，METHOD条目随后才给构造器/用户方法；故在整张符号表
+        读完后补签名。导入方也按同一判据补出方法声明，使调用点可见。定义方的
+        ClassDef据这些标记输出实现。JSON模块本身不参与自序列化。
+
+        wrapper/unsafe/cpart类与泛型类模板不自动生成：前者涉及手动资源管理，
+        后者的字段签名尚未具体化。
+        """
+        if "viola.util.json" not in self._visible_imported_namespaces:
+            return
+        if self._namespace_name == "viola.util.json":
+            return
+        json_value: Optional[ClassName] = next(
+            (value for value in self.symbols.values()
+             if isinstance(value, ClassName)
+             and value.raw_name == "viola.util.json.JsonValue"),
+            None)
+        if json_value is None:
+            return
+
+        classes: list[ClassName] = []
+        seen_classes: set[int] = set()
+        for value in self.symbols.values():
+            if not isinstance(value, ClassName) or id(value) in seen_classes:
+                continue
+            seen_classes.add(id(value))
+            # 不能仅因调用方import JSON就改写传递/外部类的符号表：其定义模块未必
+            # 生成了对应C实现。自动实现只由声明类的模块启用；外部类的JSON能力须由
+            # 其定义模块显式import viola.util.json。
+            if value.is_foreign or tuple(value.namespace) != tuple(self._namespace):
+                continue
+            if value.is_generic or value.is_c_part or value.is_wrapper or value.is_unsafe:
+                continue
+            if value.namespace and ".".join(part.name for part in value.namespace) == "viola.util.json":
+                continue
+            if value.self_name == "object" or not value.has_vtable_property:
+                continue
+            classes.append(value)
+
+        def has_own_signature(cls: ClassName, name: str, is_static: bool,
+                              args: list[TypeName]) -> bool:
+            return any(
+                method.bare_name == name and method.cls.name == cls.name
+                and method.is_static == is_static
+                and tuple(method.type.args if is_static else method.type.args[1:]) == tuple(args)
+                for method in cls.methods.values())
+
+        def add_method(cls: ClassName, name: str, args: list[TypeName],
+                       returns: list[TypeName], arg_names: list[str], ret_names: list[str],
+                       is_static: bool, is_abstract: bool = False) -> None:
+            method = MethodName(
+                self._src_info, cls, name,
+                FunctionTypeName(self._src_info, args, returns),
+                is_abstract, is_static, arg_names, ret_names,
+                Modifier.PRIVATE if name.startswith("$") else Modifier.PUBLIC,
+                True)
+            cls.add_method(name, method)
+            method_key_args: tuple[TypeName, ...] = tuple(args) if is_static else (cls, *args)
+            registered: MethodName = cls.methods[(name, method_key_args)]
+            registered.is_auto_json_method = name
+            key = f"{self.clean_namespace(cls.raw_name)}.{name}"
+            # 符号表键与_read_method_decl一致：实例方法显式参数不含接收者。
+            self.add(registered, key, args)
+
+        for cls in classes:
+            if not has_own_signature(cls, "toJsonValue", False, [UINT32]):
+                add_method(cls, "toJsonValue", [UINT32], [json_value], ["depth"], ["result"],
+                           is_static=False, is_abstract=cls.is_interface)
+            if not has_own_signature(cls, "fromJsonValue", True, [json_value]):
+                add_method(cls, "fromJsonValue", [json_value], [cls], ["value"], ["result"],
+                           is_static=True)
+            if not has_own_signature(cls, "fromJsonValue", True, [json_value, UINT32]):
+                add_method(cls, "fromJsonValue", [json_value, UINT32], [cls],
+                           ["value", "depth"], ["result"], is_static=True)
+            if cls.is_interface:
+                continue
+            if not has_own_signature(cls, "$serialize", True, [cls, UINT32]):
+                add_method(cls, "$serialize", [cls, UINT32], [json_value],
+                           ["value", "depth"], ["result"], is_static=True)
+            if not cls.is_abstract \
+                    and not has_own_signature(cls, "$deserialize", True, [json_value, UINT32]):
+                add_method(cls, "$deserialize", [json_value, UINT32], [cls],
+                           ["value", "depth"], ["result"], is_static=True)
 
     def _register_auto_destructors(self) -> None:
         """为**未声明`__del__`的wrapper/unsafe类**补出`__del__`方法（读完条目后调用）。
@@ -14628,6 +15100,41 @@ class SymbolTable:
         return all(char.isalnum() or char == "_" or char == "$" for char in name) and \
             not name[0].isdigit()
 
+    @staticmethod
+    def _canonical_generic_signature(
+            arg_types: list[TypeName], generic_names: list[str]) -> tuple:
+        """将泛型形参按声明位置规范化，用于检测仅参数名不同的重复重载。
+
+        `fn f::<T>(T)`与`fn f::<U>(U)`具有相同的多态签名；若直接比较TypeName，
+        两个GenericArgument因名字不同而看似不同，后续每次调用却会选出歧义。将每
+        个声明的泛型名字映射到同一位置编号后再比较类型结构。这里不调用
+        TypeName.instantiation：嵌套的泛型类实例化会登记全局实例请求，而这个检查
+        只是判断声明重名，不应改变编译期全局状态。
+        """
+        generic_positions: dict[str, int] = {
+            name: index for index, name in enumerate(generic_names)}
+
+        def describe(t: TypeName) -> tuple:
+            if isinstance(t, GenericArgument):
+                return ("generic", generic_positions.get(t.name, -1), t.name
+                        if t.name not in generic_positions else "")
+            if isinstance(t, ArrayTypeName):
+                return ("array", describe(t.element_type))
+            if isinstance(t, TupleTypeName):
+                return ("tuple", tuple(describe(member) for member in t.types))
+            if isinstance(t, PointerTypeName):
+                return ("pointer", describe(t.element_type))
+            if isinstance(t, FunctionTypeName):
+                return ("function", tuple(describe(arg) for arg in t.args),
+                        tuple(describe(ret) for ret in t.returns))
+            if isinstance(t, ClassName) and t.is_generic_instance:
+                origin: Optional[ClassName] = t._generic_origin
+                return ("generic-class", origin.name if origin is not None else t.name,
+                        tuple(describe(arg) for arg in t._generic_actual_args))
+            return (type(t).__name__, t.name)
+
+        return tuple(describe(arg) for arg in arg_types)
+
     def _read_func_decl(self, item: list[str]) -> None:
         """
         读取函数。记载格式如下：
@@ -14675,6 +15182,9 @@ class SymbolTable:
             args = list(map(lambda arg: self[arg, None], item_args[::2])) if len(item_args) > 1 else []
             if any(map(lambda arg: not isinstance(arg, TypeName), args)):
                 raise CompilerException("Function arguments must be types.", self._src_info)
+            # 第268轮起`void`与`()`同义（72.txt二.2的答复"可以放开，
+            # void也可以放开——这不是关键字，只是`()`的别名"）：空元组可以作
+            # 形参类型，声明与调用按普通值类型处理。
             existing = self.symbols.get((item_name, tuple(args)))
             if existing is not None:
                 if is_native and isinstance(existing, FunctionName) and existing.is_native:
@@ -14682,6 +15192,22 @@ class SymbolTable:
                     existing_native = existing
                 else:
                     raise CompilerException(f"Function {item_name} already exists.", self._src_info)
+            elif len(generic_arg_objs) > 0:
+                generic_names: list[str] = [item.name for item in generic_arg_objs]
+                normalized_args: tuple = SymbolTable._canonical_generic_signature(
+                    args, generic_names)
+                for (key_name, _key_types), candidate in self.symbols.items():
+                    if key_name != item_name or not isinstance(candidate, FunctionName):
+                        continue
+                    candidate_generic_names: list[str] = [
+                        item for item in (candidate.type.generic_args_str or []) if item != ""
+                    ]
+                    if len(candidate_generic_names) != len(generic_names):
+                        continue
+                    if SymbolTable._canonical_generic_signature(
+                            list(candidate.type.args), candidate_generic_names) == normalized_args:
+                        raise CompilerException(
+                            f"Function {item_name} already exists.", self._src_info)
             elif not is_native and (item_name, tuple(args)) in self:
                 # 非原生定义不允许与其他符号（含命名空间清理后的模糊匹配）冲突
                 raise CompilerException(f"Function {item_name} already exists.", self._src_info)
@@ -14691,6 +15217,8 @@ class SymbolTable:
                 item_returns) > 1 else []
             if any(map(lambda ret: not isinstance(ret, TypeName), returns)):
                 raise CompilerException("Function returns must be types.", self._src_info)
+            # 第268轮起空元组返回项（写出的`void`或`()`）是普通的有名返回槽
+            # （72.txt二.2）；"没有返回值"仍只能写成独立的`-> ()`/`-> (void)`。
         finally:
             for arg in generic_arg_objs:
                 self._restore_name_binding(
@@ -14792,7 +15320,9 @@ class SymbolTable:
             # 未限定的变量名使用本模块的命名空间
             var_namespace = self._namespace
         # noinspection PyTypeChecker
-        var = GlobalVariableName(self._src_info, var_namespace, var_self_name, self[item_type, None])
+        var_type: TypeName = self[item_type, None]
+        # 第268轮起`void`是`()`的别名，可以作模块级变量类型（72.txt二.2）。
+        var = GlobalVariableName(self._src_info, var_namespace, var_self_name, var_type)
         if len(name_parts) > 1:
             var.modifier = self.__get_modifier(name_parts[1:])
         # 模块级变量与内置异常族类名共用键空间：与类/函数同一套判据
@@ -15040,10 +15570,12 @@ class SymbolTable:
         args = list(map(lambda arg: self[arg, None], item_args[::2])) if len(item_args) > 1 else []
         if any(map(lambda arg: not isinstance(arg, TypeName), args)):
             raise CompilerException("Function arguments must be types.", self._src_info)
+        # 第268轮起空元组可以作形参与有名返回项（72.txt二.2的答复）。
         # noinspection PyTypeChecker
         returns = list(map(lambda ret: self[ret, None], item_returns[::2])) if len(item_returns) > 1 else []
         if any(map(lambda ret: not isinstance(ret, TypeName), returns)):
             raise CompilerException("Function returns must be types.", self._src_info)
+        # 第268轮起空元组返回项是普通的有名返回槽。
         args: list[TypeName]
         returns: list[TypeName]
         func_type = FunctionTypeName(self._src_info, args, returns, generic_args)
@@ -15115,7 +15647,7 @@ class SymbolTable:
         _restore_method_generic_args()
 
     def _pre_register_class_items(self, items: list[str]) -> None:
-        """预扫描趟：为本模块**自己的**类条目提前建好类对象并登记（见read_from）。
+        """预扫描趟：为本模块及导入表中的类条目提前建好类对象并登记（见read_from）。
 
         条目按源码顺序读入，而一个类的成员类型与方法签名可以引用"本模块之后才
         声明"的类（`class B { public A partner; }`与`class A {...}`，链表/树这类
@@ -15126,8 +15658,8 @@ class SymbolTable:
         这个对象（同一个类对象：此前按成员类型引用过它的属性/签名都指向它）。
 
         只做"提前登记"，不改任何判定：
-        - 别的模块的条目（`_item_is_foreign`）不预登记——它们本就写在前面，且
-          名字是限定名；
+        - 导入模块的类保留foreign标记，并在内部解析区间预登记；源级可见性仍由
+          正式读取与_visible_imported_namespaces控制；
         - 名字已被占用的条目照常交给正式趟按原有路径报错/遮蔽（本趟的调用抛异常
           即放弃登记，见下）；
         - 父类/接口在本趟还解析不了的条目（如父类是之后才声明的类）放弃预登记：
@@ -15141,7 +15673,9 @@ class SymbolTable:
             item_type_parts = item_args[0].split(" ")
             if item_type_parts[0] not in ("CLASS", "ENUM"):
                 continue
-            if self._item_is_foreign(item):
+            foreign: bool = self._item_is_foreign(item)
+            if foreign and item_type_parts[0] == "ENUM":
+                # 导入枚举的前向声明不属于T67类签名路径；维持枚举原有的正式读取顺序。
                 continue
             if len(item_type_parts) > 1 and ":" in item_type_parts[1]:
                 # 与_read_item同一处位置登记（报错位置指向类声明，见_set_info的口径）
@@ -15168,15 +15702,20 @@ class SymbolTable:
                 continue
             cls_name: str = item_args[0].split(" ")[0].split("%")[0]
             reading_own_entry: bool = self._reading_own_entry
-            self._reading_own_entry = True
+            self._reading_own_entry = not foreign
             arg_names: list[str] = [x for x in item_args[1].split(" ") if x != ""]
             # 泛型参数登记会遮蔽同名既有类型：记下原绑定，失败时恢复而不是删除
             # （见_read_class_decl与_restore_name_binding）
             previous_bindings: dict[str, Optional[tuple[int, NamedSymbol]]] = {
                 arg_name: self._find_name_binding(arg_name) for arg_name in arg_names}
             try:
-                # 只读头部：类体与尾部（父类方法表继承、虚函数表、析构）留给正式趟
-                self._read_class_decl(item_args, pre_pass=True)
+                # 只读头部：类体与尾部（父类方法表继承、虚函数表、析构）留给正式趟。
+                # foreign类的头部类型引用按编译器内部解析处理，与其正式条目读取同口径。
+                if foreign:
+                    with self.internal_resolution():
+                        self._read_class_decl(item_args, pre_pass=True)
+                else:
+                    self._read_class_decl(item_args, pre_pass=True)
             except CompilerException:
                 # 头部在"提前的"表状态下解析不了（父类/接口是按源码顺序出现的
                 # 别的类、名字已被占用等）：放弃预登记，正式趟按原有路径处理。
@@ -15535,6 +16074,7 @@ class SymbolTable:
                     self._src_info)
             # noinspection PyTypeChecker
             t: TypeName = self[type_name, None]
+            # 第268轮起空元组可以作类字段类型（72.txt二.2）。
             cls.add_property(self._src_info, property_name, t, self.__get_modifier(item_text[2:]),
                              "static" in item_text[2:], "unsafe" in item_text[2:])
             if item_loc == len(item) - 1:

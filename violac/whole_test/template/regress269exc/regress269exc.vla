@@ -1,0 +1,231 @@
+// regress269exc 模板：UnicodeError族（开发疑问记录269二.9的答复"考虑引入UnicodeError"）。
+//
+// 覆盖：
+//   (1) 类型名：运行期$$vtable的$name给出三个新类的限定名
+//       （cpart助手读取ClassTypeInfo，见开发疑问记录269）；
+//   (2) what()文本：Viola侧new后throw的异常经catch取回，消息原样保留
+//       （throw会追加位置行，故按前缀/包含比较）；
+//   (3) $parent链捕获矩阵（继承链对齐CPython 3.14）：
+//       catch (UnicodeDecodeError)只接本类；catch (UnicodeError)接两个子类；
+//       catch (ValueError)接本族全部三个类；catch (Exception)全能接；
+//       兄弟类/其它族（LookupError/TypeError/OSError）接不住，落到兜底支路；
+//   (4) (as T)在族内的运行期检查：DecodeError可转UnicodeError与ValueError，
+//       转兄弟类UnicodeEncodeError失败（抛异常被catch接住）；
+//   (5) native路径：cpart助手经运行库按类别入口raiseKind抛出三个新类别——
+//       与string.c/encoding.c合并时换族后的上报路径同一条
+//       （既有抛错点仍按ValueError上报，见开发疑问记录269）。
+//
+// 8个变体只改变数值、名字后缀与消息文本；断言集合不变；任一断言失败即 exit(1)。
+from viola.io import *;
+from viola.os import exit;
+import viola.lang.exception;
+from viola.lang.exception import *;
+
+cpart {
+    /* 取异常对象的运行期类名（$$vtable的$name，见开发疑问记录269） */
+    static void exc269ClassName${PID}(viola$lang$exception$Exception *e,
+                                      viola$lang$string **result,
+                                      viola$threads$Listener *listener) {
+        viola$dynamic$ClassTypeInfo *typeInfo;
+        const char *name;
+        (void)listener;
+        name = NULL;
+        if (e != NULL && e->$$vtable != NULL) {
+            typeInfo = (viola$dynamic$ClassTypeInfo *)e->$$vtable;
+            name = typeInfo->$name;
+        }
+        *result = viola$lang$string$fromCharString(name == NULL ? "" : name);
+    }
+    /* 经运行库按类别入口抛出三个新类别（与string.c/encoding.c将来的换族路径
+       同一条，见开发疑问记录269）：kind取自runtime.h的viola$lang$exception$Kind，
+       raiseKind按kind选虚表构造并上报（后抛优先 + 上下文链）。 */
+    static void exc269RaiseUnicodeError${PID}(viola$lang$string *message,
+                                              viola$threads$Listener *listener) {
+        char *text = viola$lang$string$toCharString(message);
+        viola$lang$exception$raiseKind(listener, VIOLA$EXC_UNICODE_ERROR, text);
+        free(text);
+    }
+    static void exc269RaiseEncodeError${PID}(viola$lang$string *message,
+                                             viola$threads$Listener *listener) {
+        char *text = viola$lang$string$toCharString(message);
+        viola$lang$exception$raiseKind(listener, VIOLA$EXC_UNICODE_ENCODE_ERROR, text);
+        free(text);
+    }
+    static void exc269RaiseDecodeError${PID}(viola$lang$string *message,
+                                             viola$threads$Listener *listener) {
+        char *text = viola$lang$string$toCharString(message);
+        viola$lang$exception$raiseKind(listener, VIOLA$EXC_UNICODE_DECODE_ERROR, text);
+        free(text);
+    }
+}
+sq exc269ClassName${PID}(Exception e) -> (string result) = cpart sq exc269ClassName${PID};
+sq exc269RaiseUnicodeError${PID}(string message) -> () = cpart sq exc269RaiseUnicodeError${PID};
+sq exc269RaiseEncodeError${PID}(string message) -> () = cpart sq exc269RaiseEncodeError${PID};
+sq exc269RaiseDecodeError${PID}(string message) -> () = cpart sq exc269RaiseDecodeError${PID};
+
+sq check(bool condition, string label) -> () {
+    if (condition) { print("ok " + label + "\n"); }
+    else { print("FAILED " + label + "\n"); exit(1); }
+}
+
+// (3) 最精确匹配层级：1=UnicodeEncodeError 2=UnicodeDecodeError 3=UnicodeError
+// 4=ValueError 5=Exception。catch按书写顺序匹配、沿$parent链判断，故本函数同时
+// 验证"实际类型"与"层级匹配"两件事。
+sq ${LEVELFN}(Exception e) -> (int32 result) {
+    try { throw e; }
+    catch (UnicodeEncodeError x) { result = 1; }
+    catch (UnicodeDecodeError x) { result = 2; }
+    catch (UnicodeError x) { result = 3; }
+    catch (ValueError x) { result = 4; }
+    catch (Exception x) { result = 5; }
+}
+
+sq ${LEVELCHECK}(Exception e, int32 expected, string label) -> () {
+    int32 got = ${LEVELFN}(e);
+    check(got == expected, label);
+}
+
+// (3) 否定面：throw一个UnicodeDecodeError，catch (LookupError)/(TypeError)接不住，
+// 落到Exception兜底（返回3=落到兜底；被前两支接住分别是1/2）
+sq ${NEGATIVE}(Exception e) -> (int32 result) {
+    try { throw e; }
+    catch (LookupError x) { result = 1; }
+    catch (TypeError x) { result = 2; }
+    catch (Exception x) { result = 3; }
+}
+
+sq main() -> () {
+    // (1) 类型名（运行期虚表的$name）
+    UnicodeError ${ERRBASE} = UnicodeError("${MSG_BASE}");
+    UnicodeEncodeError ${ERRENC} = UnicodeEncodeError("${MSG_ENC}");
+    UnicodeDecodeError ${ERRDEC} = UnicodeDecodeError("${MSG_DEC}");
+    check(exc269ClassName${PID}(${ERRBASE}) == "viola.lang.exception.UnicodeError",
+          "type name of UnicodeError");
+    check(exc269ClassName${PID}(${ERRENC}) == "viola.lang.exception.UnicodeEncodeError",
+          "type name of UnicodeEncodeError");
+    check(exc269ClassName${PID}(${ERRDEC}) == "viola.lang.exception.UnicodeDecodeError",
+          "type name of UnicodeDecodeError");
+
+    // (2) what()文本：未throw的异常没有位置行，消息原样返回
+    check(${ERRBASE}.what() == "${MSG_BASE}", "what() of constructed UnicodeError");
+    check(${ERRENC}.what() == "${MSG_ENC}", "what() of constructed UnicodeEncodeError");
+    check(${ERRDEC}.what() == "${MSG_DEC}", "what() of constructed UnicodeDecodeError");
+
+    // (3) $parent链捕获矩阵：实际类型 -> 最精确匹配层级
+    ${LEVELCHECK}(UnicodeEncodeError("${MSG_ENC}"), 1,
+                  "thrown UnicodeEncodeError caught at its own clause");
+    ${LEVELCHECK}(UnicodeDecodeError("${MSG_DEC}"), 2,
+                  "thrown UnicodeDecodeError caught at its own clause");
+    ${LEVELCHECK}(UnicodeError("${MSG_BASE}"), 3,
+                  "thrown UnicodeError caught at UnicodeError clause");
+    ${LEVELCHECK}(ValueError("${MSG_VALUE}"), 4,
+                  "plain ValueError still caught at ValueError clause");
+
+    // 单独的父类捕获：catch (UnicodeError)接两个子类；catch (ValueError)接DecodeError
+    bool ${CAUGHT_A};
+    try {
+        throw UnicodeDecodeError("${MSG_DEC}");
+    } catch (UnicodeError e) {
+        // throw抛出的异常what()末尾带位置行（见开发疑问记录216二.6），按前缀比较
+        ${CAUGHT_A} = e.what().startsWith("${MSG_DEC}");
+    } catch (Exception e) {
+        ${CAUGHT_A} = false;
+    }
+    check(${CAUGHT_A}, "UnicodeDecodeError caught as UnicodeError");
+
+    bool ${CAUGHT_B};
+    try {
+        throw UnicodeEncodeError("${MSG_ENC}");
+    } catch (UnicodeError e) {
+        ${CAUGHT_B} = e.what().startsWith("${MSG_ENC}");
+    } catch (Exception e) {
+        ${CAUGHT_B} = false;
+    }
+    check(${CAUGHT_B}, "UnicodeEncodeError caught as UnicodeError");
+
+    bool ${CAUGHT_C};
+    try {
+        throw UnicodeDecodeError("${MSG_DEC}");
+    } catch (ValueError e) {
+        ${CAUGHT_C} = e.what().startsWith("${MSG_DEC}");
+    } catch (Exception e) {
+        ${CAUGHT_C} = false;
+    }
+    check(${CAUGHT_C}, "UnicodeDecodeError caught as ValueError");
+
+    // 否定面：兄弟类/其它族接不住
+    check(${NEGATIVE}(UnicodeDecodeError("${MSG_DEC}")) == 3,
+          "UnicodeDecodeError is not a LookupError or TypeError");
+    bool ${CAUGHT_D};
+    try {
+        throw UnicodeError("${MSG_BASE}");
+    } catch (UnicodeDecodeError e) {
+        ${CAUGHT_D} = false;
+    } catch (Exception e) {
+        ${CAUGHT_D} = true;
+    }
+    check(${CAUGHT_D}, "UnicodeError is not a UnicodeDecodeError");
+    bool ${CAUGHT_E};
+    try {
+        throw UnicodeError("${MSG_BASE}");
+    } catch (UnicodeEncodeError e) {
+        ${CAUGHT_E} = false;
+    } catch (Exception e) {
+        ${CAUGHT_E} = true;
+    }
+    check(${CAUGHT_E}, "UnicodeError is not a UnicodeEncodeError");
+
+    // (4) (as T)的运行期检查：沿$parent链成功，转兄弟类失败
+    bool ${CAST_OK};
+    try {
+        Exception ${CAST_BASE} = UnicodeDecodeError("${MSG_DEC}");
+        UnicodeError ${CAST_UP} = (as UnicodeError) ${CAST_BASE};
+        ValueError ${CAST_UP2} = (as ValueError) ${CAST_BASE};
+        ${CAST_OK} = ${CAST_UP}.what() == "${MSG_DEC}" && ${CAST_UP2}.what() == "${MSG_DEC}";
+    } catch (Exception e) {
+        ${CAST_OK} = false;
+    }
+    check(${CAST_OK}, "cast UnicodeDecodeError up to UnicodeError and ValueError");
+    bool ${CAST_BAD};
+    try {
+        Exception ${CAST_BASE2} = UnicodeDecodeError("${MSG_DEC}");
+        UnicodeEncodeError ${CAST_SIB} = (as UnicodeEncodeError) ${CAST_BASE2};
+        ${CAST_BAD} = false;
+    } catch (Exception e) {
+        ${CAST_BAD} = true;
+    }
+    check(${CAST_BAD}, "cast to the sibling UnicodeEncodeError fails");
+
+    // (5) native路径：raiseKind按类别构造并上报（无位置行，文本与消息逐字相同）
+    bool ${NATIVE_A};
+    try {
+        exc269RaiseDecodeError${PID}("${MSG_NATIVE_DEC}");
+    } catch (UnicodeDecodeError e) {
+        ${NATIVE_A} = e.what() == "${MSG_NATIVE_DEC}";
+    } catch (Exception e) {
+        ${NATIVE_A} = false;
+    }
+    check(${NATIVE_A}, "raiseKind raises UnicodeDecodeError");
+
+    bool ${NATIVE_B};
+    try {
+        exc269RaiseEncodeError${PID}("${MSG_NATIVE_ENC}");
+    } catch (UnicodeError e) {
+        ${NATIVE_B} = e.what() == "${MSG_NATIVE_ENC}";
+    } catch (Exception e) {
+        ${NATIVE_B} = false;
+    }
+    check(${NATIVE_B}, "raiseKind UnicodeEncodeError caught as UnicodeError");
+
+    bool ${NATIVE_C};
+    try {
+        exc269RaiseUnicodeError${PID}("${MSG_NATIVE_BASE}");
+    } catch (ValueError e) {
+        ${NATIVE_C} = e.what() == "${MSG_NATIVE_BASE}";
+    } catch (Exception e) {
+        ${NATIVE_C} = false;
+    }
+    check(${NATIVE_C}, "raiseKind UnicodeError caught as ValueError");
+
+    print("regress269exc done\n");
+}

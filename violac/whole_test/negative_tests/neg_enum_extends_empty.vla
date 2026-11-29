@@ -1,0 +1,8 @@
+// enum extends 后必须有基于类型名（改前空串一路到后端，在0:0报
+// "Enum E has no based type."；开发疑问记录265五·D44）。
+// 期望报错：Expected a based type name after 'extends'
+enum E extends {
+}
+
+sq main() -> () {
+}

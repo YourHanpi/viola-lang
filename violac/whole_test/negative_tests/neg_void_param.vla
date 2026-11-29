@@ -1,4 +1,0 @@
-// void 只能作为返回表的独立项；形参类型 void 拒绝（68.txt二.7/B5，开发疑问记录264）。
-// 期望报错：void cannot be used as a parameter type.
-fn f(void x) -> () {
-}

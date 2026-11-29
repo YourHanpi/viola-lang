@@ -283,7 +283,8 @@ sq structuralCases() -> () {
     ckb("[实测] stat两次的st_ino稳定", s1.st_ino == s2.st_ino, true);
     ckb("[实测] stat两次的st_dev稳定", s1.st_dev == s2.st_dev, true);
     cku("[实测] stat的st_size=写入字节数", s1.st_size, 4);
-    ckb("[实测] st_uid/st_gid在Windows上为0", s1.st_uid == 0 && s1.st_gid == 0, true);
+    ckb("[实测] st_uid/st_gid匹配当前用户",
+        s1.st_uid == viola.os.getuid() && s1.st_gid == viola.os.getgid(), true);
     int32 sfd = viola.os.open(path3, viola.os.O_RDONLY, 0o644);
     viola.os.Stat s3 = viola.os.fstat(sfd);
     ckb("[实测] fstat与stat的st_ino一致", s3.st_ino == s1.st_ino, true);
@@ -398,9 +399,9 @@ sq main() -> () {
     ckb("[实测] sleep(0)立即返回", viola.os.time() > 0, true);
     ckb("[手册] getEnv不存在的变量返回空串",
         viola.os.getEnv("SE_NO_SUCH_ENV_${PID}") == "", true);
-    // Windows上SystemRoot一定存在（不引外部依赖，故用它测"存在时返回其值"）
+    // 使用宿主上始终存在的环境变量（Windows=SystemRoot，POSIX=PATH）。
     ckb("[手册] getEnv存在的变量返回非空值",
-        viola.os.getEnv("SystemRoot").length() > 0, true);
+        viola.os.getEnv("${EXISTING_ENV}").length() > 0, true);
     viola.os.system("mkdir ${SYS_DIR}");
     ckb("[手册] system执行的命令确实生效",
         viola.os.path.isdir("${SYS_DIR}"), true);

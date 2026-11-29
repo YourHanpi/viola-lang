@@ -1,0 +1,13 @@
+// 期望报错：Ambiguous call: pick
+fn pick::<T>(int64 value, T marker) -> (int32 result) {
+    result = 1;
+}
+
+fn pick::<T>(float64 value, T marker) -> (int32 result) {
+    result = 2;
+}
+
+sq main() -> () {
+    int32 value = 1;
+    int32 result = pick::<int32>(value, 0);
+}

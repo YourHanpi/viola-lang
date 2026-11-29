@@ -57,6 +57,12 @@ cpart class CpScopeImpl impl CpScopeIface {
     }
 }
 
+// 空的cpart体（开发疑问记录265，69.txt一·T20）：`cpart { }`与函数体为空的
+// `cpart sq`都必须可用。改前没有ADD_TEXT的C语句`is_finished`为假，加入语句块
+// 时报内部口径的`Statement is not finished.`
+export cpart sq cp_scope_empty_body() -> (void) {
+}
+
 // 本模板的文件名固定为cpart_scope.vla，模块名因此是cpart_scope
 export cpart sq cp_scope_make_impl(int32 v) -> (CpScopeImpl r) {
     cpart_scope$CpScopeImpl *p = (cpart_scope$CpScopeImpl *)malloc(sizeof(cpart_scope$CpScopeImpl));
@@ -326,6 +332,11 @@ sq main() -> () {
         printf("[cpart] parenthesized update source: paren_v=%d\n", paren_v);
         if (paren_v != 41) exit(1);
     }
+    // 空的cpart块与空体的cpart sq函数（开发疑问记录265，69.txt一·T20）：
+    // 改前两者都报`Statement is not finished.`（没有ADD_TEXT的C语句未完成）
+    cpart {
+    }
+    cp_scope_empty_body();
     // cpart类的内存由用户管理（手册"C语言兼容"）：模板手工malloc的实例必须
     // 显式释放，否则进程结束前一直存活，WSL LSan报32B direct leak（见开发
     // 疑问记录264二.5，68.txt二.5的答复"可以补"）。paren_copy是空更新的结果：

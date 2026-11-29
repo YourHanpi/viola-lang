@@ -11,14 +11,15 @@
     1. violac compile：项目 -> C（清缓存/清输出/清日志的一次完整编译）；
     2. 运行库对象：由 maker.runtime_cache 提前编译并缓存（源文件或编译器/选项变了才重建，
        缓存目录viola_libs/build/，见viola_libs/build.py）；
-    3. C编译器：生成的C + 运行库对象 + -lpthread（POSIX另加-lm）链接为
-       <输出目录>/main（Windows为main.exe）；clang内核的C编译器另加
+    3. C编译器：生成的C + 运行库对象 + 平台链接库（POSIX为-lpthread/-lm；
+       Windows hashmap随机key使用-lbcrypt）链接为<输出目录>/main（Windows为main.exe）；
+       clang内核的C编译器另加
        -fbracket-depth=2048（见runtime_cache.clang_bracket_depth_flags）；
     4. run（或build --run）：运行可执行文件，并以它的退出码结束本进程。
 
 说明：
     - VIOLA_HOME未设置时，main.py已把它指向仓库的viola_libs（见main.py的
-      _default_viola_home）；本模块取VIOLA_HOME中第一个12个运行库源文件齐全的根
+      _default_viola_home）；本模块取VIOLA_HOME中第一个15个运行库源文件齐全的根
       定位C源文件，都不齐时退回仓库自带的viola_libs。
     - 入口未用-i给定时，取项目目录下的main.vla；没有main.vla且只有一个.vla文件时
       取该文件；有多个.vla文件时报错要求显式指定。
@@ -83,7 +84,7 @@ def _fallback_libs_dir() -> str:
 
 
 def _has_all_sources(root: str) -> bool:
-    """该根目录是否齐全地含有12个运行库C源文件。"""
+    """该根目录是否齐全地含有15个运行库C源文件。"""
     return all(os.path.isfile(os.path.join(root, src)) for src in RUNTIME_SOURCES)
 
 

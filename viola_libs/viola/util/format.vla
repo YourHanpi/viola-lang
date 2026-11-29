@@ -1,0 +1,221 @@
+// Viola字符串模板格式化（CPython str.format的子集）。
+//
+// 命名空间：viola.util.format
+// 使用方法：
+//   import viola.util.format as fmt;
+//   string s = fmt.format("{} {}", ["a", "b"]);
+//   hashmap.dict::<string, string> kw = hashmap.stringDict().put("name", "Viola");
+//   string t = fmt.format("hello {name}!", [], kw);
+//
+// 支持的语法（CPython str.format的子集，实参本身就是字符串）：
+//   - `{}`：取下一个位置实参（自动编号，从0开始）。
+//   - `{0}`、`{1}`、`{01}`、`{000}`：按下标取位置实参（十进制，允许前导零）。
+//   - `{name}`：从关键字表kwargs里取（先has后get）。
+//   - `{{` -> 字面`{`，`}}` -> 字面`}`。
+//   - 空模板返回空串；没有占位符的模板原样返回；Unicode（含BMP外字符）原样保留。
+//   - 位置实参越界 -> IndexError，文本与CPython一致：
+//       Replacement index N out of range for positional args tuple
+//   - 关键字缺失 -> LookupError（CPython里对应KeyError，它是LookupError的子类；
+//     本语言的异常族没有KeyError，故抛LookupError）。文本是键的简单引号形式：
+//       'name'
+//     （CPython用repr(key)；键本身含引号时文本会不同，见"已知限制"。）
+//   - 自动/显式编号的混用按CPython的规则拒绝：
+//       {} {0}  -> ValueError: cannot switch from automatic field numbering to
+//                  manual field specification
+//       {0} {}  -> ValueError: cannot switch from manual field specification to
+//                  automatic field numbering
+//     命名域（{name}）不参与这个编号状态（与CPython一致：`{name} {}`可用）。
+//   - 未匹配的单个'{'或'}' -> ValueError，文本与CPython一致：
+//       Single '{' encountered in format string（'{'是模板最后一个字符时）
+//       expected '}' before end of string（'{'后还有字符但找不到'}'时）
+//       Single '}' encountered in format string
+//   - 域里出现'{' -> ValueError: unexpected '{' in field name（与CPython一致）。
+//
+// 已知限制（初版）：
+//   - **不支持转换（`!r`/`!s`）与格式说明（`:...`），也不支持属性/下标访问
+//     （`{0.attr}`、`{0[1]}`）**：遇到时抛
+//       ValueError: unsupported format field '<域文本>': conversion (!), format
+//       spec (:) and attribute/index access are not supported
+//     （CPython里`{!r}`、`{0:>5}`会成功、`{:}`是合法空说明；本实现一律拒绝。）
+//   - 实参类型固定为`string[]`：不做CPython的__format__/repr转换——实参必须是
+//     已转成字符串的值。
+//   - 关键字缺失的文本用"'" + 键 + "'"，不实现Python repr的引号选择/转义。
+//   - 纯数字域用uint64累加解析：超过20位的下标会回绕（CPython用任意精度整数，
+//     报文里给出原值）；正常的模板不受影响。
+//   - 非ASCII数字域按命名键处理（本实现只把ASCII数字识别为下标）。
+//
+// 实现说明：
+//   - 公共函数是`sq`：函数体内要做哈希表查找并抛异常；语言的`fn`函数体不允许
+//     `throw`，且`fn`会丢弃"返回值未被使用"的调用（副作用不执行），故不能用fn。
+//   - 扫描是尾递归的（index + acc），模块级函数享受尾调用优化；字符串拼接在
+//     每个字符/每个域处一次（与CPython模板长度同阶，见"复杂度"）。
+//   - 复杂度：O(模板长度)次递归；字符串累加为按值拼接，长模板为O(n^2)量级，
+//     与任务口径一致（测试规模无问题）。
+import viola.lang.exception;
+import viola.util.hashmap as hashmap;
+
+// 抛出ValueError并返回string（返回值用于填调用方的返回槽位；`throw`之后不会执行）。
+sq raiseValue(string message) -> (string result) {
+    throw ValueError(message);
+    result = "";
+}
+
+// 抛出LookupError（关键字缺失；CPython对应KeyError）。
+sq raiseLookup(string message) -> (string result) {
+    throw LookupError(message);
+    result = "";
+}
+
+// 抛出IndexError（位置实参越界）。
+sq raiseIndex(string message) -> (string result) {
+    throw IndexError(message);
+    result = "";
+}
+
+// 字符串s是否包含needle（find未找到时返回UINT32_MAX，回绕成uint64后必然大于长度）。
+fn contains(string s, string needle) -> (bool result) {
+    result = (as uint64)s.find(needle) < s.length();
+}
+
+// 从index起找第一个'}'；没有时返回template.length()（域的结束位置）。
+fn findClose(string template, uint64 index) -> (uint64 result) {
+    if (index >= template.length()) {
+        result = template.length();
+    } else {
+        if (template[index] == "}") {
+            result = index;
+        } else {
+            result = findClose(template, index + 1u64);
+        }
+    }
+}
+
+// 取出模板[startIndex, to)的域文本（`from`是语言关键字，不能作形参名）。
+fn fieldText(string template, uint64 startIndex, uint64 to, string acc) -> (string result) {
+    if (startIndex >= to) {
+        result = acc;
+    } else {
+        result = fieldText(template, startIndex + 1u64, to, acc + template[startIndex]);
+    }
+}
+
+// 域文本是否全为ASCII十进制数字（空串返回false；空域按自动编号另行处理）。
+fn isAllDigits(string s) -> (bool result) {
+    if (s.isascii()) {
+        result = s.isdigit();
+    } else {
+        result = false;
+    }
+}
+
+// 十进制数字域 -> uint64下标（前导零无影响；超长时按uint64回绕，见文件头）。
+fn parseIndex(string s, uint64 index, uint64 acc) -> (uint64 result) {
+    if (index >= s.length()) {
+        result = acc;
+    } else {
+        int64 digit = s[index].int();
+        result = parseIndex(s, index + 1u64, acc * 10u64 + (as uint64)digit);
+    }
+}
+
+// 处理一个非`{{`的域：template[start]是'{'，找到其'}'并按域种类取值，
+// 然后从'}'之后继续扫描。mode：0=尚未出现位置域，1=自动编号，2=显式下标；
+// next是下一个自动编号。
+sq fieldAt(string template, string[] args, hashmap.dict::<string, string> kwargs,
+           uint64 next, uint64 start, uint64 mode, string acc) -> (string result) {
+    uint64 close = findClose(template, start + 1u64);
+    if (close >= template.length()) {
+        // 调用方保证'{'后还有字符（'{'是最后一个字符时由scan报Single '{'）。
+        result = raiseValue("expected '}' before end of string");
+    } else {
+        string field = fieldText(template, start + 1u64, close, "");
+        if (contains(field, "{")) {
+            result = raiseValue("unexpected '{' in field name");
+        } else {
+            if (contains(field, "!") || contains(field, ":") ||
+                contains(field, ".") || contains(field, "[")) {
+                result = raiseValue("unsupported format field '" + field + "': conversion (!), format spec (:) and attribute/index access are not supported");
+            } else {
+                if (field == "") {
+                    if (mode == 2u64) {
+                        result = raiseValue("cannot switch from manual field specification to automatic field numbering");
+                    } else {
+                        if (next >= args.length()) {
+                            result = raiseIndex("Replacement index " + next.toString() + " out of range for positional args tuple");
+                        } else {
+                            string value = args[next];
+                            result = scan(template, args, kwargs, next + 1u64, close + 1u64, 1u64, acc + value);
+                        }
+                    }
+                } else {
+                    if (isAllDigits(field)) {
+                        if (mode == 1u64) {
+                            result = raiseValue("cannot switch from automatic field numbering to manual field specification");
+                        } else {
+                            uint64 index = parseIndex(field, 0u64, 0u64);
+                            if (index >= args.length()) {
+                                result = raiseIndex("Replacement index " + index.toString() + " out of range for positional args tuple");
+                            } else {
+                                string value = args[index];
+                                result = scan(template, args, kwargs, next, close + 1u64, 2u64, acc + value);
+                            }
+                        }
+                    } else {
+                        if (kwargs.has(field)) {
+                            string value = kwargs.get(field);
+                            result = scan(template, args, kwargs, next, close + 1u64, mode, acc + value);
+                        } else {
+                            result = raiseLookup("'" + field + "'");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 从pos起扫描模板，按域取值并累加到acc。
+sq scan(string template, string[] args, hashmap.dict::<string, string> kwargs,
+        uint64 next, uint64 pos, uint64 mode, string acc) -> (string result) {
+    if (pos >= template.length()) {
+        result = acc;
+    } else {
+        string ch = template[pos];
+        if (ch == "{") {
+            if (pos + 1u64 < template.length()) {
+                if (template[pos + 1u64] == "{") {
+                    result = scan(template, args, kwargs, next, pos + 2u64, mode, acc + "{");
+                } else {
+                    result = fieldAt(template, args, kwargs, next, pos, mode, acc);
+                }
+            } else {
+                result = raiseValue("Single '{' encountered in format string");
+            }
+        } else {
+            if (ch == "}") {
+                if (pos + 1u64 < template.length()) {
+                    if (template[pos + 1u64] == "}") {
+                        result = scan(template, args, kwargs, next, pos + 2u64, mode, acc + "}");
+                    } else {
+                        result = raiseValue("Single '}' encountered in format string");
+                    }
+                } else {
+                    result = raiseValue("Single '}' encountered in format string");
+                }
+            } else {
+                result = scan(template, args, kwargs, next, pos + 1u64, mode, acc + ch);
+            }
+        }
+    }
+}
+
+// 无关键字实参的format：构造空关键字表并委托给三参数版本。
+sq format(string template, string[] args) -> (string result) {
+    hashmap.dict::<string, string> empty = hashmap.stringDict();
+    result = format(template, args, empty);
+}
+
+// 支持关键字实参的format（语法与限制见文件头）。
+sq format(string template, string[] args, hashmap.dict::<string, string> kwargs) -> (string result) {
+    result = scan(template, args, kwargs, 0u64, 0u64, 0u64, "");
+}

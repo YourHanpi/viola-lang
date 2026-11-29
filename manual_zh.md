@@ -44,9 +44,36 @@ Viola支持面向对象的程序设计，包括封装、继承、多态和抽象
       两个名字完全等价（同`int`与`int32`的关系），诊断文本显示`float64`
     - `double` - 双精度浮点型（相当于C `double`）；`float64`的内建别名
     - `float128` - 四精度浮点型（相当于C `long double`）
-- `void` - 空类型，等效于`()`类型（**只能作为返回表的独立项**，如`-> (void)`；
-  不能作为形参类型，`fn f(void)`/`fn f(void x)`在编译期被拒绝。第264轮起，
-  68.txt二.7的答复"其余写法均应拒绝"）
+- `void` - 空类型，在C层与`()`类型是同一个零成员结构体。第268轮起按72.txt
+  二.2的答复"`void`不是关键字，只是`()`的别名"，两者在**全部位置**同义：
+  `void x;`、类字段`public void v;`、`using V = void; V x;`都是合法的数据变量
+  类型；`fn f(void x)`/`fn f(() x)`是普通的空元组形参；`-> (void r)`/
+  `-> (() r)`是**有名字的**空元组返回槽，可与其它返回项并存（`-> (void r,
+  int32 x)`）。**没有返回值**仍只能写成不带名字的独立项`-> ()`/`-> (void)`；
+  `-> (void, int32 x)`仍是"void与其它返回项混写"的编译错误；`fn f(void)`
+  缺少形参名，按普通语法错误拒绝。别名的名字不能是`void`/`auto`
+  （265五·D50），但`using V = void;`（void作别名目标）合法。
+  `void`作**泛型实参**合法：`Pointer::<void>`/`Box::<void>` 与
+  `Pointer::<()>`/`Box::<()>` 等价。
+  **没有返回值的调用作数据槽**（72.txt二.1答复(c)）：被调方声明零个返回值时
+  （`fn f() -> ()` / `sq f() -> ()`），若目标是**单个能容纳空元组的数据槽**
+  （显式`()`/`void`类型，或`auto`按值推断为`()`），调用按语句执行、槽位写
+  NULL：`() x = nov();`、`auto x = nov();`、`() x; x = nov();`、
+  `public static () s = nov();`、`async () x = nov();`都合法（`nov()`执行
+  一次）。非空目标（`int32 x = nov();`）与多目标（`() a, () b = nov();`）
+ 仍拒绝。泛型体中的`T x = nov();`/`x = nov();`会延迟到特化后检查：仅`T=()`
+ 通过，`T=int32`等非空类型仍在编译期拒绝。实参、元组/数组字面量元素、对象更新成员值、接收者、`==`/`!=`
+  操作数等**表达式位置**维持既有口径：按空元组值NULL使用
+  （`arr = [nov()]`、`(nov(), 7)`、`c => { .v = nov(); }`、`nov() == ()`
+  为true）。`()`变量可以用`() x = ();`初始化，`toString()`为`"()"`。
+  **复合位置**：`(void, int32)`/`((), int32)`元组成员与`void[]`/`()[]`数组
+  元素都合法，容器toString把它们渲染成`()`（对void成员/元素直接调用
+  `t[0].toString()`同样得到`"()"`）。`()[]`（空元组数组）的裸声明与初始化
+  可写。诊断：`() x = [];`报
+  `Can not initialize a value of type () with the empty array literal: ...`；
+  `()[] xs = ();`报
+  `Can not initialize an array with the empty tuple value (): ...`（72.txt
+  二.8的答复"可以"——通用文案会让用户去补`*`解包标记，而补了也编不过）。
 - `Pointer::<T>` - 指针类型（`unsafe`），C语言层表示为`void *`，由用户手动管理内存，
   用于与C语言交互
 
@@ -61,7 +88,12 @@ or a statement (...)`；`void`（空元组类型`()`）同样如此。声明变�
 **注意：所有集合类型与类类型在实现上均为object类。**
 
 - `T[]` - 元素类型为T的数组类型
-- `dict::<K, V>` - 键为K类型，值为V类型的字典类型（**TODO: 字典功能尚未实装**）
+- `dict::<K, V>` - 键为K类型，值为V类型的字典类型。**内建的dict字面量与
+  内建容器尚未实装**；第268轮起标准库`viola.util.hashmap`提供
+  `dict::<K,V>`/`set::<E>`（函数式/不可变，270轮起内部为持久化trie；
+  哈希分布良好时操作期望O(1)、最坏碰撞时O(n)；需`import viola.util.hashmap;`，
+  见"哈希表与集合"一节），
+  内建可变容器与`{}`字面量仍为0.2项
 - `(T1, T2, ...)` - 元素类型为T1, T2, ...的元组类型；**一元组**写`(T,)`（尾随逗号，
   与CPython的`(val,)`同形），`(T)`与`(T,)`是同一种类型（一元组的报错文本显示为`(int64)`，
   不带尾随逗号）
@@ -187,7 +219,7 @@ Typename varname;
 int a;
 float b;
 string c;
-dict::<int, string> d;
+int[] d;
 ```
 
 变量的定义语法如下：
@@ -202,7 +234,7 @@ Typename varname = value;
 int a = 10;
 float b = 3.14;
 string c = "Hello, World!";
-dict::<int, string> d = {1: "one", 2: "two", 3: "three"};
+int[] d = [1, 2, 3];
 ```
 
 **`auto`（自动类型推断）**：把类型名写成`auto`时，编译器按**初始化表达式**推断
@@ -510,7 +542,7 @@ Unicode字符（非BMP字符按代理对存储，如`"😀".unicode()`得到`0xD
   **实参**只求值一次（225为改写三元式做的除数物化因而不再需要）。
   **除数为0时抛可捕获异常（226二.2，用户答复"可以修改"）**：抛
   `viola.lang.exception.ZeroDivisionError`（报文与CPython一致：
-  `integer division or modulo by zero`；`what()`末尾带源位置），
+  `division by zero`；`what()`末尾带源位置），
   `catch (viola.lang.exception.ZeroDivisionError e)`可精确接住、
   `catch (viola.lang.exception.Exception e)`也可按父类接住。**改前**这是C的UB：
   `x / 0`（除数取自变量）在POSIX上`SIGFPE`（rc=136）、Windows上`0xC0000094`，
@@ -1125,22 +1157,38 @@ int a, int b = *makePair(1, 2); // a = 1, b = 2
   报错**，不再静默产生错值。
 
 **`fn`函数体按需执行（醒目提示：丢弃是"整条语句连同副作用"，不是"执行后忽略结果"）**：
-编译器只保留计算各返回值所需的语句及其依赖，其余语句
-（`print(...)`、返回值未被使用的调用等）会被丢弃，并在这些语句处给出
+编译器只保留计算各返回值所需的语句及其依赖；对**已证明不传播异常**且与返回值
+无关的调用/语句（例如本地纯计算或无用的本地非抛出调用）会被丢弃，并在这些语句处给出
 `UnreachableWarning`警告——消息为`A call whose return value is not used is dropped in an fn function: fn bodies output only the statements needed for their return values, so the call and its side effects do not happen. Use "sq" if the call has side effects.`（文本自开发疑问记录214五起改写：原先的`will be depreciated`既用词有误、也没说清"整条语句连同副作用都被丢掉"这一代价）。这是0.1版本的最终语义（并非过渡行为），因此：
 
 - 需要副作用的函数（打印、写文件、修改对象等）应当用`sq`定义；
 - `fn`函数体内不允许`return`与`throw`，也不允许`cpart`块，需要时请改用`sq`。
+- **异常也是`fn`依赖图中的可观察结果**（开发疑问记录272·T68）：同步调用若可能抛出
+  异常，即使其返回值未参与本函数的返回值计算，也会保留并执行；异常沿`fn`调用链
+  回到最近的`try`，由调用方的`catch`正常捕获。编译器能从本模块已完成的函数体证明
+  某个本地调用不抛异常时，仍按原规则裁剪其无用调用；无法证明时采取保守方向，视为
+  可能抛出（包括导入函数、前向定义、函数值/虚方法与原生函数），所以这类调用的
+  副作用也可能执行。被保留的`async`调用仍在既有等待点传播任务异常；没有返回值依赖、
+  且没有同步异常效果的异步调用仍按原`fn`裁剪规则处理。
+- **保留的`try`维持异常控制流**：多个`catch`仍严格按源码书写顺序尝试，第一个类型
+  匹配的子句处理异常；`catch`体中新抛出的异常先经过该`try`的`finally`再向外传播。
+  当一个`try`因返回值依赖或可能抛出的调用而被保留时，它的`finally`体不再被按需
+  裁剪，体内语句会完整执行一次（正常路径、已捕获异常路径与继续传播异常路径均然）。
+  若整个`try`既不影响返回值、也没有可观察的异常效果，它仍可连同子句一起被裁剪；
+  这时它的`finally`自然不会执行。
+- 该判定是编译期的保守近似，不是完整的throws类型系统：同一模块里已完成的函数体
+  可被检查；未知调用按可能抛出处理。显式`throw`、同步调用、整数`/`/`%`、`CastOp`
+  检查和属性读取的空值检查会进入效果分析；`cpart { ... }`中的任意C代码及尚未列入的
+  非调用运行期报告助手仍不在完整覆盖范围内。需要这些边界路径可靠传播时，请在`sq`
+  边界显式捕获/处理，或使用`sq`函数承载该异常控制流。
 - **`fn`体同样做重复声明/重复赋值检查，且按源顺序判定**（第254轮起，开发疑问记录
   253二.12的答复）：`double v; if (a) { v = 1.0; } if (b) { v = 2.0; }`在`sq`里报
   `Variable v is already assigned.`，在`fn`里原先不报、且依赖排序只保留每个变量
   的**最后**一条写入，最早那条`if`整条被丢弃、运行期静默取零值；现在两处同口径
   报错（`if/else`链作为一条语句只算一次写入，仍然合法）。
-- **`try`/`catch`/`finally`的**子句体**同样按需保留**（见开发疑问记录238一.44）：
-  子句里的语句若与返回值无关（例如只在`catch`体里`print`一条），会与其它语句
-  一样被丢弃并给出`UnreachableWarning`——"`catch`体总会执行"是本语言**运行期**的
-  事实（异常真的发生时子句确实执行），但`fn`体的语句保留发生在**编译期**，
-  被丢弃的子句语句根本不会出现在生成的C里。需要在子句里做副作用时请用`sq`。
+- **`catch`体仍按需保留**（见开发疑问记录238一.44）：其中与返回值及可能异常传播
+  无关的语句仍可被丢弃；`finally`不同，它是保留的`try`的清理路径，体内语句完整
+  执行。需要无条件执行、且不依附于一个被保留`try`的副作用时，请使用`sq`。
 
 **编译成功结束时，编译器会汇总一次被丢弃的语句**，便于发现"把副作用写进了`fn`"这
 类错误：每个有语句被丢弃的模块给出一行`本模块有N条fn体语句被丢弃：<模块路径>`，
@@ -1402,7 +1450,24 @@ uint[] fibonacci = [1, 1, 2, 3, 5, 8, 13, 21, 34, 55];
 值相等（`[] == []`/`[] != []`折叠为`true`/`false`）外，调用仍报
 `Element type not specified`（第264轮起，68.txt二.4的答复
 "`[].length()`应当折叠为0。其他类似"；`length`是与元素类型无关的唯一数组
-方法，其余方法的形参/返回类型依赖元素类型）。
+方法，其余方法的形参/返回类型依赖元素类型）。第265轮起诊断改为给出目标与写法
+（`Element type not specified: the empty array literal can not be converted to
+int32 (write the array type explicitly, e.g. `int32[] a = [];`).`；没有目标类型
+可点的形状——如丢弃变量`_ = [];`——报 `Element type not specified: the empty
+array literal has no element type here (...)`），诊断文本里空数组字面量的类型
+显示为`[]`（不再是内部写法`empty[]`，265二.8的答复"可以"）。
+第266轮起两处相邻诊断也统一到这份文案：嵌套空字面量树的`toString`
+（`[[]].toString()`，渲染临时量时才发现内层没有元素类型）报
+`Element type not specified: the empty array literal has no element type here (...)`
+（266二.4的答复"可以"）；**方法位置**的空字面量实参（`p.take([])`，`take`的形参
+不是数组）与自由函数同形，报
+`Element type not specified: the empty array literal can not be converted to int32
+(...)`，不再是 `Method not found: P.take([])`（266二.5的答复"应当统一"；
+位置实参与关键字实参同此，`p.take(x = [])`同样给该文案）。
+`auto` 声明没有目标类型可推断，`auto a = [];`、`auto b = [[1], []];`（内层`[]`
+无目标可下推）报定向文案
+`Can not infer the type of an 'auto' variable from an empty array literal: write
+the explicit array type instead, e.g. `int32[] a = [];`.`（265二.10的答复"可以"）。
 
 ### 数组的访问与操作
 
@@ -1748,7 +1813,29 @@ string var41 = " ab ".strip();       // 去除两侧空白
 string var42 = "AbC".swapcase();     // 大小写互换（"aBc"）
 string var43 = "42".zfill(5);        // 左侧补零（"00042"，符号保持在最前）
 string var44 = var0.replace("l", "L", 1); // 替换子串（count为最多替换的处数；count为0时一处也不替换）
+string var45 = "prefixed".removeprefix("pre"); // 去掉前缀（268轮新增；不匹配/空前缀原样返回）
+string var46 = "ends".removesuffix("s");       // 去掉后缀（268轮新增；不匹配/空后缀原样返回）
+uint8[] var47 = "hé😀".encode();               // 按UTF-8编码为字节数组（268轮新增）
+uint8[] var48 = "abc".encode("ascii");         // 按指定编码编码（utf-8/ascii/latin-1；未知编码抛LookupError）
+string var49 = string.decode(var47);           // 静态方法：按UTF-8解码字节数组（268轮新增）
+string var50 = string.decode(var47, "latin-1");// 按指定编码解码（utf-8/ascii/latin-1）
+string var51 = "hello world".capitalize();     // 首字符大写、其余小写（269轮新增，"Hello world"；仅ASCII，见下）
+string var52 = "they're".title();              // 每个词首字符大写（269轮新增，"They'Re"；数字/撇号/下划线断开词）
+string var53 = "ab".center(9);                 // 居中对齐（269轮新增，"    ab   "；原长为偶数且填充量为奇数时多出的一个给左侧）
+string var54 = "ab".center(7, "*");            // 指定填充字符（"***ab**"）
+string var55 = "HELLO".casefold();             // 大小写折叠（269轮新增，"hello"；只折叠ASCII，见下）
+string pb, string pm, string pa = "abc=def".partition("=");   // 按首次出现切三段（269轮新增，"abc"/"="/"def"）
+string rb, string rm, string ra = "a=b=c".rpartition("=");    // 按最后一次出现切三段（"a=b"/"="/"c"）
 ```
+
+`encode`/`decode`（268轮新增）：本库没有独立的bytes类型，字节序列用`uint8[]`
+表示。支持`utf-8`/`ascii`/`latin-1`（含常见别名，大小写不敏感）；未知编码抛
+`LookupError`，非法输入（如ascii编码非ASCII字符、非法UTF-8字节、孤立代理）
+按输入方向分别抛`UnicodeEncodeError`（encode）/`UnicodeDecodeError`（decode）
+（异常文本按CPython形状给出；269轮随UnicodeError族落地**已换族**——见"异常处理"
+一节，`catch (ValueError)`经父类链仍接住）。UTF-8编码默认**严格**（孤立代理报错）；
+文件`read`/`write`的UTF-8往返仍用既有的surrogateescape口径（见"对文件的
+输入与输出"）。
 
 对字符串方法的若干约定与限制：
 
@@ -1777,6 +1864,26 @@ string var44 = var0.replace("l", "L", 1); // 替换子串（count为最多替换
   `"Éé".upper()`得`"Éé"`（CPython得`"ÉÉ"`）、`"ß".upper()`得`"ß"`（CPython得`"SS"`）；
   即只做**一对一**的简单映射，不做Unicode的SpecialCasing（会改变长度的映射）。这一点与
   `isalpha`/`isalnum`的ASCII口径一致（见下）。
+- `capitalize`/`title`/`casefold`（269轮新增）沿用同一ASCII口径（见开发疑问记录269）：
+  - `capitalize()`首字符大写、其余小写；空串给空串。非ASCII码点原样保留
+    （`"ßx".capitalize()`得`"ßx"`而CPython得`"Ssx"`，属已知偏离）。
+  - `title()`按"词"切分：词边界是**非cased字符**，本库按ASCII字母判定cased，故
+    数字/下划线/连字符/撇号都断开词（与CPython一致：`"they're"`得`"They'Re"`、
+    `"ab12cd"`得`"Ab12Cd"`、`"25abc"`得`"25Abc"`）；非ASCII码点原样保留。
+  - `casefold()`只折叠ASCII字母（`"Straße"`得`"straße"`而CPython得`"strasse"`，
+    属已知偏离；全量折叠需要Unicode映射表）。
+- `center(width[, fillChar])`（269轮新增）：居中对齐到`width`码元；总填充量（marg）
+  为奇数时，多出的一个**给左还是给右取决于原长的奇偶**——原长为偶数给左侧、为奇数
+  给右侧（与CPython一致：`"ab".center(9)`得`"    ab   "`、`"a".center(4)`得`" a  "`、
+  `"a".center(2)`得`"a "`；269轮初版曾误按"一律给左侧"，差分探针发现后已修正）；
+  `width`不大于原长时原样返回。
+  填充字符取`fillChar`的**第一个码元**、空串按空格（与`ljust`/`rjust`同一口径；
+  CPython对非单字符fillchar抛TypeError，本库是无异常偏离）。`width`是`uint32`，
+  与`ljust`/`rjust`同一口径——**不要传负数**（会回绕成极大值）。
+- `partition(sep)`/`rpartition(sep)`（269轮新增）：按sep的首次/最后一次出现切成
+  三段返回（三个string的返回项）；未找到时`partition`给`(原串, '', '')`、
+  `rpartition`给`('', '', 原串)`；**空分隔符抛`ValueError`（`empty separator`）**，
+  与`split`同一文案。写法：`string b, string m, string a = "x=y".partition("=");`。
 - **`is*`族认的字符集合**（见开发疑问记录215二.15）：
   - `isspace`只认**ASCII空白**（`空格 \t \n \v \f \r`，与`strip`/`lstrip`/`rstrip`的
     默认集合相同）；CPython的`isspace`还认U+00A0、U+2000系列等Unicode空白，本库不认。
@@ -1791,7 +1898,8 @@ string var44 = var0.replace("l", "L", 1); // 替换子串（count为最多替换
   - 空串的取值与CPython一致：`isspace`/`isdecimal`/`isdigit`/`isnumeric`/`isalnum`/
     `isalpha`/`islower`/`isupper`给`false`，`isprintable`给`true`（前者的判据是"至少
     有一个码元且全部满足"，后者是"不存在不满足的码元"）。
-- 本库**没有**提供`center`方法。
+- 本库的`center`自269轮起提供（见上）；`translate`（CPython需要映射表，依赖尚未
+  成熟的dict）仍未提供，见开发疑问记录269的遗留项。
 - **`int`/`float`按CPython的语法解析**（223二.14起，用户答复"可以改为抛异常。考虑补加示例"）：
   **整串必须是合法数字字面量**（前后可有空白），否则抛可捕获异常（文案与CPython的
   `ValueError`同句）：原先用C库的`strtoll`/`strtod`，`"42abc".int()`得`42`、`"abc".int()`
@@ -1968,6 +2076,45 @@ sq write(file f, string content) -> ();
 sq writeBytes(file f, uint8[] content) -> ();
 ```
 
+`file`对象的方法（seek/tell/flush/close/readline/readlines/writelines 为268轮新增，
+truncate/fileno 为269轮新增，均按CPython同名方法的语义）：
+
+```viola
+file f = open("x.txt", "w+");
+f.seek(int64 offset);                  // 或 f.seek(offset, whence)（whence 0/1/2；非法whence抛ValueError）
+int64 p = f.tell();                    // 当前字节位置
+f.flush();
+f.close();                             // 幂等：重复close是no-op
+string line = f.readline();            // 或 f.readline(int64 size)（size按字节计）
+string[] lines = f.readlines();        // 读到EOF，把各行作为string[]返回
+f.writelines(string[] lines);          // 逐行写出
+int64 n = f.truncate(int64 size);      // 或 f.truncate()（截断到当前流位置；扩展部分读出为\0；返回新大小；可写句柄上截断前会先flush写缓冲，CPython同）
+int32 fd = f.fileno();                 // 底层描述符编号（可交给os.ftruncate/os.write等）
+```
+
+关闭之后的任何读/写/seek/tell/flush/readline/readlines/writelines/truncate/fileno 都抛
+`ValueError: I/O operation on closed file.`（与CPython一致）。`readline`返回包含
+行尾`\n`的行（EOF处给空串）；**自269轮起做通用换行翻译**（开发疑问记录269，
+73.txt二.8答复"可以"）：字符串读取路径（`read`/`readline`/`readlines`）在解码后把
+`\r\n`与孤立`\r`都译为`\n`（CPython文本模式的universal newlines口径），且两者都是
+行结束符；`readBytes`等字节路径保持原样。限长读取（`read(length)`/`readline(size)`）
+的行为在270轮有所修订（开发疑问记录270）：
+- **`readline(size)`**：`size`恰好截在`\r`上时也照常判定行结束（ peek随后的流字节）——
+  是`\r\n`就合并折成一个`\n`（返回的行长度不变：`\r`换成了`\n`），是孤立`\r`就立即
+  译出；**不会**把一行拆成"ab"与"\n"两行（269轮的原口径会把`\n`留给下一读，与
+  CPython的`readline(3)`对`"ab\r\n"`给`"ab\n"`不符）。为判定合并**从流上多消费**
+  的字节（至多1个码元）不计入返回长度。
+- **`read(length)`**（无行语义的限长读）：末尾`\r`的处理不变——该`\r`暂不交付：
+  它的原始字节留在句柄的暂存区，下一次字符串读取先把它拼回——紧跟着`\n`时合并成
+  一个`\n`（跨读取边界的`\r\n`不会译成两个`\n`），否则按孤立`\r`译出；**若本次读取
+  已到EOF（含恰好读足到EOF），末尾的`\r`不再暂存、立即译为`\n`一并交付**（CPython
+  在EOF同样不滞留待决状态）；`seek`会丢弃这份待决状态（CPython的TextIOWrapper
+  同样重置）。
+`readline(size)`与`read(length)`的长度**仍按字节计**（CPython文本模式按翻译后的
+字符计，属已知偏离）。写入/关闭失败、无效whence、不可定位流的seek、负size的
+truncate分别按OSError/ValueError口径抛出；只读句柄上`truncate`抛
+`UnsupportedOperation`（属`OSError`家族，CPython的`io.UnsupportedOperation`口径）。
+
 `readWithCount`与`read`同口径（同样的`length`语义、同样的解码与失败处理），只是多给一个
 **本次实际读走的字节数**`count`（0.1新增，见开发疑问记录214二.7）：成功时它等于本次读到的
 字节数（与`readBytes(...).length()`一致）；失败时它等于已读到的**部分**字节数（与下面
@@ -1976,20 +2123,64 @@ sq writeBytes(file f, uint8[] content) -> ();
 函数而不是改既有签名。`read(...).length()`是**码元数**（UTF-8解码不保长度），可能与
 `count`不等；要精确知道读了多少字节就用`readWithCount`（或`readBytes`的`length()`）。
 
-`read`把读到的字节按UTF-8解码为字符串、`write`把字符串按UTF-8编码写出。
-**读→写对任意字节序列逐字节保真**（226二.10(f)，用户答复"可以全部对齐"）：无法解码的每个字节
-在字符串里表示为孤立代理`U+DC00+字节值`（CPython的`surrogateescape`口径），写出时再还原成
-原字节——`e4 b8 ad ff 41`因此原样往返（改前非法字节被替换成`c3 bf`、过长编码甚至丢成`00`），
-合法UTF-8（含`\0`、CRLF、BOM、emoji）本就逐字节一致。注意**该字符串再经其它UTF-8出口
+`read`把读到的字节按文件的`encoding`解码为字符串（默认`utf-8`）、`write`按它编码写出。
+`encoding="utf-8"`（默认）时**读→写对任意字节序列逐字节保真**（226二.10(f)，用户答复"可以全部对齐"）：
+无法解码的每个字节在字符串里表示为孤立代理`U+DC00+字节值`（CPython的`surrogateescape`口径），
+写出时再还原成原字节——`e4 b8 ad ff 41`因此原样往返（改前非法字节被替换成`c3 bf`、过长编码甚至丢成`00`），
+合法UTF-8（含`\0`、BOM、emoji）本就逐字节一致。**唯一的例外是自269轮起的通用换行翻译**
+（见上）：文本读取路径把`\r\n`与孤立`\r`译为`\n`，故含`\r`的文件经`read`→`write`往返后
+行结束符被归一为`\n`（与CPython文本模式一致；要逐字节往返请用`readBytes`/`writeBytes`）。
+注意**该字符串再经其它UTF-8出口
 （如`print`）写出时仍按WTF-8编码**（一行文件的字节保真不经过标准输出）；
 读写的**长度一律按字节计**（本库只有二进制口径，故`read`的`length`也是字节数；CPython文本模式下
 按字符计，两者不同），字符串里含`\0`（U+0000）也不会被截断（`readBytes`/`writeBytes`按字节数组
-读写，无编码往返）。`read`/`readBytes`的`length`给出**要读取的字节数**，默认`-1`＝读到文件末尾
+读写，无编码往返；若此前限长字符串读取在字符中途留下待续字节，`readBytes`会先把这些
+已从流读走的字节并入结果最前面，避免字节丢失）。`read`/`readBytes`的`length`给出**要读取的字节数**，默认`-1`＝读到文件末尾
 （"全读"）：`length == 0`立刻给空值且**不碰流**；`length > 0`读到`length`个字节或文件末尾为止
-（管道等不可定位的流会等到读满或读到末尾，与CPython一致）。`read`按字节切，**多字节字符恰好跨在
-`length`边界上时会被截断**（截断出的非法字节按`surrogateescape`口径收入），要按块读多字节文本请用`readBytes`并自行解码。
+（管道等不可定位的流会等到读满或读到末尾，与CPython一致）。`read`按字节切：多字节字符恰好跨在
+`length`边界上时，末尾不完整的字节**留到下一次读取继续完成**（UTF-8/UTF-16/代码页都是；
+`seek`会丢弃这份待续状态）；若紧接着到达EOF，UTF-8把剩余字节按`surrogateescape`收入、
+其余编码报`ValueError`（UTF-16的奇数字节数同样报错）。
 
-文件一律按**二进制模式**打开（Windows上也不例外，不需要在模式串里写`b`）：`\n`不会被写成`\r\n`、`\r\n`也不会被折成`\n`，与POSIX一致；`os.popen`返回的管道同样是二进制口径（子进程自己写出的`\r\n`会原样保留）。`open`的`encoding`参数**当前未生效**（不做转码，字符串一律按上述字节口径处理）。
+**`encoding`参数自本轮起生效**（编码名不区分大小写；`utf_8`/`UTF-8`等价）：
+- 全平台支持`utf-8`/`utf8`/`utf_8`/`cp65001`、`ascii`/`us-ascii`、
+  `latin-1`/`latin1`/`iso-8859-1`/`iso8859-1`/`cp28591`、
+  `utf-16`/`utf-16-le`/`utf-16-be`（`utf-16`按BOM判定字节序，无BOM按小端；
+  写入时在文件起点写一次BOM）；
+- **仅Windows**：经`MultiByteToWideChar`/`WideCharToMultiByte`转换的代码页——
+  `gbk`/`cp936`、`gb2312`、`gb18030`（54936）、`big5`（950）、`shift_jis`/`sjis`（932）、
+  `euc-jp`、`euc-kr`（949）、`cp125x`系列，`cp<N>`/`windows-<N>`/`ms<N>`/纯数字写法的
+  任意已安装且可转换的代码页（UTF-7的65000除外，见下），以及经
+  `EnumSystemCodePagesW`+`GetCPInfoExW`显示名匹配到的系统代码页（如`iso-8859-2`→28592；
+  第269轮起，见开发疑问记录269二.9的答复"使用操作系统库扩大可用的编码名"）。
+  第270轮起显示名匹配要求**恰有一个**系统代码页能产生该写法：通用词（`ansi`、
+  `oem`、`japanese`等）被多个代码页的显示名共享，按枚举序取第一个会随机器漂移，
+  这类歧义名一律按未知编码抛`LookupError`（与CPython对它们的态度一致；
+  见开发疑问记录270五）。270轮另补`euc-jp`/`eucjp`/`ujis`别名→代码页51932
+  （与POSIX的iconv侧对齐；**注意**51932是Windows的"仅转换"代码页——解码方向
+  可用、编码方向`WideCharToMultiByte`一律不支持，未安装该代码页的Windows上
+  两个方向都按未知编码拒绝；CPython自带codec无此限制，属OS库方案的已知
+  偏离）；
+- **仅POSIX**：经iconv（glibc的libc内置接口，无额外链接依赖）接受iconv认识的
+  编码名——上述同一批编码族外加`koi8-r`/`koi8-u`/`utf-32`家族/`iso-8859-N`/
+  DOS与Macintosh代码页等（第269轮起；glibc的UTF-7实现与CPython的`utf-7`编码
+  不一致——实测编码器截断base64尾巴、往返丢字符——故`utf-7`名字在**两平台
+  一致**按未知编码拒绝，见开发疑问记录269五·O）。
+
+`string.encode`/`string.decode`与`open`的`encoding`参数**共用同一份解析器与编解码层**
+（第269轮起，见开发疑问记录269三；此前两侧各自维护别名表，第268轮曾因此口径
+不一致，见73.txt五·D6），两者接受的编码名集合一致；差别只在错误口径——
+`string`侧是一次性严格转换（`utf-8`的孤立代理与非法字节都报错），`open`的
+`utf-8`保持`surrogateescape`。
+
+未知名字在`open`处抛`LookupError("unknown encoding: <名>")`，文件不会被打开；
+`file.__new__`走同一实现。`read`/`readline`/`readlines`/`write`/`writelines`按它转换，
+`readBytes`/`writeBytes`仍是原始字节。`utf-8`保持`surrogateescape`；**其余编码严格转换**：
+读路径非法字节抛`UnicodeDecodeError`、写路径不可编码字符抛`UnicodeEncodeError`
+（报文是CPython的`Unicode*Error`形状；269轮随UnicodeError族落地**已换族**，
+`catch (ValueError)`经父类链仍接住），编码失败时一个字节也不写出。二进制模式同样接受`encoding`参数（本库的I/O始终是同一字节流）。
+
+文件一律按**二进制模式**打开（Windows上也不例外，不需要在模式串里写`b`）：`\n`不会被写成`\r\n`，与POSIX一致；**字符串读取路径**（`read`/`readline`/`readlines`）自269轮起在解码后做通用换行翻译（`\r\n`与孤立`\r`译为`\n`，见上），`readBytes`/`write`/`writeBytes`/`writelines`不受影响。`os.popen`返回的管道同样是二进制口径（子进程自己写出的`\r\n`在readBytes里原样保留，文本读取路径按通用换行翻译）。`os.fdopen`/`os.popen`返回的文件没有encoding参数，文本读写固定为`utf-8`（与`open`的默认值一致）。
 
 第247轮的若干CPython对齐（见开发疑问记录247五·D4/D5/D8）：`viola.io.open("")`
 的失败归一为`FileNotFoundError`（`[Errno 2] ...: ''`，改前r/w/a模式给EINVAL）；
@@ -2108,7 +2299,36 @@ fn remainder(double x, double y) -> (double result);      // IEEE 754风格的�
 fn isnan(double x) -> (bool result);            // 是否为nan
 fn isinf(double x) -> (bool result);            // 是否为无穷
 fn isfinite(double x) -> (bool result);         // 是否为有限值
+fn isclose(double a, double b, double rel_tol = 1e-09, double abs_tol = 0.0)
+    -> (bool result);                           // 是否接近（268轮新增；CPython math.isclose口径：
+                                                // a==b为真、任一为无穷/NaN为假；公差为负抛ValueError）
+fn isqrt(int64 n) -> (uint64 result);           // 整数平方根（268轮新增；负数抛ValueError）
+fn exp2(double x) -> (double result);           // 2的x次幂（268轮新增；与CPython math.exp2对齐：
+                                                // 上溢如exp2(1024)抛OverflowError("math range error")，
+                                                // 下溢返回0.0）
+fn copysign(double x, double y) -> (double result); // 幅度取x、符号取y（269轮新增；CPython math.copysign；
+                                                // nan/inf/±0按IEEE处理，copysign(2.5, -0.0)得-2.5）
+fn fsum(double[] a) -> (double result);         // 精确求和（269轮新增；Shewchuk partials算法，
+                                                // 与CPython math.fsum同一算法与精度口径）
+fn cbrt(double x) -> (double result);           // 立方根（269轮新增；负数给负根）
+                                                // 注：本库绑C标准库的cbrt；CPython 3.14用自己的
+                                                // 实现，个别值差1 ulp（cbrt(27)：本库给3.0、
+                                                // CPython给3.0000000000000004），与"超越函数可能
+                                                // 有1-2 ulp的末位差异"同一口径
+fn expm1(double x) -> (double result);          // e的x次幂减1（269轮新增；x接近0时更精确）
+fn nextafter(double x, double toward) -> (double result); // 沿toward方向的下一个可表示值（269轮新增）
+fn ulp(double x) -> (double result);            // x的ULP（269轮新增；±0与次正规数给5e-324）
 ```
+
+**269轮新增的math函数的特殊值与溢出口径**（均不抛异常，与"域/范围错误不抛"的
+既有口径一致，见开发疑问记录269）：`copysign`/`cbrt`/`nextafter`/`ulp`按IEEE处理
+nan/inf/±0（`nextafter(0,1)`给最小次正规数`5e-324`、`nextafter(最大正规数, inf)`给
+`inf`——与CPython一致；`ulp(±inf)`给`inf`、`ulp(nan)`给`nan`）；两处**不抛偏离**：
+`fsum`的中间部分和上溢给`±inf`（CPython抛`OverflowError("intermediate overflow in
+fsum")`）、同时含`+inf`与`-inf`给`nan`（CPython抛`ValueError("-inf + inf in fsum")`）；
+`expm1`上溢给`inf`（CPython抛`OverflowError`，与`exp(1000)`给`inf`的既有偏离同族）。
+`fsum`的其余口径与CPython一致：含`inf`给同号`inf`、含`nan`给`nan`、空数组给`0.0`、
+`fsum([1e-16, 1.0, 1e16])`给`2.0`（half-even修正，保证交换性）。
 
 **整数函数的溢出抛异常**（CPython返回精确大整数，本库返回定宽`uint64`/`int64`，
 无法与之一致，故219起选择"不静默"）：`factorial(uint32) -> uint64`、`perm`、`comb`
@@ -2211,9 +2431,21 @@ fn dup(int32 fd) -> (int32 result);                        // 复制文件描述
 fn dup2(int32 fd1, int32 fd2) -> (int32 result);           // 复制到指定编号（成功返回fd2，失败抛可捕获异常；改前返回-1）
 fn fstat(int32 fd) -> (Stat result);                       // 文件描述符状态（失败抛可捕获异常；改前给全零Stat）
 fn getcwd() -> (string result);                            // 当前工作目录（失败抛可捕获异常；改前给空串）
+fn getpid() -> (int64 result);                             // 当前进程ID（268轮新增；Windows GetCurrentProcessId，POSIX getpid）
+fn cpu_count() -> (int64 result);                          // 逻辑CPU数（268轮新增；Windows GetActiveProcessorCount、
+                                                           // POSIX sysconf(_SC_NPROCESSORS_ONLN)；无法确定时给0
+                                                           // （CPython给None，本库没有可空整数，属有意偏离））
+fn getEnv(string name) -> (string result);                 // 读取环境变量（缺失给空串；名字含NUL抛异常）
 fn getuid() -> (uint32 result);                            // 用户ID（Windows上恒为0）
 fn isatty(int32 fd) -> (bool result);                      // 是否为终端（失败返回false）
 fn listdir(string path) -> (string[] result);              // 列出目录内容（失败抛可捕获异常，**含路径不存在**；改前给空数组）
+sq scandir(string path) -> (DirEntry[] result);            // 目录扫描（269轮新增；对位CPython的os.scandir，本库无生成器故返回
+                                                           // DirEntry数组，顺序与底层枚举一致、不排序；失败抛可捕获异常，
+                                                           // 口径同listdir：不存在→FileNotFoundError、文件当目录→NotADirectoryError）
+sq walk(string top, bool topdown = true, bool followlinks = false) -> (WalkResult[] result);
+                                                           // 遍历目录树（269轮新增；对位CPython的os.walk，
+                                                           // 每层一个WalkResult{dirpath, dirnames, filenames}；
+                                                           // 任一层scandir失败即抛——有意不实现CPython的onerror静默口径）
 fn lstat(string path) -> (Stat result);                    // 路径状态（不跟随符号链接）
 // 注：st_ino为主机文件系统上的文件身份（Windows上为卷序列号与文件索引的组合哈希），
 //     可用于同一性比较；本库不保证它与主机stat的数值一致
@@ -2227,6 +2459,10 @@ sq read(int32 fd, uint32 nbyte) -> (string result);        // 读取（最多nby
 sq remove(string path) -> ();                              // 删除文件（失败抛可捕获异常；226起**目录一律失败**，POSIX侧改用unlink(2)语义）
 sq removedirs(string path) -> ();                          // 递归删除空目录（自底向上，遇到非空目录停止）
 sq rename(string oldPath, string newPath) -> ();           // 重命名（失败抛可捕获异常）
+sq replace(string oldPath, string newPath) -> ();          // 重命名，目标已存在时静默替换（267轮新增；
+                                                           // 同CPython的os.replace：目标是文件就替换、是目录则失败；
+                                                           // Windows走MoveFileExW+MOVEFILE_REPLACE_EXISTING，POSIX走rename(2)；
+                                                           // 失败抛可捕获异常，文本形状与rename一致）
 sq rmdir(string path) -> ();                               // 删除空目录（失败抛可捕获异常）
 sq rmtree(string path, bool ignore_errors = false) -> ();  // 递归删除目录树（226新增；对位CPython的shutil.rmtree）
 fn stat(string path) -> (Stat result);                     // 路径状态（失败抛可捕获异常）
@@ -2256,6 +2492,29 @@ sq write(int32 fd, string data) -> (uint32 result);        // 写入（返回写
 - `os.remove`/`os.unlink`（226二.10(d)）：两平台对**目录一律失败**（POSIX侧改用
   `unlink(2)`语义；改前走C的`remove(3)`，在POSIX上会把**空目录**真的删掉，而
   CPython一律抛`IsADirectoryError`）；失败文本与CPython对齐。
+- `os.environ`（268轮新增）是**静态方法命名空间**，不是CPython那样的映射对象
+  （本库尚无dict，索引/迭代/`in`/`get(key, default)`待哈希表落地）：
+  `viola.os.environ.get(name)`（缺失给空串）、`has(name)`（区分缺失与空值）、
+  `set(name, value)`、`unset(name)`、`keys() -> string[]`（当前环境的名字快照）。
+  每次访问都读写**当前进程环境**（不是启动快照）；`set`/`unset`是`sq`（有副作用）。
+  Windows按`GetEnvironmentVariableW`/`SetEnvironmentVariableW`/`GetEnvironmentStringsW`
+  实现（名字大小写不敏感，键不含`=`开头的每驱动器伪变量）；POSIX按
+  `getenv`/`setenv`/`unsetenv`/`environ`。空名、含`=`的名字、内嵌NUL按
+  ValueError/OSError口径拒绝；`getEnv`与`environ.set`看到同一份环境
+  （Windows上的`getEnv`本轮改用`GetEnvironmentVariableW`，不再读CRT的陈旧副本）。
+- `os.scandir`/`os.walk`（269轮新增）：`scandir`返回`DirEntry[]`，`DirEntry`有
+  `name`/`path`/`is_dir()`/`is_file()`/`is_symlink()`；类型信息在扫描时一次性取齐
+  （Windows的`FindFirstFileW`自带属性，POSIX优先用`dirent`的`d_type`，符号链接
+  只在需要时跟随查一次目标），这三个谓词方法不再做系统调用——这正是`scandir`
+  相对"listdir+逐条stat"的意义。`is_dir()`/`is_file()`按**跟随符号链接**给出
+  （悬空链接都给false），`is_symlink()`只看条目自身（junction不算链接，与
+  `os.path.islink`口径一致）；CPython的`DirEntry.stat()`/`inode()`等未提供
+  （同类信息可经`os.stat`/`os.lstat`取得）。`walk`返回`WalkResult[]`（本语言
+  没有生成器/具名元组）：`topdown=true`（默认）先根后子、`topdown=false`先子后根，
+  顺序与CPython一致；`dirnames`含"指向目录的符号链接"（同CPython），
+  `followlinks=false`（默认）不递归进入它。**有意偏离**：CPython默认静默跳过
+  scandir失败的子目录（`onerror=None`），本库没有`onerror`回调，任一层失败即抛
+  （顶层不存在抛`FileNotFoundError`，CPython则给出零条结果）。
 - `os.symlink(src, dst, target_is_directory = false)`（226二.10(a)新增）：与CPython
   同名同参（Windows上按`CreateSymbolicLinkW`，需要开发者模式或管理员权限，
   失败时报可捕获异常，文本给出`WinError`）。
@@ -2398,11 +2657,16 @@ fn realpath(string path) -> (string result);          // 规范绝对路径（�
 fn samefile(string path1, string path2) -> (bool result);     // 是否指向同一文件
 fn sameopenfile(int32 fd1, int32 fd2) -> (bool result);       // 文件描述符是否指向同一文件
 fn split(string path) -> (string[] result);           // 拆分为(head, tail)
+fn splitdrive(string path) -> (string[] result);      // 拆分为(驱动器/UNC, 其余部分)（267轮新增；与ntpath.splitdrive同口径，POSIX上驱动器恒为空串）
+fn relpath(string path, string start = ".") -> (string result); // 相对路径（268轮新增；CPython ntpath/posixpath.relpath口径；
+                                                // 空path抛ValueError，Windows上不同驱动器抛ValueError）
 fn splitext(string path) -> (string[] result);        // 拆分为(root, ext)
 // 纯字符串运算的函数（join/normpath/normcase/dirname/basename/abspath/commonpath/
-// commonprefix/split/splitext/isabs/expanduser/expandvars）不会失败、不上报
-// （241轮新增的三个同样只读环境变量/做字符映射，不访问文件系统）；其余会访问
-// 文件系统的函数按"目标不存在=正常否定、其余失败=抛可捕获异常"上报（见下）
+// commonprefix/split/splitdrive/splitext/isabs/expanduser/expandvars）不会失败、
+// 不上报（241轮新增的三个同样只读环境变量/做字符映射，不访问文件系统）；
+// relpath（268轮新增）只做字符串运算，但空path与Windows上的跨驱动器起点按
+// CPython口径抛ValueError；其余会访问文件系统的函数按"目标不存在=正常否定、
+// 其余失败=抛可捕获异常"上报（见下）
 ```
 
 **失败上报（**分族口径**，见开发疑问记录212二.10）**：`join`/`normpath`/`dirname`/
@@ -2747,6 +3011,238 @@ sq setThreadsNum(uint32 number) -> ();  // 设置期望线程数=number（0按1�
 `viola.util.array`定义泛型数组类`Array::<T>`（`import viola.util.array;`），
 提供`__getitem__`（索引与切片）、`length`、`concat`、`append`、
 `insert`、`__setitem__`等方法，用于需要对象化数组的场景。
+
+## 哈希表与集合（viola.util.hashmap，268轮初版、270轮起trie实现）
+
+`viola.util.hashmap`提供泛型`dict::<K, V>`与`set::<E>`（使用前
+`import viola.util.hashmap;`）。二者都是**函数式/不可变**的：每个修改方法
+返回**新对象**，原对象不变（与`viola.util.array.Array::<T>`同一风格）。
+270轮起内部实现为**持久化HAMT风格基数trie**：put/remove只沿键的哈希路径
+复制节点（路径复制），未涉及的子树在新旧对象之间**结构共享**，因此
+哈希分布良好时put/get/has/remove为**期望O(1)**（至多13层、每层常数代价）；哈希
+碰撞列表仍会线性扫描，单次最坏O(n)。因此哈希分布良好时n次操作期望O(n)，
+全部碰撞时n次操作最坏O(n²)。268/269轮的开放寻址实现单次修改要复制整个槽位数组
+（O(capacity)/次、n次O(n²)），已被替换。
+
+```viola
+import viola.util.hashmap;
+import viola.util.format;
+
+hashmap.dict::<string, int64> d = hashmap.newStringDict::<int64>();
+d = d.put("a", 1);              // 返回新的dict
+d = d.put("b", 2);
+int64 x = d.get("a");           // 1；缺失键给V的零值（数值0/空串/NULL）
+int64 y = d.get("a", -1);       // 1；269轮新增：缺失时给default而不是零值
+int64 z = d.get("c", -1);       // -1（键"c"不存在）
+bool has = d.has("b");          // true
+d = d.remove("a");              // 返回新的dict
+d = d.putAll(["k1", "k2"], [3, 4]); // 269轮新增：批量put（长度不等抛ValueError）
+uint64 n = d.length();
+string[] ks = d.keys();         // 按trie遍历序（实现相关，非插入顺序）
+string rendered = d.toString(); // 如"{b: 2, k1: 3, k2: 4}"（trie遍历序）
+
+// 269轮新增：批量建表（键值成对；重复的键取最后一次的值）
+hashmap.dict::<string, int64> d2 = hashmap.fromPairs::<string, int64>(
+    ["a", "b"], [1, 2], hashmap.hashString);
+
+hashmap.set::<string> s = hashmap.newStringSet();
+s = s.add("x");
+s = s.add("x");                 // 集合语义：重复添加不增加长度
+s = s.addAll(["y", "z"]);       // 269轮新增：批量add
+s = s.removeAll(["x", "nope"]); // 269轮新增：批量remove（不存在者跳过）
+bool inSet = s.has("y");
+```
+
+键用语言内置的`==`比较（字符串按内容、数值/布尔按值、类按引用相等除非
+定义了`__eq__`）；哈希由调用方提供：`hashmap.hashString`（对内部UTF-16LE码元
+字节序列做SipHash-2-4，孤立代理也可用）、`hashmap.hashInt64`（按位转为uint64）、
+`hashmap.hashBool`，或自定义`(K) -> (uint64)`。
+哈希必须满足"相等键给相等哈希、同一进程内稳定"，否则查找/删除会找不到键
+（trie按查找时算出的哈希分段路由）。
+
+**内部结构与复杂度（270轮）**：每个`dict`是一棵分支宽度32的基数trie——
+uint64哈希按5位一段分层，深度d的节点用位[5d, 5d+4)选子节点；分支节点持有
+位图uint32与**紧凑**子节点数组（长度=位图里1的个数）。uint64哈希13层用尽
+（第12层只用到bit 63，实现严禁计算`hash >> 65`的越界移位），完整哈希相同
+的不同键落进同一**碰撞列表**节点（键/值平行数组线性扫`==`）；哈希器质量差
+（如恒返回0）时所有键聚进一个碰撞列表，操作退化为O(列表长度)——正确性不受
+影响，性能按此口径记录。`keys()`/`values()`/`toString()`按**trie遍历序**
+给出（分支按位图位升序递归、碰撞列表按内部序）：这是**实现相关的遍历序**，
+不保证插入顺序，与269轮前的"槽位顺序"也不相同；同一trie的遍历序是确定的，
+但依赖具体遍历顺序的代码不可移植。`toString()`的逐段字符串拼接仍是O(n^2)
+（语言/库没有join或string builder原语，维持既有口径）。
+
+**构造API（271轮）**：`dict::<K,V>`与`set::<E>`构造时只接收哈希函数，不再接收
+无效的capacity形参；`grow()`已删除（trie没有扩容概念）。旧代码需删除capacity
+实参与`grow()`调用；`fromPairs`逐个put。`get`缺失给V零值（类类型的零值是NULL，不要对它调
+方法）——需要区分"缺失"与"存了零值"时请用`get(key, default)`（269轮新增）；
+无`Hashable`接口、无按K特化的默认哈希派发、无数组默认哈希；构造器仍要求提供
+`(K)->uint64`哈希函数，常用工厂会为string使用进程级随机key的SipHash-2-4，为
+int64/bool使用按值哈希。string key在首次调用`hashString`时由操作系统随机源
+生成，并通过平台once原语并发安全地初始化；同一进程内保持稳定，不承诺跨进程
+一致。Windows使用系统首选CNG随机源，Linux使用阻塞式`getrandom`，其他POSIX
+系统读取`/dev/urandom`；随机源失败或多次产生全零/全一64-bit半key时直接终止，
+不会退回固定key或时间/PID等可预测数据。POSIX标准本身没有统一的CSPRNG接口，
+因此非Linux POSIX平台依赖其提供`/dev/urandom`。此抗Hash-flood保护只适用于
+使用`hashString`的键；自定义哈希器及int64/bool按值哈希不获得该保护。
+仍无`Hashable`接口、无按K特化的默认哈希派发、无数组默认哈希；类键仍须由调用方
+提供与`==`一致的哈希函数。无内建`{}`字面量、无`in`/索引语法；`set`是
+`dict::<E,bool>`的委托包装。内建可变容器（编译器按实例生成布局/相等/析构）
+列为0.2目标。269轮加固的`fromPairs`一次性建表口径随trie化失效（不再需要）；
+`toString`的字符串拼接口径不变。见开发疑问记录75至77。
+
+`viola.util.format`（268轮初版）在同一dict之上提供
+`sq format(string template, string[] args) -> (string result)`与
+`sq format(string template, string[] args, hashmap.dict::<string,string> kwargs)
+-> (string result)`（声明为`sq`是因为函数体要`throw`；调用写法与`fn`相同）：
+`{}`按位置、`{0}`显式下标、`{name}`按关键字、
+`{{`/`}}`转义；缺位置参数抛IndexError、缺关键字抛LookupError、孤立的
+`{`/`}`抛ValueError。实参类型固定为`string[]`（不做`__format__`转换）；
+**不支持转换`!r`/`!s`与格式说明`:...`**（遇到抛ValueError，属初版限制）。
+`string.format(...)`方法形式的语法糖尚未接入编译器（先用自由函数），
+见开发疑问记录73.txt二.2。
+
+## JSON（viola.util.json，270轮初版）
+
+`viola.util.json`提供JSON的解析与写出（使用前
+`import viola.util.json;`）。270轮是序列化的**第一期（纯库地基）**：
+`JsonValue`类族 + `parse`/`dumps`，全部在标准库内实现（零编译器语义改动）；
+第二期再做编译器为每个类生成`$serialize`/`$deserialize`（见本节末尾的
+既定口径）。
+
+```viola
+import viola.util.json;
+
+viola.util.json.JsonValue v = viola.util.json.parse("{\"a\": [1, 2.5, \"x\"]}");
+string compact = viola.util.json.dumps(v);      // 紧凑：{"a": [1, 2.5, "x"]}
+string pretty = viola.util.json.dumps(v, "  "); // 缩进式（每层换行+indent）
+int32 k = v.kind();                             // 类别（不抛异常的判别入口）
+```
+
+### JsonValue类族
+
+解析结果是一棵`JsonValue`对象树。抽象基类`JsonValue`不可实例化，具体值是
+七个子类之一；每个子类用**公开字段**携带载荷：
+
+| 子类 | 载荷 | `kind()` | 写出形状 |
+|:-----|:-----|:---------|:---------|
+| `JsonNull` | —（无字段） | `KIND_NULL`(0) | `null` |
+| `JsonBool` | `bool b` | `KIND_BOOL`(1) | `true` / `false` |
+| `JsonInt` | `int64 i` | `KIND_INT`(2) | 十进制（`string.fromInt`口径） |
+| `JsonFloat` | `float64 f` | `KIND_FLOAT`(3) | 最短往返repr（见下） |
+| `JsonString` | `string s` | `KIND_STRING`(4) | 带引号、ensure_ascii转义（见下） |
+| `JsonArray` | `JsonValue[] values` | `KIND_ARRAY`(5) | `[1, 2, 3]`（保序） |
+| `JsonObject` | `string[] keys`与`JsonValue[] values`（**平行数组、保插入序**） | `KIND_OBJECT`(6) | `{"k": 1}`（保成员序） |
+
+类别常量是`JsonValue`的静态属性（`JsonValue.KIND_NULL`等），判别写
+`v.kind() == JsonValue.KIND_INT`（不用异常即可判别类别）；`v.isNull()`
+是`JsonNull`判别的便利形式。所有类**不可变**：`JsonObject.put`返回新对象
+（键已存在时替换值并保持首次位置，与解析的重复键口径一致）；
+`JsonObject.get(key)`取键对应的值（缺失抛LookupError——CPython的
+`dict["k"]`给KeyError，KeyError是LookupError的子类，本语言的异常族没有
+KeyError）；`get(key, default)`在键缺失时返回默认值、`has(key)`判存在。
+
+**类型化访问器**在类别不符时抛ValueError（文案形如
+`json: expected JsonString, got JsonInt`，带实际类别）：
+`asBool()`/`asInt()`/`asFloat()`/`asString()`/`asArray()`（给
+`JsonValue[]`）/`asObject()`（给两条平行数组`string[] keys, JsonValue[] values`，
+多返回项的写法见“函数”一节）。`asFloat()`接受`JsonFloat`，也会把`JsonInt`的
+`int64`载荷转换为`float64`；其它类别仍抛ValueError。
+
+`__eq__`按**深度值相等**重写：类别与载荷逐层比较（数组按元素、对象按
+键值对的位置序）；`JsonFloat`的NaN不等于任何值（含自身），与CPython的
+float一致。`other`为空引用时按语言的空接收者口径抛可捕获异常。
+
+### 解析（parse）
+
+`sq parse(string text) -> (JsonValue result)`按**严格RFC 8259**解析，外加
+两个与CPython兼容的扩展：
+
+- 接受`NaN`/`Infinity`/`-Infinity`字面量（对应CPython的`parse_constant`
+  默认行为；写出侧见下）；
+- 接受**孤立代理转义**：`"\ud800"`单个出现也接受，构出含孤立代理的串
+  （本库的字符串就是UTF-16码元序列，`string.unicode()`同口径）；
+  `\ud83d\ude00`这样成对的转义在串里天然合成代理对，与直接写"😀"等价。
+
+其余全按RFC：对象/数组/字符串转义（`\" \\ \/ \b \f \n \r \t`与
+`\uXXXX`）、数字（`0`后不再接数字、分数/指数按文法）、对象重复键
+**后值覆盖前值并保持首次出现的位置**（CPython的dict口径）。顶层可以是
+任意值（标量也算）；拒绝BOM（文案同CPython：
+`Unexpected UTF-8 BOM (decode using utf-8-sig)`）与值之后的尾部多余内容
+（`Extra data`）。
+
+**解析嵌套深度上限默认为200**（`JsonValue.MAX_DEPTH`，数组/对象层数；第201层
+起抛ValueError，文案`nesting depth exceeds the limit of 200: ...`）。
+`parseWithMaxDepth(text, maxDepth)`可按次指定上限，错误文案使用该值（例如
+`parseWithMaxDepth(text, 128u32)`）；应保持在适合当前线程栈的范围内。语言没有RecursionError，这是**防C栈
+击穿的保护**，属有意偏离（CPython到RecursionError的默认递归上限才报）。
+
+**错误一律是ValueError族**（`viola.lang.exception.ValueError`）。选族理由：
+CPython的`json.JSONDecodeError`就是`ValueError`的子类，移植代码里的
+`catch (ValueError e)`可以照常接住；本库不引入新的异常类。文案与CPython
+3.14的`json.decoder`逐条对齐（下列每条都带后缀
+`line L column C (char N)`）：
+
+| 场景 | 文案前缀 |
+|:-----|:---------|
+| 值起点非法（空输入、坏字面量、裸`-`等） | `Expecting value` |
+| 值之后还有内容 | `Extra data` |
+| 字符串没有结束 | `Unterminated string starting at`（锚在字符串起点） |
+| 非法短转义 | `Invalid \escape`（锚在反斜杠） |
+| `\uXXXX`的十六进制位缺失/非法 | `Invalid \uXXXX escape`（锚在`u`） |
+| 字符串里的原始控制字符 | `Invalid control character at`（锚在该字符） |
+| 对象键缺失/不是双引号字符串 | `Expecting property name enclosed in double quotes` |
+| 缺`:` | `Expecting ':' delimiter` |
+| 缺`,` | `Expecting ',' delimiter` |
+| 尾逗号 | `Illegal trailing comma before end of object/array`（锚在逗号） |
+
+数字扫描与CPython同一口径（按"可匹配前缀"取数）：`1.`/`1e`解析出`1`、
+`01`解析出`0`，余下部分按`Extra data`报——不报"数字文法错"。
+**`line`/`column`/`char`按UTF-16码元计**：CPython按字符（码点）计，含
+非BMP字符时两者的列号/偏移会差出"代理对个数"——属已知偏离（本库的
+字符串按码元索引，与此口径自洽）。
+
+**整数的范围**：`JsonInt`是`int64`，装不下的整数字面量（如
+`9223372036854775808`）**回退为`JsonFloat`**（既定决定：语言没有任意精度
+整数；`±9223372036854775807/±…78`边界内仍是`JsonInt`）。浮点经C运行库的
+`strtod`按双精度正确舍入（`1e400`给inf，与CPython一致）。
+
+### 写出（dumps）
+
+`sq dumps(JsonValue value) -> (string result)`（紧凑）与
+`sq dumps(JsonValue value, string indent) -> (string result)`（缩进式）。
+紧凑形状与CPython的`json.dumps(v)`一致：成员间`", "`、键后`": "`；
+缩进式与`json.dumps(v, indent=...)`一致：每层换行+indent，数组/对象的
+成员各占一行，空数组/空对象不换行（`[]`/`{}`）。**`indent`为空串时等价
+紧凑**（本库的口径选择；CPython的`indent=""`仍按层换行——有意偏离）。
+
+- **字符串按ensure_ascii口径**：非ASCII一律转`\uXXXX`（4位小写十六进制）、
+  控制字符用短转义（`\b\f\n\r\t`，其余`\u00XX`）、非BMP字符逐码元转
+  （代理对写成`\ud83d\ude00`、孤立代理单写`\ud800`）——往返保真
+  （`dumps(parse(x))`对含孤立代理的串也成立）。
+- **float64用最短往返repr**（C助手`viola$util$json$formatFloat`实现，与
+  CPython的`repr(float)`逐字一致）：整数值浮点带`.0`（`1.0`、`-0.0`、
+  `1000000000000000.0`），十进制定点/指数的切换与CPython相同
+  （`0.0001`定点、`1e-05`/`1e+16`/`1.7976931348623157e+308`指数）。这与
+  `string.fromFloat`的`%.15g`口径**不同**（后者不保证往返，见"字符串"
+  一节）。
+- **NaN/Infinity按allow_nan=True口径**：`NaN`/`Infinity`/`-Infinity`
+  （偏离严格JSON——严格JSON不允许这些字面量；与CPython的默认行为一致，
+  见"解析"的扩展）。
+
+### 第二期既定口径（记录，本期不实现）
+
+以下口径来自开发疑问记录74.txt二.2的用户答复，序列化第二期
+（编译器为每个类生成`$serialize`/`$deserialize`）按此执行：
+
+- **接口/静态类型字段的JSON带`$type`标签**；
+- **枚举按值序列化**（注意枚举的值未必是整数）；
+- **私有字段参与序列化**；
+- **序列化层面拒绝/不涉及ptr**（不尝试序列化指针字段）。
+
+初版的已知限制：`JsonObject.put`与解析的成员累加按值语义复制整个数组
+（与`viola.util.hashmap`初版同一复杂度口径）；`toJson()`/`toJsonPretty`
+的字符串拼接是逐段复制（无string builder原语，同hashmap的`toString`）。
 
 ## 全局资源管理器（viola.lang.global_resource_manager）
 
@@ -3661,10 +4157,15 @@ class PCMWave::<T> {
 argument(s) given.`（个数为1时用单数`type argument`）；写成空的`f::<>`报
 `Type arguments should not be empty`。
 
+同名泛型函数若有多个声明拥有相同数量的类型参数，编译器先用显式类型实参替换各
+候选签名，再按"重载"一节的规则依据值实参类型选择函数；不能仅凭声明顺序决定目标。
+仍有多个匹配候选时报告歧义，没有候选接受实参时报告无匹配重载。
+
 **泛型参数名在声明范围内遮蔽同名的导入/内建类型**（第251轮起，55.txt二.5）：
 `from lib import Foo;`之后的`fn g::<Foo>(Foo x)`里，泛型参数`Foo`在签名与函数体
 （含`Foo[]`、`(Foo, int32)`、`Box::<Foo>`等类型写法）中一律解析为该类型参数，
-不会把裸名改写成导入类的限定名。类声明处的泛型实参则必须是新的类型参数名：
+不会把裸名改写成导入类的限定名；函数/方法自身的泛型参数也可以遮蔽同名本地类型，
+包括所属类名。类声明处的泛型实参则必须是新的类型参数名：
 `class X::<int32>`（以及把既有类名当参数名的`class G::<ImportedClass>`）按编译
 错误拒绝，见"泛型接口"一节的说明。
 
@@ -3863,6 +4364,10 @@ sq printNumber(double value) -> () {
 `int`与`int32`是同一个类型（见"基本数据类型"），把二者写成两个重载属于重复声明，
 报`Symbol ... already exists.`。
 
+**本模块定义的类型名与模块级函数名不能相同**：类、枚举、`using`别名与模块级函数
+共用模块级名字登记；同名定义会报编译错误，且不受声明先后顺序影响。按导入规则，本地
+定义仍可遮蔽同名导入名。方法名属于类的成员空间，不受此规则影响。
+
 **重载名作值：按已知的函数类型选定重载**（第241轮，见开发疑问记录241二.10/二.11）：
 重载函数的**名字**在没有任何类型信息的位置不能作值使用（报
 `Function ov has multiple overloads: it can not be used as a value before choosing one`
@@ -4055,6 +4560,9 @@ be a catch type (to catch every exception write \`catch { ... }\`).`。捕获一
 | `OverflowError` | 整数运算的真值超出返回类型（`viola.math`的阶乘/排列/组合等） | `OverflowError` |
 | `ZeroDivisionError` | 整数`/`、`%`的除数为0 | `ZeroDivisionError` |
 | `ValueError` | 实参的值本身不合法：`viola.math`的域错误、`io.open`的mode非法、路径含内嵌NUL、切片步长为0等 | `ValueError` |
+| `UnicodeError` | Unicode错误（269起；`ValueError`的子类，`UnicodeEncodeError`/`UnicodeDecodeError`的父类） | `UnicodeError` |
+| `UnicodeEncodeError` | 编码失败：字符串按目标编码写成字节时遇到无法表示的字符（269起；`UnicodeError`的子类） | `UnicodeEncodeError` |
+| `UnicodeDecodeError` | 解码失败：字节按声明编码读成字符串时遇到非法字节序列（269起；`UnicodeError`的子类） | `UnicodeDecodeError` |
 | `OSError` | 系统操作失败（没能更精确归类时） | `OSError` |
 | `FileNotFoundError` | errno为`ENOENT` | `FileNotFoundError` |
 | `FileExistsError` | errno为`EEXIST` | `FileExistsError` |
@@ -4110,7 +4618,14 @@ try {
 （`catch (ValueError)`接不到句柄方向错误）；`TypeError`目前只覆盖**运行期**才能
 发现的实参错误（函数值调用的实参类型不符、关键字名不在形参表，见上表）。**228起
 `IndexError`挂在`LookupError`之下**（与CPython的继承链一致，`catch (LookupError e)`
-接得住下标越界）；这两条实参错误的**报文文本自229起也按CPython的写法给出**
+接得住下标越界）；**269起`UnicodeError`挂在`ValueError`之下**（与CPython的继承链
+一致：`UnicodeError -> ValueError -> Exception`，两个子类
+`UnicodeEncodeError`/`UnicodeDecodeError`挂在`UnicodeError`之下，故
+`catch (ValueError e)`接得住本族全部三个类、`catch (UnicodeError e)`接得住两个
+子类）——注意本族目前**只提供类型与捕获面**：`string.encode/decode`的非法输入与
+`file`文本读写的编码转换失败**仍按`ValueError`上报**（报文本就是CPython的
+`Unicode*Error`形状），既有抛错点的换族待后续统一进行（见开发疑问记录269）。
+这两条实参错误的**报文文本自229起也按CPython的写法给出**
 （`f() got an unexpected keyword argument '<名>'`、
 `f() argument '<名>' must be <形参类型>, not <实参类型>`）。名字取的是**调用点写下的
 被调表达式**（`fa(v = 1)`里的`fa`）：函数值的C结构体不携带被调函数的名字，运行库
@@ -4209,7 +4724,12 @@ from 包名 import *;
 记录264）：通配`*`必须单独出现（`from m import a, *;`报
 `Wildcard imports must stand alone.`）、导入列表不允许尾随逗号（`from m import a,;`）、
 模块名后不允许尾随点（`import m.;`）、`import ;`的空模块名报
-`Expected a module name after 'import'.`。
+`Expected a module name after 'import'.`。第265轮补齐：**导入项之间必须有逗号**
+（`from m import a b;`、`from m import a as x b;`报
+`Expected a comma between imported names (write 'from m import a, b;').`；
+265五·D43），`from m import *, a;`/`from m import * a;`同样报通配文案；
+`import cpart ;`（空原文或只有注释）报
+`Expected a C include after 'import cpart': ...`，不再以Python回溯崩溃（265五·D42）。
 
 **注意：`import`关键字只能出现在源文件的最前面。并且如果出现了循环导入，会报错。**
 
@@ -4417,6 +4937,9 @@ cpart sq addOne(int x) -> (int result) {
 **函数体必须写出来**：`cpart sq f(...) -> (T);`（只有`;`、没有`{ ... }`）报
 `a 'cpart sq' function writes its body in C: expected a '{ ... }' block ...`
 （方法同理，224一.42起；此前只报`Unexpected token: ;`，看不出`cpart`要求什么）。
+**空的C体是合法的**：`cpart sq f() -> (void) { }`与函数体里的`cpart { }`块
+第265轮起可编译（改前报内部口径的`Statement is not finished.`）；有返回槽位的
+空体仍按下面的"必须写返回槽位"报错。
 
 **函数体必须写返回槽位**（232二.2起，用户答复"可以按前者处理"）：C体里必须以
 `*槽位名 = <值>;`的赋值把结果写进返回槽位参数。调用点按"被调方不归还槽位旧值"
@@ -5023,10 +5546,13 @@ one, and call other methods after the object is constructed.
     上报**：Windows上复刻`ntpath.realpath`（逐段处理、`GetFinalPathNameByHandleW`
     还原真实大小写、按`allowed_winerror`逐段剥离），POSIX上移植`posixpath.realpath`
     （逐分量`lstat`，`ENOTDIR`/`ELOOP`/`ENAMETOOLONG`都吞掉、给出"尽最大努力解析"的
-    绝对路径）。**有意偏离**：Windows不实现8.3短名长名还原（`_findfirstfile`）与
-    `strict=True`；POSIX侧对"链接目标越展开越长"的病态形状设512次上限（CPython不设）。
-    含内嵌`'\0'`的路径照旧抛（有意偏离）。**改动前**Windows的`realpath`等价于
-    `abspath`（不解析重解析点），POSIX侧直接调`realpath(3)`（4种形状会抛异常）。
+    绝对路径）。第266轮起Windows侧补齐`_findfirstfile`分支（7 种winerror下用
+    `FindFirstFileW` 的规范名替换尾分量：`...\NUL.`/`...\NUL ` 去掉尾点/空格、
+    8.3短名还原为长名；`\\.\C:`/`\\?\C:` 这类设备根原样保留），与CPython 3.14.7
+    的92项形状矩阵逐项一致。**仍是偏离**：`strict=True` 参数不提供；POSIX侧对
+    "链接目标越展开越长"的病态形状设512次上限（CPython不设）。含内嵌`'\0'`的路径
+    照旧抛（有意偏离）。**改动前**Windows的`realpath`等价于`abspath`（不解析
+    重解析点），POSIX侧直接调`realpath(3)`（4种形状会抛异常）。
   - Windows的`stat`/`lstat`改走句柄路线（与CPython 3.14.7逐行对照无差异）：
     `st_dev`为卷序列号、`st_ino`为文件索引的低64位、`st_ctime`为**创建时间**、
     **目录的`st_size`非0**（取句柄），只读文件无写位，`.com`/`.exe`/`.bat`/`.cmd`
@@ -5531,6 +6057,275 @@ Python回溯的负向用例）写在上文"编译期限制与诊断"一章的对
   原先在条件`head_text`之前**推测性**渲染`front_text`（那次渲染里嵌套调用的
   `.text`尚为`NULL`，结果只用于判空后丢弃），现在改为"先渲染条件`head_text`、
   再按已登记的临时量判定"的显式收集，不再有"渲染结果无人使用"的中间态。
+
+### 第270轮（2026-11-28）的口径变更
+
+- **JSON标准库第一期（74.txt二.2的答复，采用"推荐路线"）**：新增
+  `viola.util.json`（纯库地基，零编译器语义改动）——`JsonValue`类族
+  （`JsonNull`/`JsonBool`/`JsonInt`/`JsonFloat`/`JsonString`/`JsonArray`/
+  `JsonObject`，抽象基类不可实例化、子类公开字段带载荷）与`parse`/`dumps`
+  （紧凑/缩进式），详见"JSON（viola.util.json）"一节。要点：解析按严格
+  RFC 8259 + `NaN`/`Infinity`/`-Infinity`与孤立代理转义两个CPython兼容扩展；
+  错误一律ValueError族（CPython的`JSONDecodeError`是`ValueError`子类）、
+  文案与CPython 3.14逐条对齐，`line/column/char`按**码元**计（CPython按
+  字符计，含非BMP字符时有差，已知偏离）；解析嵌套深度默认上限
+  `JsonValue.MAX_DEPTH`=200，`parseWithMaxDepth(text, maxDepth)`可逐次指定。语言
+  没有RecursionError，这是防C栈击穿的保护（CPython到RecursionError才报，有意偏离）；
+  对象重复键后值覆盖前值并保持首次位置；字符串写出按
+  ensure_ascii；float64写出用**最短往返repr**（新C助手
+  `viola$util$json$formatFloat`，与`repr(float)`逐字一致，不同于
+  `string.fromFloat`的`%.15g`）；`dumps`的`indent`为空串时等价紧凑
+  （CPython的`indent=""`仍换行，有意偏离）；装不下int64的整数字面量回退
+  `JsonFloat`（既定决定）。第二期既定口径（`$type`标签、枚举按值、私有
+  字段参与、ptr拒绝）已记录在手册同节。差分探针230例（合法+非法+浮点
+  往返）对CPython 3.14.7逐字比对：除上述已记录偏离外零分歧。
+  运行库新增`viola/util/json.c`（两处RUNTIME_SOURCES清单同步）。
+
+### 第269轮（2026-11-28）的口径变更
+
+- **经操作系统库扩大编码名接受面**（73.txt二.9的答复"考虑使用操作系统库
+  （Windows/Unix）来扩大可用的编码名"）：`open`的`encoding`与`string.encode`/
+  `string.decode`接受的编码名从"utf-8/ascii/latin-1的常见别名+utf-16家族+
+  Windows若干代码页"扩大到——Windows上经`GetCPInfoExW`/`IsValidCodePage`的
+  任意系统代码页（含显示名匹配与`ms<N>`/纯数字写法），POSIX上经iconv
+  （glibc内置，链接无变化）认识的编码名（`gbk`/`big5`/`shift_jis`/`euc-kr`/
+  `cp125x`/`iso-8859-N`/`koi8-r`/`utf-32`家族等）。`string.encode`/`decode`
+  改为与`open`共用同一份解析器与编解码层（`viola/io/encoding.c`），两侧编码名
+  集合天然一致（73.txt五·D6类的口径分裂不会再发生）；`string`侧保持一次性
+  严格转换（`utf-8`孤立代理/非法字节分别报`UnicodeEncodeError`/
+  `UnicodeDecodeError`），`open`的`utf-8`仍是`surrogateescape`。glibc与
+  Windows的UTF-7转换都与CPython的`utf-7`编码不一致，`utf-7`名字在两平台
+  一致按未知编码拒绝。错误族：未知编码`LookupError`（不变），非法字节/字符
+  本轮随UnicodeError族落地**已换族**为`UnicodeDecodeError`（读/decode）与
+  `UnicodeEncodeError`（写/encode），`catch (ValueError)`经父类链仍接住。
+  详见"文件与IO"的`open`一节。
+
+- **标准库补齐（string/math 一批，73.txt二.7的答复"可以把前置条件成熟的都补上"）**：
+  `string`新增`capitalize`/`title`/`center(width[, fillChar])`/`casefold`/`partition`/
+  `rpartition`；`math`新增`copysign`/`fsum`/`cbrt`/`expm1`/`nextafter`/`ulp`。
+  语义与CPython 3.14逐条对齐（词边界、center奇数填充的左右分配按
+  `marg/2 + (marg & width & 1)`（269轮初版误按"一律给左侧"，1781例差分
+  探针发现后已修正）、未找到的partition三元组、fsum的half-even修正等），
+  已知偏离集中在：大小写映射只覆盖ASCII（与既有
+  `upper`/`lower`/`swapcase`同口径）、`fsum`溢出给`inf`与`inf`+`-inf`给`nan`、
+  `expm1`上溢给`inf`（不抛，与`exp`同族）——详见"字符串的常用方法"与
+  "数学函数"两节及开发疑问记录269。`string.translate`（依赖dict映射表，前置
+  条件不成熟）本轮不做，列为遗留项。
+
+
+### 第268轮（2026-11-27）的口径变更
+
+- **`void` 成为 `()` 的完整别名**（72.txt二.2的答复"可以放开，`void`也可以
+  放开——这不是关键字，只是`()`的别名"）：`void`拼写的数据变量/类字段/
+  模块级变量/别名、形参、有名返回项全部放开（第266–267轮按"书写来源"拒绝
+  `void`数据变量的判据取消）。"没有返回值"仍只能写成不带名字的独立返回项
+  `-> ()`/`-> (void)`；`-> (void r)`是有名字的空元组返回槽。`fn f(void)`
+  因缺形参名按普通语法错误拒绝。见"基本数据类型"的`void`条目。
+- **没有返回值的调用可以写进空元组数据槽**（72.txt二.1答复(c)"我倾向于(c)"）：
+  `() x = nov();`、`auto x = nov();`、`() x; x = nov();`、
+  `public static () s = nov();`、`async () x = nov();`都把调用按语句执行、
+  槽位写NULL；非空目标与多目标仍拒绝。表达式位置（实参/字面量元素/对象更新/
+  接收者/相等操作数）的既有NULL口径不变。第267轮"一律拒绝"的判据据此收窄。
+- **定向诊断**（72.txt二.8的答复"可以"）：`() x = [];`与`()[] xs = ();
+  不再落到通用文案，分别报"空数组字面量不能初始化`()`"与"空元组值不是
+  数组"。
+- **类头错误恢复收紧**（72.txt二.9的答复"尽可能收紧"）：畸形类没有类体时，
+  扫描跳过类体的恢复逻辑在遇到更新式`=>`或赋值`=`时停止，不再把后续模块级
+  更新式的`{...}`当成类体吞掉（文件本已报错，此改动只影响后续诊断）。
+- **8.3短名正式覆盖**（72.txt二.7的答复"可以"）：新模板`regress268`用
+  `GetShortPathNameW`取真实8.3短名并断言`realpath`解析回长名；非Windows或
+  8.3关闭时打印skip并跳过断言。
+- **标准库补齐（第一批，72.txt二.6的优先项）**：`math.isclose/isqrt/exp2`；
+  `os.getpid`、`os.cpu_count`、`os.path.relpath`、`os.environ`的静态方法
+  （get/has/set/unset/keys）；`file`的seek/tell/flush/close/readline/
+  readlines/writelines；`string`的encode/decode/removeprefix/removesuffix；
+  `open`的encoding参数。具体口径见各节；未能并入本批的项见开发疑问记录
+  73.txt。
+
+### 第267轮（2026-11-26）的口径变更
+
+- **`()` 可以作数据变量类型**（71.txt二.7 的答复"考虑支持`()`类型变量"）：
+  `() x;`、`() g;`、类字段`public () v;`、`public static () s = ();`、
+  `using E = (); E e;` 均合法；`()`变量可用`() x = ();`初始化、从元组成员
+  （`((), int32) t`的`t[0]`）或另一个`()`变量整体赋值，`toString()`为`"()"`，
+  `()[]`数组的`toString()`为`"[(), ()]"`。写出的`void`仍不能作数据变量类型
+  （`void x;`、`public void v;`、`using V = void; V x;`），诊断文本改为
+  `void cannot be used as a variable type (a data variable can not have type void; write '()' if you mean the empty tuple value type).`；
+  区分按**书写来源**：别名指向void算void，指向`()`算空元组。改前`() x;`被
+  前端按C风格转换语句拒绝、`using E = (); E e;`被"void不能作数据变量"拒绝
+  （见第266轮小节）。
+- **没有返回值的调用不能作初值**（71.txt二.1 的答复"考虑同时支持空元组的数据
+  槽"的同一口径）：`auto x = nov();`、`() x = nov();`报
+  `Can not initialize a variable with a call that returns no values (void): the
+  call has no value to store (write the call as a statement instead).`——改前
+  两者由"void不能作数据变量类型"拦下（第266轮）；判据收窄到写出的void之后，
+  由声明处单独拦住，避免生成的C把返回槽位传给无返回值函数。**泛型数据槽**
+  `Box::<void>`/`Box::<()>`的`T value`与`fn f::<T>(){ T x; }`的
+  `f::<void>()`/`f::<()>()`都合法（实例化不重建声明、不经过该判据）。
+- **`os.path.splitdrive` 与 `os.replace` 补齐**（71.txt二.9 的答复"可以"）：
+  `splitdrive` 与 `ntpath.splitdrive` 同口径（驱动器盘符、UNC、`\\?\`/`\\.\`
+  设备路径、混合分隔符、空串；POSIX上驱动器恒为空串），纯字符串运算、不访问
+  文件系统；`replace` 在目标存在时静默替换（Windows走
+  `MoveFileExW + MOVEFILE_REPLACE_EXISTING`，POSIX走`rename(2)`），失败抛
+  可捕获异常、文本形状与`rename`一致。两者都提供`$async`包装（`native_async.c`
+  已重新生成）。
+- **import 行诊断去重**（71.txt二.4 的答复"可以"）：同一文本（含源文件与行列
+  位置）的ERROR级诊断在**同一编译进程内只打印一次**——同一文件因"要先解析
+  导入模块"被重新解析多轮时，缺逗号/尾随点/空cpart等导入行错误原先会逐轮
+  重复3次。警告与CRITICAL不去重（泛型实例化会在同一位置合法地重复告警）；
+  内部异常的Python堆栈仍完整写入日志。
+- **静态属性初值与表达式的错位修复**（本轮探索发现的预存在缺陷，D1）：
+  类的静态属性命令统一排在方法命令之前，而表达式切片按源码顺序记录；表达式
+  解析原先按**出现顺序**配对，于是"写在某个方法之后的静态属性初值"被解析成
+  方法体里的表达式——`public static int32 s = 5;`写在带参数构造函数之后时，
+  `s`的初值被解析成构造函数体的`n0`，构造函数因此报`Name n0 is not defined.`
+  （合法程序被拒绝，HEAD上同样复现）。修复后RAW按自身记录的切片下标取表达式，
+  与命令顺序无关；RAW的源位置也改为取切片首记号（改前可能指到切片之后的记号，
+  如类体的`}`）。上述形状复跑正常。
+- **Windows共享冲突的错误码映射**（差分测试发现的预存在缺口，D2）：
+  `ERROR_SHARING_VIOLATION`(32)/`ERROR_LOCK_VIOLATION`(33) 在
+  `errnoFromWindowsError`里落到默认的EIO，`os.replace`/`os.rename`对"源文件
+  仍被打开"的形状抛裸`OSError`（"Input/output error"）；CPython 3.14.7在此给
+  `PermissionError errno=13 winerror=32`（PC/errmap.h把这两个码归EACCES）。
+  补齐映射后`os.replace`的37项行为矩阵与CPython一致（含文件/目录/尾分隔符/
+  只读目标/共享冲突），`os.path.splitdrive`在3320项形状（含随机串、非ASCII、
+  长路径）上与`ntpath.splitdrive`0差异。另：realpath的8.3短名形状本轮用真实
+  8.3目录项实测（`LONGDI~1`→长名、带尾分量），与CPython逐字一致（71.txt二.8
+  的覆盖缺口已补上）。
+- **`()` 值的相等**（本轮探索发现，267五·H1的相邻形状）：零成员元组只有
+  一个值`()`，NULL槽位（如`((), int32) t = (nov(), 7)`的`t[0]`）与`()`
+  字面量都是这个值——两者互相`==`为true、`!=`为false（与容器渲染对NULL槽位
+  给`"()"`同一口径）。改前零成员元组沿用了非空元组的"一边NULL即不相等"
+  判据，`t[0] == ()`为false。非空元组的NULL口径不变（NULL与非NULL不相等）。
+  另：单个返回项类型为`()`的**泛型调用**（`make::<()>(...)`）作为值时，
+  其值现在取返回槽位而不是渲染成NULL（改前`make::<()>(()) == ()`恒为
+  false，因为返回值被丢成NULL；见267五·H1）。
+- **没有返回值的调用作数据槽初值**（本轮探索，267五·H2/H5）：除声明处
+  （`auto x = nov();`、`() x = nov();`）外，静态属性的初值
+  （`public static () s = nov();`）与变量**赋值**（`x = nov();`）现在也在
+  编译期拒绝；赋值处的文案改为
+  `Can not assign a call that returns no values (void) to a variable: ...`
+  （改前是`Cannot unpacking an empty tuple.`）。表达式位置（实参、元组/数组
+  字面量元素、对象更新的成员值、接收者、`==`的操作数）仍按"转换为空元组值
+  NULL"处理（`((), int32) t = (nov(), 7)`的既有口径，266二.6）；两者的
+  统一口径见开发疑问记录72.txt的待确认项。
+- **通过接口/抽象类静态类型调用泛型方法**（本轮探索发现，267五·E2）：
+  泛型方法没有虚表槽位、按接收者的**静态类型**调用；接口/抽象类里的泛型
+  方法声明没有函数体，改前会实例化出一个空体并静默返回零值（字符串空串、
+  数值0、对象NULL——探针agExpl267/iface_gen在接口与抽象类两种接收者上
+  全部如此）。现在在调用点报
+  `Method <类型>.<名> is abstract and generic: a generic method is called by
+  the static type of its receiver, and the static type <类型> has no
+  implementation to call (...)`，要求经具体类类型调用或给抽象声明写函数体。
+  经具体类类型调用（含实现类重写）不受影响。
+- **带关键字实参的方法重载**（本轮探索发现，267五·E3）：`c.pick(1, y = 5)`
+  原先按"位置实参个数"选中了单形参重载、随后报
+  `Function pick has no argument named y.`（同形的自由函数调用正常）。现在
+  带关键字实参的调用不在"按位置实参个数精确匹配"的快速路径上解析，而走
+  符号表查找，并按"位置实参+关键字实参覆盖的形参个数"优先选择不依赖默认值
+  的重载（与自由函数`find_functions`的arity_matches同一规则）：
+  `pick(int32 x)`与`pick(int32 x, int32 y = 2)`下`c.pick(x = 3)`选单形参
+  重载、`c.pick(1, y = 5)`选双形参重载。
+- **裸C名绑定的首尾字符**（本轮探索发现，267五·E1）：`= cpart sq <C名>;`的
+  C名可以写成裸标识符；改前不看记号种类，一律把"首尾字符相同"的裸标识符
+  当作字符串引号剥掉——`fn inc(...) = cpart sq abc_a;`被绑到`bc_`上
+  （链接期undefined symbol；两字符的`aa`剥成空串），若被截断的名字恰好存在
+  还会静默调用另一个C函数。现在只在**字符串**记号上剥引号。
+- 71.txt二.2/二.3/二.5/二.6 的答复均为"确认/可以接受"（void成员直接toString
+  的`"()"`、方法位置空字面量在实参不足时仍报`Method not found`、空返回组函数
+  类型、类头错误恢复的已知边界），本轮无代码改动。71.txt二.8（realpath的8.3
+  短名覆盖）已用真实8.3目录项实测（见上）；二.10/二.11（无锁队列、别名分析
+  与RC下沉）维持0.2项；二.12（测试面）按答复"应该足够"处理。
+
+### 第266轮（2026-11-26）的口径变更
+
+- **void 不能作数据变量类型**（70二.1 的答复"考虑提升为语义判据"）：
+  `using V = void; V x;`、类字段 `public V v;`、局部量（含 `using E = ();
+  E e;`）一律报 `void cannot be used as a variable type (a data variable can not
+  have type void).`；`auto x = nov();`/`auto _ = nov();`（推断结果void）与显式
+  `V _ = nov();` 同样拒绝（改前在C阶段以 `too many arguments to function call`
+  失败），忽略返回值仍写赋值 `_ = nov();`。裸 `void x;`/`() x;` 仍由前端拒绝。
+  **复合位置仍合法**：
+  `(void, int32)`/`((), int32)` 元组成员、`void[]`/`()[]` 数组元素；
+  `Pointer::<void>`/`Box::<void>` 等泛型实参、函数类型的 void 形参
+  （`(void) -> (int32)`、`using F = (()) -> (int32);`）也不受影响
+  （70二.2 的答复"考虑支持，因为泛型单态化可能需要"）。
+- **`()[]` 可写**（70二.3 的答复"考虑放开"）：空元组开头的裸声明
+  （`()[] a;`）与初始化、`(()) -> (int32)`、`() -> ()`（空返回组）函数类型都按
+  类型形状识别；**表达式位置**的类型语法（转换 `(as ()[])x`、泛型实参
+  `f::<()>(...)`、函数类型 `(as () -> ())x`）同样接受空元组。
+- **void/空元组值渲染成 `()`**（70二.6 的答复"考虑输出为`()`"）：
+  `(void, int32) t = (novalue(), 7);` 的 `t.toString()` 是 `"((), 7)"`，
+  `void[] v = [novalue()];` 的 `v.toString()` 是 `"[()]"`；对成员/元素直接调用
+  `t[0].toString()` 同样得到 `"()"`（其槽位即使是 NULL）。
+- **空数组字面量的两处诊断统一**（70二.4/二.5 的答复"可以/应当统一"）：
+  `[[]].toString()` 这类嵌套空树报
+  `Element type not specified: the empty array literal has no element type here (...)`
+  （改前是裸的内部口径，且位置在渲染临时量时才发现）；方法位置的空字面量
+  实参（`p.take([])`、`p.take(x = [])`、`P([])` 与静态方法）与自由函数同形，
+  报 `Element type not specified: the empty array literal can not be converted
+  to int32 (...)`，不再是 `Method not found: P.take([])`。
+- **类头/类体报错后的级联清理**（70二.8 的答复"可以"）：`auto` 类成员、
+  `static interface`、空泛型参数表、多父类等错误之后，类体不再被当作顶层定义
+  重新解析（改前会附带 `this is only allowed as the constructor return type.`
+  与 `Unexpected token: }`）；`from m. import a;` 的尾随点报错后不再重复报
+  `Cannot find module a`。`static interface` 的报文按实际种类说 interface
+  （第265轮已改，本轮补级联）。
+- **块注释里 `*` 后直接换行**（70二.15 的疑问，已确认是缺陷）：`/*\n*\n/\n*/`
+  第266轮起整块被吞掉（改前状态3不接换行，注释后半段漏成 DIV/MUL 记号）。
+  见 grammar 附录 B15 相邻条目。
+- **`os.path.realpath` 的 Windows 设备/尾点形状对齐 CPython 3.14.7**
+  （70二.7 的答复"考虑对齐"）：`realpath("\\\\.\\C:")` 保留 `\\.\C:`
+  （改前给 `C:\`）、`\\?\C:` 保留原样（改前补成 `\\?\C:\`）、
+  `...\NUL.`/`...\NUL ` 去掉尾点/空格（改前保留）；实现上补齐了 CPython
+  `_getfinalpathname_nonstrict` 的 `_findfirstfile` 分支（7 种 winerror 下用
+  FindFirstFileW 的规范名替换尾分量）。62 项形状矩阵与 CPython 逐项一致。
+- 70二.9/二.10/二.11/二.12 的答复均为"确认"（除零文案、泛型默认值内部
+  分工、0.2 项、`using void/auto` 收紧），本轮无代码改动。70二.13/二.14
+  （无锁任务队列、编译期别名分析与引用计数下沉）经评估风险与收益，记为 0.2
+  项（见 71.txt 二.13/二.14 的分析）。
+
+### 第265轮（2026-11-26）的口径变更
+
+- **void 的语义判据**（69二.4 的答复"可以提升为语义判据，但是作为泛型参数应当
+  支持"）：形参位置按**解析后的类型**拒绝 void（`using V = void; fn f(V x)`、
+  `fn f(() x)`，含方法/闭包/无体声明）；返回项位置同理（有名字的返回槽不能是
+  void，`-> (V r)`/`-> (() r)` 与无体抽象方法同形都被拒，报
+  `void cannot be used as a return item type: ...`）；`void` 作为泛型实参合法
+  （`Pointer::<void>`、`Box::<void>`、`Array::<void>`，与 `()` 等价）。
+  别名的**名字**不能是 `void`/`auto`。详见"void"一节与 grammar 附录 B5。
+- **诊断显示 `[]`**（69二.8 的答复"可以"）：空数组字面量的类型在
+  `No matching overload: pick([])` 与 `Element type not specified: ...` 中显示为
+  `[]`（嵌套空树为 `[][]`），不再是内部写法 `empty[]`；后者还补充了目标类型与
+  "写显式数组类型"的写法建议（另有"此处没有元素类型"的无目标变体）。
+- **`auto` 的空数组字面量**（69二.10 的答复"可以"）：`auto a = [];`、
+  `auto b = [[1], []];` 报
+  `Can not infer the type of an 'auto' variable from an empty array literal:
+  write the explicit array type instead, e.g. `int32[] a = [];`.`（改前是渲染
+  阶段内部的 `Element type not specified`）。
+- **空 cpart 体**（69一·T20 的直接修复）：`cpart { }` 与空体的
+  `cpart sq f() -> (void) { }`（含方法）第265轮起可编译——实现上向C体补一条
+  空语句 `;`；有返回槽位的空体仍按"必须写返回槽位"报错。
+- **泛型默认值里的类型形参**（探索发现，265五·D46）：默认值表达式
+  （`Box::<T>()`）原先不参与泛型实例化，实例的默认值初始化引用从未生成的
+  实例C名（C阶段 `use of undeclared identifier`）。现在默认值表达式与函数体
+  走同一条实例化路径，`fn take(Box::<T> b = Box::<T>())` 在 `Box::<void>`/
+  `Box::<int32>` 等实例上都能编译运行。
+- **导入行与诊断**：导入项之间缺逗号、`from m import *, a;`/`* a;`、空
+  `import cpart` 原文都改为定向编译错误；诊断的源码行总是按报错位置重读
+  （改前可能显示前一段子表达式的文本、跨行时张冠李戴，265五·D41）；
+  `enum E extends {` 报 `Expected a based type name after 'extends'.`。
+  `((), int32) t;` 这类含空元组成员的**裸元组声明**可以编译（265五·D48）。
+  另外修复**显式from导入模块级变量**：`from m import v;`（v是模块级public
+  变量）原先报`Name m.v is not defined.`（按需加载把条目里的"名字 可见性"
+  整段与裸名比较），现在与`import m; m.v`、`from m import *; v`一致可用
+  （265五·D52）。
+- **运行库对齐 CPython 3.14.7**：整数除零的报文由
+  `integer division or modulo by zero` 改为 `division by zero`（265五·D51）；
+  `os.removedirs` 对含连续分隔符的路径（`...\\rd2\\\\a\\\\b`）自底向上删净
+  空目录链（改前留下最上一级，265五·D49）。
+- 69二.1/2/3/5/6/7/11/12/13 的答复均为"确认/维持"，本轮无代码改动；69二.9
+  （元组成员/解包位置的数组逐元素转换）按"可以"记为 0.2 项。
 
 ### 第263轮（2026-11-25）的口径变更
 
@@ -6834,7 +7629,7 @@ Python回溯的负向用例）写在上文"编译期限制与诊断"一章的对
 
 - **整数除零改为可捕获异常**（226二.2，用户答复"可以修改"）：整数`/`、`%`的除数
   为0时抛`viola.lang.exception.ZeroDivisionError`（报文与CPython一致：
-  `integer division or modulo by zero`，`what()`末尾带源位置），
+  `division by zero`，`what()`末尾带源位置），
   `catch`可精确接住、也可按父类`Exception`接住。**改前**C的整数除零是UB：
   `x / 0`（除数取自变量）在POSIX上是`SIGFPE`（rc=136）、Windows上
   `0xC0000094`，stderr为空、`try/catch`接不住，整个进程死掉；手册只把

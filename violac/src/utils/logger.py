@@ -102,6 +102,27 @@ class LoggerController:
         """
         self._log_level: LogLevel = LogLevel.DEBUG
         self._file_handler: FileHandler = FileHandler()
+        # 已报告过的ERROR文本（见is_duplicate_error）：同一进程内的编译可能把
+        # 同一文件解析多轮（"本文件还要先解析导入模块"的形状，见开发疑问记录
+        # 71.txt二.4），同一诊断因而逐轮重复打印3次。按**文本**去重——诊断文本
+        # 已含源文件与行列位置，同一个字符串就是同一条诊断。
+        self._reported_errors: set[str] = set()
+        self._error_lock: Lock = Lock()
+
+    def is_duplicate_error(self, message: str) -> bool:
+        """登记一条ERROR文本；已登记过时返回True（调用方据此跳过打印）。
+
+        只用于ERROR级别：警告会因为泛型实例化、模板逐实例渲染等原因在**同一
+        位置**合法地重复出现（每个实例各一条），不能去重；CRITICAL是终止性
+        事件，也不去重（见开发疑问记录267二.4的答复"可以"）。
+        线程安全：编译器的多个工作线程可能并发报告错误（见_LOGGER_LOCK的
+        同一背景），故登记与查询在同一把锁内完成。
+        """
+        with self._error_lock:
+            if message in self._reported_errors:
+                return True
+            self._reported_errors.add(message)
+            return False
 
     def close(self) -> None:
         """关闭日志文件处理器。"""
@@ -179,8 +200,16 @@ class Logger:
         """
         记录指定级别的日志消息。
         若级别不低于全局日志级别，则输出到控制台并写入日志文件。
+
+        ERROR级别的**完全相同**的文本（含源位置）只打印一次：同一文件被重新
+        解析多轮时（"本文件还要先解析导入模块"的形状）同一诊断会逐轮重复，
+        用户看到3条一模一样的报错（见开发疑问记录71.txt二.4的答复"可以"与
+        LoggerController.is_duplicate_error）。诊断文本已带文件与行列位置，
+        文本相同即同一条诊断；警告与CRITICAL不去重。
         """
         if level >= LOGGER_CONTROLLER.log_level:
+            if level == LogLevel.ERROR and LOGGER_CONTROLLER.is_duplicate_error(message):
+                return
             msg = LogMessage(level, self._name, message)
             with LOGGER_LOCK:
                 if level.value <= LogLevel.WARNING.value:

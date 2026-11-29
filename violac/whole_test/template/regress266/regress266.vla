@@ -1,0 +1,81 @@
+// regress266 模板：第266轮新语义与修复的回归（开发疑问记录266三）。
+//
+// 覆盖：
+//   (1) void/空元组值在容器toString里渲染成`()`：`(void, int32)` 与 `void[]`
+//       （二.6的答复"考虑输出为`()`"）；
+//   (2) `()[]` 的裸声明与空字面量赋值（二.3的答复"考虑放开"）；
+//   (3) 函数类型的void形参（`(void) -> (int32)`、`(()) -> (int32)`）可声明
+//       （二.2的答复"考虑支持，因为泛型单态化可能需要"）；
+//   (4) 空元组类型的两种拼写 `((), int32)` 与 `(void, int32)` 渲染一致。
+//
+// 8个变体只改变数值与名字后缀，断言集合不变；任一断言失败即 exit(1)。
+from viola.io import *;
+from viola.os import exit;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+sq ${NOVALUE}() -> () {
+}
+
+using ${VOIDFN} = (void) -> (int32);
+using ${EMPTYFN} = (()) -> (int32);
+
+// 泛型函数的T实例化为void：形参位置按"泛型实参"合法（70二.2）
+fn ${TAKEID}::<T>(T x) -> (int32 r) {
+    r = ${A};
+}
+
+// 含void的复合类型可作类字段（空元组是零成员结构体；见开发疑问记录266二.1）
+class ${VOIDBOX} {
+    public (void, int32) t;
+    public void[] v;
+    public ()[] xs;
+
+    public sq __new__((void, int32) t0, void[] v0, ()[] xs0) -> (this) {
+        this.t = t0;
+        this.v = v0;
+        this.xs = xs0;
+    }
+}
+
+sq main() -> () {
+    // (1) void值在元组/数组的toString里渲染成`()`
+    (void, int32) t = (${NOVALUE}(), ${A});
+    check(t.toString() == "((), ${A})", "${LABEL_TUPLE_VOID}");
+    ((), int32) t2 = (${NOVALUE}(), ${B});
+    check(t2.toString() == "((), ${B})", "${LABEL_TUPLE_EMPTY}");
+    check(t[0].toString() == "()", "${LABEL_VOID_MEMBER_TOSTR}");
+    void[] v = [${NOVALUE}(), ${NOVALUE}()];
+    check((as int32)v.length() == 2, "${LABEL_VOID_ARR_LEN}");
+    check(v.toString() == "[(), ()]", "${LABEL_VOID_ARR_STR}");
+    // (2) `()[]` 的裸声明 + 空字面量赋值
+    ()[] e;
+    e = [];
+    check((as int32)e.length() == 0, "${LABEL_EMPTY_ARR_LEN}");
+    check(e.toString() == "[]", "${LABEL_EMPTY_ARR_STR}");
+    // (3) 函数类型的void形参/空返回组可以声明（不求值）
+    ${VOIDFN} f;
+    ${EMPTYFN} g;
+    () -> () ${PROC};
+    () -> ()[] ${PROCARR};
+    (()) -> () ${VOIDPROC};
+    check(true, "${LABEL_VOID_FNTYPE}");
+    // (4) 含void的复合类型作类字段
+    ${VOIDBOX} box = ${VOIDBOX}((${NOVALUE}(), ${A}), [${NOVALUE}()], []);
+    check(box.t.toString() == "((), ${A})", "${LABEL_FIELD_TUPLE}");
+    check(box.v.toString() == "[()]", "${LABEL_FIELD_VOID_ARR}");
+    check(box.xs.toString() == "[]", "${LABEL_FIELD_EMPTY_ARR}");
+    // (5) 表达式位置的空元组类型：转换与泛型实参（第266轮起，见266二.3/二.5）
+    ()[] casted = (as ()[])[${NOVALUE}()];
+    check(casted.toString() == "[()]", "${LABEL_CAST_EMPTY}");
+    int32 gv = ${TAKEID}::<()>(${NOVALUE}());
+    check(gv == ${A}, "${LABEL_GENERIC_EMPTY}");
+    print("${LABEL_DONE}\n");
+}

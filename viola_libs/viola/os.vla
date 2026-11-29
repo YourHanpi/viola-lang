@@ -19,7 +19,9 @@
 //     疑问记录214二.14（用户答复"请尽可能统一"）起剩下的全部静默点——dup2/
 //     lseek/read/pathconf/fpathconf/readlink/ttyname/tcgetpgrp/openpty/pipe与
 //     仅POSIX的chown/chroot/fchmod/fchown/fdatasync/lchmod/lchown——同样是
-//     "失败即抛"（改前分别是静默忽略、给-1/空串/空数组等约定值）。各函数的
+//     "失败即抛"（改前分别是静默忽略、给-1/空串/空数组等约定值）。自269轮起
+//     scandir/walk同样"失败即抛"（walk有意不实现CPython的onerror静默口径，
+//     见walk的声明处）。各函数的
 //     result槽位在失败路径上仍写与旧口径相同的哨兵值（-1/全零/空串/空数组/
 //     空串），但生成的代码在异常路径上不会用它。
 //   · **CPython同样不抛、故本库也不抛**的三处（有意保留的"约定值"口径，
@@ -163,6 +165,65 @@ wrapper class StatVFS {
     public sq __del__() -> ();
 }
 
+// ================= 环境变量 =================
+// 环境变量访问的原生辅助函数（模块级；实现见os.c）。它们是environ类的方法体
+// 调用的底层入口，不直接面向用户（CPython的os.environ是映射对象，本库没有
+// 映射类型，故用下面的静态方法类）。
+// （开发疑问记录269标注：dict落地（内建容器，0.2目标）后，environ应改为
+// 映射对象——此处仅作注释标注，实现由对应的会话另行落地。）
+//
+// get/Has：变量名含内嵌'\0'时抛ValueError语义的异常（同getEnv的入口级NUL检查；
+// CPython的os.environ.get对含NUL的名字只是返回None/False，本库按用户裁定的
+// "NUL即非法"口径上报，属有意偏离）。get在变量不存在与"存在但值为空串"两种
+// 情形下都返回空串，存在性用has区分。读取的是**当前**进程环境（不缓存）。
+// Windows上变量名大小写无关（同CPython的os.environ）；POSIX上区分大小写。
+fn environGet(string name) -> (string result);
+fn environHas(string name) -> (bool result);
+// set/unset：立即写进程环境（Windows上SetEnvironmentVariableW，POSIX上
+// setenv/unsetenv）。名字为空串或含'='时抛ValueError语义的异常（CPython报
+// "illegal environment variable name"）；名字/值含内嵌'\0'同样上报。系统调用
+// 失败按errno抛OSError族。unset不存在的变量不算失败（同CPython的os.unsetenv）。
+sq environSet(string name, string value) -> ();
+sq environUnset(string name) -> ();
+// 返回当前环境变量名的快照（string[]为新数组，之后的环境变化不影响它）。
+// Windows上不含'='开头的"驱动器当前目录"伪变量（CPython的os.environ同样不暴露
+// 它们）；键的写法保留环境块里的原样（CPython的快照在启动时把键转成大写，
+// 本库按"不缓存"的裁定读当前环境——键的大小写可能不同，属有意偏离）。
+fn environKeys() -> (string[] result);
+
+// 环境变量静态方法类。用法（先`import viola.os;`）：
+//     string path = viola.os.environ.get("PATH");
+//     if (viola.os.environ.has("HOME")) { ... }
+//     viola.os.environ.set("MY_VAR", "value");
+//     viola.os.environ.unset("MY_VAR");
+//     string[] names = viola.os.environ.keys();
+// 语义与偏离见上面各原生函数的说明；类本身与CPython的os.environ对位
+// （CPython是映射对象，本库是静态方法类，没有下标/迭代语法）。
+class environ {
+    // 读取环境变量的值（不存在时返回空串；存在性用has判断）
+    public static fn get(string name) -> (string result) {
+        result = environGet(name);
+    }
+    // 判断环境变量是否存在（"存在但值为空串"与"不存在"由此区分）
+    public static fn has(string name) -> (bool result) {
+        result = environHas(name);
+    }
+    // 设置环境变量（覆盖已有值；不存在则新建）。注意这里是**sq**：fn与sq的
+    // 区别在本语言里是"有返回值/无返回值但有副作用"，写成fn时方法体里不参与
+    // 返回值的语句会被优化掉（UnreachableWarning），副作用不会发生。
+    public static sq set(string name, string value) -> () {
+        environSet(name, value);
+    }
+    // 删除环境变量（不存在时不上报，同CPython的os.unsetenv）
+    public static sq unset(string name) -> () {
+        environUnset(name);
+    }
+    // 取当前环境变量名的快照
+    public static fn keys() -> (string[] result) {
+        result = environKeys();
+    }
+}
+
 // ================= 文件与目录操作 =================
 // 判断路径是否可按mode访问（mode为R_OK=4/W_OK=2/X_OK=1的组合；
 // Windows上仅mode=0（存在性检查）有意义）。失败返回false。
@@ -197,6 +258,12 @@ sq close(int32 fd) -> ();
 // 结果，整体不返回错误。故本函数自214二.14起仍是"失败不上报"（含描述符无效），
 // 只有close（单个）才是"失败即抛"。不要按"失败即抛"去改。
 sq closerange(int32 fd1, int32 fd2) -> ();
+// 获取可用CPU数（CPython的os.cpu_count）。Windows上GetActiveProcessorCount
+// （ALL_PROCESSOR_GROUPS，失败退回GetSystemInfo的dwNumberOfProcessors），
+// POSIX上sysconf(_SC_NPROCESSORS_ONLN)。无法确定时返回0——CPython返回None，
+// Viola没有None，**这是有意偏离**；调用方按">=1"判定成功即可。
+// 纯计算、不访问文件系统、不抛异常。
+fn cpu_count() -> (int64 result);
 // 复制文件描述符（失败抛可捕获异常；result槽位仍写-1。改前失败返回-1，
 // 与"描述符0被复制成0"无从区分，见开发疑问记录213二.5）
 fn dup(int32 fd) -> (int32 result);
@@ -270,6 +337,9 @@ fn getcwd() -> (string result);
 fn getcwdb() -> (string result);
 // 获取组ID（Windows上恒为0）
 fn getgid() -> (uint32 result);
+// 获取当前进程ID（CPython的os.getpid；Windows上GetCurrentProcessId，
+// POSIX上getpid）。纯计算、恒不抛，返回值大于0。
+fn getpid() -> (int64 result);
 // 获取用户ID（Windows上恒为0）
 fn getuid() -> (uint32 result);
 // 判断文件描述符是否为终端
@@ -303,6 +373,240 @@ sq link(string path, string newPath) -> ();
 // 212轮曾按"正常否定"返回空数组，CPython的os.listdir在目标不存在与空路径处
 // 同样抛FileNotFoundError，见开发疑问记录212二.9、213二.5与os_test）
 fn listdir(string path) -> (string[] result);
+
+// ================= 目录扫描（scandir/walk，见开发疑问记录269） =================
+// scandir的原生辅助入口（内部使用，不直接面向用户）：一次系统调用取齐目录项的
+// 名字、完整路径与类型位，避免"每条目一次stat"（Windows的FindFirstFileW自带
+// 属性，POSIX优先用dirent的d_type）。三个结果数组同长；kinds的类型位
+// 1=目录 2=普通文件 4=符号链接，目录/文件位按"跟随符号链接"给出——悬空链接
+// 两位都是0，与CPython的DirEntry.is_dir()/is_file()一致。
+// 失败即抛（与listdir同一口径：目标不存在/空路径/不是目录/过长路径都抛可捕获
+// 异常，ENOENT->FileNotFoundError、ENOTDIR->NotADirectoryError，CPython的
+// os.scandir在这些形状上同样抛；入口级NUL检查照做）。
+fn scandirNative(string path) -> (string[] names, string[] paths, uint8[] kinds);
+
+// 目录项（CPython的os.DirEntry对位）。name是文件名、path是完整路径
+// （拼接规则与CPython的os.path.join一致）；is_dir()/is_file()按**跟随符号链接**
+// 的类型给出（悬空链接给false），is_symlink()只反映"条目自身是符号链接"
+// （junction在Windows上不算链接，与os.path.islink的口径一致）。类型信息在
+// scandir时一次性取齐，这三个方法不再做系统调用——这正是scandir存在的理由。
+// CPython还有is_junction()/stat()/inode()等方法，本类未提供（0.1的Stat类已能
+// 经viola.os.stat/lstat取得同类信息；见开发疑问记录269）。
+// kind是内部字段（类型位，见scandirNative的说明），用户代码不需要它。
+class DirEntry {
+    public string name;
+    public string path;
+    uint32 kind;
+    public sq __new__(string name, string path, uint32 kind) -> (this) {
+        this.name = name;
+        this.path = path;
+        this.kind = kind;
+    }
+    // 是否目录（跟随符号链接；悬空链接给false）。不做系统调用。
+    public fn is_dir() -> (bool result) {
+        result = (this.kind & 1u32) != 0u32;
+    }
+    // 是否普通文件（跟随符号链接；悬空链接与fifo/socket等特殊类型给false）。
+    // 不做系统调用。
+    public fn is_file() -> (bool result) {
+        result = (this.kind & 2u32) != 0u32;
+    }
+    // 条目自身是否符号链接（不跟随；junction不算链接）。
+    public fn is_symlink() -> (bool result) {
+        result = (this.kind & 4u32) != 0u32;
+    }
+}
+
+// 扫描目录（CPython的os.scandir）。返回DirEntry数组——本语言没有生成器，
+// 用数组是既有惯例（同listdir返回string[]）。数组顺序与底层枚举顺序一致
+// （不排序，同CPython）。
+// 失败即抛（与listdir同一口径：不存在->FileNotFoundError、文件当目录->
+// NotADirectoryError、空路径->FileNotFoundError、入口级NUL检查照做）。
+sq scandir(string path) -> (DirEntry[] result) {
+    string[] names, string[] paths, uint8[] kinds = scandirNative(path);
+    result = scandirEntries(names, paths, kinds, 0u64, []);
+}
+
+// scandir的内部工具：把三个平行数组装配成DirEntry[]（尾递归，见os.c的
+// scandirNative说明）。
+sq scandirEntries(string[] names, string[] paths, uint8[] kinds, uint64 index,
+                  DirEntry[] acc) -> (DirEntry[] result) {
+    if (index >= names.length()) {
+        result = acc;
+    } else {
+        result = scandirEntries(names, paths, kinds, index + 1u64,
+                                acc.append(DirEntry(names[index], paths[index],
+                                                    (as uint32)(kinds[index]))));
+    }
+}
+
+// walk每层的结果（CPython的os.walk每次迭代yield的(dirpath, dirnames,
+// filenames)三元组对位）。本语言没有生成器、也没有具名元组类型可用
+// （元组字面量没有字段名），故用普通Viola类数组返回。
+class WalkResult {
+    public string dirpath;
+    public string[] dirnames;
+    public string[] filenames;
+    public sq __new__(string dirpath, string[] dirnames, string[] filenames) -> (this) {
+        this.dirpath = dirpath;
+        this.dirnames = dirnames;
+        this.filenames = filenames;
+    }
+}
+
+// 一个DFS待办项。emit=true表示只输出row（bottom-up的离开目录标记）；
+// 否则dirpath是待扫描目录。previous是显式DFS栈的下一项。
+class WalkPending {
+    public string dirpath;
+    public bool emit;
+    public WalkResult row;
+    public WalkPending previous;
+    public sq __new__(string dirpath, bool emit, WalkResult row,
+                      WalkPending previous) -> (this) {
+        this.dirpath = dirpath;
+        this.emit = emit;
+        this.row = row;
+        this.previous = previous;
+    }
+}
+
+// 遍历目录树（CPython的os.walk）。返回WalkResult数组——本语言没有生成器，
+// 故一次性收集全部层（每层一个WalkResult，字段与CPython的三元组同名同义）：
+//   · topdown=true（默认）：先根后子、兄弟按scandir的枚举顺序，与CPython一致；
+//   · topdown=false：每层在其子目录之后给出，与CPython一致；
+//   · dirnames只含目录（含"符号链接指向目录"，同CPython），filenames含其余一切
+//     （含"符号链接指向文件"、悬空链接与fifo等特殊类型）；
+//   · followlinks=false（默认）不跟随"指向目录的符号链接"——它仍出现在dirnames
+//     里但不递归进入，与CPython一致；followlinks=true则递归进入。
+// 与CPython的**有意偏离**：CPython的os.walk默认静默跳过scandir失败的子目录
+// （onerror=None时吞掉OSError），本库没有onerror回调，任一层scandir失败即抛
+// （顶层不存在同样抛FileNotFoundError，而CPython给出零条结果）——与本模块
+// 的"失败即抛"口径一致（见开发疑问记录269）。
+// 目录树用显式待办链表做DFS；由于Viola没有循环语句，驱动器用尾调用推进，
+// 但目录深度保存在堆上的待办项中，不再形成walkInto/walkDescend的C调用链。
+sq walk(string top, bool topdown = true, bool followlinks = false) -> (WalkResult[] result) {
+    WalkPending first = WalkPending(top, false, null, null);
+    WalkResult[][] chunks, WalkResult[] partial = walkIterate(
+        first, topdown, followlinks, [], []);
+    result = walkFinish(chunks, partial);
+}
+
+// walk的内部工具：把一层的条目拆成dirnames/filenames（is_dir()进dirnames，
+// 其余全部进filenames，与CPython一致；层内推进为尾调用）。
+sq walkSplit(DirEntry[] entries, uint64 index, string[] dirsAcc,
+             string[] filesAcc) -> (string[] dirs, string[] files) {
+    if (index >= entries.length()) {
+        dirs = dirsAcc;
+        files = filesAcc;
+    } else {
+        if (entries[index].is_dir()) {
+            dirs, files = walkSplit(entries, index + 1u64,
+                                    dirsAcc.append(entries[index].name), filesAcc);
+        } else {
+            dirs, files = walkSplit(entries, index + 1u64, dirsAcc,
+                                    filesAcc.append(entries[index].name));
+        }
+    }
+}
+
+// 逐个把子目录压入显式DFS栈。entries按反向扫描并压栈，故出栈时仍按scandir
+// 给出的兄弟顺序访问。followlinks=false时目录链接仍保留在dirnames、但不入栈。
+sq walkPushChildren(DirEntry[] entries, uint64 remaining, bool followlinks,
+                    WalkPending pending) -> (WalkPending result) {
+    if (remaining == 0u64) {
+        result = pending;
+    } else {
+        DirEntry e = entries[remaining - 1u64];
+        if (e.is_dir() && (followlinks || !e.is_symlink())) {
+            WalkPending child = WalkPending(e.path, false, null, pending);
+            result = walkPushChildren(entries, remaining - 1u64, followlinks, child);
+        } else {
+            result = walkPushChildren(entries, remaining - 1u64, followlinks, pending);
+        }
+    }
+}
+
+// 用尾调用驱动显式DFS栈。topdown在扫描后立刻收集当前层；bottom-up先压入
+// 当前层的emit标记，再压入子目录，因此所有子树完成后才收集父层。scandir不捕获
+// 异常，任一层失败仍直接抛出。
+sq walkIterate(WalkPending pending, bool topdown, bool followlinks,
+               WalkResult[][] chunks, WalkResult[] partial)
+    -> (WalkResult[][] resultChunks, WalkResult[] resultPartial) {
+    if (pending == null) {
+        resultChunks = chunks;
+        resultPartial = partial;
+    } else {
+        WalkPending rest = pending.previous;
+        if (pending.emit) {
+            WalkResult[][] nextChunks, WalkResult[] nextPartial = walkCollect(
+                pending.row, chunks, partial);
+            resultChunks, resultPartial = walkIterate(
+                rest, topdown, followlinks, nextChunks, nextPartial);
+        } else {
+            DirEntry[] entries = scandir(pending.dirpath);
+            string[] dirs, string[] files = walkSplit(entries, 0u64, [], []);
+            WalkResult row = WalkResult(pending.dirpath, dirs, files);
+            if (topdown) {
+                WalkPending next = walkPushChildren(
+                    entries, entries.length(), followlinks, rest);
+                WalkResult[][] nextChunks, WalkResult[] nextPartial = walkCollect(
+                    row, chunks, partial);
+                resultChunks, resultPartial = walkIterate(
+                    next, topdown, followlinks, nextChunks, nextPartial);
+            } else {
+                WalkPending emit = WalkPending("", true, row, rest);
+                WalkPending next = walkPushChildren(
+                    entries, entries.length(), followlinks, emit);
+                resultChunks, resultPartial = walkIterate(
+                    next, topdown, followlinks, chunks, partial);
+            }
+        }
+    }
+}
+
+// 数组按值语义，逐层append整份WalkResult[]会使深链构造平方增长。限制每个追加
+// 块为256项，块间只保存块引用，最后以平衡concat合并，避免把DFS显式化后又被结果
+// 数组的逐项复制变成主要瓶颈。
+sq walkCollect(WalkResult item, WalkResult[][] chunks, WalkResult[] partial)
+    -> (WalkResult[][] nextChunks, WalkResult[] nextPartial) {
+    WalkResult[] grown = partial.append(item);
+    if (grown.length() >= 256u64) {
+        nextChunks = chunks.append(grown);
+        nextPartial = [];
+    } else {
+        nextChunks = chunks;
+        nextPartial = grown;
+    }
+}
+
+// 将至多一个未满块加入块表，再用平衡二分合并成公开返回的WalkResult[]。
+sq walkFinish(WalkResult[][] chunks, WalkResult[] partial)
+    -> (WalkResult[] result) {
+    WalkResult[][] allChunks;
+    if (partial.length() == 0u64) {
+        allChunks = chunks;
+    } else {
+        allChunks = chunks.append(partial);
+    }
+    if (allChunks.length() == 0u64) {
+        result = [];
+    } else {
+        result = walkJoinChunks(allChunks, 0u64, allChunks.length());
+    }
+}
+
+// 平衡合并各结果块；递归深度仅为块数的对数。
+sq walkJoinChunks(WalkResult[][] chunks, uint64 start, uint64 end)
+    -> (WalkResult[] result) {
+    if (end - start == 1u64) {
+        result = chunks[start];
+    } else {
+        uint64 middle = start + (end - start) / 2u64;
+        WalkResult[] left = walkJoinChunks(chunks, start, middle);
+        WalkResult[] right = walkJoinChunks(chunks, middle, end);
+        result = left.concat(right);
+    }
+}
 // 移动文件读写位置（返回新位置；whence: 0=开头 1=当前 2=末尾）
 // （214二.14：失败抛可捕获异常，描述符无效时CPython为OSError(EBADF)——即便
 // offset为0也一样（实测）；result槽位仍写-1。改前失败静默返回-1，与"位置正是
@@ -408,6 +712,12 @@ sq rename(string oldPath, string newPath) -> ();
 // （失败上报：自开发疑问记录212起失败抛可捕获异常；改前源路径不存在时
 // 静默无操作、中间目录照样被创建，见os_test的本轮小节）
 sq renames(string oldPath, string newPath) -> ();
+// 重命名文件或目录，**目标已存在时静默替换**（同CPython的os.replace：
+// 目标是文件就替换，目标是目录则失败；POSIX走rename(2)，Windows走
+// MoveFileExW + MOVEFILE_REPLACE_EXISTING——CRT的rename在目标存在时恒失败）。
+// 失败抛可捕获异常，文本形状与rename一致（函数名为replace）。
+// 第267轮新增，见开发疑问记录71.txt二.9的答复"可以"。
+sq replace(string oldPath, string newPath) -> ();
 // 删除空目录（路径不存在或目录非空时抛可捕获异常）
 sq rmdir(string path) -> ();
 // 递归删除目录树（含子目录与其中的文件；自底向上删，最后删 path 本身）。

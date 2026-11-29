@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import sys
 
+from platform_marker import write_platform_marker
+
 
 def generate_project(count: int) -> None:
     runner_dir = "template_runner"
@@ -17,13 +19,23 @@ def generate_project(count: int) -> None:
     env.setdefault("PYTHONHASHSEED", "0")
     if env["PYTHONHASHSEED"].strip().lower() == "random":
         env["PYTHONHASHSEED"] = "0"
+    failed: list[str] = []
     for name in sorted(os.listdir(runner_dir)):
         if not name.endswith(".py"):
             # __pycache__等目录不可执行（原先会被当成runner逐个报
             # "can't find '__main__' module"，8条噪声）
             continue
         for i in range(count):
-            subprocess.run(["python", os.path.join(runner_dir, name), str(i)], env=env)
+            # 用sys.executable而不是字面量"python"：WSL只有python3命令，
+            # 硬编码"python"会在WSL报FileNotFoundError（见开发疑问记录269五·269-D3）
+            result = subprocess.run([sys.executable, os.path.join(runner_dir, name), str(i)], env=env)
+            if result.returncode != 0:
+                failed.append(f"{name}[{i}]")
+    if failed:
+        raise SystemExit(f"template generation failed: {failed}")
+    # stdlib_hunt/stdlib_edge/regress267 and other runners can encode host-specific
+    # expectations; run_full_test refuses stale output from another platform.
+    write_platform_marker("./template_projects")
 
 
 def main() -> None:

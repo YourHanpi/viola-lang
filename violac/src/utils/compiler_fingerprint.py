@@ -19,6 +19,7 @@
 """
 import hashlib
 import os
+import threading
 from typing import Optional
 
 from .file_marks import CACHE_VERSION, CACHE_DIR, CACHE_VERSION_FILENAME
@@ -37,12 +38,12 @@ _FINGERPRINT_CACHE: Optional[str] = None
 def _source_digest() -> str:
     """计算编译器源码目录（violac/src）下全部.py文件的内容摘要。
 
-    摘要取"相对路径 + 文件大小 + 修改时间（纳秒）"的sha1：不必读取文件内容，
-    改动编译器源码必然改变其中至少一项。__pycache__下的.pyc不参与（它们每次
-    运行时都会变化，且不是源码）。
+    对每个文件摘要实际字节内容，而不依赖mtime/size：相同长度、相同时间戳下的
+    快速改写也必须使旧编译产物失效（开发疑问记录271·D2）。__pycache__下的.pyc
+    不参与（它们每次运行时都会变化，且不是源码）。
     :return: 十六进制摘要。
     """
-    entries: list[str] = []
+    entries: list[tuple[str, str]] = []
     for root, dirs, files in os.walk(_COMPILER_SRC_ROOT):
         # 不遍历字节码/版本控制目录：其中没有编译器源码
         dirs[:] = [d for d in dirs if d != "__pycache__"]
@@ -51,13 +52,15 @@ def _source_digest() -> str:
                 continue
             path: str = os.path.join(root, name)
             try:
-                info: os.stat_result = os.stat(path)
+                with open(path, "rb") as source:
+                    digest: str = hashlib.sha256(source.read()).hexdigest()
             except OSError:
                 continue
             rel: str = os.path.relpath(path, _COMPILER_SRC_ROOT)
-            entries.append(f"{rel}|{info.st_size}|{info.st_mtime_ns}")
+            entries.append((rel, digest))
     entries.sort()
-    return hashlib.sha1("\n".join(entries).encode("utf-8")).hexdigest()
+    return hashlib.sha256("\n".join(f"{rel}|{digest}" for rel, digest in entries)
+                          .encode("utf-8")).hexdigest()
 
 
 # 参与指纹的"编译期配置型"环境变量（见开发疑问记录46二.1的答复"考虑允许配置"）：
@@ -129,8 +132,8 @@ def fingerprint_line() -> str:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 依赖源文件时间戳：让"缓存可否跳过"的判据感知被导入模块的变化
-# （见开发疑问记录247五·D1）。
+# 依赖源文件状态：让"缓存可否跳过"的判据感知被导入模块的变化
+# （时间戳见开发疑问记录247五·D1，内容摘要见开发疑问记录271·D2）。
 #
 # 背景：增量编译的每个跳过点原先只比较"本模块缓存 vs 本模块源文件"。被导入模块
 # 的声明面变化（函数返回槽位/类型、参数个数、可见性、类字段、枚举项等）不会改变
@@ -139,18 +142,23 @@ def fingerprint_line() -> str:
 #     类型变化），或在C阶段才暴露类型不匹配；
 #   · 入口源文件同时变化时，被跳过的中间模块缓存里的旧声明副本会与新声明一起被
 #     重放，报"Function/Symbol ... already exists."。
-# 这里给出保守判据：**只要工作区（或VIOLA_HOME中的运行库）里有任何一个.vla源文件
-# 比缓存新，所有模块的缓存都按过期处理**。宁可多编，不可陈旧——被导入模块的声明
-# 变化由此一定会让导入方重新解析/编译，增量结果与全量构建一致。
+# 保守判据：**只要工作区（或VIOLA_HOME中的运行库）里任何一个.vla源文件变化，
+# 所有模块的缓存都按过期处理**。D|内容摘要写入每个模块注册记录，复用各阶段缓存前
+# 都会校验；mtime比较仍保留作快速拒绝。宁可多编，不可陈旧——依赖声明变化会让导入方
+# 重新解析/编译，增量结果与全量构建一致。
 #
-# 不做内容哈希：每个.vla只做一次os.stat（size/mtime_ns），每进程按根目录集合缓存
-# 一次；编译期间文件系统视为不变（与get_compiler_fingerprint同口径）。
-# 只在"真正的增量工作区"生效：要求缓存目录下已有编译器启动时写下的
-# $cache_version 标记文件——单元测试用临时/伪造缓存路径时不会触发，行为与原先一致。
+# 每个根目录集合的内容摘要每进程计算一次，编译期间文件系统视为不变（与
+# get_compiler_fingerprint同口径）。只有缓存目录下已有编译器启动时写下的
+# $cache_version标记文件才应用此判据，单元测试伪造缓存路径不受影响。
 # ─────────────────────────────────────────────────────────────────────────────
 
 # 依赖时间戳按"根目录集合"缓存（每进程一次）
 _DEPENDENCY_STAMP_CACHE: dict[tuple[str, ...], float] = {}
+# 依赖源内容摘要按"根目录集合"缓存（每进程一次）。与mtime stamp并存：前者捕获
+# 时间戳精度内的改写，后者保留现有的快速过期判据。
+_DEPENDENCY_FINGERPRINT_CACHE: dict[tuple[str, ...], str] = {}
+_DEPENDENCY_FINGERPRINT_LOCK: threading.Lock = threading.Lock()
+TEST_DEPENDENCY_FINGERPRINT_ENV: str = "VIOLA_TEST_DEPENDENCY_FINGERPRINT"
 
 # 外部模块（工作区之外、经VIOLA_HOME导入）的缓存目录名（见file_marks.get_cache_path）
 _EXTERNAL_CACHE_DIR: str = "__external__"
@@ -189,17 +197,64 @@ def _library_roots() -> list[str]:
     return [item.strip() for item in value.split(";" if os.name == "nt" else ":") if item.strip()]
 
 
+def _normalized_source_roots(roots: list[str]) -> tuple[str, ...]:
+    """标准化并去重依赖源根目录，使跨调用的摘要缓存键稳定。"""
+    return tuple(dict.fromkeys(os.path.normcase(os.path.abspath(root)) for root in roots))
+
+
+def _source_tree_fingerprint(roots: list[str]) -> str:
+    """对根目录下全部.vla源文件的路径和内容计算摘要。
+
+    依赖mtime的判据无法发现“同一时间戳内改写”；模块注册记录保存本摘要，
+    所有阶段在复用缓存前校验它。遍历规则与dependency_source_stamp相同。
+    """
+    key: tuple[str, ...] = _normalized_source_roots(roots)
+    with _DEPENDENCY_FINGERPRINT_LOCK:
+        cached: Optional[str] = _DEPENDENCY_FINGERPRINT_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    entries: list[str] = []
+    for root in key:
+        if not os.path.isdir(root):
+            entries.append(f"{root}|<missing-root>")
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [name for name in dirnames if name not in _WALK_PRUNED_DIRS]
+            for name in filenames:
+                if not name.endswith(".vla"):
+                    continue
+                path: str = os.path.join(dirpath, name)
+                rel: str = os.path.relpath(path, root)
+                try:
+                    with open(path, "rb") as source:
+                        content_digest: str = hashlib.sha256(source.read()).hexdigest()
+                except OSError:
+                    # 读不到的文件也必须参与摘要，避免权限/删除竞态下误认为源集合未变。
+                    content_digest = "<unreadable>"
+                entries.append(f"{root}|{rel}|{content_digest}")
+    entries.sort()
+    result: str = hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
+    with _DEPENDENCY_FINGERPRINT_LOCK:
+        # 编译期间文件系统视为不变；setdefault使并发首算时各线程最终沿用同一值。
+        result = _DEPENDENCY_FINGERPRINT_CACHE.setdefault(key, result)
+    return result
+
+
+def source_tree_fingerprint(roots: list[str]) -> str:
+    """Public wrapper for test runners that compile a frozen source snapshot in shards."""
+    return _source_tree_fingerprint(roots)
+
+
 def _max_source_mtime(roots: list[str]) -> float:
     """这些根目录下全部.vla源文件的最新修改时间（每进程按根目录集合缓存）。
 
-    只stat不读内容：文件大小与修改时间足以发现"源文件被改过"（与既有判据
-    cache_mtime >= src_mtime同一口径；不追求捕获"修改时间被刻意保留"的改动）。
+    这是快速过期判据，仍只stat；D|内容摘要负责捕获同时间戳改写。
     :param roots: 根目录列表（工作区、VIOLA_HOME项）。
     :return: 最新mtime；没有源文件时0.0。
     """
     # 去重：VIOLA_HOME里可能包含工作区本身（重复遍历没有意义）
-    unique_roots: list[str] = list(dict.fromkeys(
-        os.path.normcase(os.path.abspath(root)) for root in roots))
+    unique_roots: tuple[str, ...] = _normalized_source_roots(roots)
     key: tuple[str, ...] = tuple(unique_roots)
     cached: Optional[float] = _DEPENDENCY_STAMP_CACHE.get(key)
     if cached is not None:
@@ -246,6 +301,94 @@ def dependency_source_stamp(cache_path: str) -> float:
     return _max_source_mtime([workspace] + library_roots)
 
 
+DEPENDENCY_FINGERPRINT_LINE_PREFIX: str = "D|"
+CACHE_DEPENDENCY_FINGERPRINT_POSTFIX: str = ".vlasrc"
+
+
+def dependency_source_fingerprint(cache_path: str) -> Optional[str]:
+    """取该缓存对应工作区/运行库源文件集合的内容摘要。
+
+    路径不在可识别的工作区缓存目录中时返回None（单元测试伪造缓存路径不受影响）。
+    """
+    # The whole/negative test runners compile a frozen source snapshot across many child
+    # processes. They compute its content digest once in the parent and pass this internal
+    # override to avoid rescanning hundreds of unrelated fixtures per child.
+    override: str = os.environ.get(TEST_DEPENDENCY_FINGERPRINT_ENV, "")
+    if len(override) == 64:
+        try:
+            int(override, 16)
+            return override
+        except ValueError:
+            pass
+    located: Optional[tuple[str, bool]] = _locate_cache_workspace(cache_path)
+    if located is None:
+        return None
+    workspace, external = located
+    roots: list[str] = _library_roots() if external else [workspace] + _library_roots()
+    return _source_tree_fingerprint(roots)
+
+
+def dependency_fingerprint_line(cache_path: str) -> Optional[str]:
+    """返回写入模块注册记录的依赖源内容摘要行。"""
+    fingerprint: Optional[str] = dependency_source_fingerprint(cache_path)
+    if fingerprint is None:
+        return None
+    return f"{DEPENDENCY_FINGERPRINT_LINE_PREFIX}{fingerprint}"
+
+
+def write_cache_dependency_fingerprint(cache_file_path: str) -> bool:
+    """Store the dependency digest beside one stage cache after it has been written."""
+    fingerprint: Optional[str] = dependency_source_fingerprint(cache_file_path)
+    if fingerprint is None:
+        return False
+    # Import lazily: cache_io intentionally does not depend on compiler fingerprints.
+    from .cache_io import write_text_atomic_resilient
+    return write_text_atomic_resilient(
+        cache_file_path + CACHE_DEPENDENCY_FINGERPRINT_POSTFIX, fingerprint + "\n")
+
+
+def record_matches_dependency_sources(record_path: str, cache_path: str) -> bool:
+    """模块注册记录是否仍对应当前全部依赖.vla文件的内容。
+
+    旧记录没有D|行时拒绝复用；无法识别的伪造缓存路径则保持旧行为。
+    """
+    current: Optional[str] = dependency_source_fingerprint(cache_path)
+    if current is None:
+        return True
+    try:
+        with open(record_path, "r", encoding="utf-8", errors="replace") as record:
+            for line in record:
+                if line.startswith(DEPENDENCY_FINGERPRINT_LINE_PREFIX):
+                    stored: str = line[len(DEPENDENCY_FINGERPRINT_LINE_PREFIX):].strip()
+                    return stored == current
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def cache_matches_dependency_sources(cache_path: str) -> bool:
+    """判断单个中间缓存是否匹配当前源树（每阶段有独立摘要旁文件）。"""
+    located: Optional[tuple[str, bool]] = _locate_cache_workspace(cache_path)
+    if located is None:
+        return True
+    workspace, _ = located
+    version_path: str = os.path.join(workspace, CACHE_DIR, CACHE_VERSION_FILENAME)
+    if not os.path.isfile(version_path):
+        return True
+    current: Optional[str] = dependency_source_fingerprint(cache_path)
+    if current is None:
+        return True
+    fingerprint_path: str = cache_path + CACHE_DEPENDENCY_FINGERPRINT_POSTFIX
+    try:
+        with open(fingerprint_path, "r", encoding="ascii") as fingerprint:
+            stored: str = fingerprint.read().strip()
+    except (OSError, UnicodeError, ValueError):
+        return False
+    return stored == current
+
+
 def reset_dependency_stamp_cache() -> None:
     """丢弃进程内缓存的依赖源文件时间戳（仅供测试使用）。"""
     _DEPENDENCY_STAMP_CACHE.clear()
+    with _DEPENDENCY_FINGERPRINT_LOCK:
+        _DEPENDENCY_FINGERPRINT_CACHE.clear()

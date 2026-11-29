@@ -59,7 +59,7 @@ _REBUILD_ATTEMPTS: dict[tuple[str, str], int] = {}
 _REBUILD_CYCLES: dict[tuple[str, str], int] = {}
 
 
-def write_bytes_atomic(path: str, data: bytes) -> None:
+def write_bytes_atomic(path: str, data: bytes) -> bool:
     """原子写出二进制文件：先写同目录下的临时文件，再改名到目标路径。
 
     与file_marks.write_text_atomic同理（见开发疑问记录128）：直接以"wb"打开
@@ -69,6 +69,7 @@ def write_bytes_atomic(path: str, data: bytes) -> None:
     故与write_text_atomic一样重试若干次，长时间失败才退化为直接写出。
     :param path: 目标文件路径。
     :param data: 要写入的字节。
+    :return: 缓存成功写入时为True，否则为False。
     """
     directory: str = os.path.dirname(path)
     if directory != "":
@@ -84,7 +85,7 @@ def write_bytes_atomic(path: str, data: bytes) -> None:
         for _ in range(50):
             try:
                 os.replace(temp_path, path)
-                return
+                return True
             except OSError:
                 if not os.path.exists(temp_path):
                     # 临时文件已不在（目录被清空等）：改名永远不会成功，
@@ -97,10 +98,12 @@ def write_bytes_atomic(path: str, data: bytes) -> None:
         # 与改动前行为一致，避免此处直接失败
         with open(path, "wb") as file:
             file.write(data)
+        return True
     except OSError as e:
         # 连临时文件都写不出（目录被清空/磁盘只读等）：不在此处中断编译，
         # 调用方按"缓存未写出"处理（下次编译重建）
         Logger("CacheIO").debug(f"Cannot write cache file {path}: {e}")
+        return False
     finally:
         try:
             os.remove(temp_path)
@@ -297,8 +300,8 @@ def read_lines_complete_or_none(path: str, encoding: Optional[str] = None) -> Op
     读回空列表会被当作"该模块没有任何命令"静默接受：模块的类型标签等声明从产物里
     消失，而编译仍报成功（本机实测：注入空内容的.vlacmd0后__main__.c与各.vla.h
     少了_VIOLA_FUNC_T_*等声明，见开发疑问记录211五.16的验收探针）。
-    注意：导入表（.vlaimports）与符号类型表（.vlasymt）**可以**合法为空
-    （见ParsingResult.write的注释与仓内的0字节样例），不要用本函数读它们。
+    注意：导入映射（.vlaimports）与符号类型表（.vlasymt）**可以**合法为空；
+    前者仍含完整性footer（见ParsingResult.write），不要用本函数读它们。
     """
     lines: Optional[list[str]] = read_lines_or_none(path, encoding)
     if lines is None or len(lines) == 0:

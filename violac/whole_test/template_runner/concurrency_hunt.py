@@ -71,6 +71,11 @@ def inner_expect(value: int) -> int:
 
 
 def generate(project_id: str) -> None:
+    if os.name != "nt":
+        # This matrix measures Windows CRT heap/working-set/handle APIs directly.
+        # There is no POSIX equivalent with the same accounting semantics.
+        print(f"SKIP concurrency_hunt_{project_id}: Windows-only resource probes")
+        return
     base_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(base_dir)
     template_path = os.path.join(project_root, "template", "concurrency_hunt",

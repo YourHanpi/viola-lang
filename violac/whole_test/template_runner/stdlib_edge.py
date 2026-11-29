@@ -7,7 +7,7 @@ Usage:
 
 Generates: template_projects/stdlib_edge_<project_id>/main.vla
 
-用例池在本文件里（Python侧）用**本机CPython 3.14.7**与ntpath算出期望值后写成字面量，
+用例池在本文件里（Python侧）用**本机CPython 3.14.7**与宿主平台路径模块算出期望值后写成字面量，
 因此断言检查的是运行库实际给出的具体取值，不是"两边都算错就通过"的对称写法。
 
 两条口径上的约定（本文件与模板必须一致，否则会假报错）：
@@ -32,9 +32,12 @@ import errno
 import math
 import ntpath
 import os
+import posixpath
 import random
 import shutil
 import sys
+
+PATH_MOD = posixpath if os.name == "posix" else ntpath
 
 # ==================================================================== 编码工具
 
@@ -116,14 +119,14 @@ def ckf(label: str, expr: str, expected: float, pre: str = "") -> None:
 
 
 # ---------------------------------------------------------------- A. os.path
-# join/commonprefix用的分量：只放"不带末尾分隔符"的取值，避免撞上本库与ntpath
+# join/commonprefix用的分量：只放"不带末尾分隔符"的取值，避免撞上本库与宿主路径模块
 # 对分隔符的不同处理（本库join统一改用平台分隔符，ntpath保留分量里的原分隔符）
 JOIN_PARTS = ["a", "b", "dir", "file.txt", ".hidden", "sub", "x1", "C:", "C:\\",
               "\\a", "a\\b", "..", "."]
 
 
 def pool_paths(rng: random.Random) -> None:
-    """路径用例只放**与ntpath口径一致**的取值。
+    """路径用例只放**与宿主路径模块口径一致**的取值。
 
     三类取值刻意不放进模板（它们是本库已定的模型，与CPython/ntpath不同，
     见报告"未修复的语义待确认"）：
@@ -150,19 +153,19 @@ def pool_paths(rng: random.Random) -> None:
                    "1", "a b", "é", "CON", "n ul", "C:\\"}
     for p in paths:
         tag = render(p)
-        # 口径来源：CPython的ntpath（Windows，见开发疑问记录206）
+        # 口径来源：CPython的宿主路径模块（Windows用ntpath，POSIX用posixpath）。
         cks("dirname [%s]" % tag, "viola.os.path.dirname(%s)" % lit(p),
-            render(ntpath.dirname(p)))
+            render(PATH_MOD.dirname(p)))
         cks("basename [%s]" % tag, "viola.os.path.basename(%s)" % lit(p),
-            render(ntpath.basename(p)))
+            render(PATH_MOD.basename(p)))
         cks("normpath [%s]" % tag, "viola.os.path.normpath(%s)" % lit(p),
-            render(ntpath.normpath(p)))
+            render(PATH_MOD.normpath(p)))
         cks("splitext0 [%s]" % tag, "viola.os.path.splitext(%s)[0]" % lit(p),
-            render(ntpath.splitext(p)[0]))
+            render(PATH_MOD.splitext(p)[0]))
         cks("splitext1 [%s]" % tag, "viola.os.path.splitext(%s)[1]" % lit(p),
-            render(ntpath.splitext(p)[1]))
+            render(PATH_MOD.splitext(p)[1]))
         if p in isabs_agree:
-            ckb("isabs [%s]" % tag, "viola.os.path.isabs(%s)" % lit(p), ntpath.isabs(p))
+            ckb("isabs [%s]" % tag, "viola.os.path.isabs(%s)" % lit(p), PATH_MOD.isabs(p))
 
     # join：空数组、绝对分量重置、驱动器相对（本轮修复）、根分隔符等
     joins: list[list[str]] = [[], [""], ["a"], ["a", "b"], ["", ""], ["\\", "a"],
@@ -173,7 +176,7 @@ def pool_paths(rng: random.Random) -> None:
     for parts in joins:
         label = "join |" + "|".join(render(x) for x in parts)
         expr = "viola.os.path.join([%s])" % ", ".join(lit(x) for x in parts)
-        cks(label, expr, render(ntpath.join(*parts) if parts else ""))
+        cks(label, expr, render(PATH_MOD.join(*parts) if parts else ""))
 
     # commonprefix（逐码元公共前缀；空数组返回空串）
     groups: list[list[str]] = [[], ["a"], ["a", "b"], ["abc", "abd"]]
@@ -182,7 +185,7 @@ def pool_paths(rng: random.Random) -> None:
     for g in groups:
         label = "commonprefix |" + "|".join(render(x) for x in g)
         expr = "viola.os.path.commonprefix([%s])" % ", ".join(lit(x) for x in g)
-        cks(label, expr, render(ntpath.commonprefix(g)))
+        cks(label, expr, render(PATH_MOD.commonprefix(g)))
 
 
 # ---------------------------------------------------------------- B. 字符串
@@ -755,6 +758,7 @@ def generate(project_id: str) -> None:
         "${WAIT_STEPS}": "200",
         "${WAIT_MS}": "5",
         "${SYS_DIR}": sys_dir,
+        "${EXISTING_ENV}": "SystemRoot" if os.name == "nt" else "PATH",
         # 失败路径的报错原因（见开发疑问记录209二.6）：由本机 CPython 现算
         "${REASON_NOENT}": lit(os.strerror(errno.ENOENT)),
     }

@@ -52,8 +52,8 @@
     POSIX 随文件系统与 umask 变（ext4 0o644/0o444/0o755；WSL 的 drvfs 新建一律
     0o777、chmod 只保留"写位有无"），故 POSIX 侧只断言语义位（写位/执行位、
     filemode 中有无 "w"）。
-  - ismount("/") 两平台都为真（各自的根）；getuid/getgid Windows 恒 0、
-    POSIX 取真实值（本跑板以 root 运行，实测 0）。
+  - ismount("/") 两平台都为真（各自的根）；getuid/getgid Windows 恒 0，
+    POSIX 取生成器运行账户的真实值（与platform marker一同校验，避免跨UID复用）。
 
 
 与 CPython 的有意差异（模板文件头有完整清单，这里只记生成侧的处理）：
@@ -343,6 +343,8 @@ def _substitution(project_id: str) -> dict:
 
     s = {}
     s["PID"] = pid
+    s["UID"] = str(os.getuid()) if IS_POSIX else "0"
+    s["GID"] = str(os.getgid()) if IS_POSIX else "0"
     # 路径分隔符的两种渲染（见模块头"平台"）：SEP_LIT 用于 `a + SEP_LIT + b` 式
     # 拼接，SEP_RAW 嵌进已有字面量内部
     s["SEP_LIT"] = SEP_LIT

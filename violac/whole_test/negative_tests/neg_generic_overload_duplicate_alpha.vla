@@ -1,0 +1,12 @@
+// 期望报错：Function same already exists.
+fn same::<T>(T value) -> (T result) {
+    result = value;
+}
+
+fn same::<U>(U value) -> (U result) {
+    result = value;
+}
+
+sq main() -> () {
+    int32 value = same::<int32>(1);
+}

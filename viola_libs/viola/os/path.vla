@@ -214,6 +214,25 @@ fn normpath(string path) -> (string result);
 // cp_probe/cmp_realpath_lx.py、p22_realpath_posix.py；Windows侧见
 // realpath_cpython.txt与probe_junction）
 fn realpath(string path) -> (string result);
+// 计算path相对于start的相对路径（与CPython 3.14的ntpath/posixpath.relpath
+// 同一算法）。default start为"."（默认参数全局
+// viola$os$path$relpath$$default$start，见path.c）。
+// 语义（判据以CPython 3.14.7为准）：
+//   · 空path -> ValueError语义的异常，文本含"no path specified"
+//     （CPython抛ValueError("no path specified")）；
+//   · 两端都先abspath、再normpath（ntpath/posixpath.relpath里的abspath即
+//     "normpath + 绝对化"），按平台分隔符切成非空分量后逐段比较；
+//   · 公共前缀之后：start剩余的每段给一个".."，再接path的剩余段；都相同给"."；
+//   · Windows上驱动器/UNC前缀不同（大小写无关比较，同normcase）-> ValueError
+//     语义的异常，文本形如"path is on mount 'D:', start on mount 'C:'"；
+//     POSIX上驱动器前缀恒为空、不会命中这一条；
+//   · Windows上分量比较大小写无关（ntpath.relpath对每段用normcase），POSIX上
+//     区分大小写；
+//   · 路径含内嵌'\0'时抛ValueError语义的异常（同abspath的NUL检查；CPython的
+//     relpath不查，属本库取值族的既定口径）。
+// 纯字符串运算 + abspath（Windows上GetFullPathNameW查询当前目录），失败上报
+// 走raisePathError/raiseInvalidPathError同一通道。
+fn relpath(string path, string start = ".") -> (string result);
 // 判断两个路径是否指向同一文件（失败上报：任何失败都抛异常，含任一路径
 // 不存在——同CPython的FileNotFoundError；result槽位仍写false。
 // 213二.13起ENOENT不再给false）
@@ -222,5 +241,14 @@ fn samefile(string path1, string path2) -> (bool result);
 fn sameopenfile(int32 fd1, int32 fd2) -> (bool result);
 // 将路径拆分为(head, tail)
 fn split(string path) -> (string[] result);
+// 将路径拆分为(驱动器, 其余部分)，两段拼起来等于原路径（同CPython的
+// os.path.splitdrive）。Windows按ntpath.splitroot的算法识别驱动器盘符
+// （`C:/x`→("C:", "/x")）、UNC与设备路径（`\\\\server\\share\\x`→
+// ("\\\\server\\share", "\\x")、`\\\\?\\C:\\x`→("\\\\?\\C:", "\\x")、
+// `\\\\?\\UNC\\srv\\share\\x`→("\\\\?\\UNC\\srv\\share", "\\x")）；
+// POSIX上驱动器恒为空串（同posixpath.splitdrive）。纯字符串运算、不访问
+// 文件系统、失败不上报（NULL按空串，见文件头①）。第267轮新增，见开发
+// 疑问记录71.txt二.9的答复"可以"。
+fn splitdrive(string path) -> (string[] result);
 // 将路径拆分为(root, ext)
 fn splitext(string path) -> (string[] result);

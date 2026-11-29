@@ -3,6 +3,8 @@ from utils import COMPILER_PARAMS, SourceInfo, VIOLA_INIT, Token
 from utils.file_marks import COMMAND_POSTFIX, GLOBAL_COMMAND_POSTFIX, SYMBOL_TABLE_POSTFIX, EXPR_TOKENS_POSTFIX, IMPORTS_POSTFIX
 from utils.cache_io import read_bytes_or_none, read_lines_or_none, read_lines_complete_or_none, \
     read_text_or_none, note_cache_rebuild_attempt, write_bytes_atomic, write_text_atomic_resilient
+from utils.compiler_fingerprint import write_cache_dependency_fingerprint
+from utils.import_cache import parse_import_cache, serialize_import_cache
 
 from abc import ABC, abstractmethod
 import os
@@ -438,7 +440,7 @@ class TokenStreamIO:
             return None
 
     @staticmethod
-    def write(path: str, tokens: list[Token]) -> None:
+    def write(path: str, tokens: list[Token]) -> bool:
         """
         将记号列表写入文件。
         :param path: 文件路径。
@@ -446,17 +448,17 @@ class TokenStreamIO:
         """
         # 原子写出（写临时文件+改名）：并发读者不会读到写了一半的记号流
         # （见utils.cache_io与开发疑问记录211五.16）
-        write_bytes_atomic(path, TokenStreamIO._dump_token_list_bytes(tokens))
+        return write_bytes_atomic(path, TokenStreamIO._dump_token_list_bytes(tokens))
 
     @staticmethod
-    def write_lists(path: str, token_lists: list[list[Token]]) -> None:
+    def write_lists(path: str, token_lists: list[list[Token]]) -> bool:
         """
         将多层记号列表写入文件。
         :param path: 文件路径。
         :param token_lists: 多层记号列表。
         """
         # 原子写出，同write
-        write_bytes_atomic(path, TokenStreamIO._dump_token_lists(token_lists))
+        return write_bytes_atomic(path, TokenStreamIO._dump_token_lists(token_lists))
 
     @staticmethod
     def _dump_single_token_bytes(token: Token) -> bytes:
@@ -712,6 +714,7 @@ class ParsingResult:
         symbol = read_lines_or_none(path + SYMBOL_TABLE_POSTFIX, ParsingResult._ENCODING)
         if symbol is None:
             raise FileNotFoundError(path + SYMBOL_TABLE_POSTFIX)
+        symbol_text: str = "".join(symbol)
         # 符号表文件的前三行是元数据（源路径、缓存目录、`---`，见write与
         # global_parser._load_symbol）：读侧把这三行剥掉，让内存里的symbol只含条目，
         # 与write"总是补头部"对称。原先读侧不剥、写侧照补，命中缓存后又被写回
@@ -732,16 +735,17 @@ class ParsingResult:
         else:
             expr_tokens = []
         imports: Optional[dict[str, str]] = None
-        if os.path.exists(path + IMPORTS_POSTFIX):
-            imports = {}
-            import_lines = read_lines_or_none(path + IMPORTS_POSTFIX, ParsingResult._ENCODING)
-            if import_lines is None:
-                raise FileNotFoundError(path + IMPORTS_POSTFIX)
-            for line in import_lines:
-                line = line.strip()
-                if "=" in line:
-                    key, value = line.split("=", 1)
-                    imports[key] = value
+        imports_path: str = path + IMPORTS_POSTFIX
+        if from_global_parser and not os.path.exists(imports_path):
+            # 全局解析结果总会写入导入表（空表也会写成零字节文件）。
+            # 缺失时不能把None交给ExpressionParser并退化成空映射，否则带RAW表达式
+            # 的缓存可能报"Module X is not imported"或错误改写名字；按缓存未命中重建。
+            raise FileNotFoundError(imports_path)
+        if os.path.exists(imports_path):
+            imports_text: Optional[str] = read_text_or_none(imports_path, ParsingResult._ENCODING)
+            imports = None if imports_text is None else parse_import_cache(imports_text, symbol_text)
+            if imports is None:
+                raise FileNotFoundError(imports_path)
         return cls(command, symbol, expr_tokens, from_global_parser, imports)
 
     @property
@@ -767,8 +771,10 @@ class ParsingResult:
             command_text.append(text)
             if not (isinstance(cmd, str) and text.endswith('\n')):
                 command_text.append('\n')
-        write_text_atomic_resilient(path + (GLOBAL_COMMAND_POSTFIX if self._from_global_parser else COMMAND_POSTFIX),
-                          "".join(command_text))
+        command_path: str = path + (
+            GLOBAL_COMMAND_POSTFIX if self._from_global_parser else COMMAND_POSTFIX)
+        if write_text_atomic_resilient(command_path, "".join(command_text)):
+            write_cache_dependency_fingerprint(command_path)
         # 符号表原子写出：并发读取该缓存时不会读到写了一半的内容
         # （见开发疑问记录128与file_marks.write_text_atomic）
         symbol_text: list[str] = [(src_path if src_path != "" else path) + "\n",
@@ -778,13 +784,20 @@ class ParsingResult:
             symbol_text.append(s)
             if not s.endswith('\n'):
                 symbol_text.append('\n')
-        write_text_atomic_resilient(path + SYMBOL_TABLE_POSTFIX, "".join(symbol_text))
+        symbol_path: str = path + SYMBOL_TABLE_POSTFIX
+        serialized_symbol_table: str = "".join(symbol_text)
+        if write_text_atomic_resilient(symbol_path, serialized_symbol_table):
+            write_cache_dependency_fingerprint(symbol_path)
         if self._from_global_parser:
-            TokenStreamIO.write_lists(path + EXPR_TOKENS_POSTFIX, self._expr_tokens)
+            expr_tokens_path: str = path + EXPR_TOKENS_POSTFIX
+            if TokenStreamIO.write_lists(expr_tokens_path, self._expr_tokens):
+                write_cache_dependency_fingerprint(expr_tokens_path)
         if self._from_global_parser:
             # 导入表每次重写（含空表）：只在非空时写会让"导入被全部删除"的模块
             # 读回磁盘上旧的非空导入表，把已不再导入的模块继续排入编译/链接
             # （多编译一个模块；该模块已被删除时还会报Source file not found，
             # 见开发疑问记录210五）。原子写出，同命令流
-            write_text_atomic_resilient(path + IMPORTS_POSTFIX,
-                                        "".join(f"{key}={value}\n" for key, value in (self._imports or {}).items()))
+            imports_path: str = path + IMPORTS_POSTFIX
+            if write_text_atomic_resilient(
+                    imports_path, serialize_import_cache(self._imports or {}, serialized_symbol_table)):
+                write_cache_dependency_fingerprint(imports_path)

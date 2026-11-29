@@ -1,0 +1,1847 @@
+// Viola JSON库（第一期：纯标准库地基，序列化第一期——见开发疑问记录74.txt二.2
+// 的用户答复与270轮的任务口径）。
+//
+// 命名空间：viola.util.json
+// 使用方法：
+//   import viola.util.json;
+//   viola.util.json.JsonValue v = json.parse("[1, 2, 3]");
+//   string s = json.dumps(v);                    // 紧凑
+//   string t = json.dumps(v, "  ");              // pretty（indent为空串时等价紧凑）
+//
+// 组成：
+//   - JsonValue类族（本文件）：抽象基类JsonValue + 七个具体子类
+//     JsonNull/JsonBool/JsonInt/JsonFloat/JsonString/JsonArray/JsonObject。
+//     类别判别不靠异常：`kind()`给0..6的常量（JsonValue.KIND_*）；
+//     类型化访问器（asBool/asInt/asFloat/asString/asArray/asObject）在类别
+//     不符时抛ValueError；asFloat额外接受JsonInt并转换为float64。全部子类
+//     **不可变**（与语言的类语义一致：更新式
+//     产生新对象）。
+//   - 解析器（本文件，纯Viola）：`sq parse(string text) -> (JsonValue result)`。
+//     严格RFC 8259 + 两个CPython兼容扩展：接受NaN/Infinity/-Infinity字面量；
+//     接受孤立代理转义（\uD800单个出现也接受，构出含孤立代理的串——与本库
+//     UTF-16串能力一致，往返保真）。对象重复键**后值覆盖前值**（CPython口径，
+//     保持首次出现的位置）；顶层可以是任意值；拒绝BOM与尾部多余内容
+//     （"Extra data"）；**默认解析嵌套深度上限JsonValue.MAX_DEPTH（200）**；另提供
+//     parseWithMaxDepth(text, maxDepth)调用级覆盖——语言
+//     没有RecursionError，这是防C栈击穿的保护（手册记为有意偏离）。错误一律
+//     ValueError族，文案与CPython 3.14形似并带" line L column C (char N)"
+//     （N按**码元**计——CPython按字符计，属已知偏离，见手册）。
+//   - 写出器（本文件，纯Viola）：`sq dumps(JsonValue value) -> (string result)`
+//     （紧凑）与`sq dumps(JsonValue value, string indent) -> (string result)`
+//     （pretty；indent为空串时等价紧凑）。字符串写出按**ensure_ascii**口径
+//     （默认转\uXXXX、非BMP代理对逐码元转\uXXXX、控制字符用短转义、孤立代理
+//     单写）；int64直接十进制；float64用**最短往返repr**（C助手formatFloat，
+//     与CPython的repr(float)逐字一致）；NaN→`NaN`、inf→`Infinity`、
+//     -inf→`-Infinity`（CPython allow_nan=True口径，偏离严格JSON，见手册）。
+//   - C助手（viola/util/json.c，经无体声明绑定）：
+//     `fn formatFloat(float64 x) -> (string result)`——float64的最短往返repr
+//     （语言自带的string.fromFloat走%.15g，不是最短往返，见手册"字符串"）；
+//     `fn fromUnit(uint16 unit) -> (string result)`——单个UTF-16码元构串
+//     （源码没有\uXXXX转义，孤立代理也无法经string.decode的UTF-8/latin-1
+//     路径构造，见json.c文件头）。
+//
+// 普通类自动序列化（第二期实现，见开发疑问记录77.txt第四项）：
+//   - 在类定义模块显式import本模块后，编译器为普通类生成内部$serialize/
+//     $deserialize，并提供toJsonValue()/fromJsonValue()入口；
+//   - 私有实例字段也参与，静态字段和编译器内部字段不参与；
+//   - 类、接口和抽象基类的值带$type。反序列化器在当前编译可见的具体类集合中
+//     按$type分派，找不到时抛ValueError；
+//   - enum按其底层值；ptr、函数值、wrapper/cpart/unsafe对象不序列化；
+//   - 对象深度/环统一受MAX_SERIALIZE_DEPTH保护；反序列化必须经过构造器，且
+//     构造器形参与可序列化字段一一对应，否则抛ValueError。
+//   - JsonValue类族自身不自动序列化：它们已经是JSON树节点。
+//
+// 实现说明：
+//   - 语言没有循环语句，扫描/渲染全部写成**尾递归**；逐码元与逐成员的循环
+//     放在模块级`fn`（享受尾调用优化，探针实测200万层不溢C栈），解析的结构
+//     递归（parseValue <-> parseArray/parseObject）深度有界（≤深度上限+1）。
+//   - 当前解析扫描器仍用JSON_ERR_*错误码返回、由入口parse/parseWithMaxDepth
+//     转成ValueError。这是保守保留的解析器实现策略（也便于集中校准JSON错误位置），
+//     **不是**对语言fn异常语义的限制；类自动序列化入口是sq并直接抛ValueError。
+//   - **文件内的声明顺序**：带类类型（含类数组）形参/返回值的模块级函数必须
+//     声明在类**之后**（写在类之前时，导入本模块的工程会报
+//     "Type ... not found"——编译器的既有边界，270轮以"类在前、函数在后"
+//     的顺序规避；不带类类型的助手函数与原生声明不受限）。
+//   - 数组/对象成员的累加用append（值语义，每次复制整个数组）：单文档
+//     O(n²)量级，与hashmap初版的既有口径一致；字符串累加用"分段切片+
+//     join"（转义处切段，原始文本整段复制，非逐字符拼接）。
+//   - 错误文案的line/column按**码元**下标计算（CPython按字符计）：仅当输入
+//     含非BMP字符时两者的列号/char偏移不同（已知偏离，见手册）。
+
+import viola.lang.exception;
+import viola.math;
+import cpart "runtime.h";
+
+// ================= 错误码（扫描器fn层的返回，见文件头"实现说明"） =================
+
+int64 JSON_ERR_NONE = 0;              // 成功
+int64 JSON_ERR_UNTERMINATED = 1;      // Unterminated string starting at
+int64 JSON_ERR_CONTROL = 2;           // Invalid control character at
+int64 JSON_ERR_ESCAPE = 3;            // Invalid \escape
+int64 JSON_ERR_UESCAPE = 4;           // Invalid \uXXXX escape
+int64 JSON_ERR_VALUE = 5;             // Expecting value
+int64 JSON_ERR_KEY = 6;               // Expecting property name enclosed in double quotes
+int64 JSON_ERR_COLON = 7;             // Expecting ':' delimiter
+int64 JSON_ERR_COMMA = 8;             // Expecting ',' delimiter
+int64 JSON_ERR_TRAILING_OBJECT = 9;   // Illegal trailing comma before end of object
+int64 JSON_ERR_TRAILING_ARRAY = 10;   // Illegal trailing comma before end of array
+int64 JSON_ERR_DEPTH = 11;            // nesting depth exceeds the limit of 200
+
+// ================= C助手（实现见viola/util/json.c） =================
+
+// float64的最短往返repr（CPython repr口径：整数值浮点带".0"、1e16起用指数
+// 形式、-0.0带符号；nan/inf给"nan"/"inf"/"-inf"，JSON写出侧在toJson里先换成
+// NaN/Infinity/-Infinity，不经本函数）。
+fn formatFloat(float64 x) -> (string result);
+// 单个UTF-16码元 -> 1码元字符串（解析器构造\uXXXX转义的结果用，含孤立代理）。
+fn fromUnit(uint16 unit) -> (string result);
+
+// ================= 通用文本助手（不带类类型；fn，尾递归） =================
+
+// 跳过JSON空白（空格、\t、\n、\r——RFC 8259与CPython一致的四种）。
+fn skipWs(uint16[] s, uint64 pos) -> (uint64 result) {
+    if (pos < s.length()) {
+        uint16 u = s[pos];
+        if (u == 0x20 || u == 0x09 || u == 0x0A || u == 0x0D) {
+            result = skipWs(s, pos + 1u64);
+        } else {
+            result = pos;
+        }
+    } else {
+        result = pos;
+    }
+}
+
+// 统计s[0:end)里的换行（0x0A）个数。
+fn countNewlines(uint16[] s, uint64 end, uint64 i, uint64 acc) -> (uint64 result) {
+    if (i >= end) {
+        result = acc;
+    } else {
+        if (s[i] == 0x0A) {
+            result = countNewlines(s, end, i + 1u64, acc + 1u64);
+        } else {
+            result = countNewlines(s, end, i + 1u64, acc);
+        }
+    }
+}
+
+// 从i（含）向前找0x0A，返回下标；无则-1。
+fn lastNewlineFrom(uint16[] s, int64 i) -> (int64 result) {
+    if (i < 0) {
+        result = 0 - 1;
+    } else {
+        if (s[i] == 0x0A) {
+            result = i;
+        } else {
+            result = lastNewlineFrom(s, i - 1);
+        }
+    }
+}
+
+// 位置的"line L column C (char N)"后缀。列号与char按**码元**计（CPython按
+// 字符计，见文件头的已知偏离）：列号从每行第一个码元算1。
+fn lineColChar(uint16[] s, uint64 pos) -> (string result) {
+    uint64 line = countNewlines(s, pos, 0u64, 0u64) + 1u64;
+    int64 last = lastNewlineFrom(s, (as int64)pos - 1);
+    int64 col;
+    if (last < 0) {
+        col = (as int64)pos + 1;
+    } else {
+        col = (as int64)pos - last;
+    }
+    result = "line " + string.fromInt((as int64)line) + " column " + string.fromInt(col)
+           + " (char " + string.fromInt((as int64)pos) + ")";
+}
+
+// 错误文案："<前缀>: line L column C (char N)"。
+fn errorAt(string prefix, uint16[] s, uint64 pos) -> (string result) {
+    result = prefix + ": " + lineColChar(s, pos);
+}
+
+// 十六进制位（0..15）转小写字符。
+fn hexChar(uint32 d) -> (string result) {
+    if (d < 10u32) {
+        result = string.fromInt((as int64)d);
+    } else {
+        result = "abcdef"[(as int64)(d - 10u32)];
+    }
+}
+
+// 码元的十六进制转义文本（4位小写，如\d800）：控制字符、0x7F与非ASCII
+// （含孤立代理）都走这里（ensure_ascii口径，见JsonString.toJson）。
+fn escapeOne(uint16 u) -> (string result) {
+    if (u == 0x22) {
+        result = "\\\"";
+    } else {
+        if (u == 0x5C) {
+            result = "\\\\";
+        } else {
+            if (u == 0x08) {
+                result = "\\b";
+            } else {
+                if (u == 0x09) {
+                    result = "\\t";
+                } else {
+                    if (u == 0x0A) {
+                        result = "\\n";
+                    } else {
+                        if (u == 0x0C) {
+                            result = "\\f";
+                        } else {
+                            if (u == 0x0D) {
+                                result = "\\r";
+                            } else {
+                                uint32 v = (as uint32)u;
+                                result = "\\u" + hexChar(v / 4096u32)
+                                       + hexChar((v / 256u32) % 16u32)
+                                       + hexChar((v / 16u32) % 16u32)
+                                       + hexChar(v % 16u32);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ensure_ascii口径的字符串转义（不含两侧引号）：安全段（0x20..0x7E除引号与
+// 反斜杠）整段切片复制，其余逐码元转义——输出必为纯ASCII。
+fn jsonEscapeFrom(uint16[] us, string src, uint64 i, uint64 runStart, string acc) -> (string result) {
+    if (i >= us.length()) {
+        if (i > runStart) {
+            result = acc + src[(as int64)runStart:(as int64)i];
+        } else {
+            result = acc;
+        }
+    } else {
+        uint16 u = us[i];
+        if (u >= 0x20 && u < 0x7F && u != 0x22 && u != 0x5C) {
+            result = jsonEscapeFrom(us, src, i + 1u64, runStart, acc);
+        } else {
+            string piece = escapeOne(u);
+            if (i > runStart) {
+                result = jsonEscapeFrom(us, src, i + 1u64, i + 1u64,
+                                        acc + src[(as int64)runStart:(as int64)i] + piece);
+            } else {
+                result = jsonEscapeFrom(us, src, i + 1u64, i + 1u64, acc + piece);
+            }
+        }
+    }
+}
+
+fn jsonEscape(string s) -> (string result) {
+    result = jsonEscapeFrom(s.unicode(), s, 0u64, 0u64, "");
+}
+
+// 十六进制字符的值（0..15）；非十六进制给-1。
+fn hexVal(uint16 u) -> (int64 result) {
+    if (u >= 0x30 && u <= 0x39) {
+        result = (as int64)u - 48;
+    } else {
+        if (u >= 0x61 && u <= 0x66) {
+            result = (as int64)u - 87;
+        } else {
+            if (u >= 0x41 && u <= 0x46) {
+                result = (as int64)u - 55;
+            } else {
+                result = 0 - 1;
+            }
+        }
+    }
+}
+
+// 消耗一串十进制数字（i处已是数字），返回停止位置。
+fn scanDigits(uint16[] s, uint64 i) -> (uint64 result) {
+    if (i < s.length()) {
+        uint16 u = s[i];
+        if (u >= 0x30 && u <= 0x39) {
+            result = scanDigits(s, i + 1u64);
+        } else {
+            result = i;
+        }
+    } else {
+        result = i;
+    }
+}
+
+// 小数部分：s[i]是'.'，其后至少1位数字才消耗（CPython的NUMBER_RE口径：
+// "1."只匹配"1"，'.'留给"Extra data"）；否则不消耗（返回i）。
+fn scanFrac(uint16[] s, uint64 i) -> (uint64 result) {
+    if (i + 1u64 < s.length()) {
+        uint16 u = s[i + 1u64];
+        if (u >= 0x30 && u <= 0x39) {
+            result = scanDigits(s, i + 1u64);
+        } else {
+            result = i;
+        }
+    } else {
+        result = i;
+    }
+}
+
+// 指数部分：s[i]是'e'/'E'，[+-]?数字有则消耗；否则不消耗（返回i）。
+fn scanExpDigits(uint16[] s, uint64 i, uint64 j) -> (uint64 result) {
+    if (j < s.length()) {
+        uint16 u = s[j];
+        if (u >= 0x30 && u <= 0x39) {
+            result = scanDigits(s, j);
+        } else {
+            result = i;
+        }
+    } else {
+        result = i;
+    }
+}
+
+fn scanExp(uint16[] s, uint64 i) -> (uint64 result) {
+    if (i + 1u64 < s.length()) {
+        uint16 u = s[i + 1u64];
+        if (u == 0x2B || u == 0x2D) {
+            result = scanExpDigits(s, i, i + 2u64);
+        } else {
+            result = scanExpDigits(s, i, i + 1u64);
+        }
+    } else {
+        result = i;
+    }
+}
+
+// 整数位的十进制累加（无符号幅值）。mag超过int64可表示的幅值上界
+// （9223372036854775808）即置tooBig并停止累加（只继续消耗数字）；先于乘法
+// 判"mag*10会溢出uint64"（mag > (2^64-10)/10）——两道闸都不可能出现无符号
+// 回绕。尾递归（TCO）。
+fn intMag(uint16[] s, uint64 i, uint64 end, uint64 mag, bool tooBig) -> (uint64 outMag, bool outTooBig) {
+    if (tooBig) {
+        outMag = mag;
+        outTooBig = true;
+    } else {
+        if (i >= end) {
+            outMag = mag;
+            outTooBig = false;
+        } else {
+            uint64 d = (as uint64)s[i] - 48u64;
+            if (mag >= 1844674407370955161u64) {
+                // mag*10+9会溢出uint64（1844674407370955161*10+9 = 2^64+4）：
+                // 肯定远超int64，停止累加（只继续消耗数字）。该闸不影响装得下
+                // int64的值——它们的全部前缀≤922337203685477580 < 1.84e18
+                outMag, outTooBig = intMag(s, i + 1u64, end, mag, true);
+            } else {
+                uint64 m2 = mag * 10u64 + d;
+                if (m2 > 9223372036854775808u64) {
+                    outMag, outTooBig = intMag(s, i + 1u64, end, m2, true);
+                } else {
+                    outMag, outTooBig = intMag(s, i + 1u64, end, m2, false);
+                }
+            }
+        }
+    }
+}
+
+// 从pos起匹配字面量（"true"/"false"/"null"/"NaN"/"Infinity"，ASCII）。
+fn matchLiteralFrom(uint16[] s, uint64 pos, uint16[] lit, uint64 i) -> (bool result) {
+    if (i >= lit.length()) {
+        result = true;
+    } else {
+        if (pos + i < s.length()) {
+            if (s[pos + i] == lit[i]) {
+                result = matchLiteralFrom(s, pos, lit, i + 1u64);
+            } else {
+                result = false;
+            }
+        } else {
+            result = false;
+        }
+    }
+}
+
+fn matchLiteral(uint16[] s, uint64 pos, string lit) -> (bool result) {
+    result = matchLiteralFrom(s, pos, lit.unicode(), 0u64);
+}
+
+// 把[runStart, end)的原始文本段追加进pieces（空段跳过）。
+fn appendRun(string[] pieces, string text, uint64 runStart, uint64 end) -> (string[] result) {
+    if (end > runStart) {
+        result = pieces.append(text[(as int64)runStart:(as int64)end]);
+    } else {
+        result = pieces;
+    }
+}
+
+// keys里找key（线性扫描）；未找到给keys.length()（哨兵）。
+fn findKey(string[] keys, string key, uint64 i) -> (uint64 result) {
+    if (i >= keys.length()) {
+        result = i;
+    } else {
+        if (keys[i] == key) {
+            result = i;
+        } else {
+            result = findKey(keys, key, i + 1u64);
+        }
+    }
+}
+
+// ================= JsonValue类族 =================
+
+// 抽象基类：所有JSON值的公共类型。本身不可实例化（抽象类）。
+// 类别判别用kind()（不抛异常）；类型化访问器在类别不符时抛ValueError。
+abstract class JsonValue {
+    // 类别常量（kind()的返回值口径）
+    public static int32 KIND_NULL = 0;
+    public static int32 KIND_BOOL = 1;
+    public static int32 KIND_INT = 2;
+    public static int32 KIND_FLOAT = 3;
+    public static int32 KIND_STRING = 4;
+    public static int32 KIND_ARRAY = 5;
+    public static int32 KIND_OBJECT = 6;
+    // 默认解析嵌套深度上限（数组/对象层数；第201层起parse抛ValueError）。
+    // 用parseWithMaxDepth可按次覆盖；语言没有RecursionError，这是防C栈击穿的保护。
+    public static uint32 MAX_DEPTH = 200;
+    // 普通对象序列化/反序列化的最大嵌套深度（环也会在此上限处安全拒绝）。
+    public static uint32 MAX_SERIALIZE_DEPTH = 200;
+
+    // 类别（0..6，见KIND_*常量）
+    public abstract fn kind() -> (int32 result);
+    // 紧凑JSON文本（与dumps(value)一致）
+    public abstract fn toJson() -> (string result);
+    // 缩进式JSON文本：indent为每层缩进串、depth为本值的嵌套深度（顶层给0）
+    public abstract fn toJsonPretty(string indent, uint32 depth) -> (string result);
+
+    // 是否为null值（不抛异常的判别入口之一）
+    public fn isNull() -> (bool result) {
+        result = this.kind() == JsonValue.KIND_NULL;
+    }
+
+    // JSON树节点序列化为自身；普通Viola类由编译器生成同名入口。
+    public fn toJsonValue(uint32 depth) -> (JsonValue result) {
+        result = this;
+    }
+
+    // ---- 类型化访问器：类别不符抛ValueError ----
+
+    public sq asBool() -> (bool result) {
+        if (this.kind() == JsonValue.KIND_BOOL) {
+            JsonBool v = (as JsonBool)this;
+            result = v.b;
+        } else {
+            throw ValueError(accessorMessage("JsonBool", this));
+            result = false;
+        }
+    }
+
+    public sq asInt() -> (int64 result) {
+        if (this.kind() == JsonValue.KIND_INT) {
+            JsonInt v = (as JsonInt)this;
+            result = v.i;
+        } else {
+            throw ValueError(accessorMessage("JsonInt", this));
+            result = 0;
+        }
+    }
+
+    public sq asFloat() -> (float64 result) {
+        if (this.kind() == JsonValue.KIND_FLOAT) {
+            JsonFloat v = (as JsonFloat)this;
+            result = v.f;
+        } else {
+            if (this.kind() == JsonValue.KIND_INT) {
+                JsonInt v = (as JsonInt)this;
+                result = (as float64)v.i;
+            } else {
+                throw ValueError(accessorMessage("JsonFloat or JsonInt", this));
+                result = 0.0;
+            }
+        }
+    }
+
+    public sq asString() -> (string result) {
+        if (this.kind() == JsonValue.KIND_STRING) {
+            JsonString v = (as JsonString)this;
+            result = v.s;
+        } else {
+            throw ValueError(accessorMessage("JsonString", this));
+            result = "";
+        }
+    }
+
+    public sq asArray() -> (JsonValue[] result) {
+        if (this.kind() == JsonValue.KIND_ARRAY) {
+            JsonArray v = (as JsonArray)this;
+            result = v.values;
+        } else {
+            throw ValueError(accessorMessage("JsonArray", this));
+            result = [];
+        }
+    }
+
+    // 对象的两条平行数组（键与值，保插入序）
+    public sq asObject() -> (string[] keys, JsonValue[] values) {
+        if (this.kind() == JsonValue.KIND_OBJECT) {
+            JsonObject v = (as JsonObject)this;
+            keys = v.keys;
+            values = v.values;
+        } else {
+            throw ValueError(accessorMessage("JsonObject", this));
+            keys = [];
+            values = [];
+        }
+    }
+
+    // 深度值相等（按kind与载荷递归；JsonFloat的NaN不等于任何值、含NaN的
+    // 两个值不等，与CPython的float一致；±0.0相等）。other为空引用时其字段
+    // 读取按语言的空接收者口径抛可捕获异常（与`x.field`一致）。
+    public fn __eq__(JsonValue other) -> (bool result) {
+        int32 k = this.kind();
+        if (other.kind() != k) {
+            result = false;
+        } else {
+            if (k == JsonValue.KIND_NULL) {
+                result = true;
+            } else {
+                if (k == JsonValue.KIND_BOOL) {
+                    JsonBool a = (as JsonBool)this;
+                    JsonBool b = (as JsonBool)other;
+                    result = a.b == b.b;
+                } else {
+                    if (k == JsonValue.KIND_INT) {
+                        JsonInt a = (as JsonInt)this;
+                        JsonInt b = (as JsonInt)other;
+                        result = a.i == b.i;
+                    } else {
+                        if (k == JsonValue.KIND_FLOAT) {
+                            JsonFloat a = (as JsonFloat)this;
+                            JsonFloat b = (as JsonFloat)other;
+                            result = a.f == b.f;
+                        } else {
+                            if (k == JsonValue.KIND_STRING) {
+                                JsonString a = (as JsonString)this;
+                                JsonString b = (as JsonString)other;
+                                result = a.s == b.s;
+                            } else {
+                                if (k == JsonValue.KIND_ARRAY) {
+                                    JsonArray a = (as JsonArray)this;
+                                    JsonArray b = (as JsonArray)other;
+                                    result = a.values == b.values;
+                                } else {
+                                    if (k == JsonValue.KIND_OBJECT) {
+                                        JsonObject a = (as JsonObject)this;
+                                        JsonObject b = (as JsonObject)other;
+                                        result = a.keys == b.keys && a.values == b.values;
+                                    } else {
+                                        result = false;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// null
+class JsonNull extends JsonValue {
+    public fn kind() -> (int32 result) {
+        result = JsonValue.KIND_NULL;
+    }
+    public fn toJson() -> (string result) {
+        result = "null";
+    }
+    public fn toJsonPretty(string indent, uint32 depth) -> (string result) {
+        result = this.toJson();
+    }
+}
+
+// 布尔
+class JsonBool extends JsonValue {
+    public bool b;
+
+    public sq __new__(bool b) -> (this) {
+        this.b = b;
+    }
+    public fn kind() -> (int32 result) {
+        result = JsonValue.KIND_BOOL;
+    }
+    public fn toJson() -> (string result) {
+        if (this.b) {
+            result = "true";
+        } else {
+            result = "false";
+        }
+    }
+    public fn toJsonPretty(string indent, uint32 depth) -> (string result) {
+        result = this.toJson();
+    }
+}
+
+// 整数（int64；解析时超出int64范围的整数字面量回退为JsonFloat——既定决定，
+// 见手册"JSON"一节）
+class JsonInt extends JsonValue {
+    public int64 i;
+
+    public sq __new__(int64 i) -> (this) {
+        this.i = i;
+    }
+    public fn kind() -> (int32 result) {
+        result = JsonValue.KIND_INT;
+    }
+    public fn toJson() -> (string result) {
+        result = string.fromInt(this.i);
+    }
+    public fn toJsonPretty(string indent, uint32 depth) -> (string result) {
+        result = this.toJson();
+    }
+}
+
+// 浮点（float64；写出用最短往返repr，见formatFloat与手册）
+class JsonFloat extends JsonValue {
+    public float64 f;
+
+    public sq __new__(float64 f) -> (this) {
+        this.f = f;
+    }
+    public fn kind() -> (int32 result) {
+        result = JsonValue.KIND_FLOAT;
+    }
+    // NaN/Infinity按CPython的allow_nan=True口径写出（偏离严格JSON，见手册）
+    public fn toJson() -> (string result) {
+        if (this.f != this.f) {
+            result = "NaN";
+        } else {
+            if (this.f == viola.math.inf) {
+                result = "Infinity";
+            } else {
+                if (this.f == 0.0 - viola.math.inf) {
+                    result = "-Infinity";
+                } else {
+                    result = formatFloat(this.f);
+                }
+            }
+        }
+    }
+    public fn toJsonPretty(string indent, uint32 depth) -> (string result) {
+        result = this.toJson();
+    }
+}
+
+// 字符串（写出按ensure_ascii口径，见jsonEscape）
+class JsonString extends JsonValue {
+    public string s;
+
+    public sq __new__(string s) -> (this) {
+        this.s = s;
+    }
+    public fn kind() -> (int32 result) {
+        result = JsonValue.KIND_STRING;
+    }
+    public fn toJson() -> (string result) {
+        result = "\"" + jsonEscape(this.s) + "\"";
+    }
+    public fn toJsonPretty(string indent, uint32 depth) -> (string result) {
+        result = this.toJson();
+    }
+}
+
+// 数组（values保序）
+class JsonArray extends JsonValue {
+    public JsonValue[] values;
+
+    public sq __new__(JsonValue[] values) -> (this) {
+        this.values = values;
+    }
+    public fn kind() -> (int32 result) {
+        result = JsonValue.KIND_ARRAY;
+    }
+    public fn toJson() -> (string result) {
+        if (this.values.length() == 0u64) {
+            result = "[]";
+        } else {
+            result = "[" + renderCompactArrayItems(this.values, 0u64, "") + "]";
+        }
+    }
+    public fn toJsonPretty(string indent, uint32 depth) -> (string result) {
+        if (this.values.length() == 0u64) {
+            result = "[]";
+        } else {
+            string items = renderPrettyArrayItems(this.values, indent, depth + 1u32, 0u64, "");
+            result = "[\n" + items + "\n" + indent.repeat((as uint64)depth) + "]";
+        }
+    }
+}
+
+// 对象（keys与values平行、保插入序；重复键后值覆盖前值并保持首次位置）
+class JsonObject extends JsonValue {
+    public string[] keys;
+    public JsonValue[] values;
+
+    public sq __new__(string[] keys, JsonValue[] values) -> (this) {
+        this.keys = keys;
+        this.values = values;
+    }
+    public fn kind() -> (int32 result) {
+        result = JsonValue.KIND_OBJECT;
+    }
+    public fn toJson() -> (string result) {
+        if (this.keys.length() == 0u64) {
+            result = "{}";
+        } else {
+            result = "{" + renderCompactObjectItems(this.keys, this.values, 0u64, "") + "}";
+        }
+    }
+    public fn toJsonPretty(string indent, uint32 depth) -> (string result) {
+        if (this.keys.length() == 0u64) {
+            result = "{}";
+        } else {
+            string items = renderPrettyObjectItems(this.keys, this.values, indent,
+                                                   depth + 1u32, 0u64, "");
+            result = "{\n" + items + "\n" + indent.repeat((as uint64)depth) + "}";
+        }
+    }
+    // 键是否存在。
+    public fn has(string key) -> (bool result) {
+        result = findKey(this.keys, key, 0u64) < this.keys.length();
+    }
+    // 取键对应的值；缺失抛LookupError（CPython的dict["k"]给KeyError，
+    // KeyError是LookupError的子类，本语言的异常族没有KeyError，见format.vla
+    // 的同一口径）。
+    public sq get(string key) -> (JsonValue result) {
+        uint64 found = findKey(this.keys, key, 0u64);
+        if (found < this.keys.length()) {
+            result = this.values[found];
+        } else {
+            throw LookupError("json: key not found: '" + key + "'");
+            result = JsonNull();
+        }
+    }
+    // 带默认值重载：键缺失时返回defaultValue，而不是抛LookupError。
+    public sq get(string key, JsonValue defaultValue) -> (JsonValue result) {
+        uint64 found = findKey(this.keys, key, 0u64);
+        if (found < this.keys.length()) {
+            result = this.values[found];
+        } else {
+            result = defaultValue;
+        }
+    }
+    // 插入或替换（返回新对象；键已存在时替换值并保持首次位置——与解析的
+    // 重复键口径一致）。
+    public sq put(string key, JsonValue value) -> (JsonObject result) {
+        uint64 found = findKey(this.keys, key, 0u64);
+        if (found < this.keys.length()) {
+            result = this => {
+                .values = this.values => { [found] = value; };
+            };
+        } else {
+            result = this => {
+                .keys = this.keys.append(key);
+                .values = this.values.append(value);
+            };
+        }
+    }
+}
+
+// ================= 普通值与JSON树节点之间的转换助手 =================
+//
+// 编译器生成的类方法通过这些入口完成标量装箱/拆箱。数值转换在此统一检查
+// 范围，避免C强转静默截断；uint64超出JsonInt(int64)范围时明确拒绝。
+
+public sq wrapNull() -> (JsonValue result) {
+    result = JsonNull();
+}
+
+public sq wrapBool(bool value) -> (JsonValue result) {
+    result = JsonBool(value);
+}
+
+public sq wrapInt64(int64 value) -> (JsonValue result) {
+    result = JsonInt(value);
+}
+
+public sq wrapUInt64(uint64 value) -> (JsonValue result) {
+    if (value > 9223372036854775807u64) {
+        throw ValueError("json: uint64 value exceeds JsonInt range");
+        result = JsonNull();
+    } else {
+        result = JsonInt((as int64)value);
+    }
+}
+
+public sq wrapFloat64(float64 value) -> (JsonValue result) {
+    result = JsonFloat(value);
+}
+
+public sq wrapString(string value) -> (JsonValue result) {
+    result = JsonString(value);
+}
+
+public sq readBool(JsonValue value) -> (bool result) {
+    result = value.asBool();
+}
+
+public sq readInt8(JsonValue value) -> (int8 result) {
+    int64 raw = value.asInt();
+    int8 narrowed = (as int8)raw;
+    if ((as int64)narrowed != raw) {
+        throw ValueError("json: integer is outside int8 range");
+        result = 0;
+    } else {
+        result = narrowed;
+    }
+}
+
+public sq readInt16(JsonValue value) -> (int16 result) {
+    int64 raw = value.asInt();
+    int16 narrowed = (as int16)raw;
+    if ((as int64)narrowed != raw) {
+        throw ValueError("json: integer is outside int16 range");
+        result = 0;
+    } else {
+        result = narrowed;
+    }
+}
+
+public sq readInt32(JsonValue value) -> (int32 result) {
+    int64 raw = value.asInt();
+    int32 narrowed = (as int32)raw;
+    if ((as int64)narrowed != raw) {
+        throw ValueError("json: integer is outside int32 range");
+        result = 0;
+    } else {
+        result = narrowed;
+    }
+}
+
+public sq readInt64(JsonValue value) -> (int64 result) {
+    result = value.asInt();
+}
+
+public sq readUInt8(JsonValue value) -> (uint8 result) {
+    int64 raw = value.asInt();
+    if (raw < 0 || raw > 255) {
+        throw ValueError("json: integer is outside uint8 range");
+        result = 0u8;
+    } else {
+        result = (as uint8)raw;
+    }
+}
+
+public sq readUInt16(JsonValue value) -> (uint16 result) {
+    int64 raw = value.asInt();
+    if (raw < 0 || raw > 65535) {
+        throw ValueError("json: integer is outside uint16 range");
+        result = 0u16;
+    } else {
+        result = (as uint16)raw;
+    }
+}
+
+public sq readUInt32(JsonValue value) -> (uint32 result) {
+    int64 raw = value.asInt();
+    if (raw < 0 || raw > 4294967295) {
+        throw ValueError("json: integer is outside uint32 range");
+        result = 0u32;
+    } else {
+        result = (as uint32)raw;
+    }
+}
+
+public sq readUInt64(JsonValue value) -> (uint64 result) {
+    int64 raw = value.asInt();
+    if (raw < 0) {
+        throw ValueError("json: negative integer is not a uint64 value");
+        result = 0u64;
+    } else {
+        result = (as uint64)raw;
+    }
+}
+
+public sq readFloat32(JsonValue value) -> (float32 result) {
+    result = (as float32)value.asFloat();
+}
+
+public sq readFloat64(JsonValue value) -> (float64 result) {
+    result = value.asFloat();
+}
+
+public sq readString(JsonValue value) -> (string result) {
+    result = value.asString();
+}
+
+// 保守的JSON反序列化原语。字段缺失、多字段、错误的$type/节点类别一律ValueError。
+public sq validateSerializedObject(JsonValue value, string expectedType, uint64 fieldCount)
+        -> (JsonObject result) {
+    if (value.kind() != JsonValue.KIND_OBJECT) {
+        throw ValueError("json: expected object for " + expectedType);
+        result = JsonObject([], []);
+    } else {
+        JsonObject obj = (as JsonObject)value;
+        if (!obj.has("$type")) {
+            throw ValueError("json: missing $type for " + expectedType);
+            result = JsonObject([], []);
+        } else {
+            string actualType = obj.get("$type").asString();
+            if (actualType != expectedType) {
+                throw ValueError("json: unknown $type '" + actualType
+                                 + "' (expected '" + expectedType + "')");
+                result = JsonObject([], []);
+            } else {
+                if (obj.keys.length() != fieldCount + 1u64) {
+                    throw ValueError("json: missing or unknown fields for " + expectedType);
+                    result = JsonObject([], []);
+                } else {
+                    result = obj;
+                }
+            }
+        }
+    }
+}
+
+public sq getSerializedField(JsonObject obj, string name) -> (JsonValue result) {
+    if (!obj.has(name)) {
+        throw ValueError("json: missing field '" + name + "'");
+        result = JsonNull();
+    } else {
+        result = obj.get(name);
+    }
+}
+
+public sq getSerializedTypeName(JsonValue value) -> (string result) {
+    if (value.kind() != JsonValue.KIND_OBJECT) {
+        throw ValueError("json: expected object with $type");
+        result = "";
+    } else {
+        JsonObject obj = (as JsonObject)value;
+        if (!obj.has("$type")) {
+            throw ValueError("json: missing $type");
+            result = "";
+        } else {
+            result = obj.get("$type").asString();
+        }
+    }
+}
+
+public sq isJsonNull(JsonValue value) -> (bool result) {
+    result = value.isNull();
+}
+
+public sq requireJsonArray(JsonValue value) -> (JsonValue[] result) {
+    result = value.asArray();
+}
+
+// 供编译器生成的C包装体上报ValueError；message是UTF-8常量字符串。
+fn raiseValueError(ptr message) -> ();
+
+// 普通类的通用入口。类定义模块显式import本模块后，编译器会生成
+// toJsonValue()/fromJsonValue()；deserialize接收工厂是因为Viola泛型类型参数
+// 不能作为静态接收者（例如T.fromJsonValue(...)）。
+public sq serialize::<T>(T value) -> (JsonValue result) {
+    result = value.toJsonValue(0u32);
+}
+
+public sq deserialize::<T>(JsonValue value, (JsonValue) -> (T) factory) -> (T result) {
+    result = factory(value);
+}
+
+public sq toJson::<T>(T value) -> (string result) {
+    result = dumps(value.toJsonValue(0u32));
+}
+
+// 标量重载与普通类的泛型入口共用serialize/toJson名称。
+public sq serialize(bool value) -> (JsonValue result) {
+    result = wrapBool(value);
+}
+public sq serialize(int8 value) -> (JsonValue result) {
+    result = wrapInt64((as int64)value);
+}
+public sq serialize(int16 value) -> (JsonValue result) {
+    result = wrapInt64((as int64)value);
+}
+public sq serialize(int32 value) -> (JsonValue result) {
+    result = wrapInt64((as int64)value);
+}
+public sq serialize(int64 value) -> (JsonValue result) {
+    result = wrapInt64(value);
+}
+public sq serialize(uint8 value) -> (JsonValue result) {
+    result = wrapUInt64((as uint64)value);
+}
+public sq serialize(uint16 value) -> (JsonValue result) {
+    result = wrapUInt64((as uint64)value);
+}
+public sq serialize(uint32 value) -> (JsonValue result) {
+    result = wrapUInt64((as uint64)value);
+}
+public sq serialize(uint64 value) -> (JsonValue result) {
+    result = wrapUInt64(value);
+}
+public sq serialize(float32 value) -> (JsonValue result) {
+    result = wrapFloat64((as float64)value);
+}
+public sq serialize(float64 value) -> (JsonValue result) {
+    result = wrapFloat64(value);
+}
+public sq serialize(string value) -> (JsonValue result) {
+    result = wrapString(value);
+}
+
+public sq toJson(bool value) -> (string result) {
+    result = dumps(wrapBool(value));
+}
+public sq toJson(int64 value) -> (string result) {
+    result = dumps(wrapInt64(value));
+}
+public sq toJson(uint64 value) -> (string result) {
+    result = dumps(wrapUInt64(value));
+}
+public sq toJson(float64 value) -> (string result) {
+    result = dumps(wrapFloat64(value));
+}
+public sq toJson(string value) -> (string result) {
+    result = dumps(wrapString(value));
+}
+
+// ================= 渲染循环（类已声明；fn，尾递归，TCO） =================
+
+fn renderCompactArrayItems(JsonValue[] vs, uint64 i, string acc) -> (string result) {
+    if (i >= vs.length()) {
+        result = acc;
+    } else {
+        string item = vs[i].toJson();
+        if (i == 0u64) {
+            result = renderCompactArrayItems(vs, i + 1u64, item);
+        } else {
+            result = renderCompactArrayItems(vs, i + 1u64, acc + ", " + item);
+        }
+    }
+}
+
+fn renderCompactObjectItems(string[] ks, JsonValue[] vs, uint64 i, string acc) -> (string result) {
+    if (i >= vs.length()) {
+        result = acc;
+    } else {
+        string item = "\"" + jsonEscape(ks[i]) + "\": " + vs[i].toJson();
+        if (i == 0u64) {
+            result = renderCompactObjectItems(ks, vs, i + 1u64, item);
+        } else {
+            result = renderCompactObjectItems(ks, vs, i + 1u64, acc + ", " + item);
+        }
+    }
+}
+
+fn renderPrettyArrayItems(JsonValue[] vs, string indent, uint32 d, uint64 i, string acc) -> (string result) {
+    if (i >= vs.length()) {
+        result = acc;
+    } else {
+        string item = indent.repeat((as uint64)d) + vs[i].toJsonPretty(indent, d);
+        if (i == 0u64) {
+            result = renderPrettyArrayItems(vs, indent, d, i + 1u64, item);
+        } else {
+            result = renderPrettyArrayItems(vs, indent, d, i + 1u64, acc + ",\n" + item);
+        }
+    }
+}
+
+fn renderPrettyObjectItems(string[] ks, JsonValue[] vs, string indent, uint32 d, uint64 i, string acc) -> (string result) {
+    if (i >= vs.length()) {
+        result = acc;
+    } else {
+        string item = indent.repeat((as uint64)d) + "\"" + jsonEscape(ks[i]) + "\": "
+                    + vs[i].toJsonPretty(indent, d);
+        if (i == 0u64) {
+            result = renderPrettyObjectItems(ks, vs, indent, d, i + 1u64, item);
+        } else {
+            result = renderPrettyObjectItems(ks, vs, indent, d, i + 1u64, acc + ",\n" + item);
+        }
+    }
+}
+
+// ================= 解析（类已声明；扫描器为fn+错误码，入口parse为sq） =================
+
+// 字符串体扫描：i=当前码元位置、runStart=未flush原始段的起点、
+// pieces=已积累的分段（原始段+转义展开）、strStart=字符串起始（'"'处，
+// 供"Unterminated string starting at"定位）。转义展开只产生单码元串
+// （fromUnit）：\uD800\uDC00两个转义各给一个码元，UTF-16序列天然合成
+// 代理对（与本库字符串的UTF-16表示一致）。
+fn stringScan(uint16[] s, string text, uint64 i, uint64 runStart, string[] pieces, uint64 strStart)
+        -> (int64 errCode, uint64 errPos, string value, uint64 next) {
+    if (i >= s.length()) {
+        errCode = JSON_ERR_UNTERMINATED;
+        errPos = strStart;
+        value = "";
+        next = i;
+    } else {
+        uint16 u = s[i];
+        if (u == 0x22) {
+            errCode = JSON_ERR_NONE;
+            errPos = i;
+            value = "".join(appendRun(pieces, text, runStart, i));
+            next = i + 1u64;
+        } else {
+            if (u < 0x20) {
+                // RFC 8259 strict：字符串里的原始控制字符非法（CPython口径）
+                errCode = JSON_ERR_CONTROL;
+                errPos = i;
+                value = "";
+                next = i;
+            } else {
+                if (u == 0x5C) {
+                    if (i + 1u64 >= s.length()) {
+                        errCode = JSON_ERR_UNTERMINATED;
+                        errPos = strStart;
+                        value = "";
+                        next = i;
+                    } else {
+                        uint16 e = s[i + 1u64];
+                        if (e == 0x75) {
+                            // \uXXXX：需要4个十六进制位；错误锚在'u'（CPython实测）
+                            if (i + 6u64 > s.length()) {
+                                errCode = JSON_ERR_UESCAPE;
+                                errPos = i + 1u64;
+                                value = "";
+                                next = i;
+                            } else {
+                                int64 h1 = hexVal(s[i + 2u64]);
+                                int64 h2 = hexVal(s[i + 3u64]);
+                                int64 h3 = hexVal(s[i + 4u64]);
+                                int64 h4 = hexVal(s[i + 5u64]);
+                                if (h1 < 0 || h2 < 0 || h3 < 0 || h4 < 0) {
+                                    errCode = JSON_ERR_UESCAPE;
+                                    errPos = i + 1u64;
+                                    value = "";
+                                    next = i;
+                                } else {
+                                    // 孤立代理也接受（扩展，见文件头）；h最大15，
+                                    // 15*4096+15*256+15*16+15 < 2^16，无溢出
+                                    uint16 unit = (as uint16)(h1 * 4096 + h2 * 256 + h3 * 16 + h4);
+                                    string[] pieces2 = appendRun(pieces, text, runStart, i).append(fromUnit(unit));
+                                    errCode, errPos, value, next =
+                                        stringScan(s, text, i + 6u64, i + 6u64, pieces2, strStart);
+                                }
+                            }
+                        } else {
+                            // 短转义；其余（含\xXX）非法，错误锚在反斜杠（CPython实测）
+                            if (e == 0x22 || e == 0x5C || e == 0x2F || e == 0x62
+                                    || e == 0x66 || e == 0x6E || e == 0x72 || e == 0x74) {
+                                uint16 unit2;
+                                if (e == 0x62) {
+                                    unit2 = 0x08;
+                                } else {
+                                    if (e == 0x66) {
+                                        unit2 = 0x0C;
+                                    } else {
+                                        if (e == 0x6E) {
+                                            unit2 = 0x0A;
+                                        } else {
+                                            if (e == 0x72) {
+                                                unit2 = 0x0D;
+                                            } else {
+                                                if (e == 0x74) {
+                                                    unit2 = 0x09;
+                                                } else {
+                                                    // 0x22/0x5C/0x2F按原码元
+                                                    unit2 = e;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                string[] pieces2 = appendRun(pieces, text, runStart, i).append(fromUnit(unit2));
+                                errCode, errPos, value, next =
+                                    stringScan(s, text, i + 2u64, i + 2u64, pieces2, strStart);
+                            } else {
+                                errCode = JSON_ERR_ESCAPE;
+                                errPos = i;
+                                value = "";
+                                next = i;
+                            }
+                        }
+                    }
+                } else {
+                    errCode, errPos, value, next =
+                        stringScan(s, text, i + 1u64, runStart, pieces, strStart);
+                }
+            }
+        }
+    }
+}
+
+// 字符串值：pos在'"'处。
+fn parseString(uint16[] s, string text, uint64 pos)
+        -> (int64 errCode, uint64 errPos, JsonValue value, uint64 next) {
+    int64 code;
+    uint64 epos;
+    string joined;
+    uint64 nx;
+    code, epos, joined, nx = stringScan(s, text, pos + 1u64, pos + 1u64, [], pos);
+    if (code == JSON_ERR_NONE) {
+        errCode = JSON_ERR_NONE;
+        errPos = epos;
+        value = JsonString(joined);
+        next = nx;
+    } else {
+        errCode = code;
+        errPos = epos;
+        value = JsonNull();
+        next = nx;
+    }
+}
+
+// 数字收尾：按是否含小数点/指数分类；整数按幅值与符号装int64，装不下回退
+// JsonFloat（既定决定：JSON的大整数字面量在本库给JsonFloat——语言没有
+// 任意精度整数，见手册"JSON"一节）。
+fn finishNumber(uint16[] s, string text, uint64 pos, uint64 digStart, uint64 intEnd,
+                uint64 end, bool isFloat)
+        -> (int64 errCode, uint64 errPos, JsonValue value, uint64 next) {
+    if (intEnd == digStart) {
+        // 整数部分一个数字都没有（如"-"）：CPython给"Expecting value"在起点
+        errCode = JSON_ERR_VALUE;
+        errPos = pos;
+        value = JsonNull();
+        next = pos;
+    } else {
+        if (isFloat) {
+            // numText已被扫描器按JSON数字文法校验（是float()文法的严格子集），
+            // .float()的异常路径不会触发（见文件头"实现说明"）；1e400→inf与
+            // CPython一致
+            string numText = text[(as int64)pos:(as int64)end];
+            errCode = JSON_ERR_NONE;
+            errPos = pos;
+            value = JsonFloat(numText.float());
+            next = end;
+        } else {
+            uint64 mag;
+            bool tooBig;
+            mag, tooBig = intMag(s, digStart, intEnd, 0u64, false);
+            if (tooBig) {
+                string numText = text[(as int64)pos:(as int64)end];
+                errCode = JSON_ERR_NONE;
+                errPos = pos;
+                value = JsonFloat(numText.float());
+                next = end;
+            } else {
+                if (digStart > pos) {
+                    // 负数：幅值≤2^63装得下（-9223372036854775808是int64最小值）
+                    if (mag <= 9223372036854775808u64) {
+                        errCode = JSON_ERR_NONE;
+                        errPos = pos;
+                        value = JsonInt((as int64)(0u64 - mag));
+                        next = end;
+                    } else {
+                        string numText = text[(as int64)pos:(as int64)end];
+                        errCode = JSON_ERR_NONE;
+                        errPos = pos;
+                        value = JsonFloat(numText.float());
+                        next = end;
+                    }
+                } else {
+                    if (mag <= 9223372036854775807u64) {
+                        errCode = JSON_ERR_NONE;
+                        errPos = pos;
+                        value = JsonInt((as int64)mag);
+                        next = end;
+                    } else {
+                        string numText = text[(as int64)pos:(as int64)end];
+                        errCode = JSON_ERR_NONE;
+                        errPos = pos;
+                        value = JsonFloat(numText.float());
+                        next = end;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 数字的小数/指数扫描与收尾（拆步以适配"变量只能赋值一次"）。
+// pos=数字起点（含'-'）、digStart=首位数字、intEnd=整数部分结束、i=当前扫描位。
+fn numberFrac(uint16[] s, string text, uint64 pos, uint64 digStart, uint64 intEnd, uint64 i)
+        -> (int64 errCode, uint64 errPos, JsonValue value, uint64 next) {
+    if (i < s.length()) {
+        if (s[i] == 0x2E) {
+            uint64 f = scanFrac(s, i);
+            if (f > i) {
+                errCode, errPos, value, next = numberExp(s, text, pos, digStart, intEnd, f, true);
+            } else {
+                errCode, errPos, value, next = numberExp(s, text, pos, digStart, intEnd, i, false);
+            }
+        } else {
+            errCode, errPos, value, next = numberExp(s, text, pos, digStart, intEnd, i, false);
+        }
+    } else {
+        errCode, errPos, value, next = numberExp(s, text, pos, digStart, intEnd, i, false);
+    }
+}
+
+fn numberExp(uint16[] s, string text, uint64 pos, uint64 digStart, uint64 intEnd, uint64 i, bool isFloat)
+        -> (int64 errCode, uint64 errPos, JsonValue value, uint64 next) {
+    if (i < s.length()) {
+        uint16 u = s[i];
+        if (u == 0x65 || u == 0x45) {
+            uint64 e = scanExp(s, i);
+            if (e > i) {
+                errCode, errPos, value, next = finishNumber(s, text, pos, digStart, intEnd, e, true);
+            } else {
+                errCode, errPos, value, next = finishNumber(s, text, pos, digStart, intEnd, i, isFloat);
+            }
+        } else {
+            errCode, errPos, value, next = finishNumber(s, text, pos, digStart, intEnd, i, isFloat);
+        }
+    } else {
+        errCode, errPos, value, next = finishNumber(s, text, pos, digStart, intEnd, i, isFloat);
+    }
+}
+
+// 数字主入口：pos在'-'或数字处。CPython的NUMBER_RE把"-?(0|[1-9]\d*)(\.\d+)?"
+// "([eE][+-]?\d+)?"的**可匹配前缀**当作数字（如"1e"匹配出1、"01"匹配出0，
+// 余下部分成为"Extra data"）；本扫描器同一口径。"-Infinity"是扩展字面量。
+fn parseNumber(uint16[] s, string text, uint64 pos)
+        -> (int64 errCode, uint64 errPos, JsonValue value, uint64 next) {
+    if (s[pos] == 0x2D) {
+        if (matchLiteral(s, pos + 1u64, "Infinity")) {
+            errCode = JSON_ERR_NONE;
+            errPos = pos;
+            value = JsonFloat(0.0 - viola.math.inf);
+            next = pos + 9u64;
+        } else {
+            errCode, errPos, value, next = numberInt(s, text, pos, pos + 1u64);
+        }
+    } else {
+        errCode, errPos, value, next = numberInt(s, text, pos, pos);
+    }
+}
+
+// 整数部分：'0'只吃一个（前导零之后的部分按CPython口径留给"Extra data"），
+// [1-9]后接任意多位数字。digStart越界（如"-"的'-'后没有数字）给
+// "Expecting value"在起点（CPython口径，不能按下标越界中止进程）。
+fn numberInt(uint16[] s, string text, uint64 pos, uint64 digStart)
+        -> (int64 errCode, uint64 errPos, JsonValue value, uint64 next) {
+    if (digStart >= s.length()) {
+        errCode = JSON_ERR_VALUE;
+        errPos = pos;
+        value = JsonNull();
+        next = pos;
+    } else {
+        if (s[digStart] == 0x30) {
+            errCode, errPos, value, next = numberFrac(s, text, pos, digStart, digStart + 1u64, digStart + 1u64);
+        } else {
+            uint64 intEnd = scanDigits(s, digStart);
+            errCode, errPos, value, next = numberFrac(s, text, pos, digStart, intEnd, intEnd);
+        }
+    }
+}
+
+// 数组成员循环：pos=刚解析完一个元素后的位置（未跳空白）、depth=本数组已
+// 处于的嵌套层数（元素解析用）、acc=已积累元素。
+fn arrayLoop(uint16[] s, string text, uint64 pos, uint32 depth,
+             uint32 maxDepth, JsonValue[] acc)
+        -> (int64 errCode, uint64 errPos, JsonValue[] values, uint64 next) {
+    uint64 p = skipWs(s, pos);
+    if (p >= s.length()) {
+        errCode = JSON_ERR_COMMA;
+        errPos = p;
+        values = acc;
+        next = p;
+    } else {
+        uint16 u = s[p];
+        if (u == 0x2C) {
+            // 逗号之后直接']'是非法尾逗号（CPython 3.14的"Illegal trailing
+            // comma before end of array"，锚在逗号，CPython实测[1,]给char 2）
+            uint64 p2 = skipWs(s, p + 1u64);
+            if (p2 < s.length()) {
+                if (s[p2] == 0x5D) {
+                    errCode = JSON_ERR_TRAILING_ARRAY;
+                    errPos = p;
+                    values = acc;
+                    next = p2;
+                } else {
+                    int64 c;
+                    uint64 cp;
+                    JsonValue v;
+                    uint64 nx;
+                    c, cp, v, nx = parseValue(s, text, p2, depth, maxDepth);
+                    if (c != JSON_ERR_NONE) {
+                        errCode = c;
+                        errPos = cp;
+                        values = acc;
+                        next = nx;
+                    } else {
+                        errCode, errPos, values, next =
+                            arrayLoop(s, text, nx, depth, maxDepth, acc.append(v));
+                    }
+                }
+            } else {
+                // '[1,'在EOF：CPython给"Expecting value"在EOF处
+                errCode = JSON_ERR_VALUE;
+                errPos = p2;
+                values = acc;
+                next = p2;
+            }
+        } else {
+            if (u == 0x5D) {
+                errCode = JSON_ERR_NONE;
+                errPos = p;
+                values = acc;
+                next = p + 1u64;
+            } else {
+                errCode = JSON_ERR_COMMA;
+                errPos = p;
+                values = acc;
+                next = p;
+            }
+        }
+    }
+}
+
+// 数组值：pos在'['处。
+fn parseArray(uint16[] s, string text, uint64 pos, uint32 depth, uint32 maxDepth)
+        -> (int64 errCode, uint64 errPos, JsonValue value, uint64 next) {
+    uint32 nd = depth + 1u32;
+    if (nd > maxDepth) {
+        errCode = JSON_ERR_DEPTH;
+        errPos = pos;
+        value = JsonNull();
+        next = pos;
+    } else {
+        uint64 p = skipWs(s, pos + 1u64);
+        if (p < s.length()) {
+            if (s[p] == 0x5D) {
+                errCode = JSON_ERR_NONE;
+                errPos = p;
+                value = JsonArray([]);
+                next = p + 1u64;
+            } else {
+                int64 c;
+                uint64 cp;
+                JsonValue v;
+                uint64 nx;
+                c, cp, v, nx = parseValue(s, text, p, nd, maxDepth);
+                if (c != JSON_ERR_NONE) {
+                    errCode = c;
+                    errPos = cp;
+                    value = JsonNull();
+                    next = nx;
+                } else {
+                    int64 c2;
+                    uint64 cp2;
+                    JsonValue[] values;
+                    uint64 vnext;
+                    c2, cp2, values, vnext = arrayLoop(s, text, nx, nd, maxDepth, [v]);
+                    if (c2 != JSON_ERR_NONE) {
+                        errCode = c2;
+                        errPos = cp2;
+                        value = JsonNull();
+                        next = vnext;
+                    } else {
+                        errCode = JSON_ERR_NONE;
+                        errPos = cp2;
+                        value = JsonArray(values);
+                        next = vnext;
+                    }
+                }
+            }
+        } else {
+            // '['在EOF：CPython给"Expecting value"在EOF处
+            errCode = JSON_ERR_VALUE;
+            errPos = p;
+            value = JsonNull();
+            next = p;
+        }
+    }
+}
+
+// 对象成员循环（phase 0=期望键、phase 1=期望分隔符；两个阶段合成一个fn的
+// 尾自递归，成员数不受C栈限制）。ks/vs平行累加；重复键后值覆盖前值并保持
+// 首次位置（CPython的dict口径）。
+fn objectLoop(uint16[] s, string text, uint64 pos, uint32 depth, uint32 maxDepth,
+              string[] ks, JsonValue[] vs, uint32 phase)
+        -> (int64 errCode, uint64 errPos, string[] keys, JsonValue[] values, uint64 next) {
+    if (phase == 0u32) {
+        // 期望键（'"'开头）
+        if (pos >= s.length()) {
+            errCode = JSON_ERR_KEY;
+            errPos = pos;
+            keys = ks;
+            values = vs;
+            next = pos;
+        } else {
+            if (s[pos] != 0x22) {
+                errCode = JSON_ERR_KEY;
+                errPos = pos;
+                keys = ks;
+                values = vs;
+                next = pos;
+            } else {
+                int64 c;
+                uint64 cp;
+                JsonValue key;
+                uint64 nx;
+                c, cp, key, nx = parseString(s, text, pos);
+                if (c != JSON_ERR_NONE) {
+                    errCode = c;
+                    errPos = cp;
+                    keys = ks;
+                    values = vs;
+                    next = nx;
+                } else {
+                    uint64 p1 = skipWs(s, nx);
+                    if (p1 >= s.length()) {
+                        errCode = JSON_ERR_COLON;
+                        errPos = p1;
+                        keys = ks;
+                        values = vs;
+                        next = p1;
+                    } else {
+                        if (s[p1] != 0x3A) {
+                            errCode = JSON_ERR_COLON;
+                            errPos = p1;
+                            keys = ks;
+                            values = vs;
+                            next = p1;
+                        } else {
+                            int64 c2;
+                            uint64 cp2;
+                            JsonValue v;
+                            uint64 nx2;
+                            c2, cp2, v, nx2 = parseValue(s, text, p1 + 1u64, depth, maxDepth);
+                            if (c2 != JSON_ERR_NONE) {
+                                errCode = c2;
+                                errPos = cp2;
+                                keys = ks;
+                                values = vs;
+                                next = nx2;
+                            } else {
+                                JsonString ks2 = (as JsonString)key;
+                                uint64 found = findKey(ks, ks2.s, 0u64);
+                                if (found < ks.length()) {
+                                    // 重复键：后值覆盖前值、保持首次位置
+                                    JsonValue[] vs2 = vs => { [found] = v; };
+                                    errCode, errPos, keys, values, next =
+                                         objectLoop(s, text, nx2, depth, maxDepth, ks, vs2, 1u32);
+                                } else {
+                                    errCode, errPos, keys, values, next =
+                                         objectLoop(s, text, nx2, depth, maxDepth,
+                                                    ks.append(ks2.s), vs.append(v), 1u32);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        // 期望','或'}'
+        uint64 p = skipWs(s, pos);
+        if (p >= s.length()) {
+            errCode = JSON_ERR_COMMA;
+            errPos = p;
+            keys = ks;
+            values = vs;
+            next = p;
+        } else {
+            uint16 u = s[p];
+            if (u == 0x2C) {
+                uint64 p2 = skipWs(s, p + 1u64);
+                if (p2 < s.length()) {
+                    if (s[p2] == 0x7D) {
+                        // 非法尾逗号（CPython 3.14，锚在逗号：{"a":1,}给char 6）
+                        errCode = JSON_ERR_TRAILING_OBJECT;
+                        errPos = p;
+                        keys = ks;
+                        values = vs;
+                        next = p2;
+                    } else {
+                        errCode, errPos, keys, values, next =
+                            objectLoop(s, text, p2, depth, maxDepth, ks, vs, 0u32);
+                    }
+                } else {
+                    // '{"a":1,'在EOF：下一键缺失，CPython给"Expecting property
+                    // name ..."在EOF处
+                    errCode = JSON_ERR_KEY;
+                    errPos = p2;
+                    keys = ks;
+                    values = vs;
+                    next = p2;
+                }
+            } else {
+                if (u == 0x7D) {
+                    errCode = JSON_ERR_NONE;
+                    errPos = p;
+                    keys = ks;
+                    values = vs;
+                    next = p + 1u64;
+                } else {
+                    errCode = JSON_ERR_COMMA;
+                    errPos = p;
+                    keys = ks;
+                    values = vs;
+                    next = p;
+                }
+            }
+        }
+    }
+}
+
+// 对象值：pos在'{'处。
+fn parseObject(uint16[] s, string text, uint64 pos, uint32 depth, uint32 maxDepth)
+        -> (int64 errCode, uint64 errPos, JsonValue value, uint64 next) {
+    uint32 nd = depth + 1u32;
+    if (nd > maxDepth) {
+        errCode = JSON_ERR_DEPTH;
+        errPos = pos;
+        value = JsonNull();
+        next = pos;
+    } else {
+        uint64 p = skipWs(s, pos + 1u64);
+        if (p < s.length()) {
+            if (s[p] == 0x7D) {
+                errCode = JSON_ERR_NONE;
+                errPos = p;
+                value = JsonObject([], []);
+                next = p + 1u64;
+            } else {
+                string[] keys;
+                JsonValue[] values;
+                uint64 vnext;
+                int64 c;
+                uint64 cp;
+                c, cp, keys, values, vnext =
+                    objectLoop(s, text, p, nd, maxDepth, [], [], 0u32);
+                if (c != JSON_ERR_NONE) {
+                    errCode = c;
+                    errPos = cp;
+                    value = JsonNull();
+                    next = vnext;
+                } else {
+                    errCode = JSON_ERR_NONE;
+                    errPos = cp;
+                    value = JsonObject(keys, values);
+                    next = vnext;
+                }
+            }
+        } else {
+            // '{'在EOF：CPython给"Expecting property name ..."在EOF处
+            errCode = JSON_ERR_KEY;
+            errPos = p;
+            value = JsonNull();
+            next = p;
+        }
+    }
+}
+
+// 任意值：pos起（先跳空白）。
+fn parseValue(uint16[] s, string text, uint64 pos, uint32 depth, uint32 maxDepth)
+        -> (int64 errCode, uint64 errPos, JsonValue value, uint64 next) {
+    uint64 p = skipWs(s, pos);
+    if (p >= s.length()) {
+        errCode = JSON_ERR_VALUE;
+        errPos = p;
+        value = JsonNull();
+        next = p;
+    } else {
+        uint16 u = s[p];
+        if (u == 0x7B) {
+            errCode, errPos, value, next = parseObject(s, text, p, depth, maxDepth);
+        } else {
+            if (u == 0x5B) {
+                errCode, errPos, value, next = parseArray(s, text, p, depth, maxDepth);
+            } else {
+                if (u == 0x22) {
+                    errCode, errPos, value, next = parseString(s, text, p);
+                } else {
+                    if (u == 0x74) {
+                        errCode, errPos, value, next = parseLiteral(s, p, "true", JsonBool(true));
+                    } else {
+                        if (u == 0x66) {
+                            errCode, errPos, value, next = parseLiteral(s, p, "false", JsonBool(false));
+                        } else {
+                            if (u == 0x6E) {
+                                errCode, errPos, value, next = parseLiteral(s, p, "null", JsonNull());
+                            } else {
+                                if (u == 0x4E) {
+                                    // NaN（CPython兼容扩展）
+                                    errCode, errPos, value, next =
+                                        parseLiteral(s, p, "NaN", JsonFloat(viola.math.nan));
+                                } else {
+                                    if (u == 0x49) {
+                                        // Infinity（CPython兼容扩展）
+                                        errCode, errPos, value, next =
+                                            parseLiteral(s, p, "Infinity", JsonFloat(viola.math.inf));
+                                    } else {
+                                        if (u == 0x2D || (u >= 0x30 && u <= 0x39)) {
+                                            errCode, errPos, value, next = parseNumber(s, text, p);
+                                        } else {
+                                            errCode = JSON_ERR_VALUE;
+                                            errPos = p;
+                                            value = JsonNull();
+                                            next = p;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 字面量（true/false/null/NaN/Infinity）。
+fn parseLiteral(uint16[] s, uint64 pos, string lit, JsonValue made)
+        -> (int64 errCode, uint64 errPos, JsonValue value, uint64 next) {
+    if (matchLiteral(s, pos, lit)) {
+        errCode = JSON_ERR_NONE;
+        errPos = pos;
+        value = made;
+        next = pos + lit.length();
+    } else {
+        // 字面量不匹配：CPython给"Expecting value"在字面量起点
+        errCode = JSON_ERR_VALUE;
+        errPos = pos;
+        value = JsonNull();
+        next = pos;
+    }
+}
+
+// 类别常量到类别名（访问器错误文案用）。
+fn kindNameOf(int32 k) -> (string result) {
+    if (k == JsonValue.KIND_NULL) {
+        result = "JsonNull";
+    } else {
+        if (k == JsonValue.KIND_BOOL) {
+            result = "JsonBool";
+        } else {
+            if (k == JsonValue.KIND_INT) {
+                result = "JsonInt";
+            } else {
+                if (k == JsonValue.KIND_FLOAT) {
+                    result = "JsonFloat";
+                } else {
+                    if (k == JsonValue.KIND_STRING) {
+                        result = "JsonString";
+                    } else {
+                        if (k == JsonValue.KIND_ARRAY) {
+                            result = "JsonArray";
+                        } else {
+                            if (k == JsonValue.KIND_OBJECT) {
+                                result = "JsonObject";
+                            } else {
+                                result = "JsonValue";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 类型化访问器的类别不符文案（本库自己的口径，不是CPython的——CPython的
+// json没有访问器；文案带实际类别便于排错）。
+fn accessorMessage(string expected, JsonValue got) -> (string result) {
+    result = "json: expected " + expected + ", got " + kindNameOf(got.kind());
+}
+
+// 错误码 -> 错误文案（文案与CPython 3.14的json.decoder逐条对齐；见文件头）。
+fn errorMessage(int64 code, uint16[] s, uint64 pos, uint32 maxDepth) -> (string result) {
+    if (code == JSON_ERR_UNTERMINATED) {
+        result = errorAt("Unterminated string starting at", s, pos);
+    } else {
+        if (code == JSON_ERR_CONTROL) {
+            result = errorAt("Invalid control character at", s, pos);
+        } else {
+            if (code == JSON_ERR_ESCAPE) {
+                result = errorAt("Invalid \\escape", s, pos);
+            } else {
+                if (code == JSON_ERR_UESCAPE) {
+                    result = errorAt("Invalid \\uXXXX escape", s, pos);
+                } else {
+                    if (code == JSON_ERR_KEY) {
+                        result = errorAt("Expecting property name enclosed in double quotes", s, pos);
+                    } else {
+                        if (code == JSON_ERR_COLON) {
+                            result = errorAt("Expecting ':' delimiter", s, pos);
+                        } else {
+                            if (code == JSON_ERR_COMMA) {
+                                result = errorAt("Expecting ',' delimiter", s, pos);
+                            } else {
+                                if (code == JSON_ERR_TRAILING_OBJECT) {
+                                    result = errorAt("Illegal trailing comma before end of object", s, pos);
+                                } else {
+                                    if (code == JSON_ERR_TRAILING_ARRAY) {
+                                        result = errorAt("Illegal trailing comma before end of array", s, pos);
+                                    } else {
+                                        if (code == JSON_ERR_DEPTH) {
+                                            result = errorAt("nesting depth exceeds the limit of "
+                                             + maxDepth.toString(), s, pos);
+                                        } else {
+                                            result = errorAt("Expecting value", s, pos);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ================= 公共入口 =================
+
+// 解析JSON文本，指定数组/对象嵌套上限。maxDepth=0仅允许顶层标量值。
+// 失败抛ValueError（文案与CPython形似，带line/column/char）。
+sq parseWithMaxDepth(string text, uint32 maxDepth) -> (JsonValue result) {
+    uint16[] s = text.unicode();
+    if (s.length() >= 1u64) {
+        if (s[0] == 0xFEFF) {
+            // BOM按CPython口径拒绝（文案同）
+            throw ValueError(errorAt("Unexpected UTF-8 BOM (decode using utf-8-sig)", s, 0u64));
+            result = JsonNull();
+        } else {
+            int64 code;
+            uint64 epos;
+            JsonValue v;
+            uint64 nx;
+            code, epos, v, nx = parseValue(s, text, 0u64, 0u32, maxDepth);
+            if (code != JSON_ERR_NONE) {
+                throw ValueError(errorMessage(code, s, epos, maxDepth));
+                result = JsonNull();
+            } else {
+                uint64 end = skipWs(s, nx);
+                if (end < s.length()) {
+                    throw ValueError(errorAt("Extra data", s, end));
+                    result = JsonNull();
+                } else {
+                    result = v;
+                }
+            }
+        }
+    } else {
+        // 空输入：CPython给"Expecting value: line 1 column 1 (char 0)"
+        throw ValueError("Expecting value: line 1 column 1 (char 0)");
+        result = JsonNull();
+    }
+}
+
+// 默认入口使用JsonValue.MAX_DEPTH（200）；调用方需按需覆盖时使用parseWithMaxDepth。
+sq parse(string text) -> (JsonValue result) {
+    result = parseWithMaxDepth(text, JsonValue.MAX_DEPTH);
+}
+
+// 紧凑写出（与CPython的json.dumps(v)一致：", "/": "分隔）。
+sq dumps(JsonValue value) -> (string result) {
+    result = value.toJson();
+}
+
+// 缩进写出（与CPython的json.dumps(v, indent=...)一致：每层换行+indent，
+// 数组/对象的成员各占一行）。indent为**空串时等价紧凑**（270轮任务的既定
+// 口径；CPython的indent=""仍按层换行——这是有意的偏离，见手册"JSON"一节）。
+sq dumps(JsonValue value, string indent) -> (string result) {
+    if (indent == "") {
+        result = value.toJson();
+    } else {
+        result = value.toJsonPretty(indent, 0u32);
+    }
+}

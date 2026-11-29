@@ -551,6 +551,36 @@ class TestParseAllExpr(unittest.TestCase):
         # RAW should be replaced with MAKE EXPR INTEGER_LITERAL ...
         self.assertTrue(any("INTEGER_LITERAL" in cmd for cmd in output))
 
+    def test_parse_all_expr_uses_recorded_raw_index(self):
+        """RAW按自身记录的**切片下标**取表达式，不按出现顺序（见267五·D1）。
+
+        类的静态属性命令统一排在方法命令之前，而表达式切片按源码顺序记录：
+        "写在方法之后的静态属性初值"在命令流里先出现、切片下标却是后一个。
+        改前按出现顺序配对，静态属性初值被解析成方法体里的表达式（实测
+        `public static int32 s = 5;`写在带参数构造函数之后时，s的初值被解析
+        成构造函数体的`n0`，报`Name n0 is not defined.`）。
+        """
+        result = ParsingResult(
+            command=[
+                "RAW 1 2:1:2:2 5",       # 静态属性初值：切片下标1
+                "CALL ADD_STATIC_PROP s",
+                "RAW 0 1:1:1:2 n0",      # 构造函数体：切片下标0
+                "CALL SET_VAR_VALUE",
+            ],
+            symbol=[],
+            expr_tokens=[
+                [_make_id_token("n0", 1)],
+                [_make_int_token("5", 1)],
+            ],
+            from_global_parser=True
+        )
+        output = self.parser.parse_all_expr(result)
+        self.assertIsNotNone(output)
+        literal_index = next(i for i, cmd in enumerate(output) if "INTEGER_LITERAL" in cmd)
+        variable_index = next(i for i, cmd in enumerate(output) if "VARIABLE_REF" in cmd)
+        # 下标1（5）对应命令流里第一个RAW，下标0（n0）对应第二个
+        self.assertLess(literal_index, variable_index)
+
     def test_parse_all_expr_skips_non_raw(self):
         """Non-RAW commands should pass through unchanged."""
         result = ParsingResult(
@@ -728,6 +758,47 @@ class TestParseType(unittest.TestCase):
         self.parser._move_to_first_token()
         result = self.parser._parse_type()
         self.assertIsNotNone(result)
+
+    def test_parse_empty_tuple_type(self):
+        """空元组类型`()`可解析（见开发疑问记录266二.3/二.5）。"""
+        tokens = [
+            _make_punct_token("(", "L_BRACKET", 1),
+            _make_punct_token(")", "R_BRACKET", 2),
+        ]
+        self.parser._load_tokens(tokens)
+        self.parser._move_to_first_token()
+        result = self.parser._parse_type()
+        self.assertIsNotNone(result)
+        self.assertIn("TUPLE_TYPE_REF", " ".join(result))
+
+    def test_parse_empty_tuple_array_type(self):
+        """`()[]`可解析：空元组 + 数组后缀。"""
+        tokens = [
+            _make_punct_token("(", "L_BRACKET", 1),
+            _make_punct_token(")", "R_BRACKET", 2),
+            _make_punct_token("[", "L_SQUARE_BRACKET", 3),
+            _make_punct_token("]", "R_SQUARE_BRACKET", 4),
+        ]
+        self.parser._load_tokens(tokens)
+        self.parser._move_to_first_token()
+        result = self.parser._parse_type()
+        self.assertIsNotNone(result)
+        self.assertIn("ARRAY_TYPE_REF", " ".join(result))
+
+    def test_parse_empty_function_type(self):
+        """`() -> ()`可解析（空形参组与空返回组）。"""
+        tokens = [
+            _make_punct_token("(", "L_BRACKET", 1),
+            _make_punct_token(")", "R_BRACKET", 2),
+            _make_punct_token("->", "ARROW", 4),
+            _make_punct_token("(", "L_BRACKET", 7),
+            _make_punct_token(")", "R_BRACKET", 8),
+        ]
+        self.parser._load_tokens(tokens)
+        self.parser._move_to_first_token()
+        result = self.parser._parse_type()
+        self.assertIsNotNone(result)
+        self.assertIn("FUNCTION_TYPE_REF", " ".join(result))
 
 
 class TestParseArgList(unittest.TestCase):

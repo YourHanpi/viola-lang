@@ -69,6 +69,8 @@
 #include "lang/global_resource_manager.h"
 #include "lang/string.h"
 #include "threads.h"
+/* 编码id常量：fdopen/popen包装出的file固定按UTF-8做文本读写（见各构造点） */
+#include "io/encoding.h"
 
 /* viola$io$print$ensureBinaryStdio（把stdin/stdout/stderr切换为二进制模式，
    见开发疑问记录206一）现由runtime.h正式声明：本文件经lang/string.h间接包含
@@ -371,6 +373,20 @@ static viola$lang$string$$array *newEmptyStringArray(void) {
     return arr;
 }
 
+/* 空uint8数组：scandir的kinds结果槽在入口级NUL检查提前返回时要写回的哨兵值
+   （见开发疑问记录269；同newEmptyStringArray的口径）。 */
+static viola$lang$uint8$$array *newEmptyUint8Array(void) {
+    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+    viola$lang$uint8$$array *arr = (viola$lang$uint8$$array *)viola$malloc(
+        sizeof(viola$lang$uint8$$array));
+    arr->$refCount = 1;
+    arr->$parent = NULL;
+    arr->$$vtable = (viola$lang$ptr)&viola$lang$uint8$$array$$tag;
+    arr->data = NULL;
+    arr->size = 0;
+    return arr;
+}
+
 #ifdef _WIN32
 /* Viola字符串（UTF-16）转宽字符串（调用方负责释放） */
 static wchar_t *toWide(const viola$lang$string *s) {
@@ -385,6 +401,88 @@ static wchar_t *toWide(const viola$lang$string *s) {
     }
     w[s->length] = L'\0';
     return w;
+}
+
+/* 读取环境变量的宽字符值（不含结尾NUL；调用方free），同时报告存在性。
+   *errorNumber写入Win32错误码（0表示成功或"变量不存在"）。
+   与_wgetenv相比有两点必要差异（见开发疑问记录72.txt的环境变量一节）：
+     · 能区分"存在但值为空串"（GetEnvironmentVariableW返回0且GetLastError
+       保持ERROR_SUCCESS）与"不存在"（ERROR_ENVVAR_NOT_FOUND）；
+     · 能看到SetEnvironmentVariableW的修改，尤其是**删除**——CRT的_wgetenv
+       会保留被删除变量的旧副本（实测：SetEnvironmentVariableW(name, NULL)
+       之后_wgetenv仍返回旧值）。
+   变量存在但值为空串时返回NULL且*found为true。 */
+static wchar_t *readEnvironmentWide(const wchar_t *name, viola$lang$bool *found,
+                                    DWORD *errorNumber) {
+    DWORD needed;
+    DWORD error;
+    *found = false;
+    *errorNumber = 0;
+    SetLastError(ERROR_SUCCESS);
+    needed = GetEnvironmentVariableW(name, NULL, 0);
+    error = GetLastError();
+    if (needed == 0) {
+        if (error == ERROR_SUCCESS) {
+            /* 变量存在、值为空串（Windows允许空值，与POSIX的setenv(name,"")同） */
+            *found = true;
+        } else if (error != ERROR_ENVVAR_NOT_FOUND) {
+            *errorNumber = error;
+        }
+        return NULL;
+    }
+    for (;;) {
+        DWORD length;
+        /* 分配走OOM助手：紧随其后GetEnvironmentVariableW逐单元写入，无回退
+           （见开发疑问记录207五.2） */
+        wchar_t *buffer = (wchar_t *)viola$mallocArray(needed, sizeof(wchar_t));
+        length = GetEnvironmentVariableW(name, buffer, needed);
+        if (length == 0) {
+            error = GetLastError();
+            free(buffer);
+            if (error == ERROR_SUCCESS) {
+                *found = true;
+            } else if (error != ERROR_ENVVAR_NOT_FOUND) {
+                *errorNumber = error;
+            }
+            return NULL;
+        }
+        if (length < needed) {
+            *found = true;
+            return buffer;
+        }
+        /* 值在两次调用之间变长（别的线程改了环境）：length是新的所需长度
+           （含结尾NUL），扩容后重试，不能拿未写完的缓冲区当结果。 */
+        free(buffer);
+        needed = length;
+    }
+}
+
+/* 由宽字符序列（给定长度，不必以NUL结尾）构造Viola字符串：
+   GetEnvironmentStringsW返回的是"名=值\0名=值\0\0"的整块，条目需按长度切分，
+   不能直接wcslen。 */
+static viola$lang$string *fromWideLength(const wchar_t *w, size_t length) {
+    /* 分配走OOM助手：随后逐单元写入，无回退（见开发疑问记录207五.2） */
+    viola$lang$uint16 *units =
+        (viola$lang$uint16 *)viola$mallocArray(length, sizeof(viola$lang$uint16));
+    size_t i;
+    for (i = 0; i < length; i++) {
+        units[i] = (viola$lang$uint16)w[i];
+    }
+    /* 分配走OOM助手：紧随其后逐个写入字段与内容，无回退（见开发疑问记录207五.2） */
+    viola$lang$string *s = (viola$lang$string *)viola$malloc(sizeof(viola$lang$string));
+    s->$refCount = 1;
+    s->$parent = NULL;
+    s->$$vtable = (viola$lang$ptr)&viola$lang$type$string$$tag;
+    s->length = (viola$lang$uint64)length;
+    s->$dataStatic = 0;
+    if (length > 0) {
+        s->data = (viola$lang$uint16 *)viola$mallocArray(length, sizeof(viola$lang$uint16));
+        memcpy(s->data, units, sizeof(viola$lang$uint16) * length);
+    } else {
+        s->data = NULL;
+    }
+    free(units);
+    return s;
 }
 #endif
 
@@ -443,6 +541,7 @@ enum {
     VIOLA_OS_REQUEST_REMOVEDIRS,
     VIOLA_OS_REQUEST_RENAME,
     VIOLA_OS_REQUEST_RENAMES,
+    VIOLA_OS_REQUEST_REPLACE,
     VIOLA_OS_REQUEST_RMDIR,
     VIOLA_OS_REQUEST_RMTREE,
     VIOLA_OS_REQUEST_STAT,
@@ -454,7 +553,8 @@ enum {
     VIOLA_OS_REQUEST_TTYNAME,
     VIOLA_OS_REQUEST_UNLINK,
     VIOLA_OS_REQUEST_UTIME,
-    VIOLA_OS_REQUEST_WRITE
+    VIOLA_OS_REQUEST_WRITE,
+    VIOLA_OS_REQUEST_SCANDIR
 };
 
 /* rmtree的"顶层是符号链接/junction"错误码（见开发疑问记录226二.15）：CPython在
@@ -529,6 +629,11 @@ typedef struct viola$os$OsRequest {
     viola$lang$uint32 *resultU32;
     viola$lang$string **resultString;
     viola$lang$string$$array **resultStringArray;
+    /* scandir的完整路径数组（与resultStringArray同长，见开发疑问记录269） */
+    viola$lang$string$$array **resultStringArray2;
+    /* scandir的类型位数组（与resultStringArray同长；1=目录 2=普通文件
+       4=符号链接，目录/文件位按"跟随链接"给出，见开发疑问记录269） */
+    viola$lang$uint8$$array **resultUint8Array;
     viola$os$Stat **resultStat;
     viola$os$StatVFS **resultStatVFS;
     viola$io$file **resultFile;
@@ -672,6 +777,36 @@ static void raiseInvalidPopenModeError(viola$threads$Listener *listener,
     char *modeText = viola$lang$string$toCharString(mode);
     snprintf(message, sizeof(message), "invalid mode '%s'", modeText != NULL ? modeText : "");
     free(modeText);
+    raiseOsError(listener, VIOLA$EXC_VALUE_ERROR, message);
+}
+
+/* 环境变量名是否非法（空串或含'='）。CPython的os.putenv/os.unsetenv与
+   os.environ的赋值/删除对这类名字抛ValueError("illegal environment variable
+   name")；get/has不做这项检查（CPython把它们当"查不到"：返回None/False）。 */
+static viola$lang$bool environmentNameIsIllegal(const viola$lang$string *name) {
+    viola$lang$uint64 i;
+    if (name->length == 0) {
+        return true;
+    }
+    for (i = 0; i < name->length; i++) {
+        if (name->data[i] == (viola$lang$uint16)'=') {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* 环境变量名非法的异常文本。异常类是ValueError（参数值本身不合法）：
+   CPython在同一处报 ValueError("illegal environment variable name")。 */
+static void raiseIllegalEnvironmentNameError(viola$threads$Listener *listener,
+                                             const char *functionName,
+                                             const viola$lang$string *name) {
+    char message[512];
+    char *nameText = viola$lang$string$toDisplayCharString(name);
+    snprintf(message, sizeof(message),
+             "%s failed: illegal environment variable name '%s'", functionName,
+             nameText != NULL ? nameText : "?");
+    free(nameText);
     raiseOsError(listener, VIOLA$EXC_VALUE_ERROR, message);
 }
 
@@ -994,6 +1129,14 @@ static int errnoFromWindowsError(DWORD code) {
                （Win32给的是2/3，见CRT侧的形状识别refinePathError）。 */
             return EINVAL;
         case ERROR_ACCESS_DENIED:        /* 5 */
+            return EACCES;
+        case ERROR_SHARING_VIOLATION:    /* 32 */
+        case ERROR_LOCK_VIOLATION:       /* 33 */
+            /* 目标/源文件仍被打开（共享冲突）：CPython的PC/errmap.h把这两个
+               码都归EACCES，本机3.14.7实测os.replace对"源文件仍以读/写方式
+               打开"给`PermissionError errno=13 winerror=32`（见开发疑问记录
+               267五·D2的差分矩阵第34/36项）。默认支路的EIO会变成裸OSError，
+               异常族对不上；os.replace（267轮新增）与os.rename共用本映射。 */
             return EACCES;
         case ERROR_ALREADY_EXISTS:       /* 183 */
             return EEXIST;
@@ -1347,6 +1490,11 @@ static void handleFdopen(viola$lang$global_resource_manager$Request *base) {
         f->readable = mode.readable;
         f->writable = mode.writable;
         f->modeChar = (viola$lang$int32)(unsigned char)mode.primary;
+        /* fdopen没有encoding参数：文本读写按UTF-8（surrogateescape），与
+           io.open的默认值一致；暂无增量解码的待续字节 */
+        f->encoding = VIOLA_ENCODING_UTF8;
+        f->pendingLength = 0;
+        f->pendingBytes = 0;
         *req->resultFile = f;
     }
     req->done = 1;
@@ -1527,6 +1675,131 @@ static void handleListDir(viola$lang$global_resource_manager$Request *base) {
     req->done = 1;
 }
 
+/* scandir的Windows处理器（见开发疑问记录269）：一次取齐名字、完整路径与类型位。
+   FindFirstFileW自带dwFileAttributes，普通项不再需要stat——这正是scandir
+   存在的理由（CPython的DirEntry.is_dir()/is_file()同样走这条零syscall路径）。
+   类型位的口径与CPython的DirEntry一致：
+     · 普通项：目录位=DIRECTORY属性，文件位=非目录（CPython在Windows上把
+       dwFileAttributes换算为S_IFDIR/S_IFREG，只按DIRECTORY位区分）；
+     · 符号链接（reparse tag为IO_REPARSE_TAG_SYMLINK）：链接位=1；"目录/文件"位
+       按**跟随链接**的目标给出（CPython的DirEntry.is_dir()/is_file()同样跟随），
+       故用GetFileAttributesW查一次拼接出的完整路径；查询失败即悬空链接，两位
+       都保持0（实测CPython 3.14：悬空链接的is_dir()/is_file()都是False）；
+     · junction等其他reparse点（tag为MOUNT_POINT等）：按CPython的口径**不算**
+       符号链接（os.path.islink对junction给false，bpo-37834，见viola/os/path.vla），
+       其dwFileAttributes就是它自身的属性（junction自带DIRECTORY位），直接按
+       普通项给位，不再查目标。
+   完整路径的拼接规则与CPython的os.path.join一致：路径末尾不是分隔符就补一个
+   "\\\\"（"C:"这种裸盘符也补——ntpath.join("C:", "x")="C:\\\\x"，这是CPython
+   的既有quirk，本库照抄）。 */
+static void handleScandir(viola$lang$global_resource_manager$Request *base) {
+    viola$os$OsRequest *req = (viola$os$OsRequest *)base;
+    viola$lang$string$$array *names = newEmptyStringArray();
+    viola$lang$string$$array *paths = newEmptyStringArray();
+    viola$lang$uint8$$array *kinds = newEmptyUint8Array();
+    /* 空路径：同listdir的口径（拼出的通配符会退化成"*"被当当前目录），
+       CPython的os.scandir("")同样抛FileNotFoundError */
+    if (req->path->length == 0) {
+        req->errorNumber = ENOENT;
+        *req->resultStringArray = names;
+        *req->resultStringArray2 = paths;
+        *req->resultUint8Array = kinds;
+        req->done = 1;
+        return;
+    }
+    wchar_t *prefix = toWide(req->path);
+    size_t prefixLen = wcslen(prefix);
+    /* 末尾是否需要补分隔符（裸盘符"C:"也补，见上面的join口径说明） */
+    int needSep = prefixLen > 0 && prefix[prefixLen - 1] != L'\\'
+                  && prefix[prefixLen - 1] != L'/';
+    wchar_t *pattern = (wchar_t *)viola$mallocArray(prefixLen + (size_t)needSep + 3,
+                                                    sizeof(wchar_t));
+    memcpy(pattern, prefix, sizeof(wchar_t) * prefixLen);
+    size_t plen = prefixLen;
+    /* "C:"形式的驱动器相对路径（只有盘符、无根）：通配符不能补分隔符
+       （同handleListDir的bareDrive口径："C:*"正是"该盘符当前目录下的所有项"）；
+       但**完整路径**仍按join规则补分隔符（ntpath.join("C:", "x")="C:\\x"）。 */
+    int bareDrive = (prefixLen == 2 && prefix[1] == L':'
+                     && ((prefix[0] >= L'a' && prefix[0] <= L'z')
+                         || (prefix[0] >= L'A' && prefix[0] <= L'Z')));
+    if (!bareDrive && needSep) {
+        pattern[plen++] = L'\\';
+    }
+    pattern[plen++] = L'*';
+    pattern[plen] = L'\0';
+    WIN32_FIND_DATAW findData;
+    HANDLE hFind = FindFirstFileW(pattern, &findData);
+    if (hFind != INVALID_HANDLE_VALUE) {
+        viola$lang$uint64 capacity = 0;
+        viola$lang$uint64 count = 0;
+        do {
+            if (wcscmp(findData.cFileName, L".") == 0 || wcscmp(findData.cFileName, L"..") == 0) {
+                continue;
+            }
+            size_t nameLen = wcslen(findData.cFileName);
+            if (count >= capacity) {
+                capacity = capacity == 0 ? 8 : capacity * 2;
+                /* 扩容无回退（随后即写入三个数组的第count项），见开发疑问记录207五.2 */
+                names->data = (viola$lang$string **)viola$realloc(
+                    names->data, sizeof(viola$lang$string *) * (size_t)capacity);
+                paths->data = (viola$lang$string **)viola$realloc(
+                    paths->data, sizeof(viola$lang$string *) * (size_t)capacity);
+                kinds->data = (viola$lang$uint8 *)viola$realloc(
+                    kinds->data, sizeof(viola$lang$uint8) * (size_t)capacity);
+            }
+            /* 完整路径：prefix + (needSep ? "\\" : "") + name（join规则） */
+            size_t fullLen = prefixLen + (size_t)needSep + nameLen;
+            /* 分配走OOM助手：紧随其后逐单元写入，无回退（见开发疑问记录207五.2） */
+            wchar_t *full = (wchar_t *)viola$mallocArray(fullLen + 1, sizeof(wchar_t));
+            memcpy(full, prefix, sizeof(wchar_t) * prefixLen);
+            if (needSep) {
+                full[prefixLen] = L'\\';
+            }
+            memcpy(full + prefixLen + (size_t)needSep, findData.cFileName,
+                   sizeof(wchar_t) * nameLen);
+            full[fullLen] = L'\0';
+            /* 类型位（见函数头注释）：1=目录 2=普通文件 4=符号链接 */
+            viola$lang$uint8 kind = 0;
+            DWORD attrs = findData.dwFileAttributes;
+            if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+                    && findData.dwReserved0 == IO_REPARSE_TAG_SYMLINK) {
+                kind = 4;
+                DWORD targetAttrs = GetFileAttributesW(full);
+                if (targetAttrs != INVALID_FILE_ATTRIBUTES) {
+                    if ((targetAttrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                        kind |= 1;
+                    } else {
+                        kind |= 2;
+                    }
+                }
+            } else if ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                kind = 1;
+            } else {
+                kind = 2;
+            }
+            names->data[count] = fromWideLength(findData.cFileName, nameLen);
+            /* 完整路径同时是DirEntry.path（宽字符转内部UTF-16串） */
+            paths->data[count] = fromWideLength(full, fullLen);
+            free(full);
+            kinds->data[count] = kind;
+            count++;
+        } while (FindNextFileW(hFind, &findData));
+        FindClose(hFind);
+        names->size = count;
+        paths->size = count;
+        kinds->size = count;
+    } else {
+        /* 失败时立即取走原因（同handleListDir：FindFirstFileW只写GetLastError） */
+        req->errorNumber = errnoFromWindowsError(GetLastError());
+    }
+    free(pattern);
+    free(prefix);
+    *req->resultStringArray = names;
+    *req->resultStringArray2 = paths;
+    *req->resultUint8Array = kinds;
+    req->done = 1;
+}
+
 static void handleLseek(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     /* 失败上报（见开发疑问记录214二.14）：置errorNumber，入口据此抛异常
@@ -1693,6 +1966,11 @@ static void handlePopen(viola$lang$global_resource_manager$Request *base) {
         f->readable = modeChar == 'r';
         f->writable = modeChar != 'r';
         f->modeChar = modeChar;
+        /* popen没有encoding参数：文本读写按UTF-8（surrogateescape），与
+           io.open的默认值一致；暂无增量解码的待续字节 */
+        f->encoding = VIOLA_ENCODING_UTF8;
+        f->pendingLength = 0;
+        f->pendingBytes = 0;
         *req->resultFile = f;
     }
     req->done = 1;
@@ -1924,18 +2202,30 @@ static void handleRemovedirs(viola$lang$global_resource_manager$Request *base) {
         /* 分配走OOM助手：紧随其后memcpy写入，无回退（见开发疑问记录207五.2） */
         wchar_t *tmp = (wchar_t *)viola$mallocArray(len + 1, sizeof(wchar_t));
         memcpy(tmp, path, sizeof(wchar_t) * (len + 1));
-        for (size_t i = len; i > 0; i--) {
-            if (tmp[i - 1] == L'\\' || tmp[i - 1] == L'/') {
-                tmp[i - 1] = L'\0';
-                size_t parentLen = wcslen(tmp);
-                /* 已无剩余路径分量（如根目录"\""）或到达驱动器根（如"C:"）即停止 */
-                if (parentLen == 0 || tmp[parentLen - 1] == L':') {
-                    break;
-                }
-                if (_wrmdir(tmp) != 0) {
-                    break;
-                }
+        /* 连续分隔符（`a\\b`）按一个看待：原先逐个分隔符往前截断，遇到`\\`时
+           先得到以分隔符结尾的前缀（_wrmdir不接受尾随分隔符而失败）、真正的
+           父目录从未被尝试——`removedirs("...\\rd2\\\\a\\\\b")`因而留下`rd2`，
+           与CPython（其内部用dirname，会折叠连续分隔符）不一致（见开发疑问
+           记录265五·D49）。截断时把整段连续分隔符一并折叠。 */
+        size_t i = len;
+        while (i > 0) {
+            if (tmp[i - 1] != L'\\' && tmp[i - 1] != L'/') {
+                i--;
+                continue;
             }
+            size_t j = i - 1;
+            while (j > 0 && (tmp[j - 1] == L'\\' || tmp[j - 1] == L'/')) {
+                j--;
+            }
+            tmp[j] = L'\0';
+            /* 已无剩余路径分量（如根目录"\""）或到达驱动器根（如"C:"）即停止 */
+            if (j == 0 || tmp[j - 1] == L':') {
+                break;
+            }
+            if (_wrmdir(tmp) != 0) {
+                break;
+            }
+            i = j;
         }
         free(tmp);
     } else if (len > 0) {
@@ -1953,6 +2243,24 @@ static void handleRename(viola$lang$global_resource_manager$Request *base) {
     if (_wrename(oldPath, newPath) != 0) {
         /* 失败时立即取走errno（见开发疑问记录209二.6） */
         req->errorNumber = errno;
+    }
+    free(oldPath);
+    free(newPath);
+    req->done = 1;
+}
+
+/* os.replace（第267轮新增，见开发疑问记录71.txt二.9的答复"可以"）：
+   与rename的区别是**目标已存在时静默替换**（CPython的os.replace口径：
+   目标存在且是文件就替换、目标是目录则失败）。CRT的_wrename在目标存在时
+   恒失败，故改用MoveFileExW + MOVEFILE_REPLACE_EXISTING（CPython的Windows
+   实现同样如此）。MoveFileExW只写GetLastError、不写errno，故走
+   errnoFromWindowsError；失败时立即取走错误码（errno是线程局部的）。 */
+static void handleReplace(viola$lang$global_resource_manager$Request *base) {
+    viola$os$OsRequest *req = (viola$os$OsRequest *)base;
+    wchar_t *oldPath = toWide(req->path);
+    wchar_t *newPath = toWide(req->path2);
+    if (!MoveFileExW(oldPath, newPath, MOVEFILE_REPLACE_EXISTING)) {
+        req->errorNumber = errnoFromWindowsError(GetLastError());
     }
     free(oldPath);
     free(newPath);
@@ -2784,6 +3092,11 @@ static void handleFdopen(viola$lang$global_resource_manager$Request *base) {
         f->readable = mode.readable;
         f->writable = mode.writable;
         f->modeChar = (viola$lang$int32)(unsigned char)mode.primary;
+        /* fdopen没有encoding参数：文本读写按UTF-8（surrogateescape），与
+           io.open的默认值一致；暂无增量解码的待续字节 */
+        f->encoding = VIOLA_ENCODING_UTF8;
+        f->pendingLength = 0;
+        f->pendingBytes = 0;
         *req->resultFile = f;
     }
     req->done = 1;
@@ -2954,6 +3267,118 @@ static void handleListDir(viola$lang$global_resource_manager$Request *base) {
         req->errorNumber = errno;
     }
     *req->resultStringArray = arr;
+    req->done = 1;
+}
+
+/* scandir的POSIX处理器（见开发疑问记录269）：一次取齐名字、完整路径与类型位，
+   类型位优先用dirent的d_type（与CPython的DirEntry同一路径——目录/普通文件/
+   符号链接都不需要再stat）：
+     · DT_DIR/DT_REG：目录位/文件位直接给；
+     · DT_LNK：链接位=1；"目录/文件"位按**跟随链接**用stat(2)查一次（悬空链接
+       stat失败，两位都保持0，与CPython实测一致）；
+     · DT_UNKNOWN（文件系统不给类型，如个别虚拟文件系统）：退回lstat(2)判别，
+       符号链接同样再stat一次取跟随后的位；lstat失败（枚举到但随即被删的竞态）
+       给0——CPython的DirEntry.is_dir()/is_file()对"stat不到"同样给False；
+     · 其余d_type（DT_FIFO/DT_SOCK等）：两位都是0，与CPython一致（fifo的
+       is_dir()/is_file()都是False）。
+   完整路径的拼接规则与CPython的posixpath.join一致：末尾不是'/'就补一个。 */
+static void handleScandir(viola$lang$global_resource_manager$Request *base) {
+    viola$os$OsRequest *req = (viola$os$OsRequest *)base;
+    viola$lang$string$$array *names = newEmptyStringArray();
+    viola$lang$string$$array *paths = newEmptyStringArray();
+    viola$lang$uint8$$array *kinds = newEmptyUint8Array();
+    char *prefix = viola$lang$string$toCharString(req->path);
+    size_t prefixLen = prefix != NULL ? strlen(prefix) : 0;
+    /* 空路径：opendir("")给ENOENT，与CPython的os.scandir("")一致（errno在
+       opendir失败时取走） */
+    DIR *dir = opendir(prefix != NULL ? prefix : "");
+    if (dir != NULL) {
+        int needSep = prefixLen > 0 && prefix[prefixLen - 1] != '/';
+        viola$lang$uint64 capacity = 0;
+        viola$lang$uint64 count = 0;
+        struct dirent *entry;
+        while ((entry = readdir(dir)) != NULL) {
+            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+                continue;
+            }
+            size_t nameLen = strlen(entry->d_name);
+            if (count >= capacity) {
+                capacity = capacity == 0 ? 8 : capacity * 2;
+                /* 扩容无回退（随后即写入三个数组的第count项），见开发疑问记录207五.2 */
+                names->data = (viola$lang$string **)viola$realloc(
+                    names->data, sizeof(viola$lang$string *) * (size_t)capacity);
+                paths->data = (viola$lang$string **)viola$realloc(
+                    paths->data, sizeof(viola$lang$string *) * (size_t)capacity);
+                kinds->data = (viola$lang$uint8 *)viola$realloc(
+                    kinds->data, sizeof(viola$lang$uint8) * (size_t)capacity);
+            }
+            /* 完整路径：prefix + (needSep ? "/" : "") + name（join规则） */
+            size_t fullLen = prefixLen + (size_t)needSep + nameLen;
+            /* 分配走OOM助手：紧随其后逐字节写入，无回退（见开发疑问记录207五.2） */
+            char *full = (char *)viola$mallocArray(fullLen + 1, sizeof(char));
+            memcpy(full, prefix, prefixLen);
+            if (needSep) {
+                full[prefixLen] = '/';
+            }
+            memcpy(full + prefixLen + (size_t)needSep, entry->d_name, nameLen);
+            full[fullLen] = '\0';
+            /* 类型位（见函数头注释）：1=目录 2=普通文件 4=符号链接 */
+            viola$lang$uint8 kind = 0;
+            unsigned char dtype = entry->d_type;
+            if (dtype == DT_DIR) {
+                kind = 1;
+            } else if (dtype == DT_REG) {
+                kind = 2;
+            } else if (dtype == DT_LNK) {
+                struct stat st;
+                kind = 4;
+                if (stat(full, &st) == 0) {
+                    if (S_ISDIR(st.st_mode)) {
+                        kind |= 1;
+                    } else if (S_ISREG(st.st_mode)) {
+                        kind |= 2;
+                    }
+                }
+            } else {
+                /* DT_UNKNOWN与特殊类型：lstat判别（见函数头注释） */
+                struct stat lst;
+                if (lstat(full, &lst) == 0) {
+                    if (S_ISLNK(lst.st_mode)) {
+                        struct stat st;
+                        kind = 4;
+                        if (stat(full, &st) == 0) {
+                            if (S_ISDIR(st.st_mode)) {
+                                kind |= 1;
+                            } else if (S_ISREG(st.st_mode)) {
+                                kind |= 2;
+                            }
+                        }
+                    } else if (S_ISDIR(lst.st_mode)) {
+                        kind = 1;
+                    } else if (S_ISREG(lst.st_mode)) {
+                        kind = 2;
+                    }
+                }
+            }
+            names->data[count] = viola$lang$string$fromCharString(entry->d_name);
+            /* 完整路径同时是DirEntry.path（按UTF-8转内部串，与listdir同口径） */
+            paths->data[count] = viola$lang$string$fromCharString(full);
+            free(full);
+            kinds->data[count] = kind;
+            count++;
+        }
+        closedir(dir);
+        names->size = count;
+        paths->size = count;
+        kinds->size = count;
+    } else {
+        /* 失败时立即取走errno（见开发疑问记录212第5条）；与listdir同口径 */
+        req->errorNumber = errno;
+    }
+    free(prefix);
+    *req->resultStringArray = names;
+    *req->resultStringArray2 = paths;
+    *req->resultUint8Array = kinds;
     req->done = 1;
 }
 
@@ -3163,6 +3588,11 @@ static void handlePopen(viola$lang$global_resource_manager$Request *base) {
         f->readable = modeChar == 'r';
         f->writable = modeChar != 'r';
         f->modeChar = modeChar;
+        /* popen没有encoding参数：文本读写按UTF-8（surrogateescape），与
+           io.open的默认值一致；暂无增量解码的待续字节 */
+        f->encoding = VIOLA_ENCODING_UTF8;
+        f->pendingLength = 0;
+        f->pendingBytes = 0;
         *req->resultFile = f;
     }
     req->done = 1;
@@ -3258,17 +3688,30 @@ static void handleRemovedirs(viola$lang$global_resource_manager$Request *base) {
         /* 分配走OOM助手：紧随其后memcpy写入，无回退（见开发疑问记录207五.2） */
         char *tmp = (char *)viola$malloc(len + 1);
         memcpy(tmp, path, len + 1);
-        for (size_t i = len; i > 0; i--) {
-            if (tmp[i - 1] == '/') {
-                tmp[i - 1] = '\0';
-                /* 分隔符在首位时已无剩余路径分量（如根目录"/"）即停止 */
-                if (tmp[0] == '\0') {
-                    break;
-                }
-                if (rmdir(tmp) != 0) {
-                    break;
-                }
+        /* 自底向上逐个删除父目录。连续分隔符（`a//b`）按一个看待：原先逐个
+           分隔符往前截断，遇到`//`时先得到以分隔符结尾的前缀（rmdir可能成功）、
+           再得到`a//`，真正的父目录`a`从未被尝试——`removedirs("...\\rd2\\\\a\\\\b")`
+           因而留下`rd2`，与CPython（其内部用dirname，会折叠连续分隔符）不一致
+           （见开发疑问记录265五·D49）。截断时把整段连续分隔符一并折叠。 */
+        size_t i = len;
+        while (i > 0) {
+            if (tmp[i - 1] != '/') {
+                i--;
+                continue;
             }
+            size_t j = i - 1;
+            while (j > 0 && tmp[j - 1] == '/') {
+                j--;
+            }
+            tmp[j] = '\0';
+            /* 分隔符在首位时已无剩余路径分量（如根目录"/"）即停止 */
+            if (j == 0) {
+                break;
+            }
+            if (rmdir(tmp) != 0) {
+                break;
+            }
+            i = j;
         }
         free(tmp);
     } else if (len > 0) {
@@ -3290,6 +3733,13 @@ static void handleRename(viola$lang$global_resource_manager$Request *base) {
     free(oldPath);
     free(newPath);
     req->done = 1;
+}
+
+/* os.replace（第267轮新增，见开发疑问记录71.txt二.9的答复"可以"）：
+   POSIX的rename(2)本身就是"目标已存在时静默替换"的语义（同CPython的
+   os.replace在POSIX上的实现），故与handleRename同一实现。 */
+static void handleReplace(viola$lang$global_resource_manager$Request *base) {
+    handleRename(base);
 }
 
 /* renames搬运成功后打扫源路径留下的空目录链（自225轮起；与CPython的
@@ -3616,6 +4066,7 @@ void viola$os$registerOsHandlers(void) {
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_ISATTY, handleIsatty);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_LINK, handleLink);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_LISTDIR, handleListDir);
+    viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_SCANDIR, handleScandir);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_LSEEK, handleLseek);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_MAKEDIRS, handleMakedirs);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_MKDIR, handleMkdir);
@@ -3627,6 +4078,7 @@ void viola$os$registerOsHandlers(void) {
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_REMOVEDIRS, handleRemovedirs);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_RENAME, handleRename);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_RENAMES, handleRenames);
+    viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_REPLACE, handleReplace);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_RMDIR, handleRmdir);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_RMTREE, handleRmtree);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_STAT, handleStat);
@@ -3866,6 +4318,30 @@ void viola$os$closerange(viola$lang$int32 fd1, viola$lang$int32 fd2,
     req->fd2 = fd2;
     submitOrRun(req, listener);
     free(req);
+}
+
+void viola$os$cpu_count(viola$lang$int64 *result, viola$threads$Listener *listener) {
+    (void)listener;
+#ifdef _WIN32
+    /* GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)覆盖超过64个逻辑处理器的
+       机器（GetSystemInfo的dwNumberOfProcessors只给当前处理器组）。该函数自
+       Windows 7起存在；用ALL_PROCESSOR_GROUPS宏判断头文件是否提供，未提供时
+       退回GetSystemInfo（CPython的win32_cpu_count同此路线）。 */
+#ifdef ALL_PROCESSOR_GROUPS
+    DWORD count = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+    if (count != 0) {
+        *result = (viola$lang$int64)count;
+        return;
+    }
+#endif
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    *result = (viola$lang$int64)info.dwNumberOfProcessors;
+#else
+    long count = sysconf(_SC_NPROCESSORS_ONLN);
+    /* 无法确定时给0（CPython给None；Viola没有None，属有意偏离，见os.vla） */
+    *result = count > 0 ? (viola$lang$int64)count : 0;
+#endif
 }
 
 void viola$os$dup(viola$lang$int32 fd, viola$lang$int32 *result,
@@ -4110,6 +4586,15 @@ void viola$os$getgid(viola$lang$uint32 *result, viola$threads$Listener *listener
 #endif
 }
 
+void viola$os$getpid(viola$lang$int64 *result, viola$threads$Listener *listener) {
+    (void)listener;
+#ifdef _WIN32
+    *result = (viola$lang$int64)GetCurrentProcessId();
+#else
+    *result = (viola$lang$int64)getpid();
+#endif
+}
+
 void viola$os$getuid(viola$lang$uint32 *result, viola$threads$Listener *listener) {
     (void)listener;
 #ifdef _WIN32
@@ -4284,6 +4769,44 @@ void viola$os$listdir(viola$lang$string *path, viola$lang$string$$array **result
         int refined = refinePathError(path, req->errorNumber, true, false);
         if (refined != 0) {
             raisePathError(listener, "listdir", "cannot list directory", path, refined);
+        }
+    }
+    free(req);
+}
+
+/* scandir的原生入口（见开发疑问记录269）：一次取齐目录项的名字、完整路径与
+   类型位（与CPython的os.scandir对位；本库没有生成器，Viola侧的scandir把
+   结果包装成DirEntry[]）。三个结果数组同长；kinds的类型位
+   1=目录 2=普通文件 4=符号链接，目录/文件位按"跟随符号链接"给出（悬空链接
+   两位都是0，与CPython的DirEntry.is_dir()/is_file()一致）。
+   失败即抛（同listdir的口径：目标不存在/空路径/不是目录/过长路径都抛，
+   CPython的os.scandir在这几处同样抛FileNotFoundError/NotADirectoryError）；
+   失败时三个结果槽位仍是空数组——异常路径上生成的代码不会读它们。 */
+void viola$os$scandirNative(viola$lang$string *path,
+                            viola$lang$string$$array **names,
+                            viola$lang$string$$array **paths,
+                            viola$lang$uint8$$array **kinds,
+                            viola$threads$Listener *listener) {
+    path = VIOLA_STRING_NONNULL(path);
+    /* 入口级内嵌NUL检查（见开发疑问记录212二.8）：哨兵值是三个空数组 */
+    if (rejectNulPath(listener, "scandir", "cannot list directory", path)) {
+        *names = newEmptyStringArray();
+        *paths = newEmptyStringArray();
+        *kinds = newEmptyUint8Array();
+        return;
+    }
+    viola$os$OsRequest *req = newRequest(VIOLA_OS_REQUEST_SCANDIR);
+    req->path = path;
+    req->resultStringArray = names;
+    req->resultStringArray2 = paths;
+    req->resultUint8Array = kinds;
+    submitOrRun(req, listener);
+    /* 失败一律上报（同listdir，见开发疑问记录213二.5与269）：ENOENT/ENOTDIR/
+       ENAMETOOLONG等按errno分族（FileNotFoundError/NotADirectoryError等） */
+    {
+        int refined = refinePathError(path, req->errorNumber, true, false);
+        if (refined != 0) {
+            raisePathError(listener, "scandir", "cannot list directory", path, refined);
         }
     }
     free(req);
@@ -4669,6 +5192,28 @@ void viola$os$renames(viola$lang$string *oldPath, viola$lang$string *newPath,
     free(req);
 }
 
+void viola$os$replace(viola$lang$string *oldPath, viola$lang$string *newPath,
+                      viola$threads$Listener *listener) {
+    oldPath = VIOLA_STRING_NONNULL(oldPath);
+    newPath = VIOLA_STRING_NONNULL(newPath);
+    /* 入口级内嵌NUL检查（与rename同一口径，见开发疑问记录212二.8） */
+    if (rejectNulTwoPath(listener, "replace", "cannot replace", oldPath, newPath)) {
+        return;
+    }
+    viola$os$OsRequest *req = newRequest(VIOLA_OS_REQUEST_REPLACE);
+    req->path = oldPath;
+    req->path2 = newPath;
+    submitOrRun(req, listener);
+    if (req->errorNumber != 0) {
+        /* 失败上报为可捕获异常（第267轮新增，见开发疑问记录71.txt二.9）。
+           形状识别只针对源路径，与rename同一口径（见212二.9）；尾随分隔符
+           指向文件时CPython给NotADirectoryError（同rename，见256五·D1）。 */
+        raiseTwoPathError(listener, "replace", "cannot replace", oldPath, newPath,
+                          refinePathError(oldPath, req->errorNumber, false, true));
+    }
+    free(req);
+}
+
 void viola$os$rmdir(viola$lang$string *path, viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
     /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
@@ -4940,31 +5485,244 @@ void viola$os$getEnv(viola$lang$string *name, viola$lang$string **result,
 #ifdef _WIN32
     /* 用宽字符接口：原先走ANSI版getenv，非ASCII变量名在ANSI代码页下匹配不到
        （返回空字符串），非ASCII的值会按ANSI字节被当成UTF-8解码而成为乱码
-       （见开发疑问记录205）。 */
+       （见开发疑问记录205）。
+       现改用GetEnvironmentVariableW（经readEnvironmentWide）：与os.environ的
+       set/unset（SetEnvironmentVariableW）读写同一份进程环境块。改用_wgetenv
+       时，environ.unset之后getEnv仍会返回被删除变量的旧值（CRT保留了副本），
+       两者口径不一致（见开发疑问记录72.txt的环境变量一节）。失败与不存在
+       都按本函数原有口径给空串、不上报。 */
     wchar_t *wideName = toWide(name);
-    const wchar_t *value = _wgetenv(wideName);
+    viola$lang$bool found = false;
+    DWORD environmentError = 0;
+    wchar_t *value = readEnvironmentWide(wideName, &found, &environmentError);
     free(wideName);
+    (void)found;
     if (value == NULL) {
         *result = viola$lang$string$fromCharString("");
         return;
     }
-    int byteLen = WideCharToMultiByte(CP_UTF8, 0, value, -1, NULL, 0, NULL, NULL);
-    /* 分配走OOM助手：紧随其后WideCharToMultiByte写入（byteLen为0时也要有
-       可写的1字节），无回退（见开发疑问记录207五.2） */
-    char *utf8 = (char *)viola$malloc(byteLen > 0 ? (size_t)byteLen : 1);
-    if (byteLen > 0) {
-        WideCharToMultiByte(CP_UTF8, 0, value, -1, utf8, byteLen, NULL, NULL);
-    } else {
-        utf8[0] = '\0';
-    }
-    *result = viola$lang$string$fromCharString(utf8);
-    free(utf8);
+    *result = fromWideLength(value, wcslen(value));
+    free(value);
 #else
     char *nameText = viola$lang$string$toCharString(name);
     const char *value = getenv(nameText);
     free(nameText);
     *result = viola$lang$string$fromCharString(value != NULL ? value : "");
 #endif
+}
+
+/* ================= 环境变量（os.environ类的方法体调用的原生辅助） =================
+ * 语义与偏离见os.vla的environ类声明处。要点：
+ *   · 读取的是**当前**进程环境（不缓存）；Windows上名字大小写无关（Win32环境
+ *     API本身如此，与CPython的os.environ一致），POSIX上区分大小写；
+ *   · get在"不存在"与"存在但值为空串"两种情形下都给空串，存在性由has区分
+ *     （CPython用None区分，Viola没有None——有意偏离）；
+ *   · 名字/值含内嵌'\0'时按getEnv的入口级NUL检查上报ValueError语义的异常
+ *     （CPython的get/has对含NUL名字只当查不到，本库按用户裁定的"NUL即非法"
+ *     口径上报，属有意偏离）；
+ *   · set/unset的名字为空串或含'='时上报ValueError语义的异常（CPython报
+ *     "illegal environment variable name"）；
+ *   · 系统调用失败按errno上报OSError族（Windows的GetLastError经
+ *     errnoFromWindowsError换算）。
+ */
+void viola$os$environGet(viola$lang$string *name, viola$lang$string **result,
+                         viola$threads$Listener *listener) {
+    name = VIOLA_STRING_NONNULL(name);
+    if (rejectNulPath(listener, "environ.get", "cannot read environment variable", name)) {
+        *result = viola$lang$string$fromCharString("");
+        return;
+    }
+#ifdef _WIN32
+    wchar_t *wideName = toWide(name);
+    viola$lang$bool found = false;
+    DWORD environmentError = 0;
+    wchar_t *value = readEnvironmentWide(wideName, &found, &environmentError);
+    free(wideName);
+    if (environmentError != 0) {
+        raisePathError(listener, "environ.get", "cannot read environment variable", name,
+                       errnoFromWindowsError(environmentError));
+        *result = viola$lang$string$fromCharString("");
+        return;
+    }
+    if (value == NULL) {
+        /* 不存在，或存在但值为空串：两种口径都是空串（用has区分） */
+        (void)found;
+        *result = viola$lang$string$fromCharString("");
+        return;
+    }
+    *result = fromWideLength(value, wcslen(value));
+    free(value);
+#else
+    char *nameText = viola$lang$string$toCharString(name);
+    const char *value = getenv(nameText);
+    free(nameText);
+    *result = viola$lang$string$fromCharString(value != NULL ? value : "");
+#endif
+}
+
+void viola$os$environHas(viola$lang$string *name, viola$lang$bool *result,
+                         viola$threads$Listener *listener) {
+    name = VIOLA_STRING_NONNULL(name);
+    if (rejectNulPath(listener, "environ.has", "cannot read environment variable", name)) {
+        *result = false;
+        return;
+    }
+#ifdef _WIN32
+    wchar_t *wideName = toWide(name);
+    viola$lang$bool found = false;
+    DWORD environmentError = 0;
+    wchar_t *value = readEnvironmentWide(wideName, &found, &environmentError);
+    free(value);
+    free(wideName);
+    if (environmentError != 0) {
+        raisePathError(listener, "environ.has", "cannot read environment variable", name,
+                       errnoFromWindowsError(environmentError));
+        *result = false;
+        return;
+    }
+    *result = found;
+#else
+    char *nameText = viola$lang$string$toCharString(name);
+    *result = getenv(nameText) != NULL;
+    free(nameText);
+#endif
+}
+
+void viola$os$environSet(viola$lang$string *name, viola$lang$string *value,
+                         viola$threads$Listener *listener) {
+    name = VIOLA_STRING_NONNULL(name);
+    value = VIOLA_STRING_NONNULL(value);
+    if (rejectNulPath(listener, "environ.set", "cannot set environment variable", name)) {
+        return;
+    }
+    if (rejectNulPath(listener, "environ.set", "cannot set environment variable", value)) {
+        return;
+    }
+    if (environmentNameIsIllegal(name)) {
+        raiseIllegalEnvironmentNameError(listener, "environ.set", name);
+        return;
+    }
+#ifdef _WIN32
+    wchar_t *wideName = toWide(name);
+    wchar_t *wideValue = toWide(value);
+    /* 空值合法（进程环境里保留"存在但为空串"，与CPython的os.environ一致）；
+       SetEnvironmentVariableW只在value为NULL时删除变量。 */
+    if (!SetEnvironmentVariableW(wideName, wideValue)) {
+        DWORD environmentError = GetLastError();
+        free(wideName);
+        free(wideValue);
+        raisePathError(listener, "environ.set", "cannot set environment variable", name,
+                       errnoFromWindowsError(environmentError));
+        return;
+    }
+    free(wideName);
+    free(wideValue);
+#else
+    char *nameText = viola$lang$string$toCharString(name);
+    char *valueText = viola$lang$string$toCharString(value);
+    if (setenv(nameText, valueText, 1) != 0) {
+        int environmentError = errno;
+        free(nameText);
+        free(valueText);
+        raisePathError(listener, "environ.set", "cannot set environment variable", name,
+                       environmentError);
+        return;
+    }
+    free(nameText);
+    free(valueText);
+#endif
+}
+
+void viola$os$environUnset(viola$lang$string *name, viola$threads$Listener *listener) {
+    name = VIOLA_STRING_NONNULL(name);
+    if (rejectNulPath(listener, "environ.unset", "cannot unset environment variable",
+                      name)) {
+        return;
+    }
+    if (environmentNameIsIllegal(name)) {
+        raiseIllegalEnvironmentNameError(listener, "environ.unset", name);
+        return;
+    }
+#ifdef _WIN32
+    wchar_t *wideName = toWide(name);
+    if (!SetEnvironmentVariableW(wideName, NULL)) {
+        DWORD environmentError = GetLastError();
+        free(wideName);
+        raisePathError(listener, "environ.unset", "cannot unset environment variable",
+                       name, errnoFromWindowsError(environmentError));
+        return;
+    }
+    free(wideName);
+#else
+    char *nameText = viola$lang$string$toCharString(name);
+    if (unsetenv(nameText) != 0) {
+        int environmentError = errno;
+        free(nameText);
+        raisePathError(listener, "environ.unset", "cannot unset environment variable",
+                       name, environmentError);
+        return;
+    }
+    free(nameText);
+#endif
+}
+
+void viola$os$environKeys(viola$lang$string$$array **result,
+                          viola$threads$Listener *listener) {
+    viola$lang$string$$array *arr = newEmptyStringArray();
+    viola$lang$uint64 capacity = 0;
+    viola$lang$uint64 count = 0;
+    /* POSIX分支不失败、用不到listener；Windows分支只在GetEnvironmentStringsW
+       失败时用它上报 */
+    (void)listener;
+#ifdef _WIN32
+    /* 快照：GetEnvironmentStringsW返回"名=值\0名=值\0\0"的整块（调用方负责
+       FreeEnvironmentStringsW）。'='开头的条目是每驱动器当前目录的伪变量，
+       CPython的os.environ同样不暴露它们（实测keys里没有这些项）。 */
+    SetLastError(ERROR_SUCCESS);
+    wchar_t *block = GetEnvironmentStringsW();
+    if (block == NULL) {
+        DWORD environmentError = GetLastError();
+        *result = arr;
+        raisePlainError(listener, "environ.keys",
+                        "cannot enumerate environment variables",
+                        errnoFromWindowsError(environmentError));
+        return;
+    }
+    wchar_t *entry = block;
+    while (*entry != L'\0') {
+        wchar_t *equals = wcschr(entry, L'=');
+        if (equals != NULL && equals != entry) {
+            size_t nameLength = (size_t)(equals - entry);
+            if (count >= capacity) {
+                capacity = capacity == 0 ? 16 : capacity * 2;
+                arr->data = (viola$lang$string **)viola$realloc(
+                    arr->data, sizeof(viola$lang$string *) * (size_t)capacity);
+            }
+            arr->data[count++] = fromWideLength(entry, nameLength);
+        }
+        entry += wcslen(entry) + 1;
+    }
+    FreeEnvironmentStringsW(block);
+#else
+    /* POSIX的environ是NUL结尾的"名=值"指针数组；名字是第一个'='之前的部分。
+       空名条目（"=值"）跳过（Windows侧同样跳过，保持两平台一致）。 */
+    extern char **environ;
+    char **entry;
+    for (entry = environ; entry != NULL && *entry != NULL; entry++) {
+        char *equals = strchr(*entry, '=');
+        if (equals != NULL && equals != *entry) {
+            size_t nameLength = (size_t)(equals - *entry);
+            if (count >= capacity) {
+                capacity = capacity == 0 ? 16 : capacity * 2;
+                arr->data = (viola$lang$string **)viola$realloc(
+                    arr->data, sizeof(viola$lang$string *) * (size_t)capacity);
+            }
+            arr->data[count++] = viola$lang$string$fromCharStringN(*entry, nameLength);
+        }
+    }
+#endif
+    arr->size = count;
+    *result = arr;
 }
 
 void viola$os$time(viola$lang$uint64 *result, viola$threads$Listener *listener) {

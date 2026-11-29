@@ -3,7 +3,9 @@ from .utils import TokenStreamIO
 from utils import SourceInfo, CompilerException, COMPILER_PARAMS, VIOLA_INIT
 from utils.file_marks import TOKEN_POSTFIX, CACHE_DIR, remove_file_lock, get_cache_path
 from utils.cache_io import acquire_file_lock
-from utils.compiler_fingerprint import dependency_source_stamp
+from utils.compiler_fingerprint import (
+    dependency_source_stamp, cache_matches_dependency_sources,
+    write_cache_dependency_fingerprint)
 from utils.fsm import Token, StateNode, FSM
 from utils.logger import Logger
 from utils.task import TaskResult, TaskResultState
@@ -329,6 +331,24 @@ class Lexer(FSM):
                     self._is_error = True
                     # 不置lex_error：当前字符本身可能也无法开始记号，由下面的
                     # "重试仍无法转移"分支照常报出（那一分支会跳过该字符）
+                elif getattr(self._current, "incomplete_kind", None) in (
+                        "string", "long_string", "raw_string"):
+                    # 短字符串里遇到换行（`"abc`后直接回车）或转义后遇到换行：
+                    # 短字符串状态没有换行转移，改前落到下面的"Unexpected
+                    # character \n"（看不见的字符，也看不出是字符串没写完）。
+                    # 与文件末尾的同类形状统一按"未收尾的字符串"报出（B15，
+                    # 见开发疑问记录265五·D45）；位置取记号起点到出错字符之前。
+                    # 与数字分支同样不置lex_error：当前字符（换行）随后按空白
+                    # 正常开始新记号。
+                    self._src_info.set_loc(self._start_line, self._start_col, char_line, char_col)
+                    if 0 <= self._start_line - 1 < len(text_lines):
+                        self._src_info.set_text(text_lines[self._start_line - 1])
+                    self._logger.error(str(CompilerException(
+                        Lexer._incomplete_token_message(
+                            str(getattr(self._current, "incomplete_kind")), "".join(char_buf)),
+                        self._src_info.copy())))
+                    tokens.append(Token("", ["_ERROR"], self._src_info.copy()))
+                    self._is_error = True
                 elif self._current.output is None:
                     # 字符按"看得见"的形式写进消息：换行等不可见字符原先会让消息出现
                     # 看不见的尾巴（见_visible_char与开发疑问记录221二.12(a)）
@@ -734,6 +754,10 @@ class Lexer(FSM):
                         # 被导入模块的声明面变化不改变本模块源文件的mtime：记号缓存
                         # 还必须不早于"依赖源文件时间戳"（见开发疑问记录247五·D1）
                         fresh = cache_mtime >= dependency_source_stamp(cache_path)
+                    if fresh:
+                        # 时间戳精度内的同长改写也必须使旧记号缓存失效
+                        # （开发疑问记录271·D2）。
+                        fresh = cache_matches_dependency_sources(cache_path + TOKEN_POSTFIX)
                 except OSError:
                     # 记号缓存/源文件在"检查存在"与"取mtime"之间被并发进程删掉
                     # （同一工作区上的另一次编译、--clear-cache，见开发疑问记录211五.16）：
@@ -754,7 +778,9 @@ class Lexer(FSM):
             if self._is_error:
                 self._logger.error(f"Failed to lex: {file_path}")
                 return TaskResult(TaskResultState.FAILURE)
-            TokenStreamIO.write(cache_path + TOKEN_POSTFIX, result)
+            token_cache_path: str = cache_path + TOKEN_POSTFIX
+            if TokenStreamIO.write(token_cache_path, result):
+                write_cache_dependency_fingerprint(token_cache_path)
             self._logger.info(f"Successfully lexed: {file_path}")
             return TaskResult(TaskResultState.SUCCESS, [["violac", "parse", file_path]])
         finally:
@@ -924,6 +950,11 @@ class Lexer(FSM):
         multi_lines_comment3.add_transfer("/", multi_lines_comment4)
         multi_lines_comment3.add_transfer("*", multi_lines_comment3)
         multi_lines_comment3.add_transfer("CHAR", multi_lines_comment2)
+        # `*`之后直接换行（`/*\n*\n/\n*/`这种星号独占一行的注释）：换行不是CHAR，
+        # 状态3原先没有`\n`转移，记号在`*`处被当作完整注释刷出，下一行的`/`变成
+        # DIV、再下一行的`*/`拆成MUL/DIV，注释的后半段落进记号流（见开发疑问
+        # 记录266二.15）。换行在这里与其它字符一样回到状态2继续。
+        multi_lines_comment3.add_transfer("\n", multi_lines_comment2)
         multi_lines_comment3.set_output("_COMMENT")
         # 块注释在`*/`处即结束：此状态不接任何字符（原先接了CHAR→自身），否则
         # `*/`之后同一行余下的内容会被一并吞进注释记号，如

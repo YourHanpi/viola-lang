@@ -107,6 +107,17 @@
 #define STAT_CTIME_SEC(st) ((viola$lang$uint64)(st).st_ctime)
 #endif
 
+/* ================= 全局变量（path.vla中的默认参数） ================= */
+/* relpath的start默认值"."：与viola/os.c的fdopen默认参数同一写法——引用计数为1
+   使清理代码不会释放该静态对象，数据指向静态数组，$dataStatic置0（静态对象
+   永不归零，故不会free）。 */
+static viola$lang$string _viola_os_path_default_relpath_start = {
+    1, NULL, (viola$lang$ptr)&viola$lang$type$string$$tag, 1,
+    (viola$lang$uint16 *)&(viola$lang$uint16[]){ '.' }, 0
+};
+viola$lang$string *viola$os$path$relpath$$default$start =
+    &_viola_os_path_default_relpath_start;
+
 /* ================= 基本工具 ================= */
 
 static viola$lang$uint16 pathSepChar(void) {
@@ -719,6 +730,31 @@ void viola$os$path$splitext(viola$lang$string *path, viola$lang$string$$array **
         arr->data[0] = newStringFromUnits(path->data, path->length);
         arr->data[1] = newStringFromUnits(NULL, 0);
     }
+    *result = arr;
+}
+
+/* os.path.splitdrive（第267轮新增，见开发疑问记录71.txt二.9的答复"可以"）：
+   CPython的splitdrive = (splitroot的三段里 drive, root+tail)。splitRoot已是
+   ntpath.splitroot的逐行移植（isabs/ismount早就用它，见开发疑问记录207五.4），
+   故这里只需按splitRoot给出的driveLen切片：驱动器部分 = path[:driveLen]，
+   其余部分 = path[driveLen:]（root+tail）。POSIX上splitRoot的driveLen恒为0、
+   其余部分即整条路径，与posixpath.splitdrive一致。纯字符串运算，不访问
+   文件系统、不上报任何失败（与split/splitext同族）。 */
+void viola$os$path$splitdrive(viola$lang$string *path, viola$lang$string$$array **result,
+                              viola$threads$Listener *listener) {
+    path = VIOLA_STRING_NONNULL(path);
+    (void)listener;
+    viola$os$path$SplitRoot sr = splitRoot(path);
+    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+    viola$lang$string$$array *arr = (viola$lang$string$$array *)viola$malloc(
+        sizeof(viola$lang$string$$array));
+    arr->$refCount = 1;
+    arr->$parent = NULL;
+    arr->$$vtable = (viola$lang$ptr)&viola$lang$string$$array$$tag;
+    arr->size = 2;
+    arr->data = (viola$lang$string **)viola$mallocArray(2, sizeof(viola$lang$string *));
+    arr->data[0] = partOf(path, 0, sr.driveLen);
+    arr->data[1] = partOf(path, sr.driveLen, path->length - sr.driveLen);
     *result = arr;
 }
 
@@ -2798,7 +2834,8 @@ static void normalizeReparsePrefix(wchar_t *target) {
        GetFinalPathNameByHandleW，得到逐分量规范化大小写、解析掉重解析点的路径
      → 整条路径不存在时 _getfinalpathname_nonstrict：反复剥掉最后一个分量、
        对剩下的前缀重试（并在每一级上自己readlink解析链接，见_readlink_deep），
-       最后把剥下来的分量**按原样**拼回去（不改变缺失尾段的大小写）
+       最后把剥下来的分量**按原样**拼回去（不改变缺失尾段的大小写；只有错误码
+       落在_findfirstfile集合里时才改用目录项里的规范名，见开发疑问记录266二.7）
      → 原路径没有\\?\前缀时把结果的前缀去掉（去掉前再解析一次确认等价）。
    本库改前只有GetFullPathNameW（=只做词法折叠），故junction下给的是链接自己的
    名字、大小写不规范化。下面是这套算法的C实现，逐条对应ntpath.py的同名函数。 */
@@ -3089,8 +3126,48 @@ static viola$lang$bool allowedResolveError(DWORD code) {
     }
 }
 
+/* CPython的_getfinalpathname_nonstrict里`if ex.winerror in (1, 5, 32, 50, 87,
+   1920, 1921)`这一支专查目录项（_findfirstfile）：这些错误下系统在查找前会把尾部
+   的点与空格去掉（如"NUL."、"NUL.."、"NUL "都按"NUL"这个DOS设备名处理），
+   目录项查得到的名字正是规范化后的最后分量名。CPython用它替换调用方给的尾分量，
+   于是realpath("...\NUL.")给"...\NUL"（见开发疑问记录266二.7）。 */
+static viola$lang$bool findFirstResolveError(DWORD code) {
+    switch (code) {
+        case 1:     /* ERROR_INVALID_FUNCTION */
+        case 5:     /* ERROR_ACCESS_DENIED */
+        case 32:    /* ERROR_SHARING_VIOLATION */
+        case 50:    /* ERROR_NOT_SUPPORTED */
+        case 87:    /* ERROR_INVALID_PARAMETER */
+        case 1920:  /* ERROR_CANT_ACCESS_FILE */
+        case 1921:  /* ERROR_CANT_RESOLVE_FILENAME */
+            return true;
+        default:
+            return false;
+    }
+}
+
+/* CPython的_findfirstfile：FindFirstFileW成功时把目录项的cFileName复制到out并
+   返回true；失败（含"不是通配能匹配的名字"的一切错误）返回false，调用方回退到
+   split给出的分量名。cFileName最多MAX_PATH个宽字符（Win32的目录项名上限）。 */
+static viola$lang$bool findFirstFileName(const wchar_t *wide, wchar_t *out,
+                                         size_t capacity) {
+    WIN32_FIND_DATAW data;
+    HANDLE h = FindFirstFileW(wide, &data);
+    if (h == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    FindClose(h);
+    size_t length = wcslen(data.cFileName);
+    if (length + 1 > capacity) {
+        return false;
+    }
+    memcpy(out, data.cFileName, sizeof(wchar_t) * (length + 1));
+    return true;
+}
+
 /* CPython的_getfinalpathname_nonstrict：逐级剥离最后一个分量、对剩下的前缀重试，
-   并把剥下来的分量按原样拼回去。成功返回堆串（调用方free——路径被剥完时至少返回
+   并把剥下来的分量按原样拼回去（findfirst集合里的错误改用目录项的规范名，见上）。
+   成功返回堆串（调用方free——路径被剥完时至少返回
    tail的副本）；遇到allowed集合之外的winerror时返回**NULL**并把该winerror写进
    *error（调用方据此上报异常，同CPython在_getfinalpathname那一行直接raise）。
    改前（见开发疑问记录246五·F2）这一支也走"result == NULL → 返回tail的副本"的
@@ -3100,8 +3177,11 @@ static viola$lang$bool allowedResolveError(DWORD code) {
    时CPython抛NotADirectoryError(267)，改前本库给空串（realpath(j_file)=""、无异常）。 */
 static wchar_t *finalPathNameNonstrictAlloc(const wchar_t *wide, DWORD *error) {
     size_t length = wcslen(wide);
-    /* tail缓冲：最坏情况是原路径的全部码元（分量之间还要加分隔符，故+2） */
-    wchar_t *tail = (wchar_t *)viola$mallocArray(length + 2, sizeof(wchar_t));
+    /* tail缓冲：最坏情况是原路径的全部码元（分量之间还要加分隔符，故+2）。
+       findfirst取回的规范名可能比调用方给的分量更长（如8.3短名展开成长名），
+       故容量单独记账、需要时扩容（见下面的tail增长）。 */
+    size_t tailCapacity = length + 2;
+    wchar_t *tail = (wchar_t *)viola$mallocArray(tailCapacity, sizeof(wchar_t));
     size_t tailLength = 0;
     tail[0] = L'\0';
     wchar_t *current = dupWide(wide);
@@ -3129,19 +3209,30 @@ static wchar_t *finalPathNameNonstrictAlloc(const wchar_t *wide, DWORD *error) {
             break;
         }
         free(target);
-        /* 剥离最后一个分量（CPython的`path, name = split(path)`） */
+        /* 剥离最后一个分量（CPython的`path, name = split(path)`；上一支错误码在
+           findfirst集合里时CPython先用_findfirstfile取回规范化的分量名，见
+           开发疑问记录266二.7） */
         size_t headLength = 0;
         size_t nameOffset = 0;
         wideSplit(current, &headLength, &nameOffset);
         const wchar_t *name = current + nameOffset;
+        wchar_t foundName[MAX_PATH];
+        if (findFirstResolveError(resolveError) &&
+            findFirstFileName(current, foundName, MAX_PATH)) {
+            name = foundName;
+        }
         if (headLength > 0 && name[0] == L'\0') {
             /* 只剩根了（如"C:\"）：返回"根+tail"（CPython的`if path and not
-               name`）。设备形式的根可能少了尾分隔符（`\\.\C:`）——补一个再问
-               系统一次，否则得到的是"原样前缀+尾段"（`\\.\C:\x`），而CPython
-               对`\\.\C:\`求规范名得`\\?\C:\`、去前缀后给`C:\x`（见开发疑问
-               记录256五·D2）。补反斜杠只影响这个"根无尾分隔符"的形状。 */
+               name`）。设备形式的根可能少了尾分隔符（`\\.\C:`）——**有尾段时**
+               补一个再问系统一次，否则得到的是"原样前缀+尾段"（`\\.\C:\x`），
+               而CPython对`\\.\C:\`求规范名得`\\?\C:\`、去前缀后给`C:\x`
+               （见开发疑问记录256五·D2）。没有尾段时不能补：CPython对整条就是
+               根、尚未剥下任何分量的`\\.\C:`直接`return path + tail`，原样保留
+               设备前缀；补反斜杠会解析成`\\?\C:\`、再去前缀成`C:\`。`\\?\C:`
+               同理应原样保留（见开发疑问记录266二.7）。 */
             size_t rootLength = wcslen(current);
-            if (rootLength > 0 && current[rootLength - 1] != L'\\'
+            if (tailLength > 0 && rootLength > 0 &&
+                current[rootLength - 1] != L'\\'
                     && current[rootLength - 1] != L'/') {
                 wchar_t *rootWithSep = (wchar_t *)viola$mallocArray(
                     rootLength + 2, sizeof(wchar_t));
@@ -3164,6 +3255,20 @@ static wchar_t *finalPathNameNonstrictAlloc(const wchar_t *wide, DWORD *error) {
         size_t nameLength = wcslen(name);
         if (nameLength > 0) {
             size_t sep = tailLength > 0 ? 1 : 0;
+            size_t needed = nameLength + sep + tailLength + 1;
+            if (needed > tailCapacity) {
+                /* findfirst给的名字可能比原分量长：按需翻倍扩容（分配走OOM助手，
+                   无回退，见开发疑问记录207五.2） */
+                size_t grown = tailCapacity * 2;
+                while (grown < needed) {
+                    grown *= 2;
+                }
+                wchar_t *moved = (wchar_t *)viola$mallocArray(grown, sizeof(wchar_t));
+                memcpy(moved, tail, sizeof(wchar_t) * tailLength);
+                free(tail);
+                tail = moved;
+                tailCapacity = grown;
+            }
             memmove(tail + nameLength + sep, tail, sizeof(wchar_t) * tailLength);
             memcpy(tail, name, sizeof(wchar_t) * nameLength);
             if (sep != 0) {
@@ -3417,12 +3522,13 @@ static void handleRealPath(viola$lang$global_resource_manager$Request *base) {
        ⑤ 去掉\\?\前缀——只在原来没有前缀、且**去掉后重新解析得到同一个串**时才去，
           重解析也失败时若失败原因与最初那次相同则照去；UNC形式\\?\UNC\x
           去成\\x。
-       两处有意省略（CPython有、本库没有；见报告"残余问题"）：
-         · _findfirstfile：CPython对ERROR_INVALID_FUNCTION/ACCESS_DENIED/
-           SHARING_VIOLATION/NOT_SUPPORTED/INVALID_PARAMETER/CANT_ACCESS_FILE/
-           CANT_RESOLVE_FILENAME这7种winerror会去查目录项，以还原尾分量的
-           **长名大小写**；本库跳过这一步，故这些形状下尾分量保持调用方给的大小写
-           （路径本身仍正确）；
+       两处说明：
+         · _findfirstfile（自266轮起实现，见开发疑问记录266二.7）：CPython对
+           ERROR_INVALID_FUNCTION/ACCESS_DENIED/SHARING_VIOLATION/NOT_SUPPORTED/
+           INVALID_PARAMETER/CANT_ACCESS_FILE/CANT_RESOLVE_FILENAME这7种winerror
+           会去查目录项，用目录项里的规范化名字（Win32在查找前去掉尾部点/空格，
+           故"...\NUL."给"...\NUL"）还原尾分量的大小写与形状；本库在
+           finalPathNameNonstrictAlloc里同样调用FindFirstFileW；
          · strict参数：本库入口只有"非strict"一种口径（ENOENT不抛，见
            reportPathFailure的strict=false）。
        实测形状（cp_probe/realpath_cpython.txt、p19_realpath_edge.py）：junction
@@ -4009,6 +4115,209 @@ void viola$os$path$realpath(viola$lang$string *path, viola$lang$string **result,
     submitOrRun(req, listener);
     reportPathFailure(listener, "realpath", "cannot resolve", path, hasNul, req->errorNumber, false);
     free(req);
+}
+
+/* relpath的分量区间：指向所属路径字符串的data，[begin, end)之间不含分隔符
+   （分隔符只作切分用，不计入分量——与CPython的[s for s in s.split(sep) if s]
+   同一口径）。 */
+typedef struct {
+    viola$lang$uint64 begin;
+    viola$lang$uint64 end;
+} viola$os$path$ComponentRange;
+
+/* 把s从from起的尾部按平台分隔符切成非空分量，返回分量数（*out为堆数组，
+   调用方free；无分量时*out为NULL）。 */
+static viola$lang$uint64 collectComponents(const viola$lang$string *s,
+                                           viola$lang$uint64 from,
+                                           viola$os$path$ComponentRange **out) {
+    viola$lang$uint64 count = 0;
+    viola$lang$uint64 capacity = 0;
+    viola$lang$uint64 index = from;
+    *out = NULL;
+    while (index < s->length) {
+        viola$lang$uint64 begin;
+        while (index < s->length && isSep(s->data[index])) {
+            index++;
+        }
+        if (index >= s->length) {
+            break;
+        }
+        begin = index;
+        while (index < s->length && !isSep(s->data[index])) {
+            index++;
+        }
+        if (count >= capacity) {
+            capacity = capacity == 0 ? 8 : capacity * 2;
+            /* 扩容无回退（随后即写入本项），见开发疑问记录207五.2 */
+            *out = (viola$os$path$ComponentRange *)viola$realloc(
+                *out, sizeof(viola$os$path$ComponentRange) * (size_t)capacity);
+        }
+        (*out)[count].begin = begin;
+        (*out)[count].end = index;
+        count++;
+    }
+    return count;
+}
+
+/* 两个分量是否相同。Windows上大小写无关（ntpath.relpath对每个分量用
+   normcase后比较），POSIX上区分大小写。 */
+static viola$lang$bool componentsEqual(const viola$lang$string *a,
+                                       const viola$os$path$ComponentRange *ca,
+                                       const viola$lang$string *b,
+                                       const viola$os$path$ComponentRange *cb) {
+    viola$lang$uint64 length = ca->end - ca->begin;
+    viola$lang$uint64 i;
+    if (length != cb->end - cb->begin) {
+        return false;
+    }
+    for (i = 0; i < length; i++) {
+#ifdef _WIN32
+        if (upperUnit(a->data[ca->begin + i]) != upperUnit(b->data[cb->begin + i])) {
+            return false;
+        }
+#else
+        if (a->data[ca->begin + i] != b->data[cb->begin + i]) {
+            return false;
+        }
+#endif
+    }
+    return true;
+}
+
+void viola$os$path$relpath(viola$lang$string *path, viola$lang$string *start,
+                           viola$lang$string **result,
+                           viola$threads$Listener *listener) {
+    viola$lang$string *startAbs = NULL;
+    viola$lang$string *pathAbs = NULL;
+    viola$lang$string *startDrive = NULL;
+    viola$lang$string *pathDrive = NULL;
+    viola$os$path$ComponentRange *startComponents = NULL;
+    viola$os$path$ComponentRange *pathComponents = NULL;
+    viola$lang$uint64 startCount = 0;
+    viola$lang$uint64 pathCount = 0;
+    viola$lang$uint64 common = 0;
+    viola$lang$uint64 relCount = 0;
+    viola$lang$uint64 totalUnits = 0;
+    viola$lang$uint64 position = 0;
+    viola$lang$uint64 k;
+    viola$lang$uint16 *buffer = NULL;
+
+    path = VIOLA_STRING_NONNULL(path);
+    start = VIOLA_STRING_NONNULL(start);
+    /* 取值族的入口级NUL检查（同abspath；CPython的relpath不查，属本库既定口径） */
+    if (pathHasNul(path)) {
+        raiseInvalidPathError(listener, "relpath", "cannot compute relative path", path);
+        *result = newStringFromUnits(NULL, 0);
+        return;
+    }
+    if (pathHasNul(start)) {
+        raiseInvalidPathError(listener, "relpath", "cannot compute relative path", start);
+        *result = newStringFromUnits(NULL, 0);
+        return;
+    }
+    if (path->length == 0) {
+        /* CPython在ntpath/posixpath.relpath的第一句就是这道检查：
+           raise ValueError("no path specified")（start为空串则先abspath成当前
+           目录，不算错误）。 */
+        char message[256];
+        snprintf(message, sizeof(message), "relpath failed: no path specified");
+        raiseOsError(listener, VIOLA$EXC_VALUE_ERROR, message);
+        *result = newStringFromUnits(NULL, 0);
+        return;
+    }
+    /* 与CPython同序：两端都先abspath（abspath内部先normpath再绝对化），
+       之后的切分与比较都作用于规范化后的结果。 */
+    viola$os$path$abspath(start, &startAbs, listener);
+    viola$os$path$abspath(path, &pathAbs, listener);
+    if (startAbs == NULL || pathAbs == NULL) {
+        /* abspath只在NUL（上面已拦）与内存不足时失败；保守起见把槽位写成空串 */
+        *result = newStringFromUnits(NULL, 0);
+        releaseLocalString(startAbs, listener);
+        releaseLocalString(pathAbs, listener);
+        return;
+    }
+    {
+        /* 驱动器/UNC前缀的比较与ntpath.relpath一致：不同"挂载"直接上报
+           ValueError（文本同CPython的"path is on mount %r, start on mount
+           %r"）。POSIX上splitRoot恒给空驱动器，这一条不会命中。 */
+        viola$os$path$SplitRoot startRoot = splitRoot(startAbs);
+        viola$os$path$SplitRoot pathRoot = splitRoot(pathAbs);
+        startDrive = partOf(startAbs, 0, startRoot.driveLen);
+        pathDrive = partOf(pathAbs, 0, pathRoot.driveLen);
+#ifdef _WIN32
+        if (!stringsEqualIgnoreCase(startDrive, pathDrive)) {
+            char message[512];
+            char pathDriveText[VIOLA_PATH_MESSAGE_PATH_MAX + 4];
+            char startDriveText[VIOLA_PATH_MESSAGE_PATH_MAX + 4];
+            pathTextForMessage(pathDrive, pathDriveText, sizeof(pathDriveText));
+            pathTextForMessage(startDrive, startDriveText, sizeof(startDriveText));
+            snprintf(message, sizeof(message),
+                     "relpath failed: path is on mount '%s', start on mount '%s'",
+                     pathDriveText, startDriveText);
+            raiseOsError(listener, VIOLA$EXC_VALUE_ERROR, message);
+            *result = newStringFromUnits(NULL, 0);
+            releaseLocalString(startDrive, listener);
+            releaseLocalString(pathDrive, listener);
+            releaseLocalString(startAbs, listener);
+            releaseLocalString(pathAbs, listener);
+            return;
+        }
+#else
+        /* POSIX上驱动器前缀恒为空串，无需比较（同posixpath.relpath） */
+        (void)startDrive;
+        (void)pathDrive;
+#endif
+        /* 分量从驱动器+根之后开始切（根分隔符被collectComponents跳过；与
+           CPython对rest.split(sep)再滤空的结果相同）。 */
+        startCount = collectComponents(startAbs, startRoot.driveLen + startRoot.rootLen,
+                                       &startComponents);
+        pathCount = collectComponents(pathAbs, pathRoot.driveLen + pathRoot.rootLen,
+                                      &pathComponents);
+    }
+    /* 公共前缀长度（ntpath对每段用normcase比较；componentsEqual按平台处理） */
+    while (common < startCount && common < pathCount &&
+           componentsEqual(startAbs, &startComponents[common], pathAbs,
+                           &pathComponents[common])) {
+        common++;
+    }
+    relCount = (startCount - common) + (pathCount - common);
+    if (relCount == 0) {
+        /* 两端规范化后相同：CPython返回curdir（"."） */
+        *result = newStringFromUnits((const viola$lang$uint16[]){ '.' }, 1);
+    } else {
+        /* 总单元数：start剩余每段记2个单元（".."），path剩余段记自身长度，
+           段与段之间各一个分隔符。 */
+        totalUnits = (startCount - common) * 2 + (relCount - 1);
+        for (k = common; k < pathCount; k++) {
+            totalUnits += pathComponents[k].end - pathComponents[k].begin;
+        }
+        buffer = (viola$lang$uint16 *)viola$mallocArray(totalUnits,
+                                                        sizeof(viola$lang$uint16));
+        for (k = 0; k < startCount - common; k++) {
+            if (position > 0) {
+                buffer[position++] = pathSepChar();
+            }
+            buffer[position++] = (viola$lang$uint16)'.';
+            buffer[position++] = (viola$lang$uint16)'.';
+        }
+        for (k = common; k < pathCount; k++) {
+            viola$lang$uint64 i;
+            if (position > 0) {
+                buffer[position++] = pathSepChar();
+            }
+            for (i = pathComponents[k].begin; i < pathComponents[k].end; i++) {
+                buffer[position++] = pathAbs->data[i];
+            }
+        }
+        *result = newStringFromUnits(buffer, position);
+        free(buffer);
+    }
+    free(startComponents);
+    free(pathComponents);
+    releaseLocalString(startDrive, listener);
+    releaseLocalString(pathDrive, listener);
+    releaseLocalString(startAbs, listener);
+    releaseLocalString(pathAbs, listener);
 }
 
 void viola$os$path$samefile(viola$lang$string *path1, viola$lang$string *path2,

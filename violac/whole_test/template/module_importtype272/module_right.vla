@@ -1,0 +1,7 @@
+class Node {
+    public int32 value;
+
+    public sq __new__(int32 value) -> (this) {
+        this.value = value;
+    }
+}

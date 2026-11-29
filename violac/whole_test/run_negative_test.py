@@ -7,6 +7,7 @@
 
 用法：
     python run_negative_test.py [名称前缀]
+    python run_negative_test.py --range <start> <end>
 """
 import os
 import re
@@ -19,6 +20,10 @@ COMPILER = os.path.join(BASE_DIR, "..", "src", "main.py")
 VIOLA_LIBS = os.path.join(BASE_DIR, "..", "..", "viola_libs")
 OUTPUT_ROOT = os.path.join(BASE_DIR, "test_compiled", "negative")
 EXPECT_PATTERN = re.compile(r"//\s*期望报错：(.*)")
+COMPILER_SRC_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "src"))
+sys.path.insert(0, COMPILER_SRC_DIR)
+from utils.compiler_fingerprint import (  # noqa: E402
+    TEST_DEPENDENCY_FINGERPRINT_ENV, source_tree_fingerprint)
 
 
 def expected_fragments(path: str) -> list[str]:
@@ -57,6 +62,13 @@ def run_one(name: str) -> bool:
     output_dir = os.path.join(OUTPUT_ROOT, package)
     env = dict(os.environ)
     env["VIOLA_HOME"] = VIOLA_LIBS + (";" if os.name == "nt" else ":") + env.get("VIOLA_HOME", "")
+    library_roots = [item.strip() for item in
+                     env["VIOLA_HOME"].split(";" if os.name == "nt" else ":") if item.strip()]
+    # Each negative test is a forced cold compile in the same source directory. Freeze
+    # the source-tree digest once in the parent instead of rehashing every negative .vla
+    # file in every child process.
+    env[TEST_DEPENDENCY_FINGERPRINT_ENV] = source_tree_fingerprint(
+        [NEGATIVE_DIR, *library_roots])
     # 与上面的encoding="utf-8"配套：编译器（Python）默认按locale写管道，
     # 不强制UTF-8时中文报错文本会被UTF-8解码成乱码（见开发疑问记录205五.13）
     env["PYTHONIOENCODING"] = "utf-8"
@@ -70,11 +82,16 @@ def run_one(name: str) -> bool:
     # 子进程输出固定按UTF-8解码：本机locale为GBK，而编译器的报错文本是UTF-8
     # （含源码行里的非BMP字符时子进程会发原始UTF-8字节），按locale解码会让读取
     # 线程抛UnicodeDecodeError、r.stderr变成None而崩溃（见开发疑问记录205五.13）
-    r = subprocess.run(
-        [sys.executable, COMPILER, "compile", NEGATIVE_DIR, f"-i={src_path}", f"-o={output_dir}",
-         "-j=1", "--clear-cache", "--clear-output", "--clear-log"],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, env=env
-    )
+    try:
+        r = subprocess.run(
+            [sys.executable, COMPILER, "compile", NEGATIVE_DIR, f"-i={src_path}", f"-o={output_dir}",
+             "-j=1", "--clear-cache", "--clear-output", "--clear-log"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, env=env
+        )
+    except subprocess.TimeoutExpired:
+        # 一个病态/过慢用例不应中止后续负向测试（与run_full_test的单工程超时口径一致）。
+        print(f"FAIL(timeout) {package} (>900s)")
+        return False
     output: str = r.stderr + r.stdout
     if r.returncode == 0 or "Critical error" not in output:
         print(f"FAIL {package}: 编译器未报错（负向用例应当被拒绝）")
@@ -96,9 +113,28 @@ def main() -> None:
     # 用例说明与报错文本都是中文：控制台默认编码（尤其Windows）无法输出它们
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    prefix: str = sys.argv[1] if len(sys.argv) > 1 else ""
-    names: list[str] = sorted(
-        f for f in os.listdir(NEGATIVE_DIR) if f.endswith(".vla") and f.startswith(prefix))
+    all_names: list[str] = sorted(
+        f for f in os.listdir(NEGATIVE_DIR) if f.endswith(".vla"))
+    if sys.argv[1:2] == ["--range"]:
+        if len(sys.argv) != 4:
+            print("Usage: python run_negative_test.py --range <start> <end>")
+            sys.exit(2)
+        try:
+            start, end = int(sys.argv[2]), int(sys.argv[3])
+        except ValueError:
+            print("Range bounds must be integers")
+            sys.exit(2)
+        if start < 0 or end < start:
+            print("Range must satisfy 0 <= start <= end")
+            sys.exit(2)
+        names: list[str] = all_names[start:end]
+        print(f"Negative-test shard [{start}:{end}] of {len(all_names)}")
+    else:
+        if len(sys.argv) > 2:
+            print("Usage: python run_negative_test.py [prefix] | --range <start> <end>")
+            sys.exit(2)
+        prefix: str = sys.argv[1] if len(sys.argv) == 2 else ""
+        names = [name for name in all_names if name.startswith(prefix)]
     passed: int = 0
     failed: list[str] = []
     for name in names:

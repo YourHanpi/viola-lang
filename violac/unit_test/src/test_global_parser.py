@@ -1082,18 +1082,36 @@ class TestFrontendTightening264(unittest.TestCase):
                 self.assertEqual(self.parser._error_count, 0)
 
     def test_b5_void_return_mixed_rejected(self):
-        """`void`与其它返回项混写是编译错误。"""
+        """**不带名字**的`void`与其它返回项混写是编译错误。"""
         for text in ("void, int32 x)", "int32 x, void)", "void, void)"):
             with self.subTest(text=text):
                 self.assert_rejected(self._returns(text),
                                      "void must be the only item of a return type list")
 
-    def test_b5_void_param_rejected(self):
-        """`void`不能作形参类型（裸void与`void x`都拒绝）。"""
-        for text in ("void)", "void x)"):
+    def test_void_named_return_item_accepted(self):
+        """第268轮起`void`/`()`可以作**有名**返回项（72.txt二.2）。
+
+        `void r`是普通的空元组返回槽，与其它返回项并存也合法；"没有返回值"
+        仍只能写成不带名字的`-> (void)`/`-> ()`。
+        """
+        for text in ("void r)", "() r)", "void r, int32 x)", "() r, int32 x)"):
             with self.subTest(text=text):
-                self.assert_rejected(self._params(text),
-                                     "void cannot be used as a parameter type.")
+                result = self._returns(text)
+                self.assertIsNotNone(result)
+                self.assertEqual(self.parser._error_count, 0)
+                self.assertTrue(any(entry.startswith("void%") or entry.startswith("()%")
+                                    for entry in result[1]))
+
+    def test_void_param_accepted(self):
+        """`void`/`()`可以作形参类型；缺形参名的`void`仍按语法错误拒绝。"""
+        for text in ("void x)", "() x)"):
+            with self.subTest(text=text):
+                result = self._params(text)
+                self.assertIsNotNone(result)
+                self.assertEqual(self.parser._error_count, 0)
+                self.assertTrue(any(entry.startswith("void%") or entry.startswith("()%")
+                                    for entry in result[1]))
+        self.assert_rejected(self._params("void)"), "Unexpected token: )")
 
     # ---------- B6：this ----------
 
@@ -1365,6 +1383,226 @@ class TestFrontendTightening264(unittest.TestCase):
             result = self.parser._parse_decl_stmt()
         self.assertIsNotNone(result)
         self.assertEqual(self.parser._error_count, 0)
+
+
+class TestTypeShapeAndRecovery(unittest.TestCase):
+    """类型形状判定与错误恢复（见开发疑问记录266二.3、二.8）。"""
+
+    def setUp(self):
+        self.parser = GlobalParser("/test/workspace")
+        self.parser._logger = MagicMock()
+
+    def _tokens(self, text: str) -> list:
+        """用真实词法分析器切分文本，去掉空白与注释记号。"""
+        lexer = Lexer("/test/workspace")
+        with patch("builtins.open", mock_open(read_data=text)):
+            tokens = lexer.lex("/test/shape.vla")
+        return [t for t in tokens if "_BLANK" not in t.type and "_COMMENT" not in t.type]
+
+    def _load(self, tokens: list, index: int) -> None:
+        self.parser._load_tokens(tokens + [_make_eof_token()])
+        self.parser._current = index
+        self.parser._src_info = SourceInfo("<test>")
+
+    def test_empty_tuple_array_decl_shape(self):
+        """`()[] a;`与裸`() a;`都按声明识别（见267二.7的答复"考虑支持`()`
+        类型变量"；改前裸声明被当作C风格转换语句拒绝）。"""
+        tokens = self._tokens("()[] a;")
+        self.assertTrue(GlobalParser._GlobalParser__starts_with_tuple_decl(tokens[:-1]))
+        bare = self._tokens("() a;")
+        self.assertTrue(GlobalParser._GlobalParser__starts_with_tuple_decl(bare[:-1]))
+        initialized = self._tokens("() a = ();")
+        self.assertTrue(GlobalParser._GlobalParser__starts_with_tuple_decl(initialized[:-1]))
+        # 以`()`开头但不是"类型 + 名字"的表达式形状仍不是声明
+        expression = self._tokens("() == ();")
+        self.assertFalse(GlobalParser._GlobalParser__starts_with_tuple_decl(expression[:-1]))
+
+    def test_void_variable_declaration_accepted(self):
+        """第268轮起`void x;`按`()`的别名接受（72.txt二.2）。"""
+        tokens = self._tokens("void x;")
+        self._load(tokens, 0)
+        with patch.object(GlobalParser, "_add_parsing_slice", return_value="SLICE0"):
+            result = self.parser._parse_decl_stmt()
+        self.assertIsNotNone(result)
+        self.assertEqual(self.parser._error_count, 0)
+        self.assertIn("void%x", result[1])
+
+    def test_empty_tuple_variable_declaration_accepted(self):
+        """裸`() x;`在第267轮起被接受（`()`是合法的数据变量类型）。"""
+        tokens = self._tokens("() x;")
+        self._load(tokens, 0)
+        with patch.object(GlobalParser, "_add_parsing_slice", return_value="SLICE0"):
+            result = self.parser._parse_decl_stmt()
+        self.assertIsNotNone(result)
+        self.assertEqual(self.parser._error_count, 0)
+
+    def test_empty_tuple_array_skip_type_shape(self):
+        """__skip_type_shape把`()`后的`[]`一并跳过。"""
+        tokens = self._tokens("()[] a;")
+        after: int = GlobalParser._GlobalParser__skip_type_shape(tokens, 0)
+        self.assertEqual(tokens[after].text, "a")
+
+    def test_empty_return_group_function_type_decl_shape(self):
+        """`() -> () f;`与`() -> ()[] fns;`按声明识别（空返回组，见266二.2）。"""
+        tokens = self._tokens("() -> () f;")
+        self.assertTrue(GlobalParser._GlobalParser__starts_with_tuple_decl(tokens[:-1]))
+        array_tokens = self._tokens("() -> ()[] fns;")
+        self.assertTrue(GlobalParser._GlobalParser__starts_with_tuple_decl(array_tokens[:-1]))
+
+    def test_class_body_error_does_not_reparse_constructor_as_top_level(self):
+        """类成员报错后跳过整个类体，构造函数不会被当作顶层函数再解析。"""
+        tokens = self._tokens(
+            "class C { auto x; public sq __new__() -> (this) { } } sq main() { }")
+        index = next(i for i, t in enumerate(tokens) if "L_CURLY_BRACKET" in t.type)
+        self._load(tokens, index)
+        result = self.parser._parse_class_body("C", [])
+        self.assertIsNone(result)
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertEqual(self.parser._get_current().text, "sq")
+
+    def test_static_interface_skips_its_body(self):
+        """头部报错后跳过类体，类体里的fn不会被当成顶层定义。"""
+        tokens = self._tokens("static interface I { fn f() -> (); } sq main() { }")
+        index = next(i for i, t in enumerate(tokens) if "INTERFACE" in t.type)
+        self._load(tokens, index)
+        self.parser._GlobalParser__skip_class_header_and_body()
+        self.assertEqual(self.parser._get_current().text, "sq")
+
+    def test_from_import_dot_error_skips_import_line(self):
+        """`from m. import a;`报错后跳过本行，不把`import a`再解析一次。"""
+        tokens = self._tokens("from m. import a; sq main() { }")
+        index = next(i for i, t in enumerate(tokens) if "IMPORT" in t.type)
+        self._load(tokens, index)
+        self.parser._GlobalParser__skip_import_line_after_error()
+        self.assertEqual(self.parser._get_current().text, "sq")
+
+    def test_class_header_error_skips_body(self):
+        """类头报错（空泛型参数表）后跳过类体，不把构造函数当顶层定义。"""
+        tokens = self._tokens(
+            "class C::<> { public sq __new__() -> (this) { } } sq main() { }")
+        self._load(tokens, 0)
+        self.assertIsNone(self.parser._parse_def())
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertEqual(self.parser._get_current().text, "sq")
+
+    def test_class_multiple_parents_error_skips_body(self):
+        """多父类报错后同样跳过类体（见开发疑问记录266二.8）。"""
+        tokens = self._tokens(
+            "class C extends A, B { public fn f() -> (int32 r) { r = 1; } } sq main() { }")
+        self._load(tokens, 0)
+        self.assertIsNone(self.parser._parse_def())
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertEqual(self.parser._get_current().text, "sq")
+
+    def test_class_header_recovery_stops_at_update_expression(self):
+        """畸形类没有类体时，后续模块级更新式的`{...}`不被当类体吞掉
+        （72.txt二.9的答复"尽可能收紧"）。"""
+        tokens = self._tokens("class C v => { .v = 1; }; sq main() { }")
+        index = next(i for i, t in enumerate(tokens) if t.text == "v")
+        self._load(tokens, index)
+        self.parser._GlobalParser__skip_class_header_and_body()
+        self.assertIn("UPDATE", self.parser._get_current().type)
+
+    def test_class_header_recovery_stops_at_assignment(self):
+        """赋值表达式前的`{`同样不是类体（与更新式同一判据）。"""
+        tokens = self._tokens("class C v = (); sq main() { }")
+        index = next(i for i, t in enumerate(tokens) if t.text == "v")
+        self._load(tokens, index)
+        self.parser._GlobalParser__skip_class_header_and_body()
+        self.assertIn("ASSIGN", self.parser._get_current().type)
+
+    # ---------- 269：停止集合扩大到"任何不可能出现在类头与`{`之间的记号" ----------
+
+    def test_class_header_recovery_stops_at_literals(self):
+        """残缺类头后接模块级字面量（数组/元组/字符串/布尔）时停在字面量上，
+        不再把后面的`{...}`当类体吞掉（73.txt二.11的答复"尽可能这么做"）。"""
+        cases = [
+            ("class C [1, 2]; sq main() { }", "INT32"),      # 数组字面量
+            ("class C (1, 2); sq main() { }", "INT32"),      # 元组字面量
+            ("class C \"{ not a body\"; sq main() { }", "STRING"),
+            ("class C true; sq main() { }", "TRUE"),
+        ]
+        for text, stop_type in cases:
+            with self.subTest(text=text):
+                tokens = self._tokens(text)
+                index = next(i for i, t in enumerate(tokens) if t.text == "C") + 1
+                self._load(tokens, index)
+                self.parser._GlobalParser__skip_class_header_and_body()
+                self.assertIn(stop_type, self.parser._get_current().type)
+
+    def test_class_header_recovery_stops_at_async_block(self):
+        """`async { ... }`块的`{`不再被当类体吞掉（268轮只收`=>`/`=`，此处原先
+        会越过async继续吞块）。"""
+        tokens = self._tokens("class C async { }; sq main() { }")
+        index = next(i for i, t in enumerate(tokens) if t.text == "C") + 1
+        self._load(tokens, index)
+        self.parser._GlobalParser__skip_class_header_and_body()
+        self.assertIn("ASYNC", self.parser._get_current().type)
+
+    def test_class_header_recovery_stops_at_statement_keyword(self):
+        """语句级关键字（return/if等）同样停止：它们不可能出现在类头里。"""
+        for keyword in ("return", "if"):
+            text = f"class C {keyword} {{ }} sq main() {{ }}"
+            with self.subTest(text=text):
+                tokens = self._tokens(text)
+                index = next(i for i, t in enumerate(tokens) if t.text == "C") + 1
+                self._load(tokens, index)
+                self.parser._GlobalParser__skip_class_header_and_body()
+                self.assertIn(keyword.upper(), self.parser._get_current().type)
+
+    def test_class_header_recovery_stops_at_operator(self):
+        """运算符（如`-`/`+`）前的`{`不是类体：类头里没有中缀/前缀运算。"""
+        tokens = self._tokens("class C - { }; sq main() { }")
+        index = next(i for i, t in enumerate(tokens) if t.text == "C") + 1
+        self._load(tokens, index)
+        self.parser._GlobalParser__skip_class_header_and_body()
+        self.assertIn("SUB", self.parser._get_current().type)
+
+    def test_class_header_recovery_stops_at_r_curly(self):
+        """游离的`}`不可能属于类头：停在那里，不再越过它吞掉后面的块。"""
+        tokens = self._tokens("class C } sq main() { }")
+        index = next(i for i, t in enumerate(tokens) if t.text == "C") + 1
+        self._load(tokens, index)
+        self.parser._GlobalParser__skip_class_header_and_body()
+        self.assertIn("R_CURLY_BRACKET", self.parser._get_current().type)
+
+    def test_class_header_recovery_qualified_update_still_stops(self):
+        """限定名接收者的更新式（`m.v => {...};`）：点号链是类头合法记号，
+        扫描越过它、停在`=>`上。"""
+        tokens = self._tokens("class C m.v => { .v = 1; }; sq main() { }")
+        index = next(i for i, t in enumerate(tokens) if t.text == "C") + 1
+        self._load(tokens, index)
+        self.parser._GlobalParser__skip_class_header_and_body()
+        self.assertIn("UPDATE", self.parser._get_current().type)
+
+    def test_class_header_recovery_nested_generics_still_skip_body(self):
+        """类头合法记号不停止：嵌套泛型（`>>`为RSHIFT）的extends列表之后
+        仍找到类体并跳过。"""
+        tokens = self._tokens(
+            "class C extends A::<B::<int32>> { fn f() -> (); } sq main() { }")
+        index = next(i for i, t in enumerate(tokens) if t.text == "extends")
+        self._load(tokens, index)
+        self.parser._GlobalParser__skip_class_header_and_body()
+        self.assertEqual(self.parser._get_current().text, "sq")
+
+    def test_class_header_recovery_function_type_still_skip_body(self):
+        """extends写函数类型（含`(`/`)`/`->`）时同样仍跳过类体。"""
+        tokens = self._tokens(
+            "class C extends (int32) -> (int32) { fn f() -> (); } sq main() { }")
+        index = next(i for i, t in enumerate(tokens) if t.text == "extends")
+        self._load(tokens, index)
+        self.parser._GlobalParser__skip_class_header_and_body()
+        self.assertEqual(self.parser._get_current().text, "sq")
+
+    def test_class_header_recovery_static_class_behavior_unchanged(self):
+        """CLASS保持停止：它是_handle_error的重启记号，`static class`报错后
+        该类自身会按普通类再解析一遍（既有行为，见_CLASS_HEADER_STOP_TYPES的
+        注释），本轮不动。"""
+        tokens = self._tokens("static class C { fn f() -> (); } sq main() { }")
+        index = next(i for i, t in enumerate(tokens) if "CLASS" in t.type)
+        self._load(tokens, index)
+        self.parser._GlobalParser__skip_class_header_and_body()
+        self.assertIn("CLASS", self.parser._get_current().type)
 
 
 if __name__ == "__main__":

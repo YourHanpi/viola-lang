@@ -239,3 +239,55 @@ fn isfinite(float64 x) -> (bool result);
 fn isinf(float64 x) -> (bool result);
 // 判断是否为NaN
 fn isnan(float64 x) -> (bool result);
+
+// ================= 第268轮新增：CPython对齐（72.txt二.6的优先项） =================
+
+// 判断两个浮点数是否接近（CPython math.isclose口径）：
+// |a-b| <= max(rel_tol*max(|a|,|b|), abs_tol)；NaN与无穷按CPython规则处理
+// （a==b为真；任一为无穷且不相等为假；NaN恒为假）。公差为负时抛ValueError。
+fn isclose(float64 a, float64 b, float64 rel_tol = 1e-09, float64 abs_tol = 0.0) -> (bool result);
+
+// 整数平方根（向下取整）。负数抛ValueError（CPython math.isqrt口径）。
+// 返回值用uint64：uint64实参的最大平方根也放得下。
+fn isqrt(int64 n) -> (uint64 result);
+
+// 2的x次幂（等价于pow(2, x)）。与CPython math.exp2对齐：结果上溢
+// （如exp2(1024)）抛OverflowError("math range error")；下溢返回0.0、不抛。
+fn exp2(float64 x) -> (float64 result);
+
+// ================= 第269轮新增：copysign/fsum/cbrt/expm1/nextafter/ulp
+// （72.txt二.6第三批、73.txt二.7答复"可以把前置条件成熟的都补上"） =================
+
+// 返回与x同幅度、符号与y相同的值（CPython math.copysign）。nan/inf/±0原样
+// 处理：copysign(2.5, -0.0)得-2.5、copysign(nan, -1.0)得nan（符号位随y）、
+// copysign(inf, 0.0)得inf；本函数不抛异常。
+fn copysign(float64 x, float64 y) -> (float64 result);
+
+// 精确求和（Shewchuk partials算法，与CPython math.fsum同一算法与精度口径：
+// 部分和表32项、按幅度有序、末尾的half-even修正相同，保证交换性）。
+// 特殊值与溢出按本库"浮点域/范围错误不抛"的既有口径（见lang/exception.vla
+// 的注释），与CPython的两处偏离（见开发疑问记录269）：
+//   · 中间部分和上溢给±inf（CPython抛OverflowError("intermediate overflow
+//     in fsum")；与exp给inf的既有偏离同族）；
+//   · 同时含+inf与-inf给nan（CPython抛ValueError("-inf + inf in fsum")）。
+// 其余与CPython一致：含inf给同号inf、含nan给nan、空数组给0.0。
+fn fsum(float64[] a) -> (float64 result);
+
+// 立方根（CPython math.cbrt；负数给负根、±0/nan/±inf原样穿过；不抛异常）。
+fn cbrt(float64 x) -> (float64 result);
+
+// e的x次幂减1（x接近0时更精确；CPython math.expm1）。上溢给inf、**不抛**
+// （CPython抛OverflowError("math range error")；与exp给inf的既有偏离同族，
+// 见开发疑问记录269）；expm1(-inf)给-1.0、nan原样穿过。
+fn expm1(float64 x) -> (float64 result);
+
+// 沿toward方向的下一个可表示浮点数（CPython math.nextafter）。
+// 上溢给±inf、不抛——与CPython一致（3.14实测：nextafter(最大正规数, inf)给
+// inf，不抛）；nextafter(0, 1)给最小次正规数5e-324、nan原样穿过、
+// nextafter(inf, 0)给最大正规数。
+fn nextafter(float64 x, float64 toward) -> (float64 result);
+
+// x的ULP（相邻可表示浮点数的间距；CPython math.ulp）：±0与次正规数给
+// 5e-324（最小次正规数）、±inf给inf、nan给nan、负数按|x|计。
+// 不抛异常。
+fn ulp(float64 x) -> (float64 result);

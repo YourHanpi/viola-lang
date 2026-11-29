@@ -1,0 +1,6 @@
+// 通配符必须独占导入表（两种书写顺序同一条文案；开发疑问记录265五·D43）。
+// 期望报错：Wildcard imports must stand alone.
+from viola.io import *, print;
+
+sq main() -> () {
+}

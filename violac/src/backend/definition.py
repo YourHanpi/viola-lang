@@ -9,7 +9,7 @@ from .statement import Statement, BlockStmt, DeclStmt, AssignStmt, FnBlockStmt, 
     ReturnStmt, STACK_B_POP_FUNC, STACK_B_PUSH_FUNC, CleanupBlock, THIS_OBJ_NAME, SUPER_NEW_SUFFIX, \
     MEMBER_THIS_NAME, FUNCTION_CLEANUP_LABEL, TempHoistContext, FunctionScopeNames, CastOp, \
     retain_text, _c_part_texts_in_block, _mentioned_in_c_part, _written_in_c_part, _is_generated_stmt, \
-    suppress_body_jump_marks, \
+    suppress_body_jump_marks, statement_may_throw, \
     STACK_A_SIZE_FUNC, STACK_A_POP_FUNC, TAIL_DEPTH_VAR, FRAME_DEPTH_VAR, _contains_c_identifier, \
     LISTENER_WAIT_FUNC
 from .symbol import FunctionName, VariableName, LocalVariableName, VariableState, TupleTypeName, NamespaceName, \
@@ -613,12 +613,32 @@ class SqDef(Definition):
                     raise CompilerException(f"Name {arg_type} is not defined.", src_info)
                 if not isinstance(arg_type, TypeName):
                     raise CompilerException(f"Argument {arg_type} is not a type.", src_info)
+                # 第268轮起空元组可以作形参类型（72.txt二.2）：`void`与`()`
+                # 都是普通的值类型，闭包与具名函数同一口径。
                 arg_types_decl.append(arg_type)
             if decl is None:
                 # 泛型参数的注册须覆盖到此处：按（名称, 形参类型）查找方法声明时
                 # 同样要解析形参类型名，若泛型参数已注销则报"Type U not found"
                 # （带自身泛型参数的方法因而完全不可用，见开发疑问记录199二.8）
-                decl = self._symbol_table[name, tuple(arg_types_decl)]
+                # 但方法所属类名可能与一个方法泛型参数同名。形参类型已解析成
+                # GenericArgument对象，不再需要该临时名字绑定；查`Node.method`时先
+                # 恢复类Node绑定，避免类键被刚注册的GenericArgument遮蔽（探针
+                # module_importtype272.generic_method_shadow）。
+                method_owner: str = name.rsplit(".", 1)[0].rsplit(".", 1)[-1] \
+                    if "." in name else ""
+                restored_for_lookup: list[GenericArgument] = []
+                if method_owner != "":
+                    for arg_obj in registered_args:
+                        if arg_obj.name != method_owner:
+                            continue
+                        self._symbol_table._restore_name_binding(
+                            arg_obj.name, previous_arg_bindings.get(arg_obj.name))
+                        restored_for_lookup.append(arg_obj)
+                try:
+                    decl = self._symbol_table[name, tuple(arg_types_decl)]
+                finally:
+                    for arg_obj in restored_for_lookup:
+                        self._symbol_table.add(arg_obj, arg_obj.name, None)
         finally:
             for arg_obj in registered_args:
                 symbol_table._restore_name_binding(
@@ -628,6 +648,8 @@ class SqDef(Definition):
             raise CompilerException(f"Name {name} is not a function.", src_info)
         self._self_name: str = decl.self_name
         self._decl = decl if isinstance(decl, FunctionName) else decl.as_function()
+        # 第268轮起空元组可以作有名返回项类型（72.txt二.2）：单个返回项的
+        # 空元组是真实的返回槽，`-> ()`仍是"没有返回值"的独立写法。
         self._is_native: bool = self._decl.is_native
         # 本模块的文件作用域`cpart { ... }`里若以 static 定义了本绑定函数的C名，
         # 头文件不再为它输出同步原型（见开发疑问记录247五·D9 与
@@ -789,6 +811,13 @@ class SqDef(Definition):
                 self._body = self._body.check_tail_recursive(self._decl.name)
         self._body.indent()
         self._body.finish()
+        # 给同一模块后续编译的fn调用点记录一个保守的本趟异常效果结论。它只附着在
+        # 当前内存中的声明对象上，不进入模块符号/导入缓存：导入函数、前向定义、
+        # 泛型实例及虚方法仍由statement._call_may_throw按“未知即可能抛出”处理。
+        # cpart sq的函数体是不透明C代码，不能证明它不会写listener->exception。
+        self._decl._viola_may_throw = (
+            True if self._decl.is_native or self._decl.is_c_part_body
+            else statement_may_throw(self._body))
         self._check_implicit_return()
         self._is_finished = True
 
@@ -1156,6 +1185,11 @@ class SqDef(Definition):
         )
         try:
             new_sq._body = new_sq._body.instantiation(type_args_with_cls)
+            # 默认值表达式同样按实例类型实例化：否则其中的`Box::<T>`在渲染时
+            # 以伪实参另建一个未生成的实例（见_instantiate_default_value_expressions
+            # 与开发疑问记录265五·D46）。与函数体同在try内：默认值需要"未展开的
+            # 泛型实例壳"成员时，同样按本实例方法摘除（见except分支）。
+            new_sq._instantiate_default_value_expressions(type_args_with_cls)
             # 参数与返回值变量的类型同样需要实例化（供清理代码等使用）；
             # 类方法路径原先遗漏，导致方法体内引用泛型类自身实例的返回值在清理代码中
             # 仍使用伪实例名（如Box__0$__del__$_0），链接失败（见开发疑问记录102）
@@ -1260,6 +1294,9 @@ class SqDef(Definition):
             self._symbol_table.get_generic_func_instance(new_sq._decl, tuple(type_args.values())).self_name,
             type_args
         )
+        # 默认值表达式同样按实例类型实例化（见_instantiate_default_value_expressions
+        # 与开发疑问记录265五·D46）
+        new_sq._instantiate_default_value_expressions(type_args)
         new_sq._refresh_import_name(template_import_name)
         # 参数与返回值变量的类型同样需要实例化（供清理代码等使用）
         new_sq._args = [a.instantiation(a.name, type_args) for a in new_sq._args]
@@ -1295,6 +1332,9 @@ class SqDef(Definition):
         new_sq._args = [a.instantiation(a.name, type_args_with_cls) for a in new_sq._args]
         new_sq._rets = [r.instantiation(r.name, type_args_with_cls) for r in new_sq._rets]
         new_sq._body = new_sq._body.instantiation(type_args_with_cls)
+        # 默认值表达式同样按实例类型实例化（见_instantiate_default_value_expressions
+        # 与开发疑问记录265五·D46）
+        new_sq._instantiate_default_value_expressions(type_args_with_cls)
         # 语句块的新变量列表同样需要实例化（供清理代码使用）
         new_sq._body._new_variables = [v.instantiation(v.name, type_args_with_cls)
                                        for v in new_sq._body._new_variables]
@@ -1328,6 +1368,9 @@ class SqDef(Definition):
         # 默认值表达式里"按需分配"的临时量按实例重新取名（见开发疑问记录247五·D3）
         new_sq._isolate_default_value_temporaries()
         new_sq._decl = new_sq._decl.instantiation(self._closure_instance_name(type_args), type_args)
+        # 默认值表达式同样按外层实参实例化（见_instantiate_default_value_expressions
+        # 与开发疑问记录265五·D46）
+        new_sq._instantiate_default_value_expressions(type_args)
         new_sq._refresh_import_name()
         # 参数与返回值变量的类型同样需要实例化（供清理代码等使用）
         new_sq._args = [a.instantiation(a.name, type_args) for a in new_sq._args]
@@ -1591,6 +1634,25 @@ class SqDef(Definition):
     def module_init_expressions(self) -> list[Expression]:
         """获取默认形参值表达式（开发疑问记录250二.8的间接读取分析）。"""
         return list(self._default_params.values())
+
+    def _instantiate_default_value_expressions(
+            self, type_args: dict[GenericArgument, TypeName]) -> None:
+        """按实例的具体类型实例化默认值表达式本身（见开发疑问记录265五·D46）。
+
+        泛型定义的默认值表达式`Box::<T>()`在模板上引用类型形参T；各实例化路径
+        原先只实例化了`_decl`（含默认形参**存储**的类型）、形参/返回值与函数体，
+        **没有**实例化默认值表达式。于是实例的默认值存储在渲染时仍按模板的
+        `Box::<T>`解析，`get_generic_cls_instance`以伪类型实参创建了另一个
+        从未生成的实例（C名与存储类型的实例不同号），生成的C引用未声明符号
+        （`Box__1$__new__...`/`use of undeclared identifier`，探针agA/df5与
+        vt13a；T=void与T=int32同形）。默认值表达式与函数体走同一条实例化路径
+        （CallOp.instantiation会重新绑定被调方与实参类型），实例号由此与
+        存储类型一致。
+        """
+        if len(self._default_params) == 0:
+            return
+        self._default_params = {
+            k: v.instantiation(type_args) for k, v in self._default_params.items()}
 
     def _isolate_default_value_temporaries(self) -> None:
         """泛型实例化后清空默认值表达式里按需分配的临时量缓存（见开发疑问记录
@@ -3813,6 +3875,735 @@ def _chain_virtual_method(class_name: Optional[ClassName],
     return None
 
 
+class JsonClassMethodDef(SqDef):
+    """C桥接体由类字段元数据生成的JSON方法。
+
+    这些函数仍走SqDef的listener、异常槽位、栈标记与异步包装约定；只有逐字段访问
+    部分是由编译器按ClassName.ordered_properties展开的C文本。
+    """
+
+    def __init__(self, src_info: SourceInfo, symbol_table: SymbolTable,
+                 owner: ClassName, method: MethodName) -> None:
+        states: VariableStateTable = VariableStateTable()
+        super().__init__(src_info, symbol_table, states, owner.namespace, method.name, [], method)
+        self._json_owner: ClassName = owner
+        self._json_role: str = getattr(method, "is_auto_json_method", "")
+        self._json_counter: int = 0
+        stmt: CStmt = CStmt(src_info, symbol_table, states)
+        stmt.set_text(self._method_body())
+        self._body.add_stmt(stmt)
+        self.finish()
+
+    def _check_implicit_return(self) -> None:
+        # C桥接体直接写入返回槽；CStmt不会把这次写入暴露给变量状态分析。
+        return
+
+    def _json_value_type(self) -> ClassName:
+        found: Optional[ClassName] = next(
+            (item for item in self._symbol_table.symbols.values()
+             if isinstance(item, ClassName)
+             and item.raw_name == "viola.util.json.JsonValue"),
+            None)
+        if found is None:
+            raise InternalCompilerException(
+                "JsonValue is not imported for generated JSON method.", self._src_info)
+        return found
+
+    def _json_max_depth_name(self) -> str:
+        prop = self._json_value_type().properties.get("MAX_SERIALIZE_DEPTH")
+        if prop is None:
+            raise InternalCompilerException(
+                "JsonValue.MAX_SERIALIZE_DEPTH is not imported for generated JSON method.",
+                self._src_info)
+        return prop.name
+
+    def _json_class(self, raw_name: str) -> Optional[ClassName]:
+        return next((item for item in self._symbol_table.symbols.values()
+                     if isinstance(item, ClassName) and item.raw_name == raw_name), None)
+
+    def _json_function(self, name: str) -> FunctionName:
+        qualified: str = "viola.util.json." + name
+        found: Optional[FunctionName] = next(
+            (item for item in self._symbol_table.symbols.values()
+             if isinstance(item, FunctionName)
+             and item.source_qualified_name == qualified),
+            None)
+        if found is None:
+            raise InternalCompilerException(
+                f"JSON helper {qualified} is not imported for generated JSON method.",
+                self._src_info)
+        return found
+
+    @staticmethod
+    def _json_method(cls: ClassName, bare_name: str, is_static: bool,
+                     arg_count: int) -> Optional[MethodName]:
+        return next((method for method in cls.methods.values()
+                     if method.bare_name == bare_name
+                     and method.is_static == is_static
+                     and len(method.type.args if is_static else method.type.args[1:]) == arg_count),
+                    None)
+
+    @staticmethod
+    def _call(name: str, args: list[str], result: Optional[str] = None) -> str:
+        params: list[str] = list(args)
+        if result is not None:
+            params.append("&" + result)
+        params.append("listener")
+        return f"{name}({', '.join(params)});"
+
+    @staticmethod
+    def _release(pointer: str, value_type: TypeName, indent: str = "") -> list[str]:
+        if not symbol_module.type_holds_object(value_type):
+            return []
+        delete_name: str = symbol_module.destructor_name(value_type)
+        return [
+            f"{indent}if ({pointer} != NULL) {{",
+            f"{indent}\t{delete_name}({pointer}, listener);",
+            f"{indent}\t{pointer} = NULL;",
+            f"{indent}}}",
+        ]
+
+    def _raise_value_error(self, message: str, indent: str = "") -> list[str]:
+        return [
+            f'{indent}viola$util$json$raiseValueError((viola$lang$ptr){c_string_literal(message)}, listener);',
+            f"{indent}if (listener->exception != NULL) {{",
+            f"{indent}\t$$exc = listener->exception;",
+            f"{indent}\tgoto $$jsonError;",
+            f"{indent}}}",
+        ]
+
+    def _method_body(self) -> str:
+        if self._json_role == "toJsonValue":
+            return self._to_json_value_body()
+        if self._json_role == "$serialize":
+            return self._serialize_body()
+        if self._json_role == "fromJsonValue":
+            return self._from_json_value_body()
+        if self._json_role == "$deserialize":
+            return self._deserialize_body()
+        raise InternalCompilerException(
+            f"Unknown generated JSON method role {self._json_role}.", self._src_info)
+
+    def _to_json_value_body(self) -> str:
+        hidden: Optional[MethodName] = self._json_method(
+            self._json_owner, "$serialize", True, 2)
+        if hidden is None:
+            # 接口只声明虚入口；它没有可展开的实例字段。
+            return ""
+        result: str = self._decl.ret_names[0]
+        depth: str = self._decl.arg_names[1]
+        return "\n".join([
+            f"*{result} = NULL;",
+            f"{hidden.name}(_this, {depth}, {result}, listener);",
+            "if (listener->exception != NULL) { $$exc = listener->exception; }",
+        ])
+
+    def _from_json_value_body(self) -> str:
+        owner: ClassName = self._json_owner
+        value_arg: str = self._decl.arg_names[0]
+        result_name: str = self._decl.ret_names[0]
+        if len(self._decl.type.args) == 1:
+            recursive: Optional[MethodName] = self._json_method(
+                owner, "fromJsonValue", True, 2)
+            if recursive is None:
+                raise InternalCompilerException(
+                    f"Generated fromJsonValue(depth) is missing for {owner.source_name}.",
+                    self._src_info)
+            return "\n".join([
+                f"*{result_name} = NULL;",
+                f"{recursive.name}({value_arg}, 0u, {result_name}, listener);",
+                "if (listener->exception != NULL) { $$exc = listener->exception; }",
+            ])
+        # 带depth的入口在当前编译单元可见的具体$type集合中分派。
+        depth_arg: str = self._decl.arg_names[1]
+        return self._dispatch_body(owner, value_arg, depth_arg, result_name)
+
+    def _dispatch_body(self, target: ClassName, value_arg: str,
+                       depth_arg: str, result_name: str) -> str:
+        get_type: FunctionName = self._json_function("getSerializedTypeName")
+        type_name: str = "$$_json_type_name"
+        matched: str = "$$_json_type_matched"
+        candidates: list[ClassName] = self._json_deserialize_candidates(target)
+        lines: list[str] = [
+            f"*{result_name} = NULL;",
+            f"{symbol_module.StringTypeName.c_calling_name}{type_name} = NULL;",
+            f"viola$lang$bool {matched} = 0;",
+            "if ($$exc != NULL) goto $$cleanup;",
+            f"{self._call(get_type.name, [value_arg], type_name)}",
+            "if (listener->exception != NULL) { $$exc = listener->exception; goto $$jsonError; }",
+        ]
+        for index, candidate in enumerate(candidates):
+            hidden: Optional[MethodName] = self._json_method(candidate, "$deserialize", True, 2)
+            if hidden is None:
+                continue
+            tag_name: str = f"$$_json_tag_{index}"
+            sub_result: str = f"$$_json_subresult_{index}"
+            lines += [
+                "{",
+                f"\tviola$lang$string *{tag_name} = "
+                f"viola$lang$string$fromCharString({c_string_literal(candidate.source_name)});",
+                f"\tviola$lang$bool $$_json_tag_match_{index} = "
+                f"viola$lang$string$equals({type_name}, {tag_name});",
+                f"\tviola$lang$string$__del__$_0({tag_name}, listener);",
+                f"\tif ($$_json_tag_match_{index}) {{",
+                f"\t\t{candidate.c_calling_name}{sub_result} = NULL;",
+                f"\t\t{hidden.name}({value_arg}, {depth_arg}, &{sub_result}, listener);",
+                "\t\tif (listener->exception != NULL) {",
+                "\t\t\t$$exc = listener->exception;",
+                f"\t\t\tif ({sub_result} != NULL) "
+                f"{symbol_module.destructor_name(candidate)}({sub_result}, listener);",
+                "\t\t\tgoto $$jsonError;",
+                "\t\t}",
+                f"\t\t*{result_name} = ({target.c_calling_name}){sub_result};",
+                f"\t\t{sub_result} = NULL;",
+                f"\t\t{matched} = 1;",
+                "\t}",
+                "}",
+            ]
+        lines += [
+            f"if (!{matched} && listener->exception == NULL) {{",
+            '\tviola$util$json$raiseValueError((viola$lang$ptr)"json: unknown or unavailable $type", listener);',
+            "\t$$exc = listener->exception;",
+            "}",
+            "if (listener->exception != NULL) goto $$jsonError;",
+            f"viola$lang$string$__del__$_0({type_name}, listener);",
+            f"{type_name} = NULL;",
+            "goto $$jsonDone;",
+            "$$jsonError:",
+            f"if ({type_name} != NULL) viola$lang$string$__del__$_0({type_name}, listener);",
+            f"{type_name} = NULL;",
+            "\tgoto $$cleanup;",
+            "$$jsonDone:",
+            "\t;",
+        ]
+        return "\n".join(lines)
+
+    def _json_deserialize_candidates(self, target: ClassName) -> list[ClassName]:
+        candidates: list[ClassName] = []
+        seen: set[str] = set()
+        for item in self._symbol_table.symbols.values():
+            if not isinstance(item, ClassName) or item.name in seen:
+                continue
+            seen.add(item.name)
+            if item.is_generic or item.is_abstract or item.is_interface \
+                    or item.is_c_part or item.is_wrapper or item.is_unsafe:
+                continue
+            if item.is_foreign and not self._symbol_table.is_source_visible(item):
+                continue
+            if item.convertible_to(target, self._symbol_table.symbols) \
+                    and self._json_method(item, "$deserialize", True, 2) is not None:
+                candidates.append(item)
+        return sorted(candidates, key=lambda cls: cls.source_name)
+
+    def _serialize_body(self) -> str:
+        """生成带$type的JsonObject；私有实例字段和继承字段均参与。"""
+        owner: ClassName = self._json_owner
+        json_value: ClassName = self._json_value_type()
+        json_object: Optional[ClassName] = self._json_class("viola.util.json.JsonObject")
+        if json_object is None:
+            raise InternalCompilerException("JsonObject is not imported for generated JSON method.",
+                                            self._src_info)
+        json_array_values: ArrayTypeName = ArrayTypeName(self._src_info, json_value)
+        json_array_keys: ArrayTypeName = ArrayTypeName(
+            self._src_info, symbol_module.StringTypeName)
+        object_ctor: Optional[MethodName] = self._json_method(json_object, "__new__", True, 2)
+        if object_ctor is None:
+            raise InternalCompilerException("JsonObject constructor is not available.", self._src_info)
+        props: list[PropertyVariableName] = [
+            prop for prop in owner.ordered_properties
+            if not prop.is_static and not prop.self_name.startswith("$")
+        ]
+        self._json_counter = 0
+        keys_name: str = "$$_json_keys"
+        values_name: str = "$$_json_values"
+        object_name: str = "$$_json_object"
+        type_text_name: str = "$$_json_type_text"
+        type_value_name: str = "$$_json_type_value"
+        value_names: list[str] = [f"$$_json_value_{i}" for i in range(len(props))]
+        count: int = len(props) + 1
+        lines: list[str] = [
+            f"{json_array_keys.c_calling_name}{keys_name} = NULL;",
+            f"{json_array_values.c_calling_name}{values_name} = NULL;",
+            f"{json_object.c_calling_name}{object_name} = NULL;",
+            f"{symbol_module.StringTypeName.c_calling_name}{type_text_name} = NULL;",
+            f"{json_value.c_calling_name}{type_value_name} = NULL;",
+            *[f"{json_value.c_calling_name}{value_name} = NULL;" for value_name in value_names],
+            "if ($$exc != NULL) goto $$cleanup;",
+            f"if (depth > {self._json_max_depth_name()}) {{",
+            '\tviola$util$json$raiseValueError((viola$lang$ptr)"json: serialization nesting exceeds 200", listener);',
+            "\t$$exc = listener->exception;",
+            "\tgoto $$cleanup;",
+            "}",
+            f"{keys_name} = ({json_array_keys.c_calling_name})viola$calloc(1, sizeof({json_array_keys.c_alloc_name}));",
+            f"{values_name} = ({json_array_values.c_calling_name})viola$calloc(1, sizeof({json_array_values.c_alloc_name}));",
+            f"{keys_name}->$refCount = 1;",
+            f"{keys_name}->$parent = NULL;",
+            f"{keys_name}->$$vtable = (viola$lang$ptr){runtime_type_tag_expression(json_array_keys, self._symbol_table)};",
+            f"{keys_name}->size = {count};",
+            f"{keys_name}->data = (viola$lang$string **)viola$calloc({count}, sizeof(viola$lang$string *));",
+            f"{values_name}->$refCount = 1;",
+            f"{values_name}->$parent = NULL;",
+            f"{values_name}->$$vtable = (viola$lang$ptr){runtime_type_tag_expression(json_array_values, self._symbol_table)};",
+            f"{values_name}->size = {count};",
+            f"{values_name}->data = ({json_value.c_assigning_name})viola$calloc({count}, sizeof({json_value.c_calling_name}));",
+            f"{keys_name}->data[0] = viola$lang$string$fromCharString(\"$type\");",
+            f"{type_text_name} = viola$lang$string$fromCharString({c_string_literal(owner.source_name)});",
+            self._call(self._json_function("wrapString").name, [type_text_name], type_value_name),
+            "if (listener->exception != NULL) { $$exc = listener->exception; goto $$jsonError; }",
+            f"{values_name}->data[0] = {type_value_name};",
+            f"{type_value_name} = NULL;",
+            f"viola$lang$string$__del__$_0({type_text_name}, listener);",
+            f"{type_text_name} = NULL;",
+        ]
+        for index, prop in enumerate(props):
+            value_name: str = value_names[index]
+            lines.append(
+                f"{keys_name}->data[{index + 1}] = "
+                f"viola$lang$string$fromCharString({c_string_literal(prop.self_name)});")
+            lines.extend(self._emit_encode(
+                prop.type, f"value->{prop.c_self_name}", value_name, "depth", 0, []))
+            lines += [
+                f"if (listener->exception != NULL) {{ $$exc = listener->exception; goto $$jsonError; }}",
+                f"{values_name}->data[{index + 1}] = {value_name};",
+                f"{value_name} = NULL;",
+            ]
+        lines += [
+            f"{object_ctor.name}({keys_name}, {values_name}, &{object_name}, listener);",
+            "if (listener->exception != NULL) { $$exc = listener->exception; goto $$jsonError; }",
+            f"{symbol_module.destructor_name(json_array_keys)}({keys_name}, listener);",
+            f"{keys_name} = NULL;",
+            f"{symbol_module.destructor_name(json_array_values)}({values_name}, listener);",
+            f"{values_name} = NULL;",
+            f"*result = (viola$util$json$JsonValue *){object_name};",
+            f"{object_name} = NULL;",
+            "goto $$jsonDone;",
+            "$$jsonError:",
+        ]
+        for value_name in value_names:
+            lines.extend(self._release(value_name, json_value, "\t"))
+        lines.extend(self._release(type_value_name, json_value, "\t"))
+        lines.extend(self._release(type_text_name, symbol_module.StringTypeName, "\t"))
+        lines.extend(self._release(object_name, json_object, "\t"))
+        lines.extend(self._release(keys_name, json_array_keys, "\t"))
+        lines.extend(self._release(values_name, json_array_values, "\t"))
+        lines += ["\tgoto $$cleanup;", "$$jsonDone:", "\t;"]
+        return "\n".join(lines)
+
+    def _emit_encode(self, value_type: TypeName, expression_text: str, out_name: str,
+                     depth_text: str, indent_level: int,
+                     parent_cleanup: list[str]) -> list[str]:
+        """按静态类型装箱；复合类通过toJsonValue的虚槽分派。"""
+        indent: str = "\t" * indent_level
+        json_value: ClassName = self._json_value_type()
+        raw_type: TypeName = value_type.based_type if isinstance(value_type, EnumName) else value_type
+        if isinstance(raw_type, symbol_module.BaseTypeName):
+            base_name: str = raw_type.self_name
+            helper: Optional[str] = None
+            arg_text: str = expression_text
+            if base_name == "ptr":
+                return self._emit_unsupported(
+                    "json: ptr field cannot be serialized", indent_level, parent_cleanup)
+            if base_name == "bool":
+                helper = "wrapBool"
+            elif base_name in ("int8", "int16", "int32", "int64", "int"):
+                helper = "wrapInt64"
+                arg_text = f"(viola$lang$int64)({expression_text})"
+            elif base_name in ("uint8", "uint16", "uint32", "uint64", "uint"):
+                helper = "wrapUInt64"
+                arg_text = f"(viola$lang$uint64)({expression_text})"
+            elif base_name in ("float32", "float64", "float", "double"):
+                helper = "wrapFloat64"
+                arg_text = f"(viola$lang$float64)({expression_text})"
+            if helper is None:
+                return self._emit_unsupported(
+                    f"json: unsupported field type {raw_type.source_name}", indent_level,
+                    parent_cleanup)
+            fn: FunctionName = self._json_function(helper)
+            return [
+                f"{indent}{self._call(fn.name, [arg_text], out_name)}",
+                *self._emit_error_check(indent_level, parent_cleanup),
+            ]
+        if raw_type is symbol_module.StringTypeName:
+            wrap_null: FunctionName = self._json_function("wrapNull")
+            wrap_string: FunctionName = self._json_function("wrapString")
+            return [
+                f"{indent}if ({expression_text} == NULL) {{",
+                f"{indent}\t{self._call(wrap_null.name, [], out_name)}",
+                f"{indent}}} else {{",
+                f"{indent}\t{self._call(wrap_string.name, [expression_text], out_name)}",
+                f"{indent}}}",
+                *self._emit_error_check(indent_level, parent_cleanup),
+            ]
+        if isinstance(raw_type, ArrayTypeName):
+            return self._emit_encode_array(raw_type, expression_text, out_name, depth_text,
+                                           indent_level, parent_cleanup)
+        if isinstance(raw_type, ClassName):
+            if raw_type.convertible_to(json_value, self._symbol_table.symbols):
+                wrap_null: FunctionName = self._json_function("wrapNull")
+                return [
+                    f"{indent}if ({expression_text} == NULL) {{",
+                    f"{indent}\t{self._call(wrap_null.name, [], out_name)}",
+                    f"{indent}}} else {{",
+                    f"{indent}\t{out_name} = (viola$util$json$JsonValue *){expression_text};",
+                    f"{indent}\t{symbol_module.retain_text(out_name)}",
+                    f"{indent}}}",
+                ]
+            method: Optional[MethodName] = self._json_method(raw_type, "toJsonValue", False, 1)
+            slot: Optional[int] = raw_type.virtual_slot_index(method.virtual_identity) \
+                if method is not None else None
+            if method is None or slot is None:
+                return self._emit_unsupported(
+                    f"json: type {raw_type.source_name} has no generated serializer",
+                    indent_level, parent_cleanup)
+            if raw_type.is_interface:
+                slot_text: str = (
+                    f"viola$lang$interfaceVfunc(({expression_text})->$$vtable, "
+                    f"(void *)&{raw_type.vtable_name})[{slot}].$sync")
+            else:
+                slot_text = (
+                    f"(({TYPE_INFO_T} *)({expression_text})->$$vtable)"
+                    f"->vfunc[{slot}].$sync")
+            call_text: str = (
+                f"(*({method.type.call_ptr_cast_text})({slot_text}))"
+                f"({expression_text}, ({depth_text}) + 1u, &{out_name}, listener);")
+            return [
+                f"{indent}if ({expression_text} == NULL) {{",
+                f"{indent}\t{self._call(self._json_function('wrapNull').name, [], out_name)}",
+                f"{indent}}} else {{",
+                f"{indent}\t{call_text}",
+                f"{indent}}}",
+                *self._emit_error_check(indent_level, parent_cleanup),
+            ]
+        return self._emit_unsupported(
+            f"json: unsupported field type {raw_type.source_name}", indent_level,
+            parent_cleanup)
+
+    def _emit_error_check(self, indent_level: int, cleanup: list[str]) -> list[str]:
+        indent: str = "\t" * indent_level
+        return [
+            f"{indent}if (listener->exception != NULL) {{",
+            f"{indent}\t$$exc = listener->exception;",
+            *[indent + "\t" + line for line in cleanup],
+            f"{indent}\tgoto $$jsonError;",
+            f"{indent}}}",
+        ]
+
+    def _emit_unsupported(self, message: str, indent_level: int,
+                          cleanup: list[str]) -> list[str]:
+        indent: str = "\t" * indent_level
+        return [
+            f'{indent}viola$util$json$raiseValueError((viola$lang$ptr){c_string_literal(message)}, listener);',
+            *self._emit_error_check(indent_level, cleanup),
+        ]
+
+    def _emit_encode_array(self, array_type: ArrayTypeName, source: str, out_name: str,
+                           depth_text: str, indent_level: int,
+                           parent_cleanup: list[str]) -> list[str]:
+        """递归构造JsonArray；各层的局部数组在错误跳转前先释放。"""
+        indent: str = "\t" * indent_level
+        json_value: ClassName = self._json_value_type()
+        json_array_cls: Optional[ClassName] = self._json_class("viola.util.json.JsonArray")
+        if json_array_cls is None:
+            return self._emit_unsupported("json: JsonArray is unavailable", indent_level,
+                                          parent_cleanup)
+        values_type: ArrayTypeName = ArrayTypeName(self._src_info, json_value)
+        ctor: Optional[MethodName] = self._json_method(json_array_cls, "__new__", True, 1)
+        if ctor is None:
+            return self._emit_unsupported("json: JsonArray constructor is unavailable",
+                                          indent_level, parent_cleanup)
+        n: int = self._json_counter
+        self._json_counter += 1
+        values: str = f"$$_json_arr_values_{n}"
+        json_array: str = f"$$_json_arr_{n}"
+        index: str = f"$$_json_index_{n}"
+        item: str = f"$$_json_item_{n}"
+        array_cleanup: list[str] = [
+            f"if ({values} != NULL) {{ {symbol_module.destructor_name(values_type)}({values}, listener); {values} = NULL; }}"
+        ]
+        lines: list[str] = [
+            f"{indent}if ({source} == NULL) {{",
+            f"{indent}\t{self._call(self._json_function('wrapNull').name, [], out_name)}",
+            f"{indent}}} else {{",
+            f"{indent}\tif (({depth_text}) + 1u > {self._json_max_depth_name()}) {{",
+            f"{indent}\t\tviola$util$json$raiseValueError((viola$lang$ptr)"
+            f"\"json: serialization nesting exceeds {200}\", listener);",
+            f"{indent}\t\t$$exc = listener->exception;",
+            *[indent + "\t\t" + line for line in parent_cleanup],
+            f"{indent}\t\tgoto $$jsonError;",
+            f"{indent}\t}}",
+            f"{indent}\t{values_type.c_calling_name}{values} = "
+            f"({values_type.c_calling_name})viola$calloc(1, sizeof({values_type.c_alloc_name}));",
+            f"{indent}\t{values}->$refCount = 1;",
+            f"{indent}\t{values}->$parent = NULL;",
+            f"{indent}\t{values}->$$vtable = (viola$lang$ptr){runtime_type_tag_expression(values_type, self._symbol_table)};",
+            f"{indent}\t{values}->size = {source}->size;",
+            f"{indent}\t{values}->data = {source}->size == 0 ? NULL : "
+            f"({json_value.c_assigning_name})viola$calloc({source}->size, sizeof({json_value.c_calling_name}));",
+            f"{indent}\t{json_array_cls.c_calling_name}{json_array} = NULL;",
+            f"{indent}\tfor (viola$lang$uint64 {index} = 0; {index} < {source}->size; ++{index}) {{",
+            f"{indent}\t\t{json_value.c_calling_name}{item} = NULL;",
+        ]
+        item_cleanup = [
+            f"if ({item} != NULL) {{ {symbol_module.destructor_name(json_value)}({item}, listener); {item} = NULL; }}",
+            *array_cleanup,
+            *parent_cleanup,
+        ]
+        lines.extend(self._emit_encode(
+            array_type.raw_element_type, f"{source}->data[{index}]", item,
+            f"{depth_text} + 1u", indent_level + 2, item_cleanup))
+        lines += [
+            f"{indent}\t\t{values}->data[{index}] = {item};",
+            f"{indent}\t\t{item} = NULL;",
+            f"{indent}\t}}",
+            f"{indent}\t{ctor.name}({values}, &{json_array}, listener);",
+            f"{indent}\tif (listener->exception != NULL) {{",
+            f"{indent}\t\t$$exc = listener->exception;",
+            f"{indent}\t\tif ({json_array} != NULL) {symbol_module.destructor_name(json_array_cls)}({json_array}, listener);",
+            f"{indent}\t\tif ({values} != NULL) {symbol_module.destructor_name(values_type)}({values}, listener);",
+            *[indent + "\t\t" + line for line in parent_cleanup],
+            f"{indent}\t\tgoto $$jsonError;",
+            f"{indent}\t}}",
+            f"{indent}\t{symbol_module.destructor_name(values_type)}({values}, listener);",
+            f"{indent}\t{values} = NULL;",
+            f"{indent}\t{out_name} = (viola$util$json$JsonValue *){json_array};",
+            f"{indent}}}",
+            *self._emit_error_check(indent_level, parent_cleanup),
+        ]
+        return lines
+
+    def _deserialize_body(self) -> str:
+        """按$type严格解析字段，并仅通过匹配的构造器重建对象。"""
+        owner: ClassName = self._json_owner
+        json_value: ClassName = self._json_value_type()
+        json_object: Optional[ClassName] = self._json_class("viola.util.json.JsonObject")
+        if json_object is None:
+            raise InternalCompilerException("JsonObject is not imported for generated JSON method.",
+                                            self._src_info)
+        props: list[PropertyVariableName] = [
+            prop for prop in owner.ordered_properties
+            if not prop.is_static and not prop.self_name.startswith("$")
+        ]
+        ctor: Optional[MethodName] = self._json_matching_constructor(owner, props)
+        value_arg: str = self._decl.arg_names[0]
+        depth_arg: str = self._decl.arg_names[1]
+        result_name: str = self._decl.ret_names[0]
+        object_name: str = "$$_json_object"
+        expected_name: str = "$$_json_expected_type"
+        field_json_names: list[str] = [f"$$_json_field_{i}" for i in range(len(props))]
+        field_value_names: list[str] = [f"$$_json_value_{i}" for i in range(len(props))]
+        field_names: list[str] = [f"$$_json_key_{i}" for i in range(len(props))]
+        lines: list[str] = [
+            f"{owner.c_calling_name}{result_name} = NULL;",
+            f"{json_object.c_calling_name}{object_name} = NULL;",
+            f"{symbol_module.StringTypeName.c_calling_name}{expected_name} = NULL;",
+        ]
+        for index, prop in enumerate(props):
+            initial: str = "NULL" if symbol_module.type_holds_object(prop.type) else "0"
+            lines += [
+                f"{json_value.c_calling_name}{field_json_names[index]} = NULL;",
+                f"{prop.type.c_calling_name}{field_value_names[index]} = {initial};",
+                f"{symbol_module.StringTypeName.c_calling_name}{field_names[index]} = NULL;",
+            ]
+        lines += [
+            "if ($$exc != NULL) goto $$cleanup;",
+            f"if (depth > {self._json_max_depth_name()}) {{",
+            '\tviola$util$json$raiseValueError((viola$lang$ptr)"json: deserialization nesting exceeds 200", listener);',
+            "\t$$exc = listener->exception;",
+            "\tgoto $$cleanup;",
+            "}",
+            f"{expected_name} = viola$lang$string$fromCharString({c_string_literal(owner.source_name)});",
+            self._call(
+                self._json_function("validateSerializedObject").name,
+                [value_arg, expected_name, str(len(props))], object_name),
+            "if (listener->exception != NULL) { $$exc = listener->exception; goto $$jsonError; }",
+        ]
+        for index, prop in enumerate(props):
+            lines += [
+                f"{field_names[index]} = viola$lang$string$fromCharString({c_string_literal(prop.self_name)});",
+                self._call(
+                    self._json_function("getSerializedField").name,
+                    [object_name, field_names[index]], field_json_names[index]),
+                "if (listener->exception != NULL) { $$exc = listener->exception; goto $$jsonError; }",
+            ]
+            lines.extend(self._emit_decode(
+                prop.type, field_json_names[index], field_value_names[index],
+                f"{depth_arg} + 1u", 0))
+            lines.append("if (listener->exception != NULL) { $$exc = listener->exception; goto $$jsonError; }")
+        if ctor is None:
+            lines.extend(self._raise_value_error(
+                f"json: class {owner.source_name} has no constructor matching its serialized fields"))
+        else:
+            prop_by_arg: dict[str, PropertyVariableName] = {
+                mangle_bare_c_name(prop.self_name): prop for prop in props
+            }
+            ctor_args: list[str] = []
+            for arg in ctor.arg_names:
+                prop: PropertyVariableName = prop_by_arg[arg]
+                ctor_args.append(field_value_names[props.index(prop)])
+            lines.append(f"{ctor.name}({', '.join(ctor_args + [result_name, 'listener'])});")
+            lines.append("if (listener->exception != NULL) { $$exc = listener->exception; goto $$jsonError; }")
+        lines += [
+            f"if ({object_name} != NULL) {symbol_module.destructor_name(json_object)}({object_name}, listener);",
+            f"{object_name} = NULL;",
+            f"if ({expected_name} != NULL) viola$lang$string$__del__$_0({expected_name}, listener);",
+            f"{expected_name} = NULL;",
+        ]
+        for index, prop in enumerate(props):
+            lines += [
+                f"if ({field_names[index]} != NULL) viola$lang$string$__del__$_0({field_names[index]}, listener);",
+                f"{field_names[index]} = NULL;",
+            ]
+            lines.extend(self._release(field_json_names[index], json_value))
+            lines.extend(self._release(field_value_names[index], prop.type))
+        lines += [
+            "goto $$jsonDone;",
+            "$$jsonError:",
+            f"if ({object_name} != NULL) {symbol_module.destructor_name(json_object)}({object_name}, listener);",
+            f"{object_name} = NULL;",
+            f"if ({expected_name} != NULL) viola$lang$string$__del__$_0({expected_name}, listener);",
+            f"{expected_name} = NULL;",
+        ]
+        for index, prop in enumerate(props):
+            lines += [
+                f"if ({field_names[index]} != NULL) viola$lang$string$__del__$_0({field_names[index]}, listener);",
+                f"{field_names[index]} = NULL;",
+            ]
+            lines.extend(self._release(field_json_names[index], json_value))
+            lines.extend(self._release(field_value_names[index], prop.type))
+        lines += ["\tgoto $$cleanup;", "$$jsonDone:", "\t;"]
+        return "\n".join(lines)
+
+    def _json_matching_constructor(self, owner: ClassName,
+                                   props: list[PropertyVariableName]) -> Optional[MethodName]:
+        by_name: dict[str, PropertyVariableName] = {
+            mangle_bare_c_name(prop.self_name): prop for prop in props}
+        matches: list[MethodName] = []
+        for method in owner.methods.values():
+            if method.bare_name != "__new__" or method.cls.name != owner.name or not method.is_static:
+                continue
+            if len(method.arg_names) != len(props):
+                continue
+            if all(name in by_name and by_name[name].type == arg_type
+                   for name, arg_type in zip(method.arg_names, method.type.args)):
+                matches.append(method)
+        return matches[0] if len(matches) == 1 else None
+
+    def _emit_decode(self, value_type: TypeName, json_expr: str, out_name: str,
+                     depth_text: str, indent_level: int) -> list[str]:
+        indent: str = "\t" * indent_level
+        raw_type: TypeName = value_type.based_type if isinstance(value_type, EnumName) else value_type
+        if isinstance(raw_type, symbol_module.BaseTypeName):
+            name: str = raw_type.self_name
+            helper: Optional[str] = None
+            if name == "bool":
+                helper = "readBool"
+            elif name in ("int8", "int16", "int32", "int64", "int"):
+                helper = {"int": "readInt32"}.get(name, "read" + name.capitalize())
+            elif name in ("uint8", "uint16", "uint32", "uint64", "uint"):
+                helper = {"uint": "readUInt32"}.get(name, "read" + name.capitalize())
+            elif name in ("float32", "float64", "float", "double"):
+                helper = "readFloat32" if name in ("float32", "float") else "readFloat64"
+            if name == "ptr" or helper is None:
+                return self._emit_unsupported(
+                    f"json: unsupported field type {raw_type.source_name}", indent_level, [])
+            return [f"{indent}{self._call(self._json_function(helper).name, [json_expr], out_name)}"]
+        if raw_type is symbol_module.StringTypeName:
+            null_name: str = f"$$_json_isnull_{self._json_counter}"
+            self._json_counter += 1
+            return [
+                f"{indent}viola$lang$bool {null_name} = 0;",
+                f"{indent}{self._call(self._json_function('isJsonNull').name, [json_expr], null_name)}",
+                f"{indent}if (listener->exception != NULL) {{ $$exc = listener->exception; goto $$jsonError; }}",
+                f"{indent}if ({null_name}) {{ {out_name} = NULL; }} else {{",
+                f"{indent}\t{self._call(self._json_function('readString').name, [json_expr], out_name)}",
+                f"{indent}}}",
+            ]
+        if isinstance(raw_type, ArrayTypeName):
+            return self._emit_decode_array(raw_type, json_expr, out_name, depth_text, indent_level)
+        if isinstance(raw_type, ClassName):
+            if raw_type == self._json_value_type():
+                return [f"{indent}{out_name} = ({raw_type.c_calling_name}){json_expr};",
+                        f"{indent}{symbol_module.retain_text(out_name)}"]
+            null_name = f"$$_json_isnull_{self._json_counter}"
+            self._json_counter += 1
+            method = self._json_method(raw_type, "fromJsonValue", True, 2)
+            if method is None:
+                return self._emit_unsupported(
+                    f"json: type {raw_type.source_name} has no generated deserializer",
+                    indent_level, [])
+            return [
+                f"{indent}viola$lang$bool {null_name} = 0;",
+                f"{indent}{self._call(self._json_function('isJsonNull').name, [json_expr], null_name)}",
+                f"{indent}if (listener->exception != NULL) {{ $$exc = listener->exception; goto $$jsonError; }}",
+                f"{indent}if ({null_name}) {{",
+                f"{indent}\t{out_name} = NULL;",
+                f"{indent}}} else {{",
+                f"{indent}\t{self._call(method.name, [json_expr, f'({depth_text}) + 1u'], out_name)}",
+                f"{indent}}}",
+            ]
+        return self._emit_unsupported(
+            f"json: unsupported field type {raw_type.source_name}", indent_level, [])
+
+    def _emit_decode_array(self, array_type: ArrayTypeName, json_expr: str, out_name: str,
+                           depth_text: str, indent_level: int) -> list[str]:
+        indent: str = "\t" * indent_level
+        value_array_type: ArrayTypeName = ArrayTypeName(
+            self._src_info, self._json_value_type())
+        n: int = self._json_counter
+        self._json_counter += 1
+        source: str = f"$$_json_source_{n}"
+        index: str = f"$$_json_index_{n}"
+        item: str = f"$$_json_item_{n}"
+        decoded: str = f"$$_json_decoded_{n}"
+        is_null: str = f"$$_json_array_null_{n}"
+        lines: list[str] = [
+            f"{indent}viola$lang$bool {is_null} = 0;",
+            f"{indent}{self._call(self._json_function('isJsonNull').name, [json_expr], is_null)}",
+            f"{indent}if (listener->exception != NULL) {{ $$exc = listener->exception; goto $$jsonError; }}",
+            f"{indent}if ({is_null}) {{",
+            f"{indent}\t{out_name} = NULL;",
+            f"{indent}}} else {{",
+            f"{indent}\t{value_array_type.c_calling_name}{source} = NULL;",
+            f"{indent}\t{self._call(self._json_function('requireJsonArray').name, [json_expr], source)}",
+            f"{indent}\tif (listener->exception != NULL) {{ $$exc = listener->exception; goto $$jsonError; }}",
+            f"{indent}\t{out_name} = ({array_type.c_calling_name})viola$calloc(1, sizeof({array_type.c_alloc_name}));",
+            f"{indent}\t{out_name}->$refCount = 1;",
+            f"{indent}\t{out_name}->$parent = NULL;",
+            f"{indent}\t{out_name}->$$vtable = (viola$lang$ptr){runtime_type_tag_expression(array_type, self._symbol_table)};",
+            f"{indent}\t{out_name}->size = {source}->size;",
+            f"{indent}\t{out_name}->data = {source}->size == 0 ? NULL : "
+            f"({array_type.element_type.c_assigning_name})viola$calloc({source}->size, sizeof({array_type.element_type.c_calling_name}));",
+            f"{indent}\tfor (viola$lang$uint64 {index} = 0; {index} < {source}->size; ++{index}) {{",
+            f"{indent}\t\t{self._json_value_type().c_calling_name}{item} = {source}->data[{index}];",
+            f"{indent}\t\t{symbol_module.retain_text(item)}",
+            f"{indent}\t\t{array_type.element_type.c_calling_name}{decoded} = "
+            f"{'NULL' if symbol_module.type_holds_object(array_type.element_type) else '0'};",
+        ]
+        lines.extend(self._emit_decode(
+            array_type.raw_element_type, item, decoded, f"{depth_text} + 1u32",
+            indent_level + 2))
+        lines += [
+            f"{indent}\t\tif (listener->exception != NULL) {{",
+            f"{indent}\t\t\t$$exc = listener->exception;",
+            *[indent + "\t\t\t" + line for line in self._release(decoded, array_type.element_type)],
+            *[indent + "\t\t\t" + line for line in self._release(item, self._json_value_type())],
+            f"{indent}\t\t\tif ({out_name} != NULL) {symbol_module.destructor_name(array_type)}({out_name}, listener);",
+            f"{indent}\t\t\t{out_name} = NULL;",
+            f"{indent}\t\t\tif ({source} != NULL) {symbol_module.destructor_name(value_array_type)}({source}, listener);",
+            f"{indent}\t\t\t{source} = NULL;",
+            f"{indent}\t\t\tgoto $$jsonError;",
+            f"{indent}\t\t}}",
+            f"{indent}\t\t{out_name}->data[{index}] = {decoded};",
+            f"{indent}\t\t{decoded} = {'NULL' if symbol_module.type_holds_object(array_type.element_type) else '0'};",
+            *[f"{indent}\t\t{line}" for line in self._release(item, self._json_value_type())],
+            f"{indent}\t}}",
+            f"{indent}\tif ({source} != NULL) {symbol_module.destructor_name(value_array_type)}({source}, listener);",
+            f"{indent}\t{source} = NULL;",
+            f"{indent}}}",
+        ]
+        return lines
+
+
 class ClassDef(Definition):
     """类定义，管理类的虚函数表、方法和静态属性。"""
 
@@ -3882,6 +4673,15 @@ class ClassDef(Definition):
             destructor = DestructorDef(self._src_info, self._symbol_table, var_states, self._namespace, name)
             destructor.finish()
             self.add_method(destructor)
+        # 符号表读入阶段已按"类所在模块显式import viola.util.json"登记自动方法。
+        # 此处生成对应的C桥接体；继承来的方法只声明、不在子类重复定义，接口抽象
+        # 方法也只保留签名（实现类自己的生成方法填充其虚槽）。
+        for method in list(self._decl.methods.values()):
+            if not getattr(method, "is_auto_json_method", False) \
+                    or method.cls.name != self._decl.name or method.is_abstract:
+                continue
+            self.add_method(JsonClassMethodDef(
+                self._src_info, self._symbol_table, self._decl, method))
         self._vtable_name: str = self._decl.vtable_name
         # 内置类（如string）的parent为None，与object同样没有父虚函数表
         self._parent_vtable_name: str = f"{self._decl.parent.name}$$vtable" \
@@ -4791,6 +5591,12 @@ class CPartImportDef(Definition):
         :param include_path: 头文件路径。
         """
         super().__init__(src_info, symbol_table)
+        if include_path.strip() == "":
+            # 前端已拒绝`import cpart ;`（见开发疑问记录265五·D42）；这里兜底
+            # 缓存/其它来源产生的空载荷，避免生成`#include `或Python回溯。
+            raise CompilerException(
+                "Expected a C include after 'import cpart' (write the header name as "
+                "it appears in '#include', e.g. <stdio.h> or \"local.h\").", src_info)
         self._include_path: str = include_path
 
     @property
@@ -5195,26 +6001,30 @@ class GenericCall(CompilingItem):
                 raise CompilerException(
                     f"{symbol_module.display_function_name(func, self._symbol_table)} is not a "
                     f"function.", self._src_info)
-            # 重载的泛型函数：按类型参数数量选择匹配的声明。
-            # 候选按"裸名"（去掉重载序号）比对而非按符号表的键：符号表的键是裸名/
-            # 导入名（'forEach'），而raw_name是限定名（'viola.util.control_flow.forEach$_0'），
-            # 按raw_name筛候选恒为空，任何重载都选不中（见开发疑问记录204五）。
-            # 仅在调用点解析到的那个声明其类型参数个数与实参个数不符时才改选：
-            # 解析结果已经正确时不去动它，避免影响既有行为。
-            raw_name: str = strip_trailing_overload_suffix(self._generic_symbol.var.raw_name)
-            if _declared_type_args(func) != len(self._type_args):
-                candidates: dict[str, FunctionName] = {}
-                for v in self._symbol_table.symbols.values():
-                    if not isinstance(v, FunctionName) or v.type.generic_args_str is None:
-                        continue
-                    # 按raw_name去重：同一声明可能以多个键（裸名、限定名）登记在同一张表中
-                    if strip_trailing_overload_suffix(v.raw_name) != raw_name:
-                        continue
-                    if _declared_type_args(v) != len(self._type_args):
-                        continue
-                    candidates.setdefault(v.raw_name, v)
-                if len(candidates) == 1:
-                    func = next(iter(candidates.values()))
+            # 先按源码名和显式类型实参数量收集泛型重载。若同一数量下仍有多个
+            # 声明，值实参的类型（可能是数组、元组、函数类型或泛型实例）才是
+            # 最终区分条件；把候选交给后续CallOp按普通重载规则选择，不能按
+            # 符号表顺序静默实例化第一条。
+            raw_name: str = strip_trailing_overload_suffix(func.raw_name)
+            generic_candidates: list[FunctionName] = [
+                candidate for candidate in self._symbol_table.find_functions_by_name(raw_name)
+                if isinstance(candidate, FunctionName)
+                and strip_trailing_overload_suffix(candidate.raw_name) == raw_name
+                and _declared_type_args(candidate) == len(self._type_args)
+            ]
+            if len(generic_candidates) > 1:
+                # GenericCall is finished before the call arguments are attached to
+                # CallOp. Preserve the declarations and type arguments on a temporary
+                # reference so CallOp can resolve this overload set once it has both.
+                deferred: VariableRef = VariableRef(
+                    self._src_info, self._symbol_table, generic_candidates[0])
+                deferred.generic_overload_info = (
+                    tuple(generic_candidates), tuple(self._type_args))
+                self._instance = deferred
+                self._is_finished = True
+                return
+            if len(generic_candidates) == 1:
+                func = generic_candidates[0]
             base_func: FunctionName = func
             func = self._symbol_table.get_generic_func_instance(func, tuple(self._type_args))
             inst_ref = VariableRef(self._src_info, self._symbol_table, func)

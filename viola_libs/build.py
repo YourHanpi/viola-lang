@@ -3,12 +3,12 @@
 
 用法（可在任意cwd下运行）：
     python <仓库>/viola_libs/build.py
-        默认动作：把运行库的12个C源文件预编译到缓存目录（已是最新则秒过）。
+        默认动作：把运行库的15个C源文件预编译到缓存目录（已是最新则秒过）。
     python <仓库>/viola_libs/build.py --clean
         删除缓存目录后退出。
     python <仓库>/viola_libs/build.py --print-link-args
-        确保已构建，并在stdout打印可直接用于链接的完整参数：12个对象文件路径、
-        -lpthread、以及POSIX上的-lm；每行一个（供命令替换/脚本消费），
+        确保已构建，并在stdout打印可直接用于链接的完整参数：15个对象文件路径、
+        -lpthread、Windows上的-lbcrypt、以及POSIX上的-lm；每行一个（供命令替换/脚本消费），
         进度信息走stderr。调用方另需自行加 `-I<viola_libs>/viola`、
         `-I<生成的C所在目录>`、`-include <viola_libs>/viola/runtime.h`。
     python <仓库>/viola_libs/build.py --force

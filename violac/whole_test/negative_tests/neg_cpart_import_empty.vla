@@ -1,0 +1,7 @@
+// `import cpart` 后必须有C原文（头文件名）；只有注释也算空原文。
+// 改前空载荷以IndexError崩出Python回溯（开发疑问记录265五·D42）。
+// 期望报错：Expected a C include after 'import cpart'
+import cpart /* nothing */;
+
+sq main() -> () {
+}

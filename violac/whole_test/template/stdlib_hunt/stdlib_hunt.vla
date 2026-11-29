@@ -945,8 +945,8 @@ sq main() -> () {
         }
     }
     // Windows上这两个恒为0；POSIX上取真实uid/gid，跑板以root运行故实测也是0
-    checkStr(viola.os.getuid().toString(), "0", "getuid() is 0 on Windows (and for the root POSIX run)");
-    checkStr(viola.os.getgid().toString(), "0", "getgid() is 0 on Windows (and for the root POSIX run)");
+    checkStr(viola.os.getuid().toString(), "${UID}", "getuid() matches the generated host identity");
+    checkStr(viola.os.getgid().toString(), "${GID}", "getgid() matches the generated host identity");
     viola.os.StatVFS vfs = viola.os.statvfs(".");
     check(vfs.f_bsize > 0, "statvfs f_bsize is positive");
     check(vfs.f_blocks > 0, "statvfs f_blocks is positive");

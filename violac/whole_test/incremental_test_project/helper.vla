@@ -1,8 +1,9 @@
-from viola.io import *;
 // Viola增量编译回归测试的非入口模块（入口见main.vla，运行器见run_incremental_test.py）
 // 本模块在第二次编译（不带--clear-cache）中会被整块跳过：跳过时它不再编译，
 // 而它本应登记的项（模块级初始化、泛型实例化请求、复合类型）只能靠注册记录
 // 重放恢复（见开发疑问记录200二.7）。故此处放置三类可观测的登记项：
+// 本文件只使用语言内建类型，刻意不做通配导入：测试重点是本模块自身的登记重放，
+// 不让无关的导入API类型签名影响"是否可跳过"判定。
 //   - 模块级变量counter：初值来自函数调用，赋值语句只能写在模块的__global__中
 //     （C文件作用域不接受函数调用初值），不重放则counter保持文件作用域初值；
 //   - 跨模块泛型函数identity::<T>与泛型类Box::<T>：实例由入口模块发起，
@@ -59,6 +60,11 @@ public sq compare_pairs(int id) -> (bool result) {
     (int, int) b = (id, id + 1);
     (int, int) c = (id + 1, id);
     result = a == b && a != c;
+}
+
+public fn describe_pair(int id) -> (string result) {
+    (int, int) pair = (id, id + 1);
+    result = pair.toString();
 }
 
 // 数组的toString（开发疑问记录262二.3）：实现按元素类型生成在入口模块的

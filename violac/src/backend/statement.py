@@ -4,13 +4,17 @@ from .compiling_item import CompilingItem
 from .expression import Expression, VariableRef, AttrOp, CallOp, DeferredOverloadRef, UnpackExpr, CONVERTIBLE_TO_FUNC, TypeRef, ClassRef, \
     StringLiteral, TupleRef, CExpr, ArrayRef, TupleConvertExpr, convert_array_argument, needs_array_conversion, \
     needs_tuple_conversion, \
-    too_few_unpack_targets_error, explicit_unpack_required_error, auto_tuple_literal_error, implicit_cast_prefix, implicit_cast_text, \
+    too_few_unpack_targets_error, explicit_unpack_required_error, auto_tuple_literal_error, \
+    auto_empty_array_literal_error, has_untyped_empty_array_literal, \
+    implicit_cast_prefix, implicit_cast_text, \
     float_int_convert_text, const_float_value, float_int_constant_error, Operator, \
     render_sync_arg_texts, \
     BoolLiteral, IntegerLiteral, FloatLiteral, \
+    DivOp, ModOp, \
     _fold_int_info, _fold_int_value, _fold_int_literal, _fold_promote, \
     _fold_float_rank, _fold_round_float, _fold_float_literal_text, \
     TailRecursiveCall, _substitute_enter, BracketsOp, is_multi_return_call, \
+    is_void_call_expression, \
     record_method_value_vars, clear_method_value_vars, call_touches_wrapper_object
 from .symbol import (
     VariableName,
@@ -23,6 +27,8 @@ from .symbol import (
     PropertyVariableName,
     TupleTypeName,
     FunctionTypeName,
+    FunctionName,
+    MethodName,
     EXCEPTION_T,
     ClassName,
     GenericArgument,
@@ -624,6 +630,37 @@ def _recheck_assignable_types(vars_: list[VariableName], value: Optional["Expres
     if assign_stmt_targets and not _is_checked_assign_target(vars_[0]):
         return
     _check_assignable_type(expr_type, vars_[0].type, vars_, symbol_table, src_info)
+
+
+def _empty_tuple_accepts_void_call(vars_: list[VariableName]) -> bool:
+    """判断声明/赋值的目标能否容纳"没有返回值的调用"（见72.txt二.1答复(c)）。
+
+    (c)的口径：数据槽也允许没有返回值的调用——把调用当语句执行、槽位写NULL
+    （`() x = nov();`合法）。只有**单个目标**、且目标类型能表示空元组时成立：
+    显式写出的`()`/`void`、auto（按值推断为`()`，`auto x = nov();`），或尚待
+    泛型特化判定的类型参数。泛型参数先在模板期放行，并在实例化后再次检查：
+    仅当实参类型最终是`()`时成立；非空类型仍报错（见开发疑问记录271五·D1）。
+    `int32 x = nov();`与多目标形状仍拒绝（空元组值写不进非空元组槽、
+    也不能被解包成多个目标）。
+    """
+    if len(vars_) != 1:
+        return False
+    t: TypeName = vars_[0].type
+    return isinstance(t, (AutoTypeName, GenericArgument)) or \
+        (isinstance(t, TupleTypeName) and len(t.types) == 0)
+
+
+def _empty_tuple_to_array_error(src_info: SourceInfo) -> CompilerException:
+    """`()[] xs = ();`的定向诊断（72.txt二.8）。
+
+    空元组值不是数组：写`*`解包也不能把`()`变成数组，通用文案
+    "requires the explicit unpack marker '*'"按建议改写仍编不过。数组字面量
+    `[]`（或`[()]`）才是该类型可用的初值。
+    """
+    return CompilerException(
+        "Can not initialize an array with the empty tuple value (): an empty tuple "
+        "is not an array (write an array literal instead, e.g. `()[] xs = [];`).",
+        src_info)
 
 
 def _is_whole_tuple_assign(vars_: list[VariableName], expr_type: TypeName,
@@ -1773,6 +1810,13 @@ class DeclStmt(Statement):
         self._const_vars: dict[VariableName, Expression] = {}
         self._in_nested_scope: bool = in_nested_scope
         self._function_scope_names: Optional[FunctionScopeNames] = function_scope_names
+        # 本声明是否为编译器生成的解包语句（set_vars_with_known_type，见该方法）：
+        # 其变量不是源码里的数据声明（异步实参/返回值按被调方签名解包，T=void
+        # 的泛型实例会解包出空元组），另行处理
+        self._compiler_generated_decl: bool = False
+        # 初值是"没有返回值的调用"、而目标能容纳空元组（`() x = nov();`）：
+        # 调用按语句执行（不设返回值目标），目标写入NULL（72.txt二.1答复(c)）
+        self._void_call_to_slot: bool = False
 
     def add_var(self, var_name: str, var_type_ref: TypeRef, is_global: bool) -> None:
         """添加一个变量声明。
@@ -1797,16 +1841,21 @@ class DeclStmt(Statement):
         内声明两种位置（见CStmt.c_part_name_mapping）；非关键字名的C名就是源码名，
         唯一名与改前逐字节相同（见开发疑问记录211二.3）。
         """
+        declared_type: TypeName = var_type_ref.return_type
+        # 第268轮起空元组（`()`与写出的`void`）是普通的数据变量类型
+        # （72.txt二.2：void只是`()`的别名）；"没有返回值"的调用由finish按
+        # 被调方声明的返回值个数单独处理（见is_void_call_expression与72.txt二.1
+        # 答复(c)）。
         if not is_global:
             if self._function_scope_names is not None:
                 # 函数体作用域与代码块作用域之间不得有同名局部变量（见
                 # FunctionScopeNames与开发疑问记录199二.7）
                 self._function_scope_names.declare(var_name, self._src_info, self._in_nested_scope)
-            var = LocalVariableName(self._src_info, var_name, var_type_ref.return_type)
+            var = LocalVariableName(self._src_info, var_name, declared_type)
             if self._in_nested_scope and var_name != "_":
                 var.rename(f"{var.name}${self._symbol_table.get_counter()}")
         else:
-            var = GlobalVariableName(self._src_info, self._namespace, var_name, var_type_ref.return_type)
+            var = GlobalVariableName(self._src_info, self._namespace, var_name, declared_type)
         self._var.append(var)
         if var_name != "_":
             # 丢弃变量不登记到符号表中，允许在同一作用域内多次声明
@@ -1902,6 +1951,24 @@ class DeclStmt(Statement):
         if self._var_value is None:
             return
         expr_type = self._var_value.return_type
+        if isinstance(expr_type, TupleTypeName) and len(expr_type.types) == 0 \
+                and is_void_call_expression(self._var_value):
+            # 72.txt二.1答复(c)：数据槽也允许没有返回值的调用——把调用当语句
+            # 执行、槽位写NULL（`() x = nov();`合法）。只有**单目标且目标能容纳
+            # 空元组**（显式`()`/`void`，或auto按值推断为`()`）才走这条路径；
+            # `int32 x = nov();`与多目标解包仍拒绝。
+            if not _empty_tuple_accepts_void_call(self._var):
+                raise CompilerException(
+                    "Can not initialize a variable with a call that returns no values (void): "
+                    "the call has no value to store (write the call as a statement instead, "
+                    "or declare the variable with type '()').",
+                    self._src_info)
+            # 目标能容纳空元组：调用按语句执行（不设返回值目标），槽位写NULL
+            self._void_call_to_slot = True
+        if isinstance(expr_type, TupleTypeName) and len(expr_type.types) == 0 \
+                and len(self._var) == 1 and isinstance(self._var[0].type, ArrayTypeName):
+            # 72.txt二.8：`()[] xs = ();`——空元组值不是数组，补`*`也不能修正。
+            raise _empty_tuple_to_array_error(self._src_info)
         var_names_num: int = len(self._var)
         if var_names_num > 1 and self._var_value is not None and not isinstance(self._var_value, UnpackExpr):
             # 显式解包标记（`*f()`）已经是UnpackExpr：不再套一层（见开发疑问记录202二.6(e)）
@@ -1940,6 +2007,11 @@ class DeclStmt(Statement):
                 else:
                     if var_names_num > 1:
                         raise CompilerException("Too many variables for unpacking.", self._src_info)
+                    if has_untyped_empty_array_literal(self._var_value):
+                        # 空数组字面量作auto的初值：没有目标类型可下推，元素类型
+                        # 无法确定（见开发疑问记录265二.10与
+                        # auto_empty_array_literal_error）
+                        raise auto_empty_array_literal_error(self._src_info)
                     self._var[i].resolve_auto_type(expr_type)
             else:
                 if not isinstance(var.type, (FunctionTypeName, TupleTypeName, GenericArgument)) and \
@@ -1949,6 +2021,22 @@ class DeclStmt(Statement):
                     raise CompilerException(
                         f"{symbol_module.display_type_name(var.type, self._symbol_table)} is not defined.",
                         self._src_info)
+        if self._void_call_to_slot:
+            # 空元组/void调用按语句执行、目标置NULL；它不是有0个成员的元组值，
+            # 不应再进入正常解包与赋值转换路径。GenericArgument在实例化时复核。
+            return
+        # auto 推断出的空元组**不再**按"void作数据变量类型"复查（第267轮，
+        # 见开发疑问记录267二.7）：那一条判据的判据是**书写来源**（写出的void
+        # 才拒绝，`()`可以），而auto没有书写类型——它推断的是**值**的类型。
+        # `auto x = nov();`这类"没有值可存"的形状由finish开头按值判据
+        # （is_void_call_expression）拦下；其余空元组值（元组成员`t[0]`、
+        # `()`字面量、三目、泛型返回槽`make::<void>()`）都是真正的值槽，
+        # 与`() x = ...`同一口径（改前按推断出的类型标记复查，`auto x =
+        # t[0]`在t的成员写作void时被误拒，而写作`()`时通过——同一形状因
+        # 书写而异，见探针p42/p43/p47）。
+        # 编译器生成的解包声明（异步实参/返回值）同样不在此列：泛型实例T=void时
+        # 其形参/返回槽就是空元组，那是"作为泛型参数"的合法用法
+        # （见set_vars_with_known_type与70二.2的答复）。
         # 单目标且目标类型就是这个元组类型：整体赋值（把元组值写入元组类型的
         # 目标），而不是按返回值解包。原先这种写法一律走解包分支，目标个数（1）
         # 少于"返回值个数"（元素个数）而报"目标个数少于返回值个数"
@@ -2035,12 +2123,15 @@ class DeclStmt(Statement):
         """在获取head_text之前设置返回值目标（与_inner_text一致）。"""
         if self._var_value is not None and len(self._var) > 0 and \
                 isinstance(self._var_value, (CallOp, UnpackExpr)) and \
-                not _is_multi_return_value_assign(self._var, self._var_value):
+                not _is_multi_return_value_assign(self._var, self._var_value) and \
+                not self._void_call_to_slot:
             # 与_inner_text一致：先设置返回值目标，
             # 使head_text包含调用/解包产生的临时变量声明。
             # 多返回值调用的元组值目标（见_is_multi_return_value_assign）不设置：
             # 那种形状下调用按值构造元组（head_text含返回槽位与元组的声明，
-            # 由_ensure_lazy_ret建立），目标不是返回槽位
+            # 由_ensure_lazy_ret建立），目标不是返回槽位。
+            # 没有返回值的调用（`() x = nov();`）同样不设置：被调方没有返回槽位，
+            # 设置目标会让调用多传一个不存在的实参（72.txt二.1答复(c)）
             self._var_value.set_returns(self._var)
 
     @property
@@ -2115,10 +2206,19 @@ class DeclStmt(Statement):
         # （见开发疑问记录257五·D2与_convert_instantiated_whole_tuple）
         new_stmt._var_value = _convert_instantiated_whole_tuple(
             new_stmt._var_value, new_stmt._var, new_stmt._symbol_table)
+        if new_stmt._void_call_to_slot and not _empty_tuple_accepts_void_call(new_stmt._var):
+            # 模板期的GenericArgument只能延迟判定；特化为非空类型时，空元组/
+            # void调用没有可写入的值，必须在这里拒绝（开发疑问记录271五·D1）。
+            raise CompilerException(
+                "Can not initialize a variable with a call that returns no values (void): "
+                "the call has no value to store (write the call as a statement instead, "
+                "or declare the variable with type '()').",
+                new_stmt._src_info)
         # 模板上因类型含泛型参数而跳过的初值类型检查在此按具体类型补做
         # （见开发疑问记录222二.1与_recheck_assignable_types）
-        _recheck_assignable_types(new_stmt._var, new_stmt._var_value,
-                                  new_stmt._symbol_table, new_stmt._src_info)
+        if not new_stmt._void_call_to_slot:
+            _recheck_assignable_types(new_stmt._var, new_stmt._var_value,
+                                      new_stmt._symbol_table, new_stmt._src_info)
         return new_stmt
 
     @property
@@ -2135,9 +2235,11 @@ class DeclStmt(Statement):
     def restore_listeners(self) -> dict[str, list[str]]:
         if self._var_value is None or self._var_value.listener_name is None:
             return {}
-        if isinstance(self._var_value, (CallOp, UnpackExpr)) and len(self._var) > 0:
+        if isinstance(self._var_value, (CallOp, UnpackExpr)) and len(self._var) > 0 \
+                and not self._void_call_to_slot:
             # 与head_text/_inner_text一致：先设置返回值目标，
-            # 使restore_text能按目标变量定位返回元组中的下标
+            # 使restore_text能按目标变量定位返回元组中的下标。
+            # 没有返回值的调用（`() x = nov();`）不设置返回值目标
             self._var_value.set_returns(self._var)
         restores: list[str] = list(filter(
             lambda x: x is not None, map(lambda var: self._var_value.restore_text(var), self._var)))
@@ -2173,7 +2275,8 @@ class DeclStmt(Statement):
         """
         if self._var_value is None or self._var_value.listener_name is None:
             return []
-        if isinstance(self._var_value, (CallOp, UnpackExpr)) and len(self._var) > 0:
+        if isinstance(self._var_value, (CallOp, UnpackExpr)) and len(self._var) > 0 \
+                and not self._void_call_to_slot:
             self._var_value.set_returns(self._var)
         return list(filter(
             lambda var: self._var_value.restore_text(var) is not None, self._var))
@@ -2305,6 +2408,7 @@ class DeclStmt(Statement):
         """使用已知类型设置声明的变量列表。"""
         if not len(var_name_list) == len(var_type_name_list) or not len(var_type_name_list) == len(is_global_list):
             raise CompilerException("Invalid variable declaration.", self._src_info)
+        self._compiler_generated_decl = True
         var_names_num: int = len(var_name_list)
         if var_names_num > 1 and self._var_value is not None:
             self._var_value = UnpackExpr(self._src_info, self._symbol_table, self._var_value)
@@ -2360,7 +2464,8 @@ class DeclStmt(Statement):
                 # 目标不是返回槽位（目标只有一个元组指针，而被调方按N个返回指针写），
                 # 调用按值构造元组、此处按普通值赋给目标（含retain）
                 multi_return_value: bool = _is_multi_return_value_assign(self._var, self._var_value)
-                if isinstance(self._var_value, (CallOp, UnpackExpr)) and not multi_return_value:
+                if isinstance(self._var_value, (CallOp, UnpackExpr)) and not multi_return_value \
+                        and not self._void_call_to_slot:
                     self._var_value.set_returns(self._var)
                 # 复合值内部的立即等待失败时，声明目标保留初值（见AssignStmt）
                 composite_async: bool = self._var_value.listener_name is None \
@@ -2373,7 +2478,10 @@ class DeclStmt(Statement):
                     front_text = ""
                 if composite_async:
                     front_text = self._async_wait_snapshot_text() + "\n" + front_text
-                if not isinstance(self._var_value, (CallOp, UnpackExpr)) or multi_return_value:
+                if not isinstance(self._var_value, (CallOp, UnpackExpr)) or multi_return_value \
+                        or self._void_call_to_slot:
+                    # 没有返回值的调用也走这里：调用已在front_text里按语句执行，
+                    # 此处把NULL写进目标槽位（72.txt二.1答复(c)）
                     deref: str = "*" if self._var[0].is_return else ""
                     # 类类型的子类值赋给父类变量时补显式C转换（见开发疑问记录159）
                     write_lines: list[str] = [
@@ -2449,6 +2557,9 @@ class AssignStmt(Statement):
         self._discard_vars: set[VariableName] = set()
         # 无返回值调用的赋值（如 async _ = voidFn();）：不声明变量、不做赋值
         self._is_void_assign: bool = False
+        # 没有返回值的调用赋给能容纳空元组的单个目标（`() x; x = nov();`）：
+        # 调用按语句执行（不设返回值目标），目标写入NULL（72.txt二.1答复(c)）
+        self._void_call_to_slot: bool = False
         # 父类构造初始化语句（super = P(...);）的实参提升临时量
         # （实参下标 → 临时量，见render_sync_arg_texts与开发疑问记录236）
         self._super_arg_temps: dict[int, VariableName] = {}
@@ -2658,7 +2769,28 @@ class AssignStmt(Statement):
                 self._is_void_assign = True
                 self._is_finished = True
                 return
-            raise CompilerException("Cannot unpacking an empty tuple.", self._src_info)
+            if is_void_call_expression(self._var_value):
+                # 72.txt二.1答复(c)：单目标且目标类型是空元组时允许——把调用
+                # 当语句执行、槽位写NULL；非空类型或多目标仍拒绝。
+                if not _empty_tuple_accepts_void_call(self._var):
+                    raise CompilerException(
+                        "Can not assign a call that returns no values (void) to a variable: "
+                        "the call has no value to store (write the call as a statement instead, "
+                        "or assign it to a variable of type '()').",
+                        self._src_info)
+                # 目标能容纳空元组：调用按语句执行（不设返回值目标），槽位写NULL
+                self._void_call_to_slot = True
+            elif len(self._var) == 1 and isinstance(self._var[0].type, ArrayTypeName):
+                # 72.txt二.8：`()[] xs; xs = ();`——与声明处的定向文案同形。
+                raise _empty_tuple_to_array_error(self._src_info)
+            # 其余空元组值是真正的`()`值（元组元素/成员、`()`字面量、类型为
+            # `()`的变量等）：第267轮起`()`是合法的数据变量类型，按整体赋值
+            # 处理（见开发疑问记录267二.7与is_void_call_expression）
+        if self._void_call_to_slot:
+            # 无返回值调用不是可解包的空元组值；后续普通元组解包检查会误报
+            # "Too many variables for unpacking"，目标改写与调用文本由该标记处理。
+            self._is_finished = True
+            return
         self._infer_discard_types(expr_type)
         # 单目标且目标类型就是这个元组类型：整体赋值（见_is_whole_tuple_assign）
         whole_tuple: bool = _is_whole_tuple_assign(self._var, expr_type, self._symbol_table,
@@ -2778,7 +2910,8 @@ class AssignStmt(Statement):
 
     @property
     def head_text(self) -> Optional[str]:
-        if not self._is_void_assign and isinstance(self._var_value, (CallOp, UnpackExpr)) and len(self._var) > 0 \
+        if not self._is_void_assign and not self._void_call_to_slot \
+                and isinstance(self._var_value, (CallOp, UnpackExpr)) and len(self._var) > 0 \
                 and not _is_multi_return_value_assign(self._var, self._var_value):
             # 与_inner_text一致：先设置返回值目标，
             # 使head_text包含调用/解包产生的临时变量声明。
@@ -2823,6 +2956,14 @@ class AssignStmt(Statement):
         # 回跳前的附加语句同样实例化（见DeclStmt.instantiation的说明）
         new_stmt._tco_pre_jump_stmts = [
             s.instantiation(type_args) for s in self._tco_pre_jump_stmts]
+        if new_stmt._void_call_to_slot and not _empty_tuple_accepts_void_call(new_stmt._var):
+            # 与DeclStmt.instantiation同一口径：泛型目标在模板期暂缓，特化后若不是
+            # 空元组，则不能把无返回值调用当成一个值写进去（开发疑问记录271五·D1）。
+            raise CompilerException(
+                "Can not assign a call that returns no values (void) to a variable: "
+                "the call has no value to store (write the call as a statement instead, "
+                "or assign it to a variable of type '()').",
+                new_stmt._src_info)
         # 同步值的整元组赋值：模板上因含泛型参数没有包上的逐成员转换在此补上
         # （见开发疑问记录257五·D2与_convert_instantiated_whole_tuple）
         if not new_stmt._is_void_assign:
@@ -2832,7 +2973,7 @@ class AssignStmt(Statement):
         # 纳入检查的那些目标（函数类型的槽位、返回槽位、成员槽位，见
         # _is_checked_assign_target与开发疑问记录222二.1、220五、223二.10与
         # _recheck_assignable_types）
-        if not new_stmt._is_void_assign:
+        if not new_stmt._is_void_assign and not new_stmt._void_call_to_slot:
             _recheck_assignable_types(new_stmt._var, new_stmt._var_value,
                                       new_stmt._symbol_table, new_stmt._src_info,
                                       assign_stmt_targets=True)
@@ -2917,7 +3058,8 @@ class AssignStmt(Statement):
     def restore_listeners(self) -> dict[str, list[str]]:
         if self._var_value is None or self._var_value.listener_name is None:
             return {}
-        if not self._is_void_assign and isinstance(self._var_value, (CallOp, UnpackExpr)) and len(self._var) > 0 \
+        if not self._is_void_assign and not self._void_call_to_slot \
+                and isinstance(self._var_value, (CallOp, UnpackExpr)) and len(self._var) > 0 \
                 and not _is_multi_return_value_assign(self._var, self._var_value):
             # 与head_text/_inner_text一致：先设置返回值目标，
             # 使restore_text能按目标变量定位返回元组中的下标。
@@ -2989,7 +3131,8 @@ class AssignStmt(Statement):
         """
         if self._var_value is None or self._var_value.listener_name is None:
             return []
-        if not self._is_void_assign and isinstance(self._var_value, (CallOp, UnpackExpr)) and len(self._var) > 0 \
+        if not self._is_void_assign and not self._void_call_to_slot \
+                and isinstance(self._var_value, (CallOp, UnpackExpr)) and len(self._var) > 0 \
                 and not _is_multi_return_value_assign(self._var, self._var_value):
             self._var_value.set_returns(self._var)
         return list(filter(
@@ -3374,11 +3517,14 @@ class AssignStmt(Statement):
             # 调用不把目标当返回槽位，而是按值构造元组、此处赋给目标（含retain）；
             # 槽位旧值由调用点归还（值不是由被调方写入槽位的）
             multi_return_value: bool = _is_multi_return_value_assign(self._var, self._var_value)
-            if isinstance(self._var_value, (CallOp, UnpackExpr)) and not multi_return_value:
+            if isinstance(self._var_value, (CallOp, UnpackExpr)) and not multi_return_value \
+                    and not self._void_call_to_slot:
                 self._var_value.set_returns(self._var)
             # F3：槽位旧值在写入成功后归还（见_old_slot_texts）。
-            # 被调方自己有Viola函数体时（会自己归还）调用点不再归还，避免归还两次
-            if self._value_returns_slot_to_callee(self._var_value) and not multi_return_value:
+            # 被调方自己有Viola函数体时（会自己归还）调用点不再归还，避免归还两次。
+            # 没有返回值的调用不写槽位（调用点写NULL），故旧值仍由调用点归还。
+            if self._value_returns_slot_to_callee(self._var_value) \
+                    and not multi_return_value and not self._void_call_to_slot:
                 save_decl_text, save_old_text, release_old_text = "", "", ""
             else:
                 save_decl_text, save_old_text, release_old_text = self._old_slot_texts(self._var[0])
@@ -3405,7 +3551,10 @@ class AssignStmt(Statement):
                 front_text = ""
             if composite_async:
                 front_text = self._async_wait_snapshot_text() + "\n" + front_text
-            if not isinstance(self._var_value, (CallOp, UnpackExpr)) or multi_return_value:
+            if not isinstance(self._var_value, (CallOp, UnpackExpr)) or multi_return_value \
+                    or self._void_call_to_slot:
+                # 没有返回值的调用也走这里：调用已在front_text里按语句执行，
+                # 此处把NULL写进目标槽位（72.txt二.1答复(c)）
                 deref: str = "*" if self._var[0].is_return else ""
                 target_type: TypeName = self._var[0].type
                 # 类类型的子类值赋给父类变量时补显式C转换（见开发疑问记录159）；
@@ -9153,6 +9302,114 @@ class BlockStmt(Statement):
             self._processing_mode = _ProcessingMode.NORMAL
 
 
+def _call_may_throw(call: CallOp) -> bool:
+    """保守判断一个同步调用是否可能把语言异常写入当前listener。
+
+    FunctionName的公开签名目前不区分fn/sq，也没有throws注解。definition.SqDef
+    在完成本模块的函数体后会给其声明对象附上仅供本趟编译使用的
+    ``_viola_may_throw`` 结论；未知（导入函数、前向定义、函数值、虚方法、泛型
+    实例等）一律按可能抛出处理，避免因为缺少类型效果信息而吞异常。
+
+    这是对异常传播的保守近似，不是throws类型系统：cpart任意写listener的行为、
+    以及尚未枚举到的非调用形式运行期上报不由本判据完整分析。
+    """
+    if getattr(call, "_is_async", False):
+        # async任务的异常在等待点传播；异步调用本身只入队。实参中的同步调用仍由
+        # 下方的表达式遍历单独检查，等待点继续使用既有listener等待逻辑。
+        return False
+    method: Optional[MethodName] = getattr(call, "_method", None)
+    if method is not None:
+        # 非静态接收者的空值检查本身可抛异常；虚方法的实际类还可能重写本方法。
+        if not method.is_static or method.is_virtual:
+            return True
+    target: Optional[FunctionName] = getattr(call, "_func", None)
+    if target is None:
+        # 闭包/函数值/可调用对象及尚未解析的callee都没有可证明的本地函数体。
+        return True
+    if target.is_native or target.is_c_part_body:
+        return True
+    return getattr(target, "_viola_may_throw", None) is not False
+
+
+def statement_may_throw(root: Statement) -> bool:
+    """判断语句树中是否含可能传播异常的同步调用或显式throw。
+
+    遍历只跟随Statement/Expression及它们的容器，不跟随parent、符号表或变量状态
+    表：这些反向引用会形成整棵编译单元的环，也不是表达式求值路径的一部分。
+    FnBlockStmt的原始语句集合同样会被遍历，使按需排序前的异常效果不会漏掉。
+    """
+    pending: list[object] = [root]
+    seen: set[int] = set()
+    while pending:
+        item: object = pending.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
+        if isinstance(item, ThrowStmt):
+            return True
+        if isinstance(item, ListenerWaitStmt):
+            # Retained async calls publish task failures at their wait point, not enqueue.
+            return True
+        if isinstance(item, CastOp):
+            # CastOp may emit a runtime type/float-to-int check and a generated throw.
+            return True
+        if isinstance(item, AttrOp):
+            # Instance-field reads include a generated null-value check for nullable
+            # object receivers; conservatively retain the containing statement.
+            return True
+        if isinstance(item, (DivOp, ModOp)):
+            # Only integer / and % use the checked runtime helper; float division keeps
+            # the existing inf/nan behavior. Operator-overload calls are checked below.
+            int_div_type = getattr(item, "_int_div_type", None)
+            if callable(int_div_type) and int_div_type() is not None:
+                return True
+        if isinstance(item, CallOp) and _call_may_throw(item):
+            return True
+        if isinstance(item, (Statement, Expression)):
+            for attr_name, value in vars(item).items():
+                if attr_name in ("_parent_item", "_symbol_table", "_var_states"):
+                    continue
+                if isinstance(value, (Statement, Expression)):
+                    pending.append(value)
+                elif isinstance(value, dict):
+                    pending.extend(
+                        child for child in value.values()
+                        if isinstance(child, (Statement, Expression)))
+                elif isinstance(value, (list, tuple, set, frozenset)):
+                    pending.extend(
+                        child for child in value
+                        if isinstance(child, (Statement, Expression)))
+        elif isinstance(item, dict):
+            pending.extend(
+                child for child in item.values()
+                if isinstance(child, (Statement, Expression)))
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            pending.extend(
+                child for child in item
+                if isinstance(child, (Statement, Expression)))
+    return False
+
+
+def _inside_fn_finally(block: "FnBlockStmt") -> bool:
+    """判断fn的当前块是否属于finally体，且未跨入嵌套函数/闭包定义。
+
+    finally是清理路径，而不是一般的“按需计算”分支：所属try一旦被依赖图保留，
+    finally中的每条语句都必须参与执行。沿编译项父链向上找FinallyStmt；遇到另一
+    个函数定义的函数体边界就停止，避免把finally里定义的闭包体误当成清理代码。
+    """
+    current: Optional[CompilingItem] = block.parent_item
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, FinallyStmt):
+            return True
+        # 函数定义（包括闭包）的_body是一个独立作用域，不能穿过它继承外层finally。
+        if isinstance(getattr(current, "_body", None), BlockStmt):
+            return False
+        current = current.parent_item
+    return False
+
+
 class FnBlockStmt(BlockStmt):
     """函数体语句块，支持变量依赖排序和条件语句缓冲。"""
 
@@ -9176,7 +9433,7 @@ class FnBlockStmt(BlockStmt):
         # 消失，生成的C引用未声明的标识符（见开发疑问记录207五.1）
         self._variable_declarations: dict[VariableName, Statement] = {}
         # 源顺序的变量状态检查（见_check_source_variable_states）：fn体的语句在
-        # finish里按依赖排序后**只保留返回值计算所需的那一批**，被丢弃的语句
+        # finish里按依赖排序后只保留返回值依赖与可能异常效果所需的那一批，被丢弃的语句
         # 不再经过BlockStmt的状态检查——同一条语句在sq里报"Variable v is
         # already assigned."，在fn里却连警告都没有，且依赖表每个变量只记最后
         # 一条写入，最早那条if整条被丢掉、运行期静默得到零值（探针
@@ -9269,18 +9526,23 @@ class FnBlockStmt(BlockStmt):
                 # {...};`）后面跟着的那条空操作语句也报"调用及其副作用被丢弃"，
                 # 用户看到的是指向自己那行闭包代码的**误报**（见开发疑问记录217二.7）
                 return
-            # 文本按"用户会看到什么后果"改写（见开发疑问记录214五）：原先的
-            # "will be depreciated ... Try to use \"sq\" for instead"既用词有误
-            # （depreciated≠丢弃），也没说清代价——语句被整条丢掉，其中的调用
-            # 及其**副作用**都不会发生（本轮实测：fn函数体里"调用闭包并把结果
-            # 丢掉"的语句整条消失，闭包体根本没被执行）。
-            unreachable_warning(
-                "A call whose return value is not used is dropped in an fn function: fn bodies"
-                " output only the statements needed for their return values, so the call and its"
-                " side effects do not happen. Use \"sq\" if the call has side effects.",
-                stmt.src_info
-            )
-            return
+            if not (_inside_fn_finally(self) or statement_may_throw(stmt)):
+                # 文本按"用户会看到什么后果"改写（见开发疑问记录214五）：原先的
+                # "will be depreciated ... Try to use \"sq\" for instead"既用词有误
+                # （depreciated≠丢弃），也没说清代价——语句被整条丢掉，其中的调用
+                # 及其**副作用**都不会发生（本轮实测：fn函数体里"调用闭包并把结果
+                # 丢掉"的语句整条消失，闭包体根本没被执行）。
+                unreachable_warning(
+                    "A call whose return value is not used is dropped in an fn function: fn bodies"
+                    " output only the statements needed for their return values, so the call and its"
+                    " side effects do not happen. Use \"sq\" if the call has side effects.",
+                    stmt.src_info
+                )
+                return
+            # fn依赖裁剪不能把异常流一并裁掉：一个返回值未使用的sq调用仍可能把异常
+            # 传播到本函数的调用者，或触发同一try的catch/finally。最终是否保留由
+            # _sort_stmt按异常依赖决定；finally体则是清理作用域，一旦其所属try被保留，
+            # 体内语句都必须执行。
         # try的catch/finally子句随try一起排序（见_sort_stmt）：此处按加入顺序
         # 记录从属关系——子句在源码上紧跟其try（前端逐条发出），故最近一条尚未
         # 收齐子句的try就是它们的归属（见开发疑问记录237五）
@@ -9457,10 +9719,10 @@ class FnBlockStmt(BlockStmt):
         return result
 
     def _sort_stmt(self) -> list[Statement]:
-        """按依赖顺序排列语句（fn按需执行：仅保留返回值计算所需的语句）。
+        """按依赖顺序排列语句（fn按需执行，异常效果也是可观察依赖）。
 
-        根语句为给返回值（外层变量表中状态为DECLARED的变量）赋值的语句；
-        每个根语句读取的变量的定义语句递归地排在其前面。
+        根语句为给返回值（外层变量表中状态为DECLARED的变量）赋值的语句，以及
+        可能抛异常的语句；每个根语句读取的变量的定义语句递归地排在其前面。
 
         递归按used_variables（读取集合）而非input_variables（需要外部提供的
         变量）：input_variables要减去"外层已赋值的变量"，而条件语句的包装块
@@ -9472,6 +9734,7 @@ class FnBlockStmt(BlockStmt):
         依赖的生产者恰好是"本块内给该变量赋值/声明的语句"。
         """
         roots: list[Statement] = []
+        keep_finally_body: bool = _inside_fn_finally(self)
         for stmt in self._stmt_set:
             if isinstance(stmt, (CatchStmt, FinallyStmt)):
                 # catch/finally子句不是独立语句：它们依附于各自的try，随try
@@ -9485,7 +9748,14 @@ class FnBlockStmt(BlockStmt):
             # 与开发疑问记录245二.2）：本处是兜底——正常路径已在
             # FnBlockStmt.add_stmt报出同一错误（报错位置相同）
             _unsafe_member_write_report(stmt)
-            if len(to_return_vars) > 0:
+            # 异常是fn依赖图中的可观察结果：可能抛异常的调用必须保留，即便其
+            # 返回值没有流入本函数的返回槽位。对try子句也检查从属catch/finally，
+            # 因为它们在本阶段尚未挂入TryStmt对象（见_try_clauses）。
+            has_exception_effect: bool = statement_may_throw(stmt)
+            if isinstance(stmt, TryStmt):
+                has_exception_effect = has_exception_effect or any(
+                    statement_may_throw(clause) for clause in self._try_clauses.get(stmt, []))
+            if keep_finally_body or len(to_return_vars) > 0 or has_exception_effect:
                 roots.append(stmt)
         # 按源代码位置排序，保证输出确定
         roots.sort(key=lambda s: s.src_info.location_tuple)

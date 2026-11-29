@@ -742,14 +742,15 @@ class TestCompilerVMCompile(unittest.TestCase):
         self.assertEqual(result.state, TaskResultState.FAILURE)
 
     # 同test_check_skip_when_header_newer：本测试的mock环境里没有记录文件可读，
-    # 指纹判定mock为一致，以免跳过路径在指纹这一步就被否掉（见开发疑问记录211五.17(A)）
+    # 编译器/依赖指纹判定mock为一致，以免跳过路径在指纹检查时被否掉。
+    @patch("backend.compiler_vm.record_matches_dependency_sources", return_value=True)
     @patch("backend.compiler_vm.record_matches_current_compiler", return_value=True)
     @patch("backend.symbol.replay_module_record", return_value=True)
     @patch("backend.symbol.is_module_skippable", return_value=True)
     @patch("os.path.exists")
     @patch("os.path.getmtime")
     def test_compile_skip_when_up_to_date(self, mock_getmtime, mock_exists, _mock_skippable,
-                                          _mock_replay, _mock_fingerprint):
+                                          _mock_replay, _mock_fingerprint, _mock_dependencies):
         """Should skip and return SUCCESS when output is up to date.
 
         Skipping also requires the module record to exist and to be replayable
@@ -762,14 +763,15 @@ class TestCompilerVMCompile(unittest.TestCase):
         self.assertEqual(result.state, TaskResultState.SUCCESS)
 
     # 同上：指纹mock为一致，本测试要验证的是"记录可跳过、但replay失败→重新编译"
+    @patch("backend.compiler_vm.record_matches_dependency_sources", return_value=True)
     @patch("backend.compiler_vm.record_matches_current_compiler", return_value=True)
     @patch("backend.symbol.replay_module_record", return_value=False)
     @patch("backend.symbol.is_module_skippable", return_value=True)
     @patch("os.path.exists")
     @patch("os.path.getmtime")
     def test_compile_recompiles_when_record_unrestorable(self, mock_getmtime, mock_exists,
-                                                         _mock_skippable, _mock_replay,
-                                                         _mock_fingerprint):
+                                                          _mock_skippable, _mock_replay,
+                                                          _mock_fingerprint, _mock_dependencies):
         """Should recompile (DELAYED) when the module record cannot be replayed."""
         mock_exists.side_effect = lambda p: ".vla" in p or p.endswith(".h")
         mock_getmtime.side_effect = [200, 100]

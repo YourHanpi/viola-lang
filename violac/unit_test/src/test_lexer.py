@@ -490,6 +490,21 @@ class TestLexerLex(unittest.TestCase):
         comment_tokens = [t for t in tokens if "_COMMENT" in t.type]
         self.assertGreaterEqual(len(comment_tokens), 1)
 
+    def test_lex_block_comment_star_before_newline(self):
+        """`*`独占一行后直接换行的块注释整块被吞掉（见开发疑问记录266二.15）。
+
+        改前状态3没有`\\n`转移：`/*\\n*`被当作完整注释刷出，下一行的`/`成为
+        DIV、`*/`拆成MUL/DIV，注释后半段漏进记号流。这里断言整块只产生一个
+        _COMMENT记号，且没有DIV/MUL漏出。
+        """
+        with patch("builtins.open", mock_open(read_data="/*\n*\n/\n*/\nx\n")):
+            tokens = self.lexer.lex("/test/comment2.vla")
+        comment_tokens = [t for t in tokens if "_COMMENT" in t.type]
+        self.assertEqual(len(comment_tokens), 1)
+        self.assertEqual(comment_tokens[0].text, "/*\n*\n/\n*/")
+        leaked = [t for t in tokens if "DIV" in t.type or "MUL" in t.type]
+        self.assertEqual(leaked, [])
+
     def test_lex_float(self):
         """A floating point number should produce DOUBLE or FLOAT."""
         with patch("builtins.open", mock_open(read_data="3.14\n")):

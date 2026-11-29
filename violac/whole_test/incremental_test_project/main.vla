@@ -38,6 +38,7 @@ sq main() -> () {
     // 跨模块的值相等：元组的__eq__/__ne__由helper的调用点请求、实现按元素类型
     // 生成在入口的__main__.c中（见开发疑问记录261）
     check(helper.compare_pairs(box.get()), "tuple equality across skipped module");
+    check(helper.describe_pair(box.get()) == "(7, 8)", "tuple toString across skipped module");
     // 跨模块的数组toString：登记发生在helper、实现生成在入口的__main__.c中
     check(helper.describe_values(box.get()) == "[7, 8]", "array toString across skipped module");
     print("incremental test finished\n");

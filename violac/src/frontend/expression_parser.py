@@ -6,7 +6,9 @@ from utils import Token, SourceInfo
 from utils.file_marks import COMMAND_POSTFIX, GLOBAL_COMMAND_POSTFIX, CACHE_DIR, get_cache_path
 from utils.cache_io import note_cache_rebuild_attempt, write_text_atomic_resilient, \
     note_rebuild_cycle, clear_rebuild_cycles, MAX_REBUILD_CYCLES
-from utils.compiler_fingerprint import dependency_source_stamp
+from utils.compiler_fingerprint import (
+    dependency_source_stamp, cache_matches_dependency_sources,
+    write_cache_dependency_fingerprint)
 from utils.logger import Logger
 from utils.task import TaskResult, TaskResultState
 
@@ -248,7 +250,26 @@ class ExprParser(GlobalParser):
                 location_str = raw_data[2].split(":")
                 self._src_info.set_loc(int(location_str[0]), int(location_str[1]), int(location_str[2]), int(location_str[3]))
                 self._src_info.set_text(" ".join(raw_data[3:]))
-                expr_token = parsing_result.expr_tokens[expr_count]
+                # RAW的第二个字段是**切片下标**（见_add_parsing_slice）：命令流里
+                # RAW的出现顺序不一定等于切片的记录顺序——类的**静态属性**命令
+                # 由_parse_class_body统一排在方法命令之前（`prop_command +
+                # func_command`），而切片按源码顺序记录，于是"写在某个方法之后
+                # 的静态属性初值"在命令流里先于该方法体里的表达式出现。原先按
+                # 出现顺序取`expr_tokens[expr_count]`，两者就错位：静态属性初值
+                # 被解析成方法体里那个表达式（实测`public static int32 s = 5;`
+                # 写在带参数构造函数之后时，s的初值被解析成构造函数体的`n0`，
+                # 构造函数的形参因此报`Name n0 is not defined.`；探针
+                # p36_static_plain在HEAD上同样复现，属预存在缺陷，见开发疑问
+                # 记录267五·D1）。按记录下来的下标取切片，与顺序无关；下标异常
+                # （旧缓存/手工改写的命令流）
+                # 时退回顺序取值，保持原有行为。
+                try:
+                    expr_index: int = int(raw_data[1])
+                except (IndexError, ValueError):
+                    expr_index = expr_count
+                if expr_index < 0 or expr_index >= len(parsing_result.expr_tokens):
+                    expr_index = expr_count
+                expr_token = parsing_result.expr_tokens[expr_index]
                 result = self.parse_single_expr(expr_token)
                 if result is None:
                     return None
@@ -289,6 +310,11 @@ class ExprParser(GlobalParser):
                         # 被导入模块的声明面变化不会改写本模块的命令流：表达式缓存
                         # 还必须不早于"依赖源文件时间戳"（见开发疑问记录247五·D1）
                         passed = cache_mtime >= dependency_source_stamp(cache_path)
+                    if passed:
+                        # 也验证写入缓存时的源内容摘要，防同mtime改写复用旧表达式
+                        # （开发疑问记录271·D2）。
+                        passed = cache_matches_dependency_sources(cache_file_path) \
+                            and cache_matches_dependency_sources(global_command_path)
                 except OSError:
                     # 两个命令流之一在"检查存在"与"取mtime"之间被并发进程删掉
                     # （同一工作区上的另一次编译、--clear-cache，见开发疑问记录211五.16）：
@@ -356,7 +382,9 @@ class ExprParser(GlobalParser):
             # 原子写出（写临时文件+改名）：命令流在写出期间不会以"截断到一半"
             # 的形态被并发读者看到（见utils.cache_io与开发疑问记录211五.16）
             # 缓存文件的写出对"缓存目录刚被并发进程清空"容错（见utils.cache_io）
-            write_text_atomic_resilient(cache_file_path, "\n".join(command).replace("\n\n", "\n"))
+            if write_text_atomic_resilient(
+                    cache_file_path, "\n".join(command).replace("\n\n", "\n")):
+                write_cache_dependency_fingerprint(cache_file_path)
             self._logger.info(f"Successfully parsed expressions from {file_path}")
             # 本模块的表达式解析已成功：清零它的重排计数（见note_rebuild_cycle）
             clear_rebuild_cycles("parse-expr", cache_path)
@@ -1587,13 +1615,22 @@ class ExprParser(GlobalParser):
         elif self._match_type("L_BRACKET"):
             result.append("MAKE EXPR TUPLE_TYPE_REF")
             self._next()
-            inner_result = self._parse_type_list(["CALL ADD_TYPE"])
-            if inner_result is None:
-                return None
-            result += inner_result[0]
-            if inner_result[1] < 0:
-                self._type_extra_closures = -inner_result[1]
-                return result
+            if self._match_type("R_BRACKET"):
+                # 空元组类型`()`（第266轮起，见开发疑问记录266二.3/二.5）：
+                # 表达式位置的类型语法（转换`(as ()[])x`、泛型实参`id::<()>`、
+                # 函数类型`() -> (int32)`）原先要求类型表至少一项，`()`在
+                # `_parse_type_list`的首项处报`Unexpected token: )`；空元组
+                # 直接越过闭合括号，命令流只发TUPLE_TYPE_REF + FINISH（后端
+                # 按零成员元组构造，与声明位置同一口径）。
+                self._next()
+            else:
+                inner_result = self._parse_type_list(["CALL ADD_TYPE"])
+                if inner_result is None:
+                    return None
+                result += inner_result[0]
+                if inner_result[1] < 0:
+                    self._type_extra_closures = -inner_result[1]
+                    return result
             result.append("CALL FINISH")
             if self._match_type("ARROW"):
                 result = ["MAKE EXPR FUNCTION_TYPE_REF"] + result + ["CALL SET_ARG_TYPES"]
@@ -1603,10 +1640,16 @@ class ExprParser(GlobalParser):
                     return None
                 result.append("MAKE EXPR TUPLE_TYPE_REF")
                 self._next()
-                inner_result = self._parse_type_list(["CALL ADD_TYPE"])
-                if inner_result is None:
-                    return None
-                result += inner_result[0]
+                # 空的返回组`()`（`(as () -> ())x`，见开发疑问记录266二.2）：
+                # 返回表没有元素，直接越过闭合括号
+                if self._match_type("R_BRACKET"):
+                    self._next()
+                    inner_result = ([], 0)
+                else:
+                    inner_result = self._parse_type_list(["CALL ADD_TYPE"])
+                    if inner_result is None:
+                        return None
+                    result += inner_result[0]
                 # 命令名与后端注册的一致（见compiler_vm.py的SET_RETURN_TYPES）：
                 # 原先写的是单数 SET_RETURN_TYPE，后端没有这个名字，于是**表达式位置**
                 # 出现函数类型（如`(as (int)->(int))x`、泛型实参写函数类型）时以

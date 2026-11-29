@@ -1,0 +1,6 @@
+// 嵌套空字面量树的toString：报告统一的"空字面量没有元素类型"文案
+// （开发疑问记录266二.4的答复"可以"），不再是裸的内部口径。
+// 期望报错：Element type not specified: the empty array literal has no element type here
+sq main() -> () {
+    string s = [[]].toString();
+}

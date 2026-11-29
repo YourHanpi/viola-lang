@@ -5,6 +5,7 @@
  * 对外（如文件读写、控制台）在UTF-8与UTF-16之间转换。
  */
 #include "string.h"
+#include "../io/encoding.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -2631,4 +2632,378 @@ void viola$lang$string$_objectToString$_0(viola$lang$ptr value, viola$lang$strin
     char buffer[256];
     snprintf(buffer, sizeof(buffer), "(%s@%p)", viola$lang$objectTypeName(value), (void *)value);
     *result = viola$lang$string$fromCharString(buffer);
+}
+
+/* ================= 前后缀移除与字节编解码（CPython对齐） ================= */
+
+/* removeprefix/removesuffix（与CPython的str.removeprefix/removesuffix一致）：
+   匹配时取剩余部分；空前缀（后缀）或不匹配时**返回原值的新引用**——CPython在
+   这两种情形下同样返回原对象（PyUnicode_FromObject），故这里只加引用计数，
+   不复制内容。参数归一化沿用本文件"NULL即空串"的口径（见VIOLA_STRING_NONNULL）。 */
+
+void viola$lang$string$removeprefix$_0(viola$lang$string *_this, viola$lang$string *prefix,
+                                       viola$lang$string **result, viola$threads$Listener *listener) {
+    _this = VIOLA_STRING_NONNULL(_this);
+    prefix = VIOLA_STRING_NONNULL(prefix);
+    (void)listener;
+    if (prefix->length > 0 && prefix->length <= _this->length) {
+        int match = 1;
+        for (uint64_t i = 0; i < prefix->length; i++) {
+            if (_this->data[i] != prefix->data[i]) {
+                match = 0;
+                break;
+            }
+        }
+        if (match) {
+            *result = subString(_this, prefix->length, _this->length - prefix->length);
+            return;
+        }
+    }
+    viola$lang$refcount_inc(&_this->$refCount);
+    *result = _this;
+}
+
+void viola$lang$string$removesuffix$_0(viola$lang$string *_this, viola$lang$string *suffix,
+                                       viola$lang$string **result, viola$threads$Listener *listener) {
+    _this = VIOLA_STRING_NONNULL(_this);
+    suffix = VIOLA_STRING_NONNULL(suffix);
+    (void)listener;
+    if (suffix->length > 0 && suffix->length <= _this->length) {
+        uint64_t start = _this->length - suffix->length;
+        int match = 1;
+        for (uint64_t i = 0; i < suffix->length; i++) {
+            if (_this->data[start + i] != suffix->data[i]) {
+                match = 0;
+                break;
+            }
+        }
+        if (match) {
+            *result = subString(_this, 0, start);
+            return;
+        }
+    }
+    viola$lang$refcount_inc(&_this->$refCount);
+    *result = _this;
+}
+
+/* ================= 第269轮新增：capitalize/title/casefold（CPython对齐，见
+   开发疑问记录269） ================= */
+
+/* capitalize()：首字符大写、其余小写（CPython str.capitalize口径）。与
+   lower/upper/swapcase的既有口径一致只映射ASCII字母：非ASCII码点原样保留
+   （"ßx".capitalize()得"ßx"而CPython得"Ssx"、"ǅabc"得"ǅabc"，属已知偏离）。
+   空串给空串。 */
+void viola$lang$string$capitalize$_0(viola$lang$string *_this, viola$lang$string **result,
+                                     viola$threads$Listener *listener) {
+    _this = VIOLA_STRING_NONNULL(_this);
+    (void)listener;
+    uint16_t *buf = _this->length > 0 ? (uint16_t *)viola$mallocArray(_this->length, sizeof(uint16_t)) : NULL;
+    for (uint64_t i = 0; i < _this->length; i++) {
+        /* 首字符走大写映射、其余走小写映射（ASCII一对一映射，长度不变） */
+        buf[i] = (i == 0) ? toUpperChar(_this->data[i]) : toLowerChar(_this->data[i]);
+    }
+    *result = newString(buf, _this->length);
+    free(buf);
+}
+
+/* title()：每个"词"的首字符大写、词内其余小写（CPython str.title口径）。
+   词边界是**非cased字符**：CPython按Unicode的cased类别（Lu/Ll/Lt）判定，
+   本库按ASCII字母判定（与capitalize同一偏离口径），故数字/下划线/连字符/
+   撇号都断开词（CPython 3.14实测："they're"得"They'Re"、"ab12cd"得"Ab12Cd"、
+   "25abc"得"25Abc"、"a_b-c"得"A_B-C"）。空串给空串。 */
+void viola$lang$string$title$_0(viola$lang$string *_this, viola$lang$string **result,
+                                viola$threads$Listener *listener) {
+    _this = VIOLA_STRING_NONNULL(_this);
+    (void)listener;
+    uint16_t *buf = _this->length > 0 ? (uint16_t *)viola$mallocArray(_this->length, sizeof(uint16_t)) : NULL;
+    int prevCased = 0;
+    for (uint64_t i = 0; i < _this->length; i++) {
+        uint16_t c = _this->data[i];
+        int cased = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        if (!prevCased && cased) {
+            buf[i] = toUpperChar(c);   /* 词首：titlecase（ASCII即大写映射） */
+        } else if (prevCased && cased) {
+            buf[i] = toLowerChar(c);   /* 词内：小写 */
+        } else {
+            buf[i] = c;                /* 非cased字符原样保留（词边界） */
+        }
+        prevCased = cased;
+    }
+    *result = newString(buf, _this->length);
+    free(buf);
+}
+
+/* casefold()：大小写折叠（CPython str.casefold口径的ASCII部分）。与lower一致
+   只折叠ASCII字母："ß".casefold()得"ß"而CPython得"ss"、"İ"原样保留而CPython
+   得"i̇"（U+0069 U+0307），属已知偏离（全量折叠需要Unicode映射表，
+   见开发疑问记录269）。空串给空串。 */
+void viola$lang$string$casefold$_0(viola$lang$string *_this, viola$lang$string **result,
+                                   viola$threads$Listener *listener) {
+    _this = VIOLA_STRING_NONNULL(_this);
+    (void)listener;
+    uint16_t *buf = _this->length > 0 ? (uint16_t *)viola$mallocArray(_this->length, sizeof(uint16_t)) : NULL;
+    for (uint64_t i = 0; i < _this->length; i++) {
+        buf[i] = toLowerChar(_this->data[i]);
+    }
+    *result = newString(buf, _this->length);
+    free(buf);
+}
+
+/* center(width, fillChar)：居中对齐（CPython str.center口径）。
+   总填充量marg = width - 原长；为奇数时多出的一个**给左还是给右取决于
+   宽度奇偶**：left = marg/2 + (marg & width & 1)（与CPython的
+   unicode_center一致）。即marg为奇数时：原长为偶数→多出的一个给左侧，
+   原长为奇数→给右侧。CPython 3.14实测："ab".center(5,'*')得"**ab*"
+   （marg=3、原长偶，左2右1）、"a".center(4)得" a  "（marg=3、原长奇，
+   左1右2）、"a".center(2)得"a "（左0右1）。269轮初版误按"marg为奇数
+   一律给左侧"（left = marg/2 + (marg&1)），在原长为奇数且marg为奇数时
+   与CPython相反，由diff269sm差分探针（1781例）发现后修正。
+   width不大于原长时原样返回（含width为0）。
+   填充字符取fillChar的第一个码元、空串按空格处理（与ljust/rjust的既有口径
+   一致；CPython对非单字符fillchar抛TypeError，本库是无异常偏离，见开发疑问
+   记录269）。width是uint32，与ljust/rjust同一口径——不要传负数（会回绕成
+   极大值）。 */
+static void centerImpl(const viola$lang$string *s, viola$lang$uint32 width,
+                       const viola$lang$string *fillChar, viola$lang$string **result) {
+    uint16_t fill = fillCharOf(fillChar);
+    uint64_t total = (uint64_t)width > s->length ? width : s->length;
+    uint64_t marg = total - s->length;
+    /* marg>0时total即width，故"marg & width & 1"可写作"marg & total & 1" */
+    uint64_t left = marg / 2 + (marg & total & 1);
+    uint16_t *buf = total > 0 ? (uint16_t *)viola$mallocArray(total, sizeof(uint16_t)) : NULL;
+    for (uint64_t i = 0; i < left; i++) {
+        buf[i] = fill;
+    }
+    if (s->length > 0) {
+        memcpy(buf + left, s->data, sizeof(uint16_t) * s->length);
+    }
+    for (uint64_t i = left + s->length; i < total; i++) {
+        buf[i] = fill;
+    }
+    *result = newString(buf, total);
+    free(buf);
+}
+
+void viola$lang$string$center$_0(viola$lang$string *_this, viola$lang$uint32 width,
+                                 viola$lang$string **result, viola$threads$Listener *listener) {
+    _this = VIOLA_STRING_NONNULL(_this);
+    (void)listener;
+    centerImpl(_this, width, viola$lang$string$empty, result);
+}
+
+void viola$lang$string$center$_1(viola$lang$string *_this, viola$lang$uint32 width,
+                                 viola$lang$string *fillChar, viola$lang$string **result,
+                                 viola$threads$Listener *listener) {
+    _this = VIOLA_STRING_NONNULL(_this);
+    fillChar = VIOLA_STRING_NONNULL(fillChar);
+    (void)listener;
+    centerImpl(_this, width, fillChar, result);
+}
+
+/* ================= 第269轮新增：partition/rpartition（CPython对齐，见开发
+   疑问记录269） ================= */
+
+/* 返回sep在s中**最后一次**出现的下标，未找到返回-1（stringFind是正向首次，
+   这里补反向版）。 */
+static int64_t stringRFind(const viola$lang$string *a, const viola$lang$string *needle) {
+    if (needle->length > a->length) {
+        return -1;
+    }
+    /* i + needle->length <= a->length 倒序枚举；needle非空由调用方保证
+       （partition的空分隔符已先抛出） */
+    for (uint64_t i = a->length - needle->length; ; i--) {
+        int match = 1;
+        for (uint64_t j = 0; j < needle->length; j++) {
+            if (a->data[i + j] != needle->data[j]) {
+                match = 0;
+                break;
+            }
+        }
+        if (match) {
+            return (int64_t)i;
+        }
+        if (i == 0) {
+            break;
+        }
+    }
+    return -1;
+}
+
+/* partition/rpartition的公共部分：hit < 0表示未找到（partition给(原串,'','')、
+   rpartition给('','',原串)，由reverse区分）。空分隔符抛
+   ValueError("empty separator")（与split同一文案、同一上报路径；CPython
+   3.14实测："abc".partition("") -> ValueError("empty separator")）。
+   异常路径上三个返回槽位都写确定的空串（与split的空分隔符路径同一口径：
+   调用方读到listener->exception后的清理路径会释放这些槽位）。 */
+static void partitionImpl(const viola$lang$string *s, const viola$lang$string *sep,
+                          int reverse, viola$lang$string **before,
+                          viola$lang$string **middle, viola$lang$string **after,
+                          viola$threads$Listener *listener) {
+    if (sep->length == 0) {
+        emptySeparatorError(listener);
+        *before = newString(NULL, 0);
+        *middle = newString(NULL, 0);
+        *after = newString(NULL, 0);
+        return;
+    }
+    int64_t hit = reverse ? stringRFind(s, sep)
+                          : stringFind(s, sep, 0);
+    if (hit < 0) {
+        /* 未找到：partition给(原串,'','')，rpartition给('','',原串)。
+           原串返回**新引用**（与removeprefix的不匹配路径同一口径） */
+        viola$lang$string *empty1 = newString(NULL, 0);
+        viola$lang$string *empty2 = newString(NULL, 0);
+        /* 借用串按"新引用"返回：refcount_inc取非const指针，s只是借用的const视图，
+           与下面两个返回槽位的去const写法一致（const是借用标记，对象本体非const） */
+        viola$lang$refcount_inc(&((viola$lang$string *)s)->$refCount);
+        if (reverse) {
+            *before = empty1;
+            *middle = empty2;
+            *after = (viola$lang$string *)s;
+        } else {
+            *before = (viola$lang$string *)s;
+            *middle = empty1;
+            *after = empty2;
+        }
+        return;
+    }
+    uint64_t start = (uint64_t)hit;
+    *before = subString(s, 0, start);
+    /* middle是分隔符本身的新副本（返回对象互不共享data，与split的元素同口径） */
+    *middle = subString(s, start, sep->length);
+    *after = subString(s, start + sep->length, s->length - start - sep->length);
+}
+
+void viola$lang$string$partition$_0(viola$lang$string *_this, viola$lang$string *sep,
+                                    viola$lang$string **before, viola$lang$string **middle,
+                                    viola$lang$string **after,
+                                    viola$threads$Listener *listener) {
+    _this = VIOLA_STRING_NONNULL(_this);
+    sep = VIOLA_STRING_NONNULL(sep);
+    partitionImpl(_this, sep, 0, before, middle, after, listener);
+}
+
+void viola$lang$string$rpartition$_0(viola$lang$string *_this, viola$lang$string *sep,
+                                     viola$lang$string **before, viola$lang$string **middle,
+                                     viola$lang$string **after,
+                                     viola$threads$Listener *listener) {
+    _this = VIOLA_STRING_NONNULL(_this);
+    sep = VIOLA_STRING_NONNULL(sep);
+    partitionImpl(_this, sep, 1, before, middle, after, listener);
+}
+
+/* 编码名解析与编解码层：与io.open共用io/encoding.c的fromName与一次性严格
+   转换（见开发疑问记录269三——第268轮两侧各自维护别名表曾造成口径不一致，
+   见73.txt五·D6；本轮起两者接受的编码名集合天然一致）。差别只在错误
+   口径：string.encode/decode是严格转换（utf-8的孤立代理/非法字节报错），
+   open的utf-8保持surrogateescape。未知编码上报LookupError
+   ("unknown encoding: <名>")，与CPython的LookupError一致。 */
+
+/* 未知编码：CPython的LookupError("unknown encoding: <名>")。
+   构造、上报与文本的释放走运行库的按类别入口raiseKind；listener为NULL时它
+   静默返回（调用方随即带着确定的空结果返回）。 */
+static void stringRaiseUnknownEncoding(viola$threads$Listener *listener,
+                                       const viola$lang$string *name) {
+    char *text = viola$lang$string$toCharString(name);
+    char buffer[512];
+    snprintf(buffer, sizeof(buffer), "unknown encoding: %s", text);
+    free(text);
+    viola$lang$exception$raiseKind(listener, VIOLA$EXC_LOOKUP_ERROR, buffer);
+}
+
+/* 构造uint8[]数组（encode的结果）：size为0时data为NULL（空数组的约定，与
+   io.file.readBytes的newByteArray一致）并释放传入的缓冲区。 */
+static viola$lang$uint8$$array *newByteArray(viola$lang$uint8 *data, uint64_t size) {
+    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    viola$lang$uint8$$array *arr =
+        (viola$lang$uint8$$array *)viola$malloc(sizeof(viola$lang$uint8$$array));
+    arr->$refCount = 1;
+    arr->$parent = NULL;
+    arr->$$vtable = (viola$lang$ptr)&viola$lang$uint8$$array$$tag;
+    arr->data = size > 0 ? data : NULL;
+    arr->size = size;
+    if (size == 0) {
+        free(data);
+    }
+    return arr;
+}
+
+/* encode的实现（按编码id）：一次性严格转换（io/encoding.c的encodeStrict；
+   utf-8也是严格模式——孤立代理报UnicodeEncodeError，与open的surrogateescape
+   口径区分）。失败时先给返回槽位确定的空数组再上报，报文由编码层按CPython的
+   UnicodeEncodeError形状构造（269轮随UnicodeError族落地换族，不再是
+   ValueError；catch (ValueError)经父类链仍接住）。 */
+static void stringEncodeWithId(const viola$lang$string *s, viola$lang$uint32 codec,
+                               viola$threads$Listener *listener,
+                               viola$lang$uint8$$array **result) {
+    char message[256];
+    size_t outLength = 0;
+    int failed = 0;
+    char *bytes = viola$io$encoding$encodeStrict(codec, s, &outLength, message,
+                                                 sizeof(message), &failed);
+    if (failed) {
+        *result = newByteArray(NULL, 0);
+        viola$lang$exception$raiseKind(listener, VIOLA$EXC_UNICODE_ENCODE_ERROR, message);
+        return;
+    }
+    *result = newByteArray((viola$lang$uint8 *)(void *)bytes, outLength);
+}
+
+void viola$lang$string$encode$_0(viola$lang$string *_this, viola$lang$uint8$$array **result,
+                                 viola$threads$Listener *listener) {
+    _this = VIOLA_STRING_NONNULL(_this);
+    stringEncodeWithId(_this, VIOLA_ENCODING_UTF8, listener, result);
+}
+
+void viola$lang$string$encode$_1(viola$lang$string *_this, viola$lang$string *encoding,
+                                 viola$lang$uint8$$array **result, viola$threads$Listener *listener) {
+    viola$lang$uint32 codec;
+    _this = VIOLA_STRING_NONNULL(_this);
+    encoding = VIOLA_STRING_NONNULL(encoding);
+    if (!viola$io$encoding$fromName(encoding, &codec)) {
+        *result = newByteArray(NULL, 0);
+        stringRaiseUnknownEncoding(listener, encoding);
+        return;
+    }
+    stringEncodeWithId(_this, codec, listener, result);
+}
+
+/* decode的实现（按编码id）：一次性严格转换（io/encoding.c的decodeStrict；
+   utf-8严格校验，见上）。NULL数组按空字节序列处理（"NULL即空"与string一致）。
+   失败时先给返回槽位确定的空串再上报，报文由编码层按CPython的
+   UnicodeDecodeError形状构造（269轮换族，不再是ValueError）。 */
+static void stringDecodeWithId(const viola$lang$uint8$$array *data, viola$lang$uint32 codec,
+                               viola$threads$Listener *listener,
+                               viola$lang$string **result) {
+    static const unsigned char emptyBytes[] = "";
+    uint64_t size = data == NULL ? 0 : data->size;
+    const unsigned char *bytes = size > 0 ? (const unsigned char *)(void *)data->data
+                                          : emptyBytes;
+    char message[256];
+    int failed = 0;
+    viola$lang$string *decoded = viola$io$encoding$decodeStrict(
+        codec, bytes, (size_t)size, message, sizeof(message), &failed);
+    if (failed) {
+        *result = newString(NULL, 0);
+        viola$lang$exception$raiseKind(listener, VIOLA$EXC_UNICODE_DECODE_ERROR, message);
+        return;
+    }
+    *result = decoded;
+}
+
+void viola$lang$string$decode$_0(viola$lang$uint8$$array *data, viola$lang$string **result,
+                                 viola$threads$Listener *listener) {
+    stringDecodeWithId(data, VIOLA_ENCODING_UTF8, listener, result);
+}
+
+void viola$lang$string$decode$_1(viola$lang$uint8$$array *data, viola$lang$string *encoding,
+                                 viola$lang$string **result, viola$threads$Listener *listener) {
+    viola$lang$uint32 codec;
+    encoding = VIOLA_STRING_NONNULL(encoding);
+    if (!viola$io$encoding$fromName(encoding, &codec)) {
+        *result = newString(NULL, 0);
+        stringRaiseUnknownEncoding(listener, encoding);
+        return;
+    }
+    stringDecodeWithId(data, codec, listener, result);
 }

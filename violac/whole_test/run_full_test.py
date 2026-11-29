@@ -2,7 +2,8 @@
 """Viola整体测试（完整流程）：viola -> C -> gcc编译链接 -> 运行。
 
 用法：
-    python run_full_test.py [skips]
+    python run_full_test.py [start [end]]
+    python run_full_test.py --runtime-only
 
 对 template_projects 中的每个工程执行：
     1. violac compile（生成C代码）；
@@ -11,15 +12,24 @@
 """
 import os
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
+
+from platform_marker import validate_platform_marker
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECTS_DIR = os.path.join(BASE_DIR, "template_projects")
 OUTPUT_ROOT = os.path.join(BASE_DIR, "test_compiled")
 COMPILER = os.path.join(BASE_DIR, "..", "src", "main.py")
 VIOLA_LIBS = os.path.join(BASE_DIR, "..", "..", "viola_libs")
+COMPILER_SRC_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "src"))
+sys.path.insert(0, COMPILER_SRC_DIR)
+
+from utils.compiler_fingerprint import (  # noqa: E402
+    TEST_DEPENDENCY_FINGERPRINT_ENV, source_tree_fingerprint)
 
 RUNTIME_SOURCES = [
     os.path.join("viola", "runtime.c"),
@@ -29,14 +39,24 @@ RUNTIME_SOURCES = [
     os.path.join("viola", "lang", "exception.c"),
     os.path.join("viola", "io", "print.c"),
     os.path.join("viola", "io", "file.c"),
+    # 文件读写的编码支持（编码名解析、UTF-8/UTF-16/代码页转换，见io/encoding.h）
+    os.path.join("viola", "io", "encoding.c"),
     os.path.join("viola", "math.c"),
+    # JSON库的C助手（float64最短往返repr与单码元构串，见util/json.c与
+    # viola/util/json.vla的声明处；270轮新增）
+    os.path.join("viola", "util", "json.c"),
+    # hashmap字符串键的SipHash-2-4助手（UTF-16LE码元输入，见util/hashmap.vla）
+    os.path.join("viola", "util", "hashmap.c"),
     # 原生函数的异步包装（由build_tools/lib_tools/gen_async_wrappers.py生成，见开发疑问记录106）
     os.path.join("viola", "native_async.c"),
     os.path.join("viola", "os.c"),
     os.path.join("viola", "os", "path.c"),
     os.path.join("viola", "stat.c"),
 ]
-GCC_FLAGS = ["-std=gnu99", "-Wall", "-Wextra", "-O2"]
+# Linux的getrandom原型受glibc特性宏控制；-include runtime.h先于源码处理，
+# 所以在命令行定义宏，确保它早于强制头。
+POSIX_RANDOM_SOURCE_FLAGS = ["-D_GNU_SOURCE"] if os.name != "nt" else []
+GCC_FLAGS = [*POSIX_RANDOM_SOURCE_FLAGS, "-std=gnu99", "-Wall", "-Wextra", "-O2"]
 # C编译器命令：默认为gcc；可用环境变量VIOLA_CC指定别的C编译器
 # （如VIOLA_CC="zig cc"，便于在没有gcc的机器上跑完整测试）
 CC_CMD = shlex.split(os.environ.get("VIOLA_CC", "gcc")) or ["gcc"]
@@ -65,6 +85,9 @@ GCC_FLAGS = [*GCC_FLAGS, *clang_bracket_depth_flags(CC_CMD)]
 # 单独成库（Windows的CRT内含），不加-lm时链接期报"undefined reference to
 # `remainder'"（WSL实测，见开发疑问记录213二.15）。Windows下不加（其CRT无-lm）。
 LIBM_FLAGS = [] if os.name == "nt" else ["-lm"]
+# hashmap.c uses BCryptGenRandom on Windows and pthread_once on POSIX.
+WINDOWS_CRYPTO_FLAGS = ["-lbcrypt"] if os.name == "nt" else []
+LINK_LIB_FLAGS = ["-lpthread", *WINDOWS_CRYPTO_FLAGS, *LIBM_FLAGS]
 # gcc编译链接阶段的超时（秒）。超时时间按待编译的C代码总量缩放：工程之间差别
 # 很大，大工程（regression_*等）单个工程生成的C就有5MB上下（约10个.c文件，
 # 连同运行库共5.4MB/22个文件），本机空载实测该工程的gcc阶段约67s（见开发疑问
@@ -103,6 +126,17 @@ def cc_cache_buster() -> list[str]:
     if os.environ.get("VIOLA_CC_NO_CACHE"):
         return [f"-D__VIOLA_CC_NONCE__={_CC_NONCE}"]
     return []
+
+
+def uses_zig_cc() -> bool:
+    """Whether this runner will invoke Zig's C compiler/cache."""
+    return bool(CC_CMD) and "zig" in os.path.basename(CC_CMD[0]).lower()
+
+
+def _keep_test_output() -> bool:
+    """Keep generated output only when explicitly requested for debugging."""
+    value: str = os.environ.get("VIOLA_KEEP_TEST_OUTPUT", "").strip().lower()
+    return value not in ("", "0", "false", "no")
 
 
 def child_python_env() -> dict:
@@ -165,19 +199,17 @@ def gcc_timeout(sources: list[str]) -> int:
     return int(min(GCC_TIMEOUT_MAX, scaled))
 
 
-def test_one(project: str) -> bool:
+def _test_one(project: str, output_dir: str, env: dict) -> bool:
     if os.path.isabs(project):
         project_dir = project
         project = os.path.basename(project)
     else:
         project_dir = os.path.join(PROJECTS_DIR, project)
-    output_dir = os.path.join(OUTPUT_ROOT, project)
     entries = sorted(os.listdir(project_dir))
     # 入口文件：优先main.vla，否则取第一个.vla（限定扩展名，避免把目录中的
     # 其他文件——如调试时留下的日志——当作入口而报出无关的编译错误）
     main_file = os.path.join(project_dir, "main.vla") if "main.vla" in entries else \
         os.path.join(project_dir, next(e for e in entries if not e.startswith("__") and e.endswith(".vla")))
-    env = child_python_env()
     env["VIOLA_HOME"] = VIOLA_LIBS + (";" if os.name == "nt" else ":") + env.get("VIOLA_HOME", "")
     # 所有缓存（含工作区外运行库模块的缓存）都位于工作区的__viola_cache__下，
     # 由编译器的--clear-cache统一清除（见开发疑问记录94）
@@ -220,8 +252,8 @@ def test_one(project: str) -> bool:
              # 需将输出目录加入头文件搜索路径
              f"-I{output_dir}",
              f"-include{os.path.join(VIOLA_LIBS, 'viola', 'runtime.h')}",
-             "-o", exe, *sources, "-lpthread", *LIBM_FLAGS],
-            capture_output=True, timeout=timeout, **TEXT_KWARGS
+             "-o", exe, *sources, *LINK_LIB_FLAGS],
+            capture_output=True, timeout=timeout, env=env, **TEXT_KWARGS
         )
     except subprocess.TimeoutExpired:
         # 超时不再越出test_one：原先它会把整个批次中止，后面的工程一个都不跑
@@ -254,25 +286,88 @@ def test_one(project: str) -> bool:
     return True
 
 
+def test_one(project: str) -> bool:
+    """Run one project with disposable compiler/link artifacts."""
+    project_name: str = os.path.basename(os.path.normpath(project))
+    output_dir: str = os.path.join(OUTPUT_ROOT, project_name)
+    env: dict = child_python_env()
+    zig_cache_dir: str | None = None
+    if uses_zig_cc():
+        # zig cc caches complete link results as well as object files. Isolating and
+        # deleting this directory per project bounds peak disk use even for many shards.
+        temp_root: str = os.environ.get("VIOLA_TEST_TMPDIR") or \
+            os.path.join(tempfile.gettempdir(), "opencode")
+        os.makedirs(temp_root, exist_ok=True)
+        zig_cache_dir = tempfile.mkdtemp(
+            prefix=f"viola-zig-{uuid.uuid4().hex[:8]}-", dir=temp_root)
+        env["ZIG_GLOBAL_CACHE_DIR"] = zig_cache_dir
+    try:
+        return _test_one(project, output_dir, env)
+    finally:
+        if zig_cache_dir is not None:
+            shutil.rmtree(zig_cache_dir, ignore_errors=True)
+        # test_compiled contains only generated output. Set VIOLA_KEEP_TEST_OUTPUT=1
+        # to retain it when investigating a failure.
+        if not _keep_test_output():
+            shutil.rmtree(output_dir, ignore_errors=True)
+
+
 def main() -> None:
     use_utf8_streams()
-    skips = int(sys.argv[1]) if len(sys.argv) > 1 else 96
-    projects = sorted(os.listdir(PROJECTS_DIR))
+    platform_ok, platform_message = validate_platform_marker(PROJECTS_DIR)
+    if not platform_ok:
+        print(f"FAIL(template-platform) {platform_message}")
+        sys.exit(2)
+    # template_projects also contains a platform marker file; run only generated projects.
+    projects = sorted(name for name in os.listdir(PROJECTS_DIR)
+                      if os.path.isdir(os.path.join(PROJECTS_DIR, name)))
+    # Every full-test compile is cold (--clear-cache), and the generated source set is
+    # fixed for this run. Hash it once in the parent; each compiler child reuses the
+    # snapshot instead of rereading all fixtures (important for Zig/GCC sharded runs).
+    home = VIOLA_LIBS + (";" if os.name == "nt" else ":") + os.environ.get("VIOLA_HOME", "")
+    roots: list[str] = [PROJECTS_DIR, os.path.join(BASE_DIR, "runtime_test_project")]
+    roots.extend(item.strip() for item in home.split(";" if os.name == "nt" else ":")
+                 if item.strip())
+    os.environ[TEST_DEPENDENCY_FINGERPRINT_ENV] = source_tree_fingerprint(roots)
+    args = sys.argv[1:]
+    if args == ["--runtime-only"]:
+        start = len(projects)
+        end = len(projects)
+        include_runtime = True
+    elif len(args) <= 1:
+        # Legacy one-argument form remains "skip this many projects" (default 96).
+        start = int(args[0]) if args else 96
+        end = len(projects)
+        include_runtime = True
+    elif len(args) == 2:
+        # Explicit half-open range enables independent shards. Run the runtime project
+        # separately with --runtime-only so it is linked only once.
+        start = int(args[0])
+        end = int(args[1])
+        include_runtime = False
+    else:
+        print("Usage: python run_full_test.py [start [end]] | --runtime-only")
+        sys.exit(2)
+    start = max(0, min(start, len(projects)))
+    end = max(start, min(end, len(projects)))
+    selected = projects[start:end]
     passed = 0
     failed: list[str] = []
-    for i, project in enumerate(projects):
-        if i < skips:
-            continue
+    for project in selected:
         if test_one(project):
             passed += 1
         else:
             failed.append(project)
     # 0.1运行库综合测试（viola_libs的.vla模块 + main.vla）
-    if test_one(os.path.join(BASE_DIR, "runtime_test_project")):
-        passed += 1
-    else:
-        failed.append("runtime_test_project")
-    print(f"\nTOTAL: {len(projects) - skips + 1} PASS: {passed} FAIL: {failed}")
+    if include_runtime:
+        if test_one(os.path.join(BASE_DIR, "runtime_test_project")):
+            passed += 1
+        else:
+            failed.append("runtime_test_project")
+    print(f"\nTOTAL: {len(selected) + int(include_runtime)} "
+          f"PASS: {passed} FAIL: {failed}")
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

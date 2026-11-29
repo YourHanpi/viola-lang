@@ -26,7 +26,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Optional
 
-# 运行库的12个C源文件（相对viola_libs目录）。与violac/whole_test/run_full_test.py
+# 运行库的15个C源文件（相对viola_libs目录）。与violac/whole_test/run_full_test.py
 # 的RUNTIME_SOURCES是同一份清单——运行库增删C文件时两处都要改（跑板那份由测试
 # 会话维护，本模块这份由构建工具链维护）。
 RUNTIME_SOURCES: list[str] = [
@@ -37,7 +37,14 @@ RUNTIME_SOURCES: list[str] = [
     os.path.join("viola", "lang", "exception.c"),
     os.path.join("viola", "io", "print.c"),
     os.path.join("viola", "io", "file.c"),
+    # 文件读写的编码支持（编码名解析、UTF-8/UTF-16/代码页转换，见io/encoding.h）
+    os.path.join("viola", "io", "encoding.c"),
     os.path.join("viola", "math.c"),
+    # JSON库的C助手（float64最短往返repr与单码元构串，见util/json.c与
+    # viola/util/json.vla的声明处；270轮新增）
+    os.path.join("viola", "util", "json.c"),
+    # hashmap字符串键的SipHash-2-4助手（UTF-16LE码元输入，见util/hashmap.vla）
+    os.path.join("viola", "util", "hashmap.c"),
     # 原生函数的异步包装（由build_tools/lib_tools/gen_async_wrappers.py生成，
     # 见开发疑问记录106；run_full_test.py的清单同）
     os.path.join("viola", "native_async.c"),
@@ -45,14 +52,19 @@ RUNTIME_SOURCES: list[str] = [
     os.path.join("viola", "os", "path.c"),
     os.path.join("viola", "stat.c"),
 ]
-# 与whole_test的GCC_FLAGS同一口径
-BASE_CC_FLAGS: list[str] = ["-std=gnu99", "-Wall", "-Wextra", "-O2"]
+# 与whole_test的GCC_FLAGS同一口径。Linux的getrandom原型由glibc特性宏控制；
+# -include runtime.h会先处理系统头，故在命令行、强制头之前定义_GNU_SOURCE。
+POSIX_RANDOM_SOURCE_FLAGS: list[str] = ["-D_GNU_SOURCE"] if os.name != "nt" else []
+BASE_CC_FLAGS: list[str] = [
+    *POSIX_RANDOM_SOURCE_FLAGS, "-std=gnu99", "-Wall", "-Wextra", "-O2"]
 # POSIX上数学库（libm）需要显式链接：生成的C用到remainder等函数，glibc把libm
 # 单独成库（Windows的CRT内含），不加-lm时链接期报"undefined reference to
 # `remainder'"（WSL实测，见开发疑问记录213二.15）。
 LIBM_FLAGS: list[str] = [] if os.name == "nt" else ["-lm"]
-# 链接运行库时需要的库参数（对象文件之外的部分）
-LINK_LIB_FLAGS: list[str] = ["-lpthread", *LIBM_FLAGS]
+# 链接运行库时需要的库参数（对象文件之外的部分）：Windows的hashmap C helper
+# 使用BCryptGenRandom，故显式链接bcrypt；POSIX使用pthread_once与系统随机接口。
+WINDOWS_CRYPTO_FLAGS: list[str] = ["-lbcrypt"] if os.name == "nt" else []
+LINK_LIB_FLAGS: list[str] = ["-lpthread", *WINDOWS_CRYPTO_FLAGS, *LIBM_FLAGS]
 # 缓存布局版本：改目录结构/对象命名/编译命令行口径时递增，使旧缓存自动作废
 CACHE_FORMAT: int = 1
 CACHE_DIR_NAME: str = "build"
@@ -222,7 +234,7 @@ def ensure_runtime_objects(libs_dir: str, cc_cmd: Optional[list[str]] = None,
                            progress: Optional[Callable[[str], None]] = None) -> list[str]:
     """确保运行库已编译为对象文件，返回对象路径列表（RUNTIME_SOURCES顺序）。
 
-    :param libs_dir: viola_libs目录（含viola/runtime.c等12个源文件）。
+     :param libs_dir: viola_libs目录（含viola/runtime.c等15个源文件）。
     :param cc_cmd: C编译器命令；默认按VIOLA_CC/gcc取（见default_cc_cmd）。
     :param flags: 编译选项；默认按cc_cmd算（见compile_flags）。
     :param force: 忽略缓存强制重建（删掉该键的缓存目录后重编）。
@@ -293,7 +305,7 @@ def link_args(libs_dir: str, cc_cmd: Optional[list[str]] = None,
               flags: Optional[list[str]] = None, *, force: bool = False,
               jobs: Optional[int] = None,
               progress: Optional[Callable[[str], None]] = None) -> list[str]:
-    """返回链接所需的完整附加参数：对象文件路径 + -lpthread（POSIX另加-lm）。
+    """返回链接所需的完整附加参数：运行库对象与平台所需的链接库。
 
     顺序即链接命令里的顺序（对象在前、库在后）；调用方另需自行加
     `-I<libs_dir>/viola`、`-I<生成C所在目录>`、`-include <libs_dir>/viola/runtime.h`。

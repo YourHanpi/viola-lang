@@ -739,6 +739,30 @@ typedef struct viola$lang$exception$IndexError viola$lang$exception$IndexError;
 #define _VIOLA_CLASS_T_viola$lang$exception$IndexError
 VIOLA_EXCEPTION_SUBCLASS_STRUCT(viola$lang$exception$IndexError);
 #endif
+#ifndef _VIOLA_FWD_T_viola$lang$exception$UnicodeError
+#define _VIOLA_FWD_T_viola$lang$exception$UnicodeError
+typedef struct viola$lang$exception$UnicodeError viola$lang$exception$UnicodeError;
+#endif
+#ifndef _VIOLA_CLASS_T_viola$lang$exception$UnicodeError
+#define _VIOLA_CLASS_T_viola$lang$exception$UnicodeError
+VIOLA_EXCEPTION_SUBCLASS_STRUCT(viola$lang$exception$UnicodeError);
+#endif
+#ifndef _VIOLA_FWD_T_viola$lang$exception$UnicodeEncodeError
+#define _VIOLA_FWD_T_viola$lang$exception$UnicodeEncodeError
+typedef struct viola$lang$exception$UnicodeEncodeError viola$lang$exception$UnicodeEncodeError;
+#endif
+#ifndef _VIOLA_CLASS_T_viola$lang$exception$UnicodeEncodeError
+#define _VIOLA_CLASS_T_viola$lang$exception$UnicodeEncodeError
+VIOLA_EXCEPTION_SUBCLASS_STRUCT(viola$lang$exception$UnicodeEncodeError);
+#endif
+#ifndef _VIOLA_FWD_T_viola$lang$exception$UnicodeDecodeError
+#define _VIOLA_FWD_T_viola$lang$exception$UnicodeDecodeError
+typedef struct viola$lang$exception$UnicodeDecodeError viola$lang$exception$UnicodeDecodeError;
+#endif
+#ifndef _VIOLA_CLASS_T_viola$lang$exception$UnicodeDecodeError
+#define _VIOLA_CLASS_T_viola$lang$exception$UnicodeDecodeError
+VIOLA_EXCEPTION_SUBCLASS_STRUCT(viola$lang$exception$UnicodeDecodeError);
+#endif
 #ifndef _VIOLA_FWD_T_viola$lang$exception$TypeError
 #define _VIOLA_FWD_T_viola$lang$exception$TypeError
 typedef struct viola$lang$exception$TypeError viola$lang$exception$TypeError;
@@ -822,6 +846,28 @@ void viola$lang$exception$TypeError$__new__$_0(viola$lang$string *message,
                                                viola$threads$Listener *listener);
 void viola$lang$exception$TypeError$__del__$_0(viola$lang$exception$TypeError *_this,
                                                viola$threads$Listener *listener);
+/* UnicodeError族（见开发疑问记录269二.9的答复）：继承链对齐CPython 3.14——
+   UnicodeError的$parent是ValueError、UnicodeEncodeError/UnicodeDecodeError的
+   $parent是UnicodeError，故catch (ValueError e)接得住本族全部三个类，
+   catch (UnicodeError e)接得住两个子类（匹配沿$parent链，见lang/exception.vla）。 */
+extern viola$dynamic$ClassTypeInfo viola$lang$exception$UnicodeError$$vtable;
+void viola$lang$exception$UnicodeError$__new__$_0(viola$lang$string *message,
+                                                  viola$lang$exception$UnicodeError **this,
+                                                  viola$threads$Listener *listener);
+void viola$lang$exception$UnicodeError$__del__$_0(viola$lang$exception$UnicodeError *_this,
+                                                  viola$threads$Listener *listener);
+extern viola$dynamic$ClassTypeInfo viola$lang$exception$UnicodeEncodeError$$vtable;
+void viola$lang$exception$UnicodeEncodeError$__new__$_0(viola$lang$string *message,
+                                                        viola$lang$exception$UnicodeEncodeError **this,
+                                                        viola$threads$Listener *listener);
+void viola$lang$exception$UnicodeEncodeError$__del__$_0(viola$lang$exception$UnicodeEncodeError *_this,
+                                                        viola$threads$Listener *listener);
+extern viola$dynamic$ClassTypeInfo viola$lang$exception$UnicodeDecodeError$$vtable;
+void viola$lang$exception$UnicodeDecodeError$__new__$_0(viola$lang$string *message,
+                                                        viola$lang$exception$UnicodeDecodeError **this,
+                                                        viola$threads$Listener *listener);
+void viola$lang$exception$UnicodeDecodeError$__del__$_0(viola$lang$exception$UnicodeDecodeError *_this,
+                                                        viola$threads$Listener *listener);
 
 /* 运行库上报点按类别选择要抛出的异常类（见开发疑问记录227二.1）：
    与viola/lang/exception.vla里各异常类的对应关系见lang/exception.c的
@@ -846,6 +892,11 @@ typedef enum {
     VIOLA$EXC_TYPE_ERROR,              /* 类型错误（CPython的TypeError：函数值调用的
                                           实参类型不符/关键字名不在形参表，
                                           见开发疑问记录228二.1） */
+    VIOLA$EXC_UNICODE_ERROR,           /* Unicode错误（CPython的UnicodeError，见开发
+                                          疑问记录269二.9）：ValueError的子类，
+                                          UnicodeEncodeError/UnicodeDecodeError的父类 */
+    VIOLA$EXC_UNICODE_ENCODE_ERROR,    /* 编码失败（CPython的UnicodeEncodeError） */
+    VIOLA$EXC_UNICODE_DECODE_ERROR,    /* 解码失败（CPython的UnicodeDecodeError） */
     VIOLA$EXC_KIND_COUNT               /* 类别总数（不是可用的类别，仅供边界检查） */
 } viola$lang$exception$Kind;
 
@@ -1073,6 +1124,17 @@ struct viola$io$file {
     viola$lang$int32 readable;
     viola$lang$int32 writable;
     viola$lang$int32 modeChar;
+    /* 文本读写的编码（viola/io/encoding.h的VIOLA_ENCODING_*；默认UTF-8）。
+       viola$io$file$open在打开时按encoding参数解析写入；os.fdopen/os.popen
+       包装出的file固定为UTF-8（见os.c的构造点）。readBytes/writeBytes不经
+       转换，仍按原始字节读写。 */
+    viola$lang$uint32 encoding;
+    /* 增量解码暂存：上一次限长读取（read/readline的字节数参数）在字符中途
+       截断的末尾字节数（0..8）。pendingBytes按低字节在前打包。下一次字符串
+       读取先与这些字节拼接，字符跨边界时不会被拆成两个码元；seek会清空
+       （见file.c的handleSeek）。readBytes不暂存（见handleReadBytes）。 */
+    viola$lang$uint32 pendingLength;
+    viola$lang$uint64 pendingBytes;
 };
 #endif
 
@@ -1275,7 +1337,7 @@ void viola$lang$exception$nullReceiverError(viola$lang$exception$ExceptionCtor c
 /* 整数除零的上报入口（实现于viola/lang/exception.c）：构造
    viola.lang.exception.ZeroDivisionError（ctor为该类的构造函数，见上面的
    viola$lang$exception$ExceptionCtor；取不到该类时为NULL，退回Exception基类）
-   并上报到listener，报文为"integer division or modulo by zero"（与CPython一致）。
+   并上报到listener，报文为"division by zero"（与CPython 3.14.7一致）。
    file/line为调用点的源位置（与nullReceiverError同一口径：file为静态C字符串
    字面量、NULL表示不写位置，line为行号），运行库把它们写进构造出的异常。
    **生成代码不直接调用本函数**：整数`/`、`%`一律走下面的intDiv与intMod助手。 */

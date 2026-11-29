@@ -1,0 +1,233 @@
+// newapi269codec 模板：第269轮"经操作系统库扩大编码名接受面"的回归
+// （开发疑问记录269三、73.txt二.9的答复"考虑使用操作系统库扩大可用的编码名"）。
+//
+// 覆盖（8个变体只改变数值、名字后缀与临时文件名）：
+//   (1) string.encode/decode 与 io.open 共用同一份解析器后的编码名集合——
+//       Windows走代码页（MultiByteToWideChar）、POSIX走iconv，两平台一致的
+//       编码族：gbk/gb2312/gb18030/big5/shift_jis/euc-kr/euc-jp/cp1252等，
+//       含cp<N>/windows-<N>/ms<N>/纯数字写法与大小写/空格归一化（点号不归一化）；
+//   (2) string.encode/decode 往返与编码字节长度（与CPython 3.14对齐）；
+//   (3) 错误口径：未知编码LookupError（string与open两处同文案）、非法输入
+//       ValueError的CPython形状报文（'gbk'/'charmap'的codec名、position、
+//       原因短语）、glibc/Windows的UTF-7与CPython不一致故两平台一致拒绝；
+//   (4) open的读写往返（gbk/shift_jis/cp1252）、限长读取的跨字符增量解码、
+//       readline、写入不可编码字符时一个字节也不写；
+//   (5) 编码接口的异步调用。
+from viola.io import *;
+from viola.lang.exception import *;
+import viola.os;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq ${REMOVE}(string path) -> () {
+    try {
+        viola.os.remove(path);
+    } catch (Exception e) {
+    }
+}
+
+// 该编码名在当前系统是否可用（"可用"按**编码方向**判定——本模板的验证块都
+// 从encode开始；未知编码=系统未安装该代码页/iconv无表→LookupError，或OS
+// 只支持解码方向（如Windows的cp51932是"仅转换"代码页、WideCharToMultiByte
+// 一律不支持）→ValueError，两者都算不可用→false）。编码名接受面按OS而异
+// （手册"编码"一节）：euc-jp在未安装代码页51932的Windows上或装了但只能解码
+// 的系统上都按不可用跳过。
+sq encAvailable(string name) -> (bool ok) {
+    try {
+        _ = "a".encode(name);
+        ok = true;
+    } catch (LookupError e) {
+        ok = false;
+    } catch (ValueError e) {
+        ok = false;
+    }
+}
+
+sq main() -> () {
+    // (1)(2) string.encode/decode：两平台一致的编码族与别名
+    uint8[] gbk = "${GBK_TEXT}".encode("gbk");
+    check(gbk.length() == ${GBK_LEN}, "${LABEL_GBK_LEN}");
+    check(string.decode(gbk, "gbk") == "${GBK_TEXT}", "${LABEL_GBK_ROUNDTRIP}");
+    check(string.decode(gbk, "CP936") == "${GBK_TEXT}", "${LABEL_GBK_CP936}");
+    check(string.decode(gbk, "ms936") == "${GBK_TEXT}", "${LABEL_GBK_MS936}");
+    check(string.decode(gbk, "936") == "${GBK_TEXT}", "${LABEL_GBK_BARE936}");
+    check(string.decode(gbk, "gb 2312") == "${GB2312_TEXT}",
+          "${LABEL_GB2312_SPACES}");
+    check(string.decode("${GB2312_TEXT}".encode("gb2312"), "gb2312") == "${GB2312_TEXT}",
+          "${LABEL_GB2312_ROUNDTRIP}");
+    uint8[] gb18030 = "${GB18030_TEXT}".encode("gb18030");
+    check(gb18030.length() == ${GB18030_LEN}, "${LABEL_GB18030_LEN}");
+    check(string.decode(gb18030, "gb18030") == "${GB18030_TEXT}",
+          "${LABEL_GB18030_ROUNDTRIP}");
+    uint8[] big5 = "${BIG5_TEXT}".encode("big5");
+    check(big5.length() == ${BIG5_LEN}, "${LABEL_BIG5_LEN}");
+    check(string.decode(big5, "BIG5") == "${BIG5_TEXT}", "${LABEL_BIG5_ROUNDTRIP}");
+    check(string.decode(big5, "big-5") == "${BIG5_TEXT}", "${LABEL_BIG5_DASH}");
+    check(string.decode(big5, "cp950") == "${BIG5_TEXT}", "${LABEL_BIG5_CP950}");
+    uint8[] sjis = "${SJIS_TEXT}".encode("shift_jis");
+    check(sjis.length() == ${SJIS_LEN}, "${LABEL_SJIS_LEN}");
+    check(string.decode(sjis, "sjis") == "${SJIS_TEXT}", "${LABEL_SJIS_ROUNDTRIP}");
+    check(string.decode(sjis, "cp932") == "${SJIS_TEXT}", "${LABEL_SJIS_CP932}");
+    check(string.decode(sjis, "Shift-JIS") == "${SJIS_TEXT}", "${LABEL_SJIS_CASE}");
+    uint8[] euckr = "${EUCKR_TEXT}".encode("euc_kr");
+    check(euckr.length() == ${EUCKR_LEN}, "${LABEL_EUCKR_LEN}");
+    check(string.decode(euckr, "cp949") == "${EUCKR_TEXT}", "${LABEL_EUCKR_CP949}");
+    check(string.decode(euckr, "uhc") == "${EUCKR_TEXT}", "${LABEL_EUCKR_UHC}");
+    // euc-jp：系统装有代码页51932（或iconv有表）才验证（270轮起按本机面跳过，
+    // 见encAvailable说明）
+    if (encAvailable("euc_jp")) {
+        uint8[] eucjp = "${EUCJP_TEXT}".encode("euc_jp");
+        check(eucjp.length() == ${EUCJP_LEN}, "${LABEL_EUCJP_LEN}");
+        check(string.decode(eucjp, "euc-jp") == "${EUCJP_TEXT}", "${LABEL_EUCJP_ROUNDTRIP}");
+    } else {
+        print("skip euc-jp: not installed on this system\n");
+    }
+    uint8[] cp1252 = "${CP1252_TEXT}".encode("cp1252");
+    check(cp1252.length() == ${CP1252_LEN}, "${LABEL_CP1252_LEN}");
+    check(string.decode(cp1252, "windows-1252") == "${CP1252_TEXT}",
+          "${LABEL_CP1252_WINDOWS}");
+    check(string.decode(cp1252, "1252") == "${CP1252_TEXT}", "${LABEL_CP1252_BARE}");
+    // 归一化：大小写不敏感；空格按'-'归一化是Viola的宽松扩展（CPython
+    // 3.14实测拒绝"gb 2312"/"windows 1252"，差分见开发疑问记录269五），
+    // 点号不归一化，"g.b.k"两平台一致按未知编码拒绝
+    check(string.decode(cp1252, "windows 1252") == "${CP1252_TEXT}",
+          "${LABEL_NORMALIZE_SPACE}");
+    try {
+        string.decode(gbk, "g.b.k");
+        check(false, "${LABEL_NORMALIZE_DOT}");
+    } catch (LookupError e) {
+        check(e.what() == "unknown encoding: g.b.k", "${LABEL_NORMALIZE_DOT}");
+    }
+
+    // (3) 错误口径
+    try {
+        "x".encode("${UNKNOWN_NAME}");
+        check(false, "${LABEL_UNKNOWN_STRING}");
+    } catch (LookupError e) {
+        check(e.what() == "unknown encoding: ${UNKNOWN_NAME}", "${LABEL_UNKNOWN_STRING}");
+    }
+    try {
+        string.decode([0x41], "${UNKNOWN_NAME}");
+        check(false, "${LABEL_UNKNOWN_DECODE}");
+    } catch (LookupError e) {
+        check(e.what().find("unknown encoding") >= 0, "${LABEL_UNKNOWN_DECODE}");
+    }
+    try {
+        open("${TMPDIR}/n269c_${PID}_x.txt", "w", "${UNKNOWN_NAME}");
+        check(false, "${LABEL_UNKNOWN_OPEN}");
+    } catch (LookupError e) {
+        check(e.what().find("unknown encoding") >= 0, "${LABEL_UNKNOWN_OPEN}");
+    }
+    // glibc与Windows的UTF-7转换都与CPython的utf-7编码不一致（glibc实测编码器
+    // 截断base64尾巴、往返丢字符），两平台一致按未知编码拒绝（开发疑问记录269三）
+    try {
+        "x".encode("utf-7");
+        check(false, "${LABEL_UTF7}");
+    } catch (LookupError e) {
+        check(e.what() == "unknown encoding: utf-7", "${LABEL_UTF7}");
+    }
+    try {
+        string.decode([0xFF, 0xFF], "gbk");
+        check(false, "${LABEL_GBK_DECODE_ERR}");
+    } catch (ValueError e) {
+        check(e.what() == "'gbk' codec can't decode byte 0xff in position 0: illegal multibyte sequence",
+              "${LABEL_GBK_DECODE_ERR}");
+    }
+    try {
+        "${UNENCODABLE}".encode("gbk");
+        check(false, "${LABEL_GBK_ENCODE_ERR}");
+    } catch (ValueError e) {
+        check(e.what() == "'gbk' codec can't encode character '${UNENCODABLE_ESC}' in position 0: illegal multibyte sequence",
+              "${LABEL_GBK_ENCODE_ERR}");
+    }
+    try {
+        string.decode([0x81], "cp1252");
+        check(false, "${LABEL_CP1252_DECODE_ERR}");
+    } catch (ValueError e) {
+        check(e.what() == "'charmap' codec can't decode byte 0x81 in position 0: character maps to <undefined>",
+              "${LABEL_CP1252_DECODE_ERR}");
+    }
+    try {
+        "Ā".encode("cp1252");
+        check(false, "${LABEL_CP1252_ENCODE_ERR}");
+    } catch (ValueError e) {
+        check(e.what() == "'charmap' codec can't encode character '\\u0100' in position 0: character maps to <undefined>",
+              "${LABEL_CP1252_ENCODE_ERR}");
+    }
+    // 截断输入：position与字节值两平台一致（原因短语POSIX给"incomplete
+    // multibyte sequence"、Windows给"illegal multibyte sequence"，见开发疑问
+    // 记录269五·O），模板只断言两平台一致的部分
+    try {
+        string.decode([0xB8], "gbk");
+        check(false, "${LABEL_GBK_TRUNC_ERR}");
+    } catch (ValueError e) {
+        check(e.what().find("'gbk' codec can't decode byte 0xb8 in position 0") >= 0,
+              "${LABEL_GBK_TRUNC_ERR}");
+    }
+
+    // (4) open 读写往返与限长读取的增量解码
+    string p1 = "${TMPDIR}/n269c_${PID}_gbk.txt";
+    ${REMOVE}(p1);
+    file w1 = open(p1, "w", "gbk");
+    write(w1, "${LIMIT_GBK_TEXT}abc");
+    w1.close();
+    file r1 = open(p1, "r", "gbk");
+    check(read(r1) == "${LIMIT_GBK_TEXT}abc", "${LABEL_OPEN_GBK}");
+    r1.close();
+    file r1b = open(p1, "r", "gbk");
+    check(read(r1b, ${LIMIT1}) == "${LIMIT1_TEXT}", "${LABEL_LIMIT1}");
+    check(read(r1b, ${LIMIT2}) == "${LIMIT2_TEXT}", "${LABEL_LIMIT2}");
+    check(read(r1b) == "${LIMIT_REST}", "${LABEL_LIMIT_REST}");
+    r1b.close();
+    string p2 = "${TMPDIR}/n269c_${PID}_sjis.txt";
+    ${REMOVE}(p2);
+    file w2 = open(p2, "w", "shift_jis");
+    write(w2, "${SJIS_TEXT}abc");
+    w2.close();
+    file r2 = open(p2, "r", "shift_jis");
+    check(r2.readline() == "${SJIS_TEXT}abc", "${LABEL_OPEN_SJIS}");
+    r2.close();
+    string p3 = "${TMPDIR}/n269c_${PID}_cp1252.txt";
+    ${REMOVE}(p3);
+    file w3 = open(p3, "w", "cp1252");
+    write(w3, "${CP1252_TEXT}");
+    w3.close();
+    file r3 = open(p3, "r", "windows-1252");
+    check(read(r3) == "${CP1252_TEXT}", "${LABEL_OPEN_CP1252}");
+    r3.close();
+    // 写入不可编码字符：ValueError且一个字节也不写（先编码后写）
+    string p4 = "${TMPDIR}/n269c_${PID}_bad.txt";
+    ${REMOVE}(p4);
+    file w4 = open(p4, "w", "gbk");
+    try {
+        write(w4, "${UNENCODABLE}");
+        check(false, "${LABEL_OPEN_ENCODE_ERR}");
+    } catch (ValueError e) {
+        check(e.what().find("'gbk' codec can't encode") >= 0, "${LABEL_OPEN_ENCODE_ERR}");
+    }
+    w4.close();
+    file r4 = open(p4, "r");
+    check(read(r4) == "", "${LABEL_OPEN_ENCODE_NOTHING}");
+    r4.close();
+    ${REMOVE}(p1);
+    ${REMOVE}(p2);
+    ${REMOVE}(p3);
+    ${REMOVE}(p4);
+
+    // (5) 异步调用
+    async uint8[] asyncBytes = "${ASYNC_TEXT}".encode("gbk");
+    async string asyncDecoded = string.decode(asyncBytes, "gbk");
+    check(asyncDecoded == "${ASYNC_TEXT}", "${LABEL_ASYNC_GBK}");
+    // 异步的shift_jis对用半角片假名文本（中文的"异步…"不在Shift-JIS字符集
+    // 里，CPython同样不可编码——早前错用ASYNC_TEXT，w269收尾时改）
+    async uint8[] asyncSjis = "${SJIS_TEXT}".encode("shift_jis");
+    async string asyncSjisDecoded = string.decode(asyncSjis, "cp932");
+    check(asyncSjisDecoded == "${SJIS_TEXT}", "${LABEL_ASYNC_SJIS}");
+}
