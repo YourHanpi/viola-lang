@@ -457,14 +457,24 @@ class WalkResult {
 // 一个DFS待办项。emit=true表示只输出row（bottom-up的离开目录标记）；
 // 否则dirpath是待扫描目录。previous是显式DFS栈的下一项。
 class WalkPending {
+    public bool end;
     public string dirpath;
     public bool emit;
     public WalkResult row;
     public WalkPending previous;
-    public sq __new__(string dirpath, bool emit, WalkResult row,
-                      WalkPending previous) -> (this) {
+    public sq __new__() -> (this) {
+        this.end = true;
+    }
+    public sq __new__(string dirpath, WalkPending previous) -> (this) {
+        this.end = false;
         this.dirpath = dirpath;
-        this.emit = emit;
+        this.emit = false;
+        this.previous = previous;
+    }
+    public sq __new__(WalkResult row, WalkPending previous) -> (this) {
+        this.end = false;
+        this.dirpath = "";
+        this.emit = true;
         this.row = row;
         this.previous = previous;
     }
@@ -485,7 +495,8 @@ class WalkPending {
 // 目录树用显式待办链表做DFS；由于Viola没有循环语句，驱动器用尾调用推进，
 // 但目录深度保存在堆上的待办项中，不再形成walkInto/walkDescend的C调用链。
 sq walk(string top, bool topdown = true, bool followlinks = false) -> (WalkResult[] result) {
-    WalkPending first = WalkPending(top, false, null, null);
+    WalkPending end = WalkPending();
+    WalkPending first = WalkPending(top, end);
     WalkResult[][] chunks, WalkResult[] partial = walkIterate(
         first, topdown, followlinks, [], []);
     result = walkFinish(chunks, partial);
@@ -518,7 +529,7 @@ sq walkPushChildren(DirEntry[] entries, uint64 remaining, bool followlinks,
     } else {
         DirEntry e = entries[remaining - 1u64];
         if (e.is_dir() && (followlinks || !e.is_symlink())) {
-            WalkPending child = WalkPending(e.path, false, null, pending);
+            WalkPending child = WalkPending(e.path, pending);
             result = walkPushChildren(entries, remaining - 1u64, followlinks, child);
         } else {
             result = walkPushChildren(entries, remaining - 1u64, followlinks, pending);
@@ -532,7 +543,7 @@ sq walkPushChildren(DirEntry[] entries, uint64 remaining, bool followlinks,
 sq walkIterate(WalkPending pending, bool topdown, bool followlinks,
                WalkResult[][] chunks, WalkResult[] partial)
     -> (WalkResult[][] resultChunks, WalkResult[] resultPartial) {
-    if (pending == null) {
+    if (pending.end) {
         resultChunks = chunks;
         resultPartial = partial;
     } else {
@@ -554,7 +565,7 @@ sq walkIterate(WalkPending pending, bool topdown, bool followlinks,
                 resultChunks, resultPartial = walkIterate(
                     next, topdown, followlinks, nextChunks, nextPartial);
             } else {
-                WalkPending emit = WalkPending("", true, row, rest);
+                WalkPending emit = WalkPending(row, rest);
                 WalkPending next = walkPushChildren(
                     entries, entries.length(), followlinks, emit);
                 resultChunks, resultPartial = walkIterate(

@@ -1950,6 +1950,23 @@ class CompilerVM:
                 )
             self.__make(expr)
             return expr
+        if isinstance(var_type, symbol.TypeName):
+            # Composite/generic types (notably `Box::<T>`) are resolved through the
+            # type-name parser rather than a bare `(name, None)` symbol-table entry.
+            # If such a type is used as a constructor target or member receiver, it is
+            # a TypeRef/ClassRef—not a local variable whose source name happens to be
+            # `Box::<T>`. Treating it as a LocalVariableName produced undeclared C
+            # expressions such as `Box::<int32>` in reference-count cleanup.
+            if isinstance(var_type, symbol.ClassName) and (
+                    self.__is_callee_position() or self.__is_attribute_caller_position()):
+                expr = expression.ClassRef(self._src_info, self._symbol_table, var_type)
+                self.__make(expr)
+                return expr
+            raise CompilerException(
+                f"Type name '{var_name}' can not be used as a value: a type name is not an "
+                f"expression or a statement (write a variable declaration of this type "
+                f"instead).",
+                self._src_info)
         if self.__scope_level == 0:
             var: symbol.VariableName = symbol.GlobalVariableName(self._src_info, self._symbol_table.namespace, var_name, var_type)
         else:
@@ -2014,6 +2031,20 @@ class CompilerVM:
             if not stripped or stripped.startswith("SET_INFO"):
                 continue
             return stripped.startswith("CALL SET_FUNC")
+        return False
+
+    def __is_attribute_caller_position(self) -> bool:
+        """判断当前类型引用是否紧随CALL SET_CALLER（类名上的静态成员/方法）。
+
+        普通名字引用在这里通常已有符号表键；解析出的复合泛型类型（如
+        `Box::<int32>.staticMethod()`）没有裸名键，需要与构造调用一样保留为
+        ClassRef，交给AttrOp按类型接收者解析。
+        """
+        for line in self._cmd_lines[self._line_index + 1:]:
+            stripped: str = line.lstrip(" \t").rstrip(" \r\n")
+            if not stripped or stripped.startswith("SET_INFO"):
+                continue
+            return stripped.startswith("CALL SET_CALLER")
         return False
 
     def __is_generic_only(self, name: str) -> bool:

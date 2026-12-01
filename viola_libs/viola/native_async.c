@@ -1467,6 +1467,7 @@ void viola$lang$exception$TypeError$__new__$_0(viola$lang$string * message, viol
 void viola$lang$exception$TypeError$__del__$_0(viola$lang$exception$TypeError * _this, viola$threads$Listener *listener);
 void viola$util$json$formatFloat(viola$lang$float64 x, viola$lang$string ** result, viola$threads$Listener *listener);
 void viola$util$json$fromUnit(viola$lang$uint16 unit, viola$lang$string ** result, viola$threads$Listener *listener);
+void viola$util$json$raiseValueError(viola$lang$ptr message, viola$threads$Listener *listener);
 void viola$util$hashmap$hashString(viola$lang$string * value, viola$lang$uint64 * result, viola$threads$Listener *listener);
 
 void viola$math$sqrt$async(viola$collections$Tuple$18$viola$lang$float64 * $$params, viola$collections$Tuple$18$viola$lang$float64 * $$returns,
@@ -15562,6 +15563,46 @@ void viola$util$json$fromUnit$async(viola$collections$Tuple$17$viola$lang$uint16
 			$$exc = listener->exception;
 		}
 		$$returns->$0 = result;
+		if ($$exc) goto $$_async_err;
+		goto $$_async_done;
+	} while (0);
+$$_async_err:
+	if (viola$lang$convertibleTo($$exc->$$vtable, &viola$lang$exception$Exception$$vtable)) {
+		viola$lang$exception$Exception *exc = $$exc;
+		$$exc = NULL;
+		listener->exception = NULL;
+		if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }
+		listener->exception = exc;
+		if (exc) {
+			if (viola$lang$refcount_dec(&(exc)->$refCount) == 0) {
+				viola$lang$exception$Exception$__del__$_0(exc, listener);
+			}
+		}
+		exc = NULL;
+	}
+$$_async_done:
+	if ($$exc) { goto $$_async_cleanup; }
+$$_async_cleanup: ;
+	viola$threads$popStackB(listener->currentThreadId);
+}
+
+void viola$util$json$raiseValueError$async(viola$collections$Tuple$14$viola$lang$ptr * $$params, viola$collections$Tuple$ * $$returns,
+                          viola$threads$Listener *listener) {
+	viola$lang$exception$Exception *$$exc = listener->exception;
+	viola$threads$pushStackB(listener->currentThreadId);
+	do {
+		(void)$$returns;
+		viola$lang$ptr message;
+		message = $$params->$0;
+		if ($$exc) goto $$_async_err;
+		viola$util$json$raiseValueError(message, listener);
+		if ($$exc == NULL) { $$exc = listener->exception; }
+		else if (listener->exception != NULL && listener->exception != $$exc) {
+			viola$lang$exception$Exception *$$_syncExc = listener->exception;
+			listener->exception = $$exc;
+			viola$lang$exception$raise(listener, $$_syncExc);
+			$$exc = listener->exception;
+		}
 		if ($$exc) goto $$_async_err;
 		goto $$_async_done;
 	} while (0);

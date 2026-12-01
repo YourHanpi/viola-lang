@@ -5,6 +5,8 @@
  * string equality and preserving lone surrogates. One OS-generated key is shared by
  * all calls in this process; initialization is lazy and synchronized.
  */
+/* Direct source-only builds define this before runtime.h; repository build manifests
+   also pass -D_GNU_SOURCE because they force-include runtime.h before source text. */
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE 1
 #endif

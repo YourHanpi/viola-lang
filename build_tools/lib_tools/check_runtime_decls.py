@@ -59,7 +59,7 @@ DECL_FILES: list[str] = [
     # JSON库的C助手声明（float64最短往返repr与单码元构串；270轮新增，与
     # gen_async_wrappers.py用法的文件清单保持一致）
     os.path.join("viola", "util", "json.vla"),
-    # hashmap的SipHash-2-4 C助手声明（字符串键，271轮，与异步包装清单一致）
+    # hashmap进程级随机key SipHash-2-4 C助手声明（字符串键，与异步包装清单一致）
     os.path.join("viola", "util", "hashmap.vla"),
 ]
 # 运行库根目录（--root）与实现所在目录

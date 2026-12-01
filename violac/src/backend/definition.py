@@ -4128,6 +4128,7 @@ class JsonClassMethodDef(SqDef):
             f"{symbol_module.StringTypeName.c_calling_name}{type_text_name} = NULL;",
             f"{json_value.c_calling_name}{type_value_name} = NULL;",
             *[f"{json_value.c_calling_name}{value_name} = NULL;" for value_name in value_names],
+            "*result = NULL;",
             "if ($$exc != NULL) goto $$cleanup;",
             f"if (depth > {self._json_max_depth_name()}) {{",
             '\tviola$util$json$raiseValueError((viola$lang$ptr)"json: serialization nesting exceeds 200", listener);',
@@ -4393,7 +4394,7 @@ class JsonClassMethodDef(SqDef):
         field_value_names: list[str] = [f"$$_json_value_{i}" for i in range(len(props))]
         field_names: list[str] = [f"$$_json_key_{i}" for i in range(len(props))]
         lines: list[str] = [
-            f"{owner.c_calling_name}{result_name} = NULL;",
+            f"*{result_name} = NULL;",
             f"{json_object.c_calling_name}{object_name} = NULL;",
             f"{symbol_module.StringTypeName.c_calling_name}{expected_name} = NULL;",
         ]
@@ -4427,7 +4428,7 @@ class JsonClassMethodDef(SqDef):
             ]
             lines.extend(self._emit_decode(
                 prop.type, field_json_names[index], field_value_names[index],
-                f"{depth_arg} + 1u", 0))
+                depth_arg, 0))
             lines.append("if (listener->exception != NULL) { $$exc = listener->exception; goto $$jsonError; }")
         if ctor is None:
             lines.extend(self._raise_value_error(
@@ -4563,6 +4564,12 @@ class JsonClassMethodDef(SqDef):
             f"{indent}if ({is_null}) {{",
             f"{indent}\t{out_name} = NULL;",
             f"{indent}}} else {{",
+            f"{indent}\tif (({depth_text}) + 1u > {self._json_max_depth_name()}) {{",
+            f"{indent}\t\tviola$util$json$raiseValueError((viola$lang$ptr)"
+            f"\"json: deserialization nesting exceeds {200}\", listener);",
+            f"{indent}\t\t$$exc = listener->exception;",
+            f"{indent}\t\tgoto $$jsonError;",
+            f"{indent}\t}}",
             f"{indent}\t{value_array_type.c_calling_name}{source} = NULL;",
             f"{indent}\t{self._call(self._json_function('requireJsonArray').name, [json_expr], source)}",
             f"{indent}\tif (listener->exception != NULL) {{ $$exc = listener->exception; goto $$jsonError; }}",
@@ -4580,7 +4587,7 @@ class JsonClassMethodDef(SqDef):
             f"{'NULL' if symbol_module.type_holds_object(array_type.element_type) else '0'};",
         ]
         lines.extend(self._emit_decode(
-            array_type.raw_element_type, item, decoded, f"{depth_text} + 1u32",
+            array_type.raw_element_type, item, decoded, f"{depth_text} + 1u",
             indent_level + 2))
         lines += [
             f"{indent}\t\tif (listener->exception != NULL) {{",

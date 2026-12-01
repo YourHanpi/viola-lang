@@ -13,12 +13,41 @@ sys.path.insert(0, os.path.abspath(os.path.join(
 from frontend import global_parser  # noqa: E402
 from frontend.utils import ParsingResult, TokenStreamIO  # noqa: E402
 from utils.cache_io import write_text_atomic  # noqa: E402
-from utils.file_marks import GLOBAL_COMMAND_POSTFIX, IMPORTS_POSTFIX, SYMBOL_TABLE_POSTFIX  # noqa: E402
+from utils.file_marks import (  # noqa: E402
+    GLOBAL_COMMAND_POSTFIX, IMPORTS_POSTFIX, SYMBOL_TABLE_POSTFIX, TOKEN_POSTFIX)
 from utils.import_cache import parse_import_cache, read_import_cache, serialize_import_cache  # noqa: E402
 from backend import symbol  # noqa: E402
 
 
 class TestParseImportCacheIntegrity(unittest.TestCase):
+    def test_deferred_parse_does_not_publish_partial_symbol_types(self):
+        """A parse that still needs imports must not publish a fresh partial .vlasymt."""
+        with tempfile.TemporaryDirectory() as workspace:
+            source = os.path.join(workspace, "main.vla")
+            cache_path = os.path.join(workspace, "main")
+            with open(source, "w", encoding="utf-8") as file:
+                file.write("import dependency;\nsq main() -> () {}\n")
+
+            parser = global_parser.GlobalParser(workspace)
+
+            def cache_is_fresh(path, src_path):
+                return path.endswith(TOKEN_POSTFIX)
+
+            def defer_for_dependency(_tokens):
+                parser._tasks.append(
+                    ["violac", "parse", os.path.join(workspace, "dependency.vla")])
+                return None
+
+            with patch.object(global_parser, "_cache_is_fresh", side_effect=cache_is_fresh), \
+                    patch.object(TokenStreamIO, "try_read", return_value=[]), \
+                    patch.object(parser, "parse", side_effect=defer_for_dependency), \
+                    patch.object(parser, "_dump_symbol_type_list") as dump:
+                result = parser.parse_from_file(cache_path, source)
+
+            self.assertIsNone(result)
+            self.assertEqual(1, len(parser._tasks))
+            dump.assert_not_called()
+
     def test_missing_import_table_forces_global_reparse(self):
         with tempfile.TemporaryDirectory() as workspace:
             source = os.path.join(workspace, "main.vla")

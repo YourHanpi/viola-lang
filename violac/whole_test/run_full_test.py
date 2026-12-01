@@ -45,7 +45,8 @@ RUNTIME_SOURCES = [
     # JSON库的C助手（float64最短往返repr与单码元构串，见util/json.c与
     # viola/util/json.vla的声明处；270轮新增）
     os.path.join("viola", "util", "json.c"),
-    # hashmap字符串键的SipHash-2-4助手（UTF-16LE码元输入，见util/hashmap.vla）
+    # hashmap字符串键的进程级随机key SipHash-2-4助手（UTF-16LE码元输入，
+    # 见util/hashmap.vla）
     os.path.join("viola", "util", "hashmap.c"),
     # 原生函数的异步包装（由build_tools/lib_tools/gen_async_wrappers.py生成，见开发疑问记录106）
     os.path.join("viola", "native_async.c"),
@@ -55,8 +56,9 @@ RUNTIME_SOURCES = [
 ]
 # Linux的getrandom原型受glibc特性宏控制；-include runtime.h先于源码处理，
 # 所以在命令行定义宏，确保它早于强制头。
-POSIX_RANDOM_SOURCE_FLAGS = ["-D_GNU_SOURCE"] if os.name != "nt" else []
-GCC_FLAGS = [*POSIX_RANDOM_SOURCE_FLAGS, "-std=gnu99", "-Wall", "-Wextra", "-O2"]
+LINUX_RANDOM_SOURCE_FLAGS = (
+    ["-D_GNU_SOURCE"] if sys.platform.startswith("linux") else [])
+GCC_FLAGS = [*LINUX_RANDOM_SOURCE_FLAGS, "-std=gnu99", "-Wall", "-Wextra", "-O2"]
 # C编译器命令：默认为gcc；可用环境变量VIOLA_CC指定别的C编译器
 # （如VIOLA_CC="zig cc"，便于在没有gcc的机器上跑完整测试）
 CC_CMD = shlex.split(os.environ.get("VIOLA_CC", "gcc")) or ["gcc"]

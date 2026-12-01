@@ -631,8 +631,15 @@ class GlobalParser:
             self._add_task(["violac", "lex", src_path])
             return None
         result = self.parse(tokens)
-        self._dump_symbol_type_list(file_path, src_path)
-        if result is not None:
+        # .vlasymt供并发解析器读取。parse返回None表示本模块仍在等待导入依赖
+        # 或已有语法错误；此时_symbol_types只是已解析前缀，不能以“比源文件新”的
+        # 缓存形式发布。否则另一个解析器可能先读到这份半成品类型表，稍后再读到
+        # 依赖模块完整的.vlasymtab，于是写出摘要完全有效、但缺少某些module.member
+        # 导入映射的.vlaimports（T73：并行冷编译偶发`Module viola.os is not imported`）。
+        # 只在整份文件解析成功且没有错误时提交类型列表；解析等待时由parse_to_file
+        # 重排任务，依赖就绪后的完整解析会负责生成它。
+        if result is not None and self._error_count == 0:
+            self._dump_symbol_type_list(file_path, src_path)
             self._invalidate_expr_command_cache(file_path)
         return result
 

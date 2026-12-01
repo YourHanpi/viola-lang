@@ -46,3 +46,5 @@ viola_libs/build/
 scratch_work/
 .viola_compile.lock
 .viola_compile.lock.reap
+
+dev.skill

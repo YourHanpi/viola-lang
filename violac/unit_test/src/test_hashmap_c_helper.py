@@ -4,6 +4,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -25,7 +26,7 @@ class HashmapCHelperTest(unittest.TestCase):
                 tmp, "hashmap_c_test.exe" if os.name == "nt" else "hashmap_c_test")
             command = [
                 *cc_command,
-                *([] if os.name == "nt" else ["-D_GNU_SOURCE"]),
+                *(["-D_GNU_SOURCE"] if sys.platform.startswith("linux") else []),
                 "-std=gnu99",
                 "-Wall",
                 "-Wextra",

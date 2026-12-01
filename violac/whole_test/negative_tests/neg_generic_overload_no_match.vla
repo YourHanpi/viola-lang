@@ -8,5 +8,6 @@ fn pick::<T>(int32 value, T marker) -> (int32 result) {
 }
 
 sq main() -> () {
-    int32 result = pick::<int32>(true, 0);
+    string value = "not an integer or an integer array";
+    int32 result = pick::<int32>(value, 0);
 }

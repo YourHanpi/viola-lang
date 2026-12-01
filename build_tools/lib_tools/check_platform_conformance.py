@@ -92,9 +92,10 @@ _R_ENVIRON_HELPER = ("environ类的模块级原生辅助函数：CPython的os.en
                      "本库没有映射类型，故用静态方法类environ+这些自由函数实现"
                      "（见os.vla的environ声明处）；它们不是CPython的模块级接口")
 _R_WALK_INTERNAL = ("scandir/walk的内部实现细节：scandirNative是原生辅助入口，"
-                    "scandirEntries/walkSplit/walkInto/walkDescend是递归工具函数，"
-                    "WalkResult是walk每层的结果类；CPython的对位实现是C内部函数/"
-                    "生成器，没有公开名字（见os.vla，自第269轮起）")
+                    "scandirEntries/walkSplit负责条目装配，WalkPending/walkPushChildren/"
+                    "walkIterate实现显式DFS栈，walkCollect/walkFinish/walkJoinChunks分块"
+                    "收集结果；WalkResult是walk每层的结果类。CPython的对位实现是C内部"
+                    "函数/生成器，没有公开名字（见os.vla，自第269、273轮起）")
 
 # 平台键：win32（Windows）/ posix（Linux 等 POSIX）
 _WIN: str = "win32"
@@ -237,23 +238,28 @@ _EXTRA_IMPL_WIN: list[str] = _names("""
 """)
 _ABSENT_POSIX: list[str] = _names("""
     lchmod chflags lchflags stat_float_times sleep time exit
-    symlink rmtree
     # 注：sleep/time/exit 在**两个平台**上CPython的os都没有（实测3.14.7与3.14.4
     #     的hasattr均为False），本库给了（0.1的补充接口）；Windows侧同样列在
     #     _ABSENT_WIN里——本表按平台分别登记，故两处都要写。
+""")
+# rmtree对应CPython的shutil.rmtree，而非os.rmtree；本库按用户裁定放在os中，
+# 两平台均为真实实现，故归入“额外实现”而非平台缺失/no-op。
+_EXTRA_IMPL_POSIX: list[str] = _names("""
+    rmtree
 """)
 # 本库有、CPython 没有：environ 类的方法体调用的模块级原生辅助函数
 # （CPython 的 os.environ 是映射对象，本库用静态方法类实现，见 os.vla）
 _ENVIRON_HELPERS: list[str] = _names("""
     environGet environHas environSet environUnset environKeys
 """)
-# 本库有、CPython 没有：scandir/walk的内部实现细节（自第269轮起，见os.vla）。
+# 本库有、CPython 没有：scandir/walk的内部实现细节（见os.vla）。
 # scandirNative是原生辅助入口（一次系统调用取齐名字/路径/类型位）；
-# scandirEntries/walkSplit/walkInto/walkDescend是装配与遍历的递归工具函数；
-# WalkResult是walk每层的结果类。CPython的对位实现是C内部函数/生成器，
-# 没有公开名字（os.walk只yield三元组，没有WalkResult这个名字）。
+# scandirEntries/walkSplit负责条目处理；WalkPending/walkPushChildren/walkIterate以
+# 显式栈实现迭代DFS；walkCollect/walkFinish/walkJoinChunks分块收集遍历结果；
+# WalkResult是walk每层的结果类。CPython的对位实现是C内部函数/生成器，没有公开名字。
 _WALK_INTERNAL: list[str] = _names("""
-    scandirNative scandirEntries walkSplit walkInto walkDescend WalkResult
+    scandirNative scandirEntries walkSplit WalkPending walkPushChildren walkIterate
+    walkCollect walkFinish walkJoinChunks WalkResult
 """)
 _POSIX_CONST_WIN: list[str] = _names("""
     O_ACCMODE O_ASYNC O_CLOEXEC O_DIRECT O_DIRECTORY O_DSYNC O_NDELAY
@@ -287,6 +293,7 @@ def _documented() -> dict[str, dict[str, dict[str, str]]]:
     fill(_WIN, "os", _ABSENT_WIN, _R_ABSENT)
     fill(_WIN, "os", _EXTRA_IMPL_WIN, _R_EXTRA_IMPL)
     fill(_POSIX, "os", _ABSENT_POSIX, _R_ABSENT)
+    fill(_POSIX, "os", _EXTRA_IMPL_POSIX, _R_EXTRA_IMPL)
     # environ 的模块级原生辅助函数：两平台都有、CPython 都没有（见上）
     fill(_WIN, "os", _ENVIRON_HELPERS, _R_ENVIRON_HELPER)
     fill(_POSIX, "os", _ENVIRON_HELPERS, _R_ENVIRON_HELPER)

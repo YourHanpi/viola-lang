@@ -43,7 +43,8 @@ RUNTIME_SOURCES: list[str] = [
     # JSON库的C助手（float64最短往返repr与单码元构串，见util/json.c与
     # viola/util/json.vla的声明处；270轮新增）
     os.path.join("viola", "util", "json.c"),
-    # hashmap字符串键的SipHash-2-4助手（UTF-16LE码元输入，见util/hashmap.vla）
+    # hashmap字符串键的进程级随机key SipHash-2-4助手（UTF-16LE码元输入，
+    # 见util/hashmap.vla）
     os.path.join("viola", "util", "hashmap.c"),
     # 原生函数的异步包装（由build_tools/lib_tools/gen_async_wrappers.py生成，
     # 见开发疑问记录106；run_full_test.py的清单同）
@@ -54,9 +55,10 @@ RUNTIME_SOURCES: list[str] = [
 ]
 # 与whole_test的GCC_FLAGS同一口径。Linux的getrandom原型由glibc特性宏控制；
 # -include runtime.h会先处理系统头，故在命令行、强制头之前定义_GNU_SOURCE。
-POSIX_RANDOM_SOURCE_FLAGS: list[str] = ["-D_GNU_SOURCE"] if os.name != "nt" else []
+LINUX_RANDOM_SOURCE_FLAGS: list[str] = (
+    ["-D_GNU_SOURCE"] if sys.platform.startswith("linux") else [])
 BASE_CC_FLAGS: list[str] = [
-    *POSIX_RANDOM_SOURCE_FLAGS, "-std=gnu99", "-Wall", "-Wextra", "-O2"]
+    *LINUX_RANDOM_SOURCE_FLAGS, "-std=gnu99", "-Wall", "-Wextra", "-O2"]
 # POSIX上数学库（libm）需要显式链接：生成的C用到remainder等函数，glibc把libm
 # 单独成库（Windows的CRT内含），不加-lm时链接期报"undefined reference to
 # `remainder'"（WSL实测，见开发疑问记录213二.15）。

@@ -1,0 +1,182 @@
+// json280class：普通类自动JSON序列化第二期回归。
+// 覆盖私有字段、enum底层值、接口静态类型的$type动态分派、对象数组、构造器约束、
+// 未知$type/缺失字段/ptr拒绝，以及跨对象/数组递增的深度保护。
+from viola.io import *;
+import viola.util.json;
+import viola.lang.exception;
+import viola.os;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+interface JsonValueProbe${PID} {
+    fn number() -> (int32 result);
+}
+
+class LeafJsonProbe${PID} impl JsonValueProbe${PID} {
+    private int32 n;
+
+    public sq __new__(int32 n) -> (this) {
+        this.n = n;
+    }
+
+    public fn number() -> (int32 result) {
+        result = this.n;
+    }
+}
+
+class BoxJsonProbe${PID} {
+    private JsonValueProbe${PID} item;
+
+    public sq __new__(JsonValueProbe${PID} item) -> (this) {
+        this.item = item;
+    }
+
+    public fn getItem() -> (JsonValueProbe${PID} result) {
+        result = this.item;
+    }
+}
+
+enum ShadeJsonProbe${PID} {
+    RED = 3;
+    BLUE = 7
+}
+
+class PigmentJsonProbe${PID} {
+    private ShadeJsonProbe${PID} shade;
+
+    public sq __new__(ShadeJsonProbe${PID} shade) -> (this) {
+        this.shade = shade;
+    }
+
+    public fn color() -> (ShadeJsonProbe${PID} result) {
+        result = this.shade;
+    }
+}
+
+class NodeJsonProbe${PID} {
+    private int32 value;
+    NodeJsonProbe${PID}[] children;
+
+    public sq __new__(int32 value, NodeJsonProbe${PID}[] children) -> (this) {
+        this.value = value;
+        this.children = children;
+    }
+
+    public fn nodeValue() -> (int32 result) {
+        result = this.value;
+    }
+}
+
+// 没有与字段一一对应的构造器：自动反序列化必须拒绝，而不能绕过构造器。
+class BrokenCtorJsonProbe${PID} {
+    int32 left;
+    int32 right;
+
+    public sq __new__(int32 seed) -> (this) {
+        this.left = seed;
+        this.right = seed + 1;
+    }
+}
+
+// ptr字段可以声明，但JSON操作必须以ValueError拒绝，不把地址写入JSON。
+class PtrJsonProbe${PID} {
+    ptr raw;
+
+    public sq __new__() -> (this) {
+    }
+}
+
+sq makeDeepJsonProbe${PID}(int32 depth) -> (NodeJsonProbe${PID} result) {
+    if (depth == 0) {
+        result = NodeJsonProbe${PID}(0, []);
+    } else {
+        NodeJsonProbe${PID} child = makeDeepJsonProbe${PID}(depth - 1);
+        result = NodeJsonProbe${PID}(depth, [child]);
+    }
+}
+
+sq main() -> () {
+    BoxJsonProbe${PID} box = BoxJsonProbe${PID}(LeafJsonProbe${PID}(17));
+    viola.util.json.JsonValue boxed = viola.util.json.serialize::<BoxJsonProbe${PID}>(box);
+    string boxedText = viola.util.json.dumps(boxed);
+    BoxJsonProbe${PID} decodedBox =
+        BoxJsonProbe${PID}.fromJsonValue(viola.util.json.parse(boxedText));
+    check(decodedBox.getItem().number() == 17,
+          "private interface field preserves dynamic $type ${PID}");
+
+    PigmentJsonProbe${PID} pigment = PigmentJsonProbe${PID}(ShadeJsonProbe${PID}.BLUE);
+    viola.util.json.JsonValue pigmentValue =
+        viola.util.json.serialize::<PigmentJsonProbe${PID}>(pigment);
+    PigmentJsonProbe${PID} pigment2 = PigmentJsonProbe${PID}.fromJsonValue(pigmentValue);
+    check((as int32)pigment2.color() == 7,
+          "enum serializes and restores by its underlying value ${PID}");
+
+    NodeJsonProbe${PID} branch = NodeJsonProbe${PID}(
+        2, [NodeJsonProbe${PID}(1, [])]);
+    viola.util.json.JsonValue branchValue =
+        viola.util.json.serialize::<NodeJsonProbe${PID}>(branch);
+    NodeJsonProbe${PID} branch2 = NodeJsonProbe${PID}.fromJsonValue(branchValue);
+    check(branch2.nodeValue() == 2 && branch2.children.length() == 1u64
+          && branch2.children[0].nodeValue() == 1,
+          "nested object arrays roundtrip ${PID}");
+
+    bool unknownCaught;
+    try {
+        viola.util.json.JsonValue ignored =
+            viola.util.json.parse("{\"$type\":\"unknown.Type\",\"value\":1}");
+        NodeJsonProbe${PID}.fromJsonValue(ignored);
+        unknownCaught = false;
+    } catch (ValueError e) {
+        unknownCaught = true;
+    }
+    check(unknownCaught, "unknown $type rejected as ValueError ${PID}");
+
+    bool missingCaught;
+    try {
+        NodeJsonProbe${PID}.fromJsonValue(
+            viola.util.json.parse("{\"$type\":\"${TYPE_NODE}\",\"value\":1}"));
+        missingCaught = false;
+    } catch (ValueError e) {
+        missingCaught = true;
+    }
+    check(missingCaught, "missing field rejected as ValueError ${PID}");
+
+    bool ptrCaught;
+    try {
+        PtrJsonProbe${PID} ptrBox = PtrJsonProbe${PID}();
+        viola.util.json.serialize::<PtrJsonProbe${PID}>(ptrBox);
+        ptrCaught = false;
+    } catch (ValueError e) {
+        ptrCaught = true;
+    }
+    check(ptrCaught, "ptr rejected as ValueError ${PID}");
+
+    bool ctorCaught;
+    try {
+        BrokenCtorJsonProbe${PID} broken = BrokenCtorJsonProbe${PID}(5);
+        viola.util.json.JsonValue brokenValue =
+            viola.util.json.serialize::<BrokenCtorJsonProbe${PID}>(broken);
+        BrokenCtorJsonProbe${PID}.fromJsonValue(brokenValue);
+        ctorCaught = false;
+    } catch (ValueError e) {
+        ctorCaught = true;
+    }
+    check(ctorCaught, "constructor mismatch rejected as ValueError ${PID}");
+
+    bool depthCaught;
+    try {
+        NodeJsonProbe${PID} deep = makeDeepJsonProbe${PID}(110);
+        viola.util.json.serialize::<NodeJsonProbe${PID}>(deep);
+        depthCaught = false;
+    } catch (ValueError e) {
+        depthCaught = true;
+    }
+    check(depthCaught, "depth is threaded through nested classes and arrays ${PID}");
+}

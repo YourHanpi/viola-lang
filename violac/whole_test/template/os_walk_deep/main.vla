@@ -1,0 +1,323 @@
+// POSIX/GCC 深目录 os.walk 正向端到端回归。
+// 测试把进程栈压到指定上限，在超过该栈可容纳的深度上验证 topdown、
+// bottom-up、兄弟扫描顺序及 followlinks 行为；目录深度由 runner 固定生成。
+from viola.io import *;
+from viola.lang.exception import *;
+import viola.os;
+import viola.os.path;
+import cpart <sys/resource.h>;
+
+cpart {
+    static struct rlimit owd_original_stack_limit;
+    static int owd_has_original_stack_limit = 0;
+
+    static int owd_lower_stack_limit(void) {
+        struct rlimit limit;
+        if (getrlimit(RLIMIT_STACK, &limit) != 0) {
+            return -1;
+        }
+        owd_original_stack_limit = limit;
+        owd_has_original_stack_limit = 1;
+        if (limit.rlim_max != RLIM_INFINITY &&
+            limit.rlim_max < (rlim_t)${STACK_BYTES}) {
+            return -2;
+        }
+        limit.rlim_cur = (rlim_t)${STACK_BYTES};
+        return setrlimit(RLIMIT_STACK, &limit);
+    }
+
+    static int owd_restore_stack_limit(void) {
+        if (!owd_has_original_stack_limit) {
+            return -1;
+        }
+        return setrlimit(RLIMIT_STACK, &owd_original_stack_limit);
+    }
+}
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq hasName(string[] names, string name, uint64 index) -> (bool result) {
+    if (index >= names.length()) {
+        result = false;
+    } else {
+        if (names[index] == name) {
+            result = true;
+        } else {
+            result = hasName(names, name, index + 1u64);
+        }
+    }
+}
+
+sq walkIndex(WalkResult[] rows, string dirpath, uint64 index)
+    -> (uint64 result) {
+    if (index >= rows.length()) {
+        result = rows.length();
+    } else {
+        if (rows[index].dirpath == dirpath) {
+            result = index;
+        } else {
+            result = walkIndex(rows, dirpath, index + 1u64);
+        }
+    }
+}
+
+sq hasWalk(WalkResult[] rows, string dirpath) -> (bool result) {
+    result = walkIndex(rows, dirpath, 0u64) < rows.length();
+}
+
+// root.dirnames/filenames必须是scandir相应分类的稳定过滤结果。
+sq sameNames(DirEntry[] entries, string[] names, bool wantDirs,
+             uint64 entryIndex, uint64 nameIndex) -> (bool result) {
+    if (entryIndex >= entries.length()) {
+        result = nameIndex == names.length();
+    } else {
+        DirEntry e = entries[entryIndex];
+        if ((wantDirs && e.is_dir()) || (!wantDirs && !e.is_dir())) {
+            if (nameIndex >= names.length()) {
+                result = false;
+            } else {
+                if (names[nameIndex] == e.name) {
+                    result = sameNames(entries, names, wantDirs,
+                                       entryIndex + 1u64, nameIndex + 1u64);
+                } else {
+                    result = false;
+                }
+            }
+        } else {
+            result = sameNames(entries, names, wantDirs,
+                               entryIndex + 1u64, nameIndex);
+        }
+    }
+}
+
+// 用scandir的原始顺序作参照，确认WalkResult里每个直接子目录的相对顺序
+// 没变；followlinks=false时只跳过目录链接的递归访问，不跳过dirnames项目。
+sq siblingsInScanOrder(WalkResult[] rows, DirEntry[] entries, bool followlinks,
+                       uint64 entryIndex, uint64 previousIndex, bool hasPrevious)
+    -> (bool result) {
+    if (entryIndex >= entries.length()) {
+        result = true;
+    } else {
+        DirEntry e = entries[entryIndex];
+        if (e.is_dir() && (followlinks || !e.is_symlink())) {
+            uint64 currentIndex = walkIndex(rows, e.path, 0u64);
+            if (currentIndex >= rows.length()) {
+                result = false;
+            } else {
+                if (hasPrevious && currentIndex <= previousIndex) {
+                    result = false;
+                } else {
+                    result = siblingsInScanOrder(
+                        rows, entries, followlinks, entryIndex + 1u64,
+                        currentIndex, true);
+                }
+            }
+        } else {
+            result = siblingsInScanOrder(
+                rows, entries, followlinks, entryIndex + 1u64,
+                previousIndex, hasPrevious);
+        }
+    }
+}
+
+sq topChainOrder(WalkResult[] rows, uint64 index) -> (bool result) {
+    if (index + 1u64 >= rows.length()) {
+        result = rows[index].dirnames.length() == 0u64;
+    } else {
+        if (rows[index].dirnames.length() == 1u64 &&
+            rows[index].dirnames[0] == "a" &&
+            rows[index + 1u64].dirpath == rows[index].dirpath + "/a") {
+            result = topChainOrder(rows, index + 1u64);
+        } else {
+            result = false;
+        }
+    }
+}
+
+sq bottomChainOrder(WalkResult[] rows, uint64 index)
+    -> (bool result) {
+    if (index + 1u64 >= rows.length()) {
+        result = rows[index].dirnames.length() == 1u64 &&
+                 rows[index].dirnames[0] == "a";
+    } else {
+        if (rows[index].dirpath == rows[index + 1u64].dirpath + "/a" &&
+            rows[index + 1u64].dirnames.length() == 1u64 &&
+            rows[index + 1u64].dirnames[0] == "a") {
+            if (index == 0u64) {
+                if (rows[index].dirnames.length() == 0u64) {
+                    result = bottomChainOrder(rows, index + 1u64);
+                } else {
+                    result = false;
+                }
+            } else {
+                if (rows[index].dirnames.length() == 1u64 &&
+                    rows[index].dirnames[0] == "a") {
+                    result = bottomChainOrder(rows, index + 1u64);
+                } else {
+                    result = false;
+                }
+            }
+        } else {
+            result = false;
+        }
+    }
+}
+
+// cleanupRows由walk(topdown=false)给出，按结果顺序逐层rmdir即可，无需rmtree
+// 再做一次与本测试无关的C递归。
+sq removeWalkedDirs(WalkResult[] cleanupRows, uint64 index) -> () {
+    if (index < cleanupRows.length()) {
+        viola.os.rmdir(cleanupRows[index].dirpath);
+        removeWalkedDirs(cleanupRows, index + 1u64);
+    }
+}
+
+sq deepPath(string current, uint64 remaining) -> (string result) {
+    if (remaining == 0u64) {
+        result = current;
+    } else {
+        result = deepPath(current + "/a", remaining - 1u64);
+    }
+}
+
+sq main() -> () {
+    string base = "/tmp/viola_os_walk_deep_${PID}";
+    string siblingRoot = viola.os.path.join([base, "siblings"]);
+    string deepRoot = viola.os.path.join([base, "deep"]);
+    string branchB = viola.os.path.join([siblingRoot, "branch_b"]);
+    string branchBLeaf = viola.os.path.join([branchB, "leaf_b"]);
+    string branchA = viola.os.path.join([siblingRoot, "branch_a"]);
+    string branchALeaf = viola.os.path.join([branchA, "leaf_a"]);
+    string target = viola.os.path.join([siblingRoot, "target"]);
+    string targetChild = viola.os.path.join([target, "target_child"]);
+    string link = viola.os.path.join([siblingRoot, "linked_target"]);
+    string filePath = viola.os.path.join([siblingRoot, "only_file.txt"]);
+    string deepest = deepPath(deepRoot, ${DEPTH}u64);
+    string missing = viola.os.path.join([base, "missing"]);
+
+    // 重复运行时清理由上次异常退出留下的唯一测试目录；正常清理在末尾逐层rmdir。
+    try {
+        viola.os.rmtree(base);
+    } catch (Exception e) {
+    }
+
+    try {
+        viola.os.walk(missing);
+        check(false, "missing top directory throws");
+    } catch (FileNotFoundError e) {
+        check(true, "missing top directory throws");
+    }
+
+    viola.os.mkdir(base);
+    viola.os.mkdir(siblingRoot);
+    // 故意按非字典序创建，用scandir实际顺序作断言，避免依赖文件系统的排序策略。
+    viola.os.mkdir(branchB);
+    viola.os.mkdir(branchBLeaf);
+    viola.os.mkdir(branchA);
+    viola.os.mkdir(branchALeaf);
+    viola.os.mkdir(target);
+    viola.os.mkdir(targetChild);
+    viola.os.mkdir(deepRoot);
+    file wf = open(filePath, "w");
+    write(wf, "x");
+    wf.close();
+    viola.os.symlink("target", link);
+    viola.os.makedirs(deepest);
+    try {
+        viola.os.walk(filePath);
+        check(false, "file used as walk root throws NotADirectoryError");
+    } catch (NotADirectoryError e) {
+        check(true, "file used as walk root throws NotADirectoryError");
+    }
+
+    DirEntry[] direct = viola.os.scandir(siblingRoot);
+    check(direct.length() == 5u64, "scandir sees four dirs and one file");
+
+    // topdown：root先出，dirnames/filenames保持scandir过滤顺序，且直接兄弟
+    // 递归访问顺序与scandir顺序一致。
+    WalkResult[] top = viola.os.walk(siblingRoot);
+    check(top.length() == 7u64, "topdown sibling tree length");
+    check(top[0].dirpath == siblingRoot, "topdown starts at root");
+    check(top[0].dirnames.length() == 4u64 &&
+          sameNames(direct, top[0].dirnames, true, 0u64, 0u64),
+          "topdown root dirnames preserve scandir order");
+    check(top[0].filenames.length() == 1u64 &&
+          sameNames(direct, top[0].filenames, false, 0u64, 0u64) &&
+          top[0].filenames[0] == "only_file.txt",
+          "topdown root filenames preserve scandir order");
+    check(siblingsInScanOrder(top, direct, false, 0u64, 0u64, false),
+          "topdown sibling scan order");
+    check(hasName(top[0].dirnames, "linked_target", 0u64) &&
+          !hasWalk(top, link),
+          "followlinks=false lists but does not enter directory link");
+    check(walkIndex(top, branchB, 0u64) < walkIndex(top, branchBLeaf, 0u64) &&
+          walkIndex(top, branchA, 0u64) < walkIndex(top, branchALeaf, 0u64),
+          "topdown parents precede their children");
+
+    // bottom-up：直接兄弟仍按scandir顺序，子层在父层之前。
+    WalkResult[] bottom = viola.os.walk(siblingRoot, topdown = false);
+    check(bottom.length() == 7u64 &&
+          bottom[bottom.length() - 1u64].dirpath == siblingRoot,
+          "bottom-up ends at root");
+    check(siblingsInScanOrder(bottom, direct, false, 0u64, 0u64, false),
+          "bottom-up sibling scan order");
+    check(walkIndex(bottom, branchB, 0u64) > walkIndex(bottom, branchBLeaf, 0u64) &&
+          walkIndex(bottom, branchA, 0u64) > walkIndex(bottom, branchALeaf, 0u64),
+          "bottom-up children precede their parents");
+
+    // followlinks=true必须访问链接别名，但仍只访问其指向目录的子树，不改变兄弟顺序。
+    string linkChild = viola.os.path.join([link, "target_child"]);
+    WalkResult[] followTop = viola.os.walk(siblingRoot, followlinks = true);
+    check(followTop.length() == 9u64 &&
+          hasWalk(followTop, link) && hasWalk(followTop, linkChild),
+          "followlinks=true enters linked directory");
+    check(siblingsInScanOrder(followTop, direct, true, 0u64, 0u64, false),
+          "followlinks=true preserves sibling scan order");
+    WalkResult[] followBottom = viola.os.walk(
+        siblingRoot, topdown = false, followlinks = true);
+    check(followBottom.length() == 9u64 &&
+          followBottom[followBottom.length() - 1u64].dirpath == siblingRoot &&
+          hasWalk(followBottom, linkChild),
+          "bottom-up followlinks traversal");
+    check(siblingsInScanOrder(followBottom, direct, true, 0u64, 0u64, false),
+          "bottom-up followlinks preserves sibling scan order");
+
+    // 该限制低于旧walkInto->walkDescend递归在此深度下所需的C栈；深树只依赖
+    // 显式DFS待办项，而不是把目录递归改写成另一种递归。
+    int32 stackResult;
+    cpart { stackResult = (viola$lang$int32)owd_lower_stack_limit(); }
+    check(stackResult == 0, "lower POSIX process stack limit");
+    WalkResult[] deepTop = viola.os.walk(deepRoot);
+    check(deepTop.length() == ${DEPTH}u64 + 1u64 &&
+          deepTop[0].dirpath == deepRoot &&
+          deepTop[deepTop.length() - 1u64].dirpath == deepest &&
+          topChainOrder(deepTop, 0u64),
+          "deep topdown traversal beyond recursive stack range");
+    WalkResult[] deepBottom = viola.os.walk(deepRoot, topdown = false);
+    check(deepBottom.length() == ${DEPTH}u64 + 1u64,
+          "deep bottom-up result length");
+    check(deepBottom[0].dirpath == deepest,
+          "deep bottom-up starts at deepest directory");
+    check(deepBottom[deepBottom.length() - 1u64].dirpath == deepRoot,
+          "deep bottom-up ends at root");
+    check(bottomChainOrder(deepBottom, 0u64),
+          "deep bottom-up order beyond recursive stack range");
+    int32 restoreResult;
+    cpart { restoreResult = (viola$lang$int32)owd_restore_stack_limit(); }
+    check(restoreResult == 0, "restore POSIX process stack limit");
+    print("deep os.walk passed: depth=${DEPTH}, stack=${STACK_BYTES} bytes\n");
+
+    // 先删除非目录项，再按walk的bottom-up结果显式rmdir所有目录。
+    viola.os.remove(filePath);
+    viola.os.remove(link);
+    WalkResult[] cleanupRows = viola.os.walk(base, topdown = false);
+    removeWalkedDirs(cleanupRows, 0u64);
+    check(!viola.os.path.exists(base), "test tree cleanup");
+}

@@ -3085,8 +3085,7 @@ int64/bool使用按值哈希。string key在首次调用`hashString`时由操作
 不会退回固定key或时间/PID等可预测数据。POSIX标准本身没有统一的CSPRNG接口，
 因此非Linux POSIX平台依赖其提供`/dev/urandom`。此抗Hash-flood保护只适用于
 使用`hashString`的键；自定义哈希器及int64/bool按值哈希不获得该保护。
-仍无`Hashable`接口、无按K特化的默认哈希派发、无数组默认哈希；类键仍须由调用方
-提供与`==`一致的哈希函数。无内建`{}`字面量、无`in`/索引语法；`set`是
+类键仍须由调用方提供与`==`一致的哈希函数。无内建`{}`字面量、无`in`/索引语法；`set`是
 `dict::<E,bool>`的委托包装。内建可变容器（编译器按实例生成布局/相等/析构）
 列为0.2目标。269轮加固的`fromPairs`一次性建表口径随trie化失效（不再需要）；
 `toString`的字符串拼接口径不变。见开发疑问记录75至77。
@@ -3102,13 +3101,12 @@ int64/bool使用按值哈希。string key在首次调用`hashString`时由操作
 `string.format(...)`方法形式的语法糖尚未接入编译器（先用自由函数），
 见开发疑问记录73.txt二.2。
 
-## JSON（viola.util.json，270轮初版）
+## JSON（viola.util.json）
 
 `viola.util.json`提供JSON的解析与写出（使用前
-`import viola.util.json;`）。270轮是序列化的**第一期（纯库地基）**：
-`JsonValue`类族 + `parse`/`dumps`，全部在标准库内实现（零编译器语义改动）；
-第二期再做编译器为每个类生成`$serialize`/`$deserialize`（见本节末尾的
-既定口径）。
+`import viola.util.json;`）。270轮先完成了**第一期（纯库地基）**：
+`JsonValue`类族 + `parse`/`dumps`；随后实现了第二期的普通类自动序列化：
+编译器为符合条件的类生成转换入口，并按下文约定处理字段、类型标签和错误。
 
 ```viola
 import viola.util.json;
@@ -3230,15 +3228,53 @@ CPython的`json.JSONDecodeError`就是`ValueError`的子类，移植代码里的
   （偏离严格JSON——严格JSON不允许这些字面量；与CPython的默认行为一致，
   见"解析"的扩展）。
 
-### 第二期既定口径（记录，本期不实现）
+### 普通类自动序列化
 
-以下口径来自开发疑问记录74.txt二.2的用户答复，序列化第二期
-（编译器为每个类生成`$serialize`/`$deserialize`）按此执行：
+在**定义类的模块**显式写`import viola.util.json;`后，编译器会为该模块中符合
+条件的普通类生成`toJsonValue(uint32 depth)`、`fromJsonValue(JsonValue)`等入口。
+仅在调用方导入JSON并不会替另一个模块的类生成这些方法。`JsonValue`类族自身、
+泛型类模板、`wrapper`、`unsafe`与`cpart`类不自动生成这组入口。
 
-- **接口/静态类型字段的JSON带`$type`标签**；
-- **枚举按值序列化**（注意枚举的值未必是整数）；
-- **私有字段参与序列化**；
-- **序列化层面拒绝/不涉及ptr**（不尝试序列化指针字段）。
+```viola
+import viola.util.json;
+
+class Person {
+    private int32 id;
+    string name;
+
+    public sq __new__(int32 id, string name) -> (this) {
+        this.id = id;
+        this.name = name;
+    }
+}
+
+Person person = Person(42, "Ada");
+viola.util.json.JsonValue tree =
+    viola.util.json.serialize::<Person>(person);
+string text = viola.util.json.dumps(tree);
+Person copy = Person.fromJsonValue(viola.util.json.parse(text));
+```
+
+序列化得到的对象先写`"$type"`，值为具体类的完整类型名（例如
+`main.Person`），其后按字段顺序写实例字段。**私有字段和继承字段都参与**；
+静态字段与编译器内部字段不参与。接口或抽象类类型的字段按对象的实际类型
+进行虚分派并写入具体`$type`，因此反序列化时也能恢复具体类。枚举写其底层值
+（不假定枚举值一定是整数）；数组与嵌套对象递归转换。
+
+反序列化要求输入是带`$type`的对象，且类型标签在当前编译可见、对应具体类有
+自动反序列化实现。对象必须恰好包含`$type`和全部序列化字段：缺字段、多字段、
+未知或不可见的`$type`、节点类型不匹配及数值越界均抛
+`viola.lang.exception.ValueError`。`ptr`和函数值字段不写入JSON，遇到时以
+`ValueError`拒绝。
+
+反序列化**调用类构造器**，不绕过构造器直接填充字段。类必须恰有一个构造器，其
+参数名与参数类型能和全部序列化实例字段一一对应；没有匹配构造器或匹配不唯一时
+抛`ValueError`。这样构造器中的不变量检查仍会执行。
+
+对象和数组共享`JsonValue.MAX_SERIALIZE_DEPTH`深度上限（默认200，从顶层深度0
+开始）；嵌套过深会抛`ValueError`。对象环也会沿递归路径触发该保护，不做单独的
+环检测。反序列化错误同样使用`ValueError`族；本功能仅覆盖JSON，不扩展为通用
+对象反射或其它格式序列化。
 
 初版的已知限制：`JsonObject.put`与解析的成员累加按值语义复制整个数组
 （与`viola.util.hashmap`初版同一复杂度口径）；`toJson()`/`toJsonPretty`
@@ -4160,6 +4196,8 @@ argument(s) given.`（个数为1时用单数`type argument`）；写成空的`f:
 同名泛型函数若有多个声明拥有相同数量的类型参数，编译器先用显式类型实参替换各
 候选签名，再按"重载"一节的规则依据值实参类型选择函数；不能仅凭声明顺序决定目标。
 仍有多个匹配候选时报告歧义，没有候选接受实参时报告无匹配重载。
+泛型参数名不参与签名身份：仅把`T`改名为`U`、而参数列表结构相同的同名泛型函数属于
+重复声明，编译器会拒绝。
 
 **泛型参数名在声明范围内遮蔽同名的导入/内建类型**（第251轮起，55.txt二.5）：
 `from lib import Foo;`之后的`fn g::<Foo>(Foo x)`里，泛型参数`Foo`在签名与函数体
@@ -6076,8 +6114,8 @@ Python回溯的负向用例）写在上文"编译期限制与诊断"一章的对
   `viola$util$json$formatFloat`，与`repr(float)`逐字一致，不同于
   `string.fromFloat`的`%.15g`）；`dumps`的`indent`为空串时等价紧凑
   （CPython的`indent=""`仍换行，有意偏离）；装不下int64的整数字面量回退
-  `JsonFloat`（既定决定）。第二期既定口径（`$type`标签、枚举按值、私有
-  字段参与、ptr拒绝）已记录在手册同节。差分探针230例（合法+非法+浮点
+  `JsonFloat`（既定决定）。普通类自动序列化第二期随后按77.txt第四项实现，
+  当前行为见手册JSON节。差分探针230例（合法+非法+浮点
   往返）对CPython 3.14.7逐字比对：除上述已记录偏离外零分歧。
   运行库新增`viola/util/json.c`（两处RUNTIME_SOURCES清单同步）。
 

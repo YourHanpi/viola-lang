@@ -309,7 +309,9 @@ LOG_DIR: str = "__log__"
 # __eq__/__ne__实现；旧记录不含这些请求，会导致缓存跳过后链接缺少实现，故统一清空。
 # 版本75（272轮）：.vlaimports末尾增加内容摘要，并绑定同一代.vlasymtab；合法截断、
 # 删行或导入表/符号表代际不一致时按缓存未命中重解析（开发疑问记录77·T73复核）。
-CACHE_VERSION: str = "viola-0.1-alpha2-cache-75"
+# 版本76（273轮）：仅在全局解析成功后发布.vlasymt，防止依赖未就绪时写入部分
+# 符号类型表，被其他解析线程当作新鲜缓存读取并形成不完整的.vlaimports（T73）。
+CACHE_VERSION: str = "viola-0.1-alpha2-cache-76"
 CACHE_VERSION_FILENAME: str = "$cache_version"
 # 泛型实例C名序号表（工作区缓存目录下）：两趟编译的第一趟得出序号分配后写入，
 # 第二趟与后续各次编译沿用，使序号只取决于实例集合而不取决于请求顺序，且

@@ -18,23 +18,27 @@ sq main() -> () {
     (module_left.Node, int32) leftPair = (module_left.Node(12), 3);
     module_left.Box::<module_left.Node> leftBox =
         module_left.Box::<module_left.Node>(module_left.Node(13));
+    left.Box::<left.Node> leftDirectBox(left.Node(15));
     (module_left.Node) -> (module_left.Node) leftMapper = module_left.bump;
 
     module_right.Node[] rightNodes = [module_right.Node(21)];
     (module_right.Node, int32) rightPair = (module_right.Node(22), 4);
     module_right.Box::<module_right.Node> rightBox =
         module_right.Box::<module_right.Node>(module_right.Node(23));
+    right.Box::<right.Node> rightDirectBox(right.Node(25));
     (module_right.Node) -> (module_right.Node) rightMapper = module_right.bump;
 
     check(left.identify(leftNodes) == "left-array:11", "left array overload");
     check(identify(leftNodes) == "left-array:11", "left wildcard-import overload");
     check(leftIdentify(leftPair) == "left-tuple:3", "left tuple overload through from-import alias");
     check(left.identify(leftBox) == "left-box:13", "left generic-class overload");
+    check(left.identify(leftDirectBox) == "left-box:15", "left direct generic constructor declaration");
     check(leftIdentify(leftMapper) == "left-function:11", "left function-type overload");
 
     check(right.identify(rightNodes) == "right-array:21", "right array overload");
     check(rightIdentify(rightPair) == "right-tuple:4", "right tuple overload through from-import alias");
     check(right.identify(rightBox) == "right-box:23", "right generic-class overload");
+    check(right.identify(rightDirectBox) == "right-box:25", "right direct generic constructor declaration");
     check(rightIdentify(rightMapper) == "right-function:101", "right function-type overload");
 
     module_left.Node leftArrayPick = left.genericPick::<int32>(leftNodes, 7);
