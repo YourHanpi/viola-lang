@@ -13,9 +13,9 @@ from utils import SourceInfo, CompilerException, InternalCompilerException, COMP
 from utils.file_marks import get_cache_path, COMMAND_POSTFIX, IMPORTS_POSTFIX, SYMBOL_TABLE_POSTFIX
 from utils.cache_io import read_lines_or_none
 from utils.import_cache import read_import_cache
+from utils.text_utils import iter_cpart_static_function_names
 
 import os
-import re
 from typing import Callable, Optional
 
 # 生成代码段（.c与.h）顶部的诊断抑制块：抑制生成代码的固有噪声三类
@@ -1299,11 +1299,11 @@ class SourceFile(CompilingItem):
         # 原型。$async原型照旧（与本模块的同步static定义不冲突）。跨模块使用
         # static函数本身不可链接：导入方会按缺少原型报C错误（限制保持）。
         static_bound_names: set[str] = set()
-        static_definition = re.compile(
-            r"\bstatic\b[^;{}]*?\b([A-Za-z_$][A-Za-z0-9_$]*)\s*\(", re.S)
         for text in outer_texts:
-            for match in static_definition.finditer(text):
-                static_bound_names.add(match.group(1))
+            # 手写扫描等价于原先的re（\bstatic\b[^;{}]*?\b(标识符)\s*\(，见
+            # text_utils.iter_cpart_static_function_names的等价性说明）
+            for name in iter_cpart_static_function_names(text):
+                static_bound_names.add(name)
         if len(static_bound_names) > 0:
             for definition in self._definitions + self._instances:
                 if not getattr(definition, "_is_native", False):

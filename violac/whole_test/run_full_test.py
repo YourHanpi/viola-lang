@@ -295,18 +295,26 @@ def test_one(project: str) -> bool:
     env: dict = child_python_env()
     zig_cache_dir: str | None = None
     if uses_zig_cc():
-        # zig cc caches complete link results as well as object files. Isolating and
-        # deleting this directory per project bounds peak disk use even for many shards.
+        # zig cc缓存完整的链接结果与对象文件。默认每工程独立一个缓存目录，
+        # 限制并行分片的磁盘峰值；但全量跑板（数百工程）时每工程都要重新编译
+        # 全部运行库C（约2MB，viola_libs对所有工程字节相同），耗时不可接受。
+        # 置VIOLA_ZIG_SHARED_CACHE=1改用跨工程共享目录：运行库对象按内容哈希
+        # 命中，每工程只编译自己的生成C。zig的全局缓存目录按设计支持多进程
+        # 并发访问；共享目录不随单个工程删除，由调用方在整轮结束后清理。
         temp_root: str = os.environ.get("VIOLA_TEST_TMPDIR") or \
             os.path.join(tempfile.gettempdir(), "opencode")
         os.makedirs(temp_root, exist_ok=True)
-        zig_cache_dir = tempfile.mkdtemp(
-            prefix=f"viola-zig-{uuid.uuid4().hex[:8]}-", dir=temp_root)
+        if os.environ.get("VIOLA_ZIG_SHARED_CACHE"):
+            zig_cache_dir = os.path.join(temp_root, "viola-zig-shared")
+            os.makedirs(zig_cache_dir, exist_ok=True)
+        else:
+            zig_cache_dir = tempfile.mkdtemp(
+                prefix=f"viola-zig-{uuid.uuid4().hex[:8]}-", dir=temp_root)
         env["ZIG_GLOBAL_CACHE_DIR"] = zig_cache_dir
     try:
         return _test_one(project, output_dir, env)
     finally:
-        if zig_cache_dir is not None:
+        if zig_cache_dir is not None and not os.environ.get("VIOLA_ZIG_SHARED_CACHE"):
             shutil.rmtree(zig_cache_dir, ignore_errors=True)
         # test_compiled contains only generated output. Set VIOLA_KEEP_TEST_OUTPUT=1
         # to retain it when investigating a failure.
