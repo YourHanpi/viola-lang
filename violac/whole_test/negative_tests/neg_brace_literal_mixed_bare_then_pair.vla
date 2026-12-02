@@ -1,0 +1,8 @@
+// 期望报错：a set literal takes bare items
+from viola.io import *;
+import viola.util.hashmap;
+
+sq main() -> () {
+    viola.util.hashmap.set::<string> s = {"a", "b": 1};
+    print(s.length());
+}

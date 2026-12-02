@@ -977,9 +977,75 @@ class ExprParser(GlobalParser):
             if update_result is None:
                 return None
             return update_result, _ExprState.CALLABLE_ENDING
-        # TODO: 增加字典和集合的解析（推迟一个小版本）
-        self._raise("The dict expression and the set expression will be added in the future.")
-        return None
+        # 0.2：字典/集合字面量（versions_dev_plan_zh.md"语法"）。空字面量与
+        # dict/set形态的判读在后端按期望类型消解（见BraceRef与statement.
+        # infer_brace_literal_type）
+        return self._parse_brace_literal()
+
+    @_set_loc_command_with_state
+    def _parse_brace_literal(self) -> Optional[tuple[list[str], _ExprState]]:
+        """解析字典/集合字面量（`{键: 值, ...}`与`{元素, ...}`，0.2）。
+
+        项的形态在解析层判别：项表达式之后停在冒号上是字典对（再解析值表达式
+        到逗号/右花括号），停在逗号/右花括号上是集合元素。三目条件内的冒号由
+        _parse_expr_ends_with的QUESTION计数保护，不会截断项；键与值都允许是
+        任意表达式（含三目、括号内逗号等）。同一字面量内两种形态混用报定向
+        错误（`{k: v, x}`与`{x, k: v}`），不给"猜测其中一种"的假成功。
+        尾随逗号与数组字面量同一口径（`{1, 2,}`合法，见开发疑问记录68二.7/B10）；
+        空项（`{,}`、`{k:}`、`{:v}`）按"缺少表达式"报出。
+        """
+        if not self._match_type("L_CURLY_BRACKET"):
+            self._raise_unexpected_token()
+            return None
+        self._next()
+        if self._match_type("R_CURLY_BRACKET"):
+            self._next()
+            return ["MAKE EXPR BRACE_REF", "CALL FINISH"], _ExprState.CALLABLE_ENDING
+        command: list[str] = ["MAKE EXPR BRACE_REF"]
+        is_dict: Optional[bool] = None
+        while self._current < self._tokens_num:
+            key_result = self._parse_expr_ends_with(
+                ["COLON", "COMMA", "R_CURLY_BRACKET"], self._parse_expr)
+            if key_result is None:
+                return None
+            if len(key_result) == 0:
+                self._raise("Missing expression in a brace literal item.")
+                return None
+            command += key_result
+            if self._match_type("COLON"):
+                if is_dict is False:
+                    self._raise("Mixed brace literal items: a set literal takes bare items "
+                                "without `key:` prefixes.")
+                    return None
+                is_dict = True
+                self._next()
+                value_result = self._parse_expr_ends_with(
+                    ["COMMA", "R_CURLY_BRACKET"], self._parse_expr)
+                if value_result is None:
+                    return None
+                if len(value_result) == 0:
+                    self._raise("Missing expression in a brace literal item.")
+                    return None
+                command += value_result + ["CALL BRACE_ADD_PAIR"]
+            else:
+                if is_dict is True:
+                    self._raise("Mixed brace literal items: a dict literal takes `key: value` pairs.")
+                    return None
+                is_dict = False
+                command += ["CALL BRACE_ADD_ITEM"]
+            if self._match_type("COMMA"):
+                self._next()
+                if self._match_type("R_CURLY_BRACKET"):
+                    self._next()
+                    break
+                continue
+            if self._match_type("R_CURLY_BRACKET"):
+                self._next()
+                break
+            self._raise_unexpected_token()
+            return None
+        command.append("CALL FINISH")
+        return command, _ExprState.CALLABLE_ENDING
 
     @_set_loc_command
     def _parse_expr(self, end_pos: int) -> Optional[list[str]]:

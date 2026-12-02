@@ -1,0 +1,61 @@
+// 0.2字典/集合字面量端到端回归（第275轮）。
+// 覆盖：dict字面量（字符串/int32/uint64键、表达式值、尾随逗号、重复键覆盖）、
+// 空dict/set、set字面量（字符串/int32、去重）、赋值位置的字面量、字面量与
+// 链式put/add的交替。期望值由runner按project_id随机化，避免变体间只差常量。
+from viola.io import *;
+import viola.os;
+import viola.util.hashmap;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq probeValue(int32 seed) -> (int32 result) {
+    result = seed * ${MUL} + ${OFFSET};
+}
+
+sq main() -> () {
+    viola.util.hashmap.dict::<string, int32> scores = {
+        "alice": ${A}, "bob": ${B}, "carol": probeValue(${SEED}),
+    };
+    check(scores.get("alice", 0) == ${A}, "dict get alice");
+    check(scores.get("bob", 0) == ${B}, "dict get bob");
+    check(scores.get("carol", -1) == probeValue(${SEED}), "dict get carol");
+    check(scores.length() == 3u64, "dict length");
+
+    viola.util.hashmap.dict::<string, int32> base_d = {};
+    viola.util.hashmap.dict::<string, int32> grown_d = base_d.put("dave", ${D});
+    check(grown_d.get("dave", -1) == ${D}, "empty dict then put");
+    check(grown_d.length() == 1u64, "empty dict length after put");
+
+    viola.util.hashmap.dict::<int32, string> names = {${K1}: "one", ${K2}: "two", ${K2}: "two2",};
+    check(names.get(${K1}, "missing") == "one", "int dict k1");
+    check(names.get(${K2}, "missing") == "two2", "int dict duplicate overwritten");
+    check(names.length() == 2u64, "int dict length");
+
+    viola.util.hashmap.set::<string> tags = {"red", "green", "blue"};
+    check(tags.has("green"), "set has green");
+    check(!tags.has("black"), "set miss black");
+    check(tags.length() == 3u64, "set length");
+
+    viola.util.hashmap.set::<int32> nums = {${N1}, ${N2}, ${N1}};
+    check(nums.length() == 2u64, "int set dedup");
+    check(nums.has(${N2}), "int set has n2");
+
+    viola.util.hashmap.set::<string> seed_s;
+    seed_s = {"cyan"};
+    viola.util.hashmap.set::<string> grown_s = seed_s.add("magenta");
+    check(grown_s.has("cyan") && grown_s.has("magenta"), "set literal then add");
+    check(grown_s.length() == 2u64, "set literal then add length");
+
+    viola.util.hashmap.dict::<uint64, bool> flags = {${U64}: true};
+    check(flags.has(${U64}), "uint64 dict high key");
+    check(!flags.has(0u64), "uint64 dict miss");
+
+    print("dict_set ${PID} done\n");
+}

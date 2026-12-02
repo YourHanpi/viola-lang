@@ -1,0 +1,8 @@
+// 期望报错：but int32 is not one
+from viola.io import *;
+import viola.util.hashmap;
+
+sq main() -> () {
+    int32 x = {"a": 1};
+    print(x);
+}

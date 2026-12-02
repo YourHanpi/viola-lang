@@ -164,6 +164,7 @@ class CompilerVM:
             "BRACKETS_OP": lambda cmd: self.__make(expression.BracketsOp(self._src_info, self._symbol_table)),
             "COND_OP": lambda cmd: self.__make(expression.ConditionalOp(self._src_info, self._symbol_table)),
             "UPDATE": lambda cmd: self.__make(expression.UpdateExpr(self._src_info, self._symbol_table)),
+            "BRACE_REF": lambda cmd: self.__make(expression.BraceRef(self._src_info, self._symbol_table)),
             "CAST_OP": lambda cmd: self.__make(
                 statement.CastOp(self._src_info, self._symbol_table, self._var_state_table)),
             "CLOSURE": lambda cmd: self.__make(definition.Closure(self._src_info, self._symbol_table)),
@@ -203,6 +204,8 @@ class CompilerVM:
             "ADD_DEF": lambda cmd: self.__call_add_def(),
             "ADD_ENUM": lambda cmd: self.__call_add_enum(cmd),
             "ADD_ITEM": lambda cmd: self.__call_add_item(cmd),
+            "BRACE_ADD_PAIR": lambda cmd: self.__call_brace_add_pair(),
+            "BRACE_ADD_ITEM": lambda cmd: self.__call_brace_add_item(),
             "ADD_METHOD": lambda cmd: self.__call_add_method(),
             "ADD_PROP": lambda cmd: self.__call_add_property(cmd),
             "ADD_STATIC_PROP": lambda cmd: self.__call_add_static_prop(cmd),
@@ -754,6 +757,24 @@ class CompilerVM:
         for _ in selected_expr:
             self.__pop()
 
+    def __call_brace_add_pair(self) -> None:
+        """向字典/集合字面量登记一个键值对（值与键先后入栈，见BraceRef）。"""
+        self.__check_type(self._stack[-1], [expression.Expression])
+        self.__check_type(self._stack[-2], [expression.Expression])
+        self.__check_type(self._stack[-3], [expression.BraceRef])
+        # noinspection PyUnresolvedReferences
+        self._stack[-3].add_pair(self._stack[-2], self._stack[-1])
+        self.__pop()
+        self.__pop()
+
+    def __call_brace_add_item(self) -> None:
+        """向字典/集合字面量登记一个裸元素（见BraceRef）。"""
+        self.__check_type(self._stack[-1], [expression.Expression])
+        self.__check_type(self._stack[-2], [expression.BraceRef])
+        # noinspection PyUnresolvedReferences
+        self._stack[-2].add_item(self._stack[-1])
+        self.__pop()
+
     def __call_add_method(self) -> None:
         """向类的定义中添加方法。"""
         self.__check_type(self._stack[-1], [definition.SqDef])
@@ -806,6 +827,12 @@ class CompilerVM:
             # p = [];` 直接生成未定义的空数组C类型（见开发疑问记录264五·D35）。
             # 先按目标推断（convert_array_value对元素类型相同的字面量直接原样
             # 返回，不负责推断），再做逐元素/逐成员适配。
+            # 字典/集合字面量按声明的属性类型展开（0.2，与变量声明同一口径）；
+            # 声明类型此刻可能仍是含泛型参数的伪实例，无妨：实例化时初值随
+            # 类型实参替换（见ClassDef.instantiation）。
+            expanded_brace = statement.infer_brace_literal_type(static_value, declared_prop.type)
+            if expanded_brace is not None:
+                static_value = expanded_brace
             statement.infer_array_literal_element_type(static_value, declared_prop.type)
             static_value = statement.convert_array_value(
                 static_value, declared_prop.type, self._symbol_table)
@@ -898,6 +925,7 @@ class CompilerVM:
             statement.DeclStmt, statement.AssignStmt, statement.TryStmt, statement.BlockStmt, statement.CStmt,
             statement.TypeDefStmt,
             expression.ArrayRef, expression.TupleRef, expression.TupleTypeRef, expression.UpdateExpr,
+            expression.BraceRef,
             # 表达式位置的函数类型（如泛型实参写`f::<(int) -> (int)>(...)`）：
             # 前端_parse_type在`->`分支末尾会发一条CALL FINISH完成FunctionTypeRef，
             # 而它原先不在本清单里，于是以"FunctionTypeRef is not in expected types"

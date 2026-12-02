@@ -2,8 +2,9 @@
 //
 // 命名空间：viola.util.hashmap
 // 使用方法：import viola.util.hashmap; 然后使用
-//   hashmap.dict::<K, V>(hasher)（或用newStringDict::<V>()等工厂函数）；
-//   hashmap.set::<E>(hasher)。
+//   viola.util.hashmap.dict::<K, V>(hasher)（或用newStringDict::<V>()等工厂
+//   函数）；viola.util.hashmap.set::<E>(hasher)。模块成员引用须带完整点路径
+//   前缀（与viola.os等的口径一致）。
 // 269轮新增API（开发疑问记录269；语义不变）：
 //   dict.get(key, default)（键缺失时返回default）、dict.putAll(keys, values)、
 //   hashmap.fromPairs::<K, V>(keys, values, hasher)、set.addAll(values)、
@@ -89,6 +90,21 @@ fn hashBool(bool value) -> (uint64 result) {
     } else {
         result = 0u64;
     }
+}
+
+// 窄/无符号整数键的便捷哈希（275轮，字面量默认哈希支持集）：值先升位到
+// int64再复用hashInt64（int32/uint32→int64无损）；uint64哈希其自身位模式
+// （(as int64)对>INT64_MAX的uint64是错误转换，不能那样写）。
+fn hashInt32(int32 value) -> (uint64 result) {
+    result = hashInt64((as int64)value);
+}
+
+fn hashUint32(uint32 value) -> (uint64 result) {
+    result = hashInt64((as int64)value);
+}
+
+fn hashUint64(uint64 value) -> (uint64 result) {
+    result = value;
 }
 
 // 任意类型的零值（裸声明由编译器按实例化类型填零）。
@@ -750,6 +766,32 @@ fn newIntSet() -> (set::<int64> result) {
 
 fn newBoolSet() -> (set::<bool> result) {
     result = set::<bool>(hashBool);
+}
+
+// 数值键工厂（275轮，字面量默认哈希支持集；int8/int16/uint8/uint16/float及
+// 类类型键不在默认集——用dict::<K, V>(hasher)显式构造）。
+fn newInt32Dict::<V>() -> (dict::<int32, V> result) {
+    result = dict::<int32, V>(hashInt32);
+}
+
+fn newUint32Dict::<V>() -> (dict::<uint32, V> result) {
+    result = dict::<uint32, V>(hashUint32);
+}
+
+fn newUint64Dict::<V>() -> (dict::<uint64, V> result) {
+    result = dict::<uint64, V>(hashUint64);
+}
+
+fn newInt32Set() -> (set::<int32> result) {
+    result = set::<int32>(hashInt32);
+}
+
+fn newUint32Set() -> (set::<uint32> result) {
+    result = set::<uint32>(hashUint32);
+}
+
+fn newUint64Set() -> (set::<uint64> result) {
+    result = set::<uint64>(hashUint64);
 }
 
 fn stringDict() -> (dict::<string, string> result) {

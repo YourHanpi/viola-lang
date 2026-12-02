@@ -1,0 +1,8 @@
+// 期望报错：A brace literal requires a viola.util.hashmap dict/set type
+from viola.io import *;
+import viola.util.hashmap;
+
+sq main() -> () {
+    auto d = {"a": 1, "b": 2};
+    print(d);
+}

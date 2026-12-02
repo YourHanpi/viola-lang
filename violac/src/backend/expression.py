@@ -15677,6 +15677,131 @@ class ConditionalOp(Operator):
         raise CompilerException("The branches of conditional operator have not shared $parent type.", self._src_info)
 
 
+class BraceRef(ValueRef):
+    """字典/集合字面量表达式（0.2的`{...}`字面量，见versions_dev_plan_zh.md"语法"）。
+
+    字面量本身是**语法糖**：期望类型已知的位置（变量声明、赋值目标、类静态
+    属性初值）由statement.infer_brace_literal_type把它**整体替换**为
+    "viola.util.hashmap工厂调用+链式put/add"的调用链表达式（见expand_brace_
+    literal）；替换后本节点从表达式树上消失，类型检查与代码生成走既有调用链。
+    键/值元素类型不做推断（与数组字面量的关键区别）：dict/set是库类，`{}`
+    无法从元素推出完整类型，故期望类型未知（auto声明等）时本节点留存到类型
+    检查，return_type/text按定向文案报错。未消解残留被遍历类方法（validate/
+    optimize/used_variables等）触到时按子表达式传播，语义与替换后的调用链一致。
+    """
+
+    def __init__(self, src_info: SourceInfo, symbol_table: SymbolTable) -> None:
+        super().__init__(src_info, symbol_table)
+        # None=空字面量（形态由期望类型消解）；True=字典形态；False=集合形态
+        self._is_dict: Optional[bool] = None
+        self._pairs: list[tuple[Expression, Expression]] = []
+        self._items: list[Expression] = []
+        self._is_finished: bool = False
+
+    def add_pair(self, key: Expression, value: Expression) -> None:
+        """登记一个键值对（命令CALL BRACE_ADD_PAIR：键先入栈、值后入栈）。"""
+        if self._is_finished or self._is_dict is False or len(self._items) > 0:
+            raise InternalCompilerException("BraceRef can not take a pair item", self._src_info)
+        self._is_dict = True
+        self._pairs.append((key, value))
+
+    def add_item(self, item: Expression) -> None:
+        """登记一个集合元素（命令CALL BRACE_ADD_ITEM）。"""
+        if self._is_finished or self._is_dict is True or len(self._pairs) > 0:
+            raise InternalCompilerException("BraceRef can not take a bare item", self._src_info)
+        self._is_dict = False
+        self._items.append(item)
+
+    def finish(self) -> None:
+        """完成构建（命令CALL FINISH）。"""
+        if self._is_finished:
+            raise InternalCompilerException("BraceRef is already finished", self._src_info)
+        self._is_finished = True
+
+    @property
+    def is_dict_form(self) -> Optional[bool]:
+        """字面量形态：None=空；True=字典（键:值对）；False=集合（裸元素）。"""
+        return self._is_dict
+
+    @property
+    def pairs(self) -> list[tuple[Expression, Expression]]:
+        """字典形态的键值对（按源码顺序）。"""
+        return self._pairs
+
+    @property
+    def items(self) -> list[Expression]:
+        """集合形态的元素（按源码顺序）。"""
+        return self._items
+
+    def _unresolved_error(self) -> CompilerException:
+        return CompilerException(
+            "A brace literal needs an explicit dict/set type to build against: write the "
+            "type on the declaration (auto is not supported for brace literals).",
+            self._src_info)
+
+    @property
+    def return_type(self) -> TypeName:
+        raise self._unresolved_error()
+
+    @property
+    def text(self) -> str:
+        raise self._unresolved_error()
+
+    def as_async(self) -> "BraceRef":
+        return self
+
+    @property
+    def global_init_text(self) -> Optional[str]:
+        return None
+
+    def instantiation(self, type_args: dict[GenericArgument, TypeName]) -> "Expression":
+        new_expr: BraceRef = copy(self)
+        new_expr._pairs = [(key.instantiation(type_args), value.instantiation(type_args))
+                           for key, value in self._pairs]
+        new_expr._items = [item.instantiation(type_args) for item in self._items]
+        return new_expr
+
+    def optimize(self) -> "Expression":
+        for index, (key, value) in enumerate(self._pairs):
+            self._pairs[index] = (key.optimize(), value.optimize())
+        for index, item in enumerate(self._items):
+            self._items[index] = item.optimize()
+        return self
+
+    @property
+    def release_text(self) -> Optional[str]:
+        return None
+
+    def substitute(self, exprs: dict[VariableName, "Expression"],
+                   memo: Optional[dict[int, "Expression"]] = None) -> "Expression":
+        if memo is None:
+            memo = {}
+        if id(self) in memo:
+            return memo[id(self)]
+        new_expr: BraceRef = copy(self)
+        memo[id(self)] = new_expr
+        new_expr._pairs = [(key.substitute(exprs, memo), value.substitute(exprs, memo))
+                           for key, value in self._pairs]
+        new_expr._items = [item.substitute(exprs, memo) for item in self._items]
+        return new_expr
+
+    @property
+    def used_variables(self) -> set[VariableName]:
+        result: set[VariableName] = set()
+        for key, value in self._pairs:
+            result |= key.used_variables | value.used_variables
+        for item in self._items:
+            result |= item.used_variables
+        return result
+
+    def validate(self) -> None:
+        for key, value in self._pairs:
+            key.validate()
+            value.validate()
+        for item in self._items:
+            item.validate()
+
+
 class UpdateExpr(Expression):
     """复制并更新表达式 `obj => { .prop = val, [idx] = val }`。
 

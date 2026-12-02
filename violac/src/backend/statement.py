@@ -3,7 +3,7 @@ from . import symbol as symbol_module
 from .compiling_item import CompilingItem
 from .expression import Expression, VariableRef, AttrOp, CallOp, DeferredOverloadRef, UnpackExpr, CONVERTIBLE_TO_FUNC, TypeRef, ClassRef, \
     StringLiteral, TupleRef, CExpr, ArrayRef, TupleConvertExpr, convert_array_argument, needs_array_conversion, \
-    needs_tuple_conversion, \
+    needs_tuple_conversion, BraceRef, \
     too_few_unpack_targets_error, explicit_unpack_required_error, auto_tuple_literal_error, \
     auto_empty_array_literal_error, has_untyped_empty_array_literal, \
     implicit_cast_prefix, implicit_cast_text, \
@@ -18,6 +18,7 @@ from .expression import Expression, VariableRef, AttrOp, CallOp, DeferredOverloa
     record_method_value_vars, clear_method_value_vars, call_touches_wrapper_object
 from .symbol import (
     VariableName,
+    NamedSymbol,
     TypeName,
     VariableState,
     NamespaceName,
@@ -176,6 +177,123 @@ def infer_array_literal_element_type(value: Optional[Expression], target: TypeNa
         value = value.inner_expression
     if isinstance(value, ArrayRef) and isinstance(target, ArrayTypeName):
         value.set_inferred_element_type(target.element_type)
+
+
+# 字典/集合字面量的默认哈希工厂（viola.util.hashmap）：键类型C名 ->
+# (dict工厂名, set工厂名)。不在表内的键类型没有默认哈希：类类型等键需要
+# Hashable约束与泛型虚分派（0.2计划项、开发疑问记录79二.7的承接项），
+# 字面量对其报错并提示显式传入哈希器构造。窄整数与浮点键暂不在默认集。
+_BRACE_KEY_FACTORIES: dict[str, tuple[str, str]] = {
+    "viola$lang$string": ("newStringDict", "newStringSet"),
+    "viola$lang$int32": ("newInt32Dict", "newInt32Set"),
+    "viola$lang$int64": ("newIntDict", "newIntSet"),
+    "viola$lang$uint32": ("newUint32Dict", "newUint32Set"),
+    "viola$lang$uint64": ("newUint64Dict", "newUint64Set"),
+    "viola$lang$bool": ("newBoolDict", "newBoolSet"),
+}
+
+# viola.util.hashmap工厂函数在符号表里的键前缀（源码层点路径名，见.vlasymtab）。
+_BRACE_HASHMAP_FACTORY_PREFIX: str = "viola.util.hashmap."
+
+
+def infer_brace_literal_type(value: Optional[Expression], target: TypeName) -> Optional[Expression]:
+    """已知期望类型时把字典/集合字面量替换为工厂+链式put/add（0.2字面量）。
+
+    与infer_array_literal_element_type（原地改写字面量的元素类型）不同，
+    字典/集合字面量是**整体替换**：返回替换后的调用链表达式；value不是花括号
+    字面量、或target不是viola.util.hashmap的dict/set实例化类时返回None，调用方
+    保持原值（不是dict/set目标的字面量随后由BraceRef.return_type报定向错误）。
+    括号透明（`({})`与`{}`同义，与数组下推同一口径）。
+    """
+    while isinstance(value, BracketsOp):
+        value = value.inner_expression
+    if not isinstance(value, BraceRef):
+        return None
+    return expand_brace_literal(value, target)
+
+
+def expand_brace_literal(ref: BraceRef, target: TypeName) -> Expression:
+    """把花括号字面量展开为viola.util.hashmap工厂调用+链式put/add（0.2）。
+
+    展开规则（versions_dev_plan_zh.md 0.2"运行库"）：默认哈希按键类型选择
+    工厂（string/int32/int64/uint32/uint64/bool，见_BRACE_KEY_FACTORIES）；
+    字典工厂是泛型工厂::<V>，按期望类型的V实例化（集合工厂非泛型）；空字面量
+    展开为纯工厂调用（空容器）；字典/集合形态须与期望类型一致。put/add每步
+    返回新对象（函数式容器），链尾即字面量的值。
+    """
+    is_dict_target: bool
+    if not isinstance(target, ClassName) or target._generic_origin is None:
+        raise CompilerException(
+            "A brace literal requires a viola.util.hashmap dict/set type to build against, "
+            f"but {symbol_module.display_type_name(target, ref._symbol_table)} is not one.",
+            ref._src_info)
+    origin_name: str = target._generic_origin.name
+    actual_args: tuple[TypeName, ...] = tuple(target._generic_actual_args)
+    if origin_name == "viola$util$hashmap$dict" and len(actual_args) == 2:
+        is_dict_target = True
+    elif origin_name == "viola$util$hashmap$set" and len(actual_args) == 1:
+        is_dict_target = False
+    else:
+        raise CompilerException(
+            "A brace literal requires a viola.util.hashmap dict/set type to build against, "
+            f"but {symbol_module.display_type_name(target, ref._symbol_table)} is not one.",
+            ref._src_info)
+    if ref.is_dict_form is True and not is_dict_target:
+        raise CompilerException(
+            "A dict-form brace literal `{key: value}` requires a dict expected type.",
+            ref._src_info)
+    if ref.is_dict_form is False and is_dict_target:
+        raise CompilerException(
+            "A set-form brace literal requires a set expected type: dict items are "
+            "written as `{key: value}` pairs.", ref._src_info)
+    key_type: TypeName = actual_args[0]
+    factories: Optional[tuple[str, str]] = _BRACE_KEY_FACTORIES.get(key_type.name)
+    if factories is None:
+        raise CompilerException(
+            "A dict/set literal has no default hash for key type "
+            f"{symbol_module.display_type_name(key_type, ref._symbol_table)}: construct the "
+            "container explicitly with dict::<K, V>(hasher)/set::<E>(hasher) and pass a "
+            "custom hasher.", ref._src_info)
+    factory_name: str = factories[0] if is_dict_target else factories[1]
+    factory_symbol: Optional[NamedSymbol] = ref._symbol_table.symbols.get(
+        (_BRACE_HASHMAP_FACTORY_PREFIX + factory_name, None))
+    if not isinstance(factory_symbol, FunctionName):
+        raise CompilerException(
+            f"hashmap factory {factory_name} is not available: import viola.util.hashmap "
+            "before using a dict/set literal.", ref._src_info)
+    factory_func: FunctionName = factory_symbol
+    if is_dict_target:
+        # 字典工厂是泛型工厂::<V>：按期望类型的V实例化后调用（集合工厂非泛型）
+        factory_func = ref._symbol_table.get_generic_func_instance(
+            factory_func, (actual_args[1],))
+    src_info: SourceInfo = ref._src_info
+    table: SymbolTable = ref._symbol_table
+    factory_call: CallOp = CallOp(src_info, table)
+    factory_call.set_func(VariableRef(src_info, table, factory_func))
+    current: Expression = factory_call
+    if is_dict_target:
+        for key_expr, value_expr in ref.pairs:
+            attr: AttrOp = AttrOp(src_info, table)
+            attr.set_caller(current)
+            attr.set_attr("put")
+            call: CallOp = CallOp(src_info, table)
+            # 实参先入表、被调方后设置：set_func按已有实参解析方法重载
+            # （与前端命令流的顺序一致；先设函数则按"无实参的形参表"找
+            # 方法，见CallOp.set_func与开发疑问记录217二.5的__new__先例）
+            call.add_arg(key_expr, None)
+            call.add_arg(value_expr, None)
+            call.set_func(attr)
+            current = call
+    else:
+        for item_expr in ref.items:
+            attr = AttrOp(src_info, table)
+            attr.set_caller(current)
+            attr.set_attr("add")
+            call = CallOp(src_info, table)
+            call.add_arg(item_expr, None)
+            call.set_func(attr)
+            current = call
+    return current
 
 
 def convert_array_value(value: Optional[Expression], target: TypeName,
@@ -1950,6 +2068,15 @@ class DeclStmt(Statement):
                 self._var_states.set_assigned(to_assign, self._src_info)
         if self._var_value is None:
             return
+        # 字典/集合字面量按声明类型展开为工厂+链式put/add（0.2字面量）：
+        # 替换须在下面的return_type读取与类型检查之前完成，类型检查面对的
+        # 是展开后的调用链表达式。多目标解包没有dict/set目标，不做下推
+        # （字面量随后按普通类型检查报错）。
+        if len(self._var) == 1:
+            expanded_brace: Optional[Expression] = \
+                infer_brace_literal_type(self._var_value, self._var[0].type)
+            if expanded_brace is not None:
+                self._var_value = expanded_brace
         expr_type = self._var_value.return_type
         if isinstance(expr_type, TupleTypeName) and len(expr_type.types) == 0 \
                 and is_void_call_expression(self._var_value):
@@ -2757,6 +2884,11 @@ class AssignStmt(Statement):
     def finish(self) -> None:
         """完成赋值语句，进行类型检查和收包处理。"""
         if len(self._var) == 1:
+            # 字典/集合字面量按赋值目标类型展开（0.2，与声明处同一口径）
+            expanded_brace: Optional[Expression] = \
+                infer_brace_literal_type(self._var_value, self._var[0].type)
+            if expanded_brace is not None:
+                self._var_value = expanded_brace
             # 数组字面量按赋值目标的元素类型构造（见开发疑问记录155）
             infer_array_literal_element_type(self._var_value, self._var[0].type)
             # 元素类型不同的数组值按目标元素类型逐个转换（见开发疑问记录158）

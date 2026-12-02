@@ -1,0 +1,9 @@
+// 期望报错：Unexpected token: }
+// （值表达式缺失：空段落在后端按通用记号错误报出，编译被拒绝。）
+from viola.io import *;
+import viola.util.hashmap;
+
+sq main() -> () {
+    viola.util.hashmap.dict::<string, int32> d = {"a": };
+    print(d.length());
+}
