@@ -4068,7 +4068,10 @@ class GlobalParser:
         previous_generic_names = self._decl_generic_names
         self._decl_generic_names = previous_generic_names | set(generic_names)
         try:
-            rets_result = self._parse_type_name_list(["R_BRACKET"], is_return_list=True)
+            # 闭包的返回表允许auto（第276轮，闭包auto返回槽：体内首次赋值推断，
+            # 见开发疑问记录81）；具名函数的返回表不放开
+            rets_result = self._parse_type_name_list(
+                ["R_BRACKET"], is_return_list=True, allow_auto_returns=is_closure)
         finally:
             self._decl_generic_names = previous_generic_names
         if rets_result is None:
@@ -4891,7 +4894,14 @@ class GlobalParser:
                     # （见开发疑问记录199二.8）
                     dst_types: list[str] = []
                     while True:
-                        dst_type = self._parse_type()
+                        # 类限定调用（第277轮，短lambda）：本方法的`self`可能是
+                        # ExprParser子类实例（短lambda的参数类型经
+                        # GlobalParser._parse_type(self)借用本扫描器，见
+                        # expression_parser._parse_short_lambda），而ExprParser
+                        # 遮蔽了_parse_type（它自己的版本返回TYPE_REF命令而非
+                        # 类型文本）。动态派发在此会把函数类型的返回列表解析
+                        # 成命令表、随后",".join拼出垃圾文本，故显式按本类调用。
+                        dst_type = GlobalParser._parse_type(self)
                         if dst_type is None:
                             return None
                         dst_types.append(dst_type)
@@ -5335,7 +5345,8 @@ class GlobalParser:
     @_set_loc_command
     def _parse_type_name_list(self, end_symbols: list[str],
                               allow_auto: bool = False,
-                              is_return_list: bool = False) -> Optional[tuple[list[str], list[str]]]:
+                              is_return_list: bool = False,
+                              allow_auto_returns: bool = False) -> Optional[tuple[list[str], list[str]]]:
         """解析类型-名称列表（类型声明中的参数列表）。
 
         allow_auto：类型名恰为`auto`时发AUTO_TYPE_REF（自动类型推导），而不是
@@ -5348,6 +5359,10 @@ class GlobalParser:
         `void`只能作为表中唯一的项（`-> (void)`等价于`-> ()`），不能与其它项
         混写；`this`只能单独出现（由_parse_func_decl按"构造函数的唯一返回项"
         再校验）。其余位置（局部变量/模块级变量声明）保持原行为。
+
+        allow_auto_returns：返回表里的`auto`类型（第276轮，闭包auto返回槽，
+        见开发疑问记录81）。仅闭包声明传True：闭包没有符号表条目，其返回类型
+        由体内首次赋值推断（SqDef.finish回填）；具名函数的返回表仍拒绝auto。
         """
         expect_comma: bool = False
         command: list[str] = []
@@ -5457,12 +5472,16 @@ class GlobalParser:
                         self._raise_unexpected_token()
                     return None
                 symbol.append(type_decl + "%" + self._get_current().text)
-                if type_decl == "auto" and not allow_auto:
+                if type_decl == "auto" and not allow_auto and not (
+                        is_return_list and allow_auto_returns):
                     # 函数返回值、模块级变量等**非局部变量**位置的`auto`：只用于
-                    # 函数体内带初始值的局部变量（见开发疑问记录239二.11）。
-                    # 原先这些位置一律报后端的`Type auto not found`（模块级变量
-                    # 那条还丢位置、报line 0 col 0），看不出auto该用在哪
-                    self._raise("'auto' is only allowed for local variables with an initializer.")
+                    # 函数体内带初始值的局部变量（见开发疑问记录239二.11）；
+                    # 第276轮起闭包的返回表允许auto（体内赋值推断，见
+                    # 开发疑问记录81），其余位置维持拒绝。原先这些位置一律报
+                    # 后端的`Type auto not found`（模块级变量那条还丢位置、报
+                    # line 0 col 0），看不出auto该用在哪
+                    self._raise("'auto' is only allowed for local variables with an "
+                                "initializer (or a closure return slot).")
                     return None
                 if allow_auto and type_decl == "auto":
                     # `auto 名称 = 表达式;`：发专门的自动类型引用（与闭包声明

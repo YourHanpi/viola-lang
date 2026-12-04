@@ -982,6 +982,164 @@ class ExprParser(GlobalParser):
         # infer_brace_literal_type）
         return self._parse_brace_literal()
 
+    def _bracket_starts_short_lambda(self) -> bool:
+        """前瞻：操作数起点的`(`配平后是否紧跟`->`（短lambda判别，0.2）。
+
+        只数圆括号：方括号/花括号/泛型尖括号不影响圆括号配平，嵌套的元组
+        类型与内层短lambda各有自己的括号计数。操作数位置的`(...)`后跟`->`
+        只有短lambda一种解释（函数类型引用不在操作数位置出现，见grammar_zh.md
+        附录B22与开发疑问记录81），判据无歧义；括号倒挂/找不到配平（EOF）按
+        非短lambda处理，交给既有括号表达式解析给出报错。
+        """
+        pos: int = self._current
+        # 初始为0：当前位置的`(`本身由循环的第一个记号计入（起始就是1）。
+        # 写成1会把它双重计数，配平深度永远多1、判别器恒为假（短lambda于是
+        # 全部漏检，实测277轮探针A的报错正是这一漏检的下游症状）。
+        depth: int = 0
+        while pos < self._tokens_num:
+            token_type = self._tokens[pos].type
+            # 记号列表保留空白/注释（由_next跳过，见_filter_tokens的调用方）：
+            # 裸扫self._tokens会把`)`与`->`之间的空白当成"下一个记号"，判别
+            # 恒为假（实测探针A：`)->(`中间恰好一个空白记号）。逐个跳过它们。
+            if "_BLANK" in token_type or "_COMMENT" in token_type:
+                pos += 1
+                continue
+            if "L_BRACKET" in token_type:
+                depth += 1
+            elif "R_BRACKET" in token_type:
+                depth -= 1
+                if depth == 0:
+                    check_pos: int = pos + 1
+                    while check_pos < self._tokens_num and (
+                            "_BLANK" in self._tokens[check_pos].type
+                            or "_COMMENT" in self._tokens[check_pos].type):
+                        check_pos += 1
+                    return check_pos < self._tokens_num and "ARROW" in self._tokens[check_pos].type
+            pos += 1
+        return False
+
+    @_set_loc_command_with_state
+    @count_nesting(MAX_NESTING_DEPTH)
+    def _parse_short_lambda(self) -> Optional[tuple[list[str], _ExprState]]:
+        """解析短lambda表达式（`(类型 名, ...) -> (表达式, ...)`，0.2，见开发疑问
+        记录81/82）。
+
+        语法糖：展开为匿名sq闭包（与`auto 名 = sq(...) -> (...) {...};`同一
+        匿名DEF机制），返回类型一律auto——体内按源码顺序为每个返回表达式生成
+        一条对槽位的赋值语句，类型由首次赋值推断、函数完成时回填签名（见
+        SqDef.finish的回填与AssignStmt.finish的auto槽推断）。命令流与闭包
+        声明语句同构（见_parse_closure_stmt与.vlacmd实录）：Closure先入栈、
+        匿名DEF紧随（打开函数作用域与SQ执行态）、体块、逐条赋值、DEF完成、
+        SET_DEF挂接。
+
+        - 至少一个参数：零参`()`与零参函数类型同形，按81.txt的设计取舍拒绝，
+          提示写显式闭包；参数表不允许尾随逗号（与函数形参同一口径）。
+        - 参数类型复用**声明位置**的类型文本扫描器（GlobalParser._parse_type：
+        含导入别名限定、成员名改写与类型切片复核）——表达式解析器自己的
+        _parse_type返回TYPE_REF命令而非类型文本，不能直接进DEF载荷。
+        - 返回表达式是完整表达式（与花括号字面量项同口径；三目内的冒号由
+          _parse_expr_ends_with的QUESTION计数保护），尾随逗号与调用实参表
+          同一口径；空列表拒绝。
+        - 槽位名`$1..$n`：`$`不属于用户标识符字符集（词法层在cpart外拒绝，
+          见lexer与开发疑问记录222二.5），永不与用户形参冲突。
+        """
+        if not self._match_type("L_BRACKET"):
+            self._raise_unexpected_token()
+            return None
+        self._next()
+        # 参数表：`类型 名`对，至少一项，逗号分隔，不允许尾随逗号
+        arg_items: list[str] = []
+        expect_comma: bool = False
+        while True:
+            if self._current >= self._tokens_num:
+                self._raise_unexpected_token(expected="')'")
+                return None
+            if self._match_type("R_BRACKET"):
+                break
+            if expect_comma:
+                if not self._match_type("COMMA"):
+                    self._raise_unexpected_token("Expected comma. ", expected="',' or ')'")
+                    return None
+                self._next()
+                if self._match_type("R_BRACKET"):
+                    self._raise("A short lambda parameter list can not end with a comma.")
+                    return None
+            # 参数类型：走声明位置的类型文本扫描（见方法docstring）
+            type_text: Optional[str] = GlobalParser._parse_type(self)
+            if type_text is None:
+                return None
+            if not self._match_type("IDENTIFIER"):
+                self._raise("A short lambda parameter must be a `type name` pair: "
+                            "expected a parameter name after the type.")
+                return None
+            arg_items.append(f"{type_text}%{self._get_current().text}")
+            self._next()
+            expect_comma = True
+        if len(arg_items) == 0:
+            self._raise("A short lambda requires at least one parameter: write "
+                        "`auto name = sq() -> (...) {...};` for a zero-parameter closure.")
+            return None
+        self._next()
+        if not self._match_type("ARROW"):
+            self._raise_unexpected_token()
+            return None
+        self._next()
+        if not self._match_type("L_BRACKET"):
+            self._raise("Short lambda return values must be parenthesized: "
+                        "write `-> (expr1, expr2)`.")
+            return None
+        self._next()
+        # 返回表达式列表：至少一项；尾随逗号与调用实参表同一口径
+        ret_exprs: list[list[str]] = []
+        ret_starts: list[tuple[int, int, int, int]] = []
+        while True:
+            if self._current >= self._tokens_num:
+                self._raise_unexpected_token(expected="')'")
+                return None
+            if self._match_type("R_BRACKET"):
+                self._next()
+                break
+            expr_start: int = self._current
+            expr_result = self._parse_expr_ends_with(["COMMA", "R_BRACKET"], self._parse_expr)
+            if expr_result is None:
+                return None
+            if len(expr_result) == 0:
+                self._raise("Missing expression in the short lambda return list.")
+                return None
+            ret_exprs.append(expr_result)
+            ret_starts.append(self._tokens[expr_start].src_info.location_tuple)
+            if self._match_type("COMMA"):
+                self._next()
+                if self._match_type("R_BRACKET"):
+                    self._next()
+                    break
+                continue
+            if self._match_type("R_BRACKET"):
+                self._next()
+                break
+            self._raise_unexpected_token()
+            return None
+        if len(ret_exprs) == 0:
+            self._raise("A short lambda return list can not be empty: write `-> (expr)`.")
+            return None
+        slots: list[str] = [f"${index + 1}" for index in range(len(ret_exprs))]
+        ret_payload: str = "%".join(f"auto%{slot}" for slot in slots)
+        command: list[str] = [
+            "MAKE EXPR CLOSURE",
+            f"MAKE DEF SQ !ANONYMOUS {'%'.join(arg_items)}!{ret_payload}",
+            "MAKE STMT BLOCK",
+        ]
+        for slot, expr_commands, expr_loc in zip(slots, ret_exprs, ret_starts):
+            # 赋值语句指向其返回表达式的起点：槽位是编译器生成的名字，
+            # 报错（如auto槽推断失败）应指到用户书写的表达式
+            command.append(f"SET_INFO {expr_loc[0]} {expr_loc[1]} {expr_loc[2]} {expr_loc[3]}")
+            command.append("MAKE STMT ASSIGN")
+            command += expr_commands
+            command += ["CALL SET_VAR_VALUE", f"CALL ADD_VAR_NAME {slot}",
+                        "CALL FINISH", "CALL ADD_STMT"]
+        command += ["CALL FINISH", "CALL ADD_STMT", "CALL FINISH", "CALL SET_DEF"]
+        return command, _ExprState.CALLABLE_ENDING
+
     @_set_loc_command_with_state
     def _parse_brace_literal(self) -> Optional[tuple[list[str], _ExprState]]:
         """解析字典/集合字面量（`{键: 值, ...}`与`{元素, ...}`，0.2）。
@@ -1236,7 +1394,12 @@ class ExprParser(GlobalParser):
             return None
         is_identifier_chain: bool = False
         if self._match_type("L_BRACKET"):
-            result = self._parse_bracket_expr(_ExprState.EXPR_STARTING)
+            if self._bracket_starts_short_lambda():
+                # 短lambda（0.2，`(T x) -> (expr)`）：判别器只认"配平`)`后跟
+                # `->`"的形态，其余`(开头的操作数照旧走括号表达式/类型转换
+                result = self._parse_short_lambda()
+            else:
+                result = self._parse_bracket_expr(_ExprState.EXPR_STARTING)
         elif self._match_type("L_SQUARE_BRACKET"):
             result = self._parse_square_bracket_expr(_ExprState.EXPR_STARTING)
         elif self._match_type("L_CURLY_BRACKET"):

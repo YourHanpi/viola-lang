@@ -1,0 +1,7 @@
+// 期望报错：return list can not be empty
+from viola.io import *;
+
+sq main() -> () {
+    auto f = (int32 a) -> ();
+    print(f(1).toString());
+}

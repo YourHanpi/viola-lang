@@ -14,7 +14,7 @@ from .statement import Statement, BlockStmt, DeclStmt, AssignStmt, FnBlockStmt, 
     LISTENER_WAIT_FUNC
 from .symbol import FunctionName, VariableName, LocalVariableName, VariableState, TupleTypeName, NamespaceName, \
     ClassName, MethodName, FUNCTION_T, FUNCTION_ASYNC_PTR_T, FUNCTION_SYNC_PTR_T, TypeName, EXCEPTION_T_NAME, \
-    ArrayTypeName, \
+    ArrayTypeName, AutoTypeName, \
     RAISE_EXC_FUNC, \
     EnumName, GlobalVariableName, GenericArgument, GenericMethodMarker, \
     StringTypeName, PropertyVariableName, SymbolTable, VariableStateTable, FunctionTypeName, Object, LISTENER_T, \
@@ -785,6 +785,28 @@ class SqDef(Definition):
         self._check_return_stmts()
         self._check_unassigned_reads()
         self._check_member_assignments()
+        # 闭包auto返回槽的回填（第276轮，见开发疑问记录81）：体内首次赋值已把
+        # auto槽位推断为具体类型（见AssignStmt.finish），签名里的auto在此替换为
+        # 推断结果，使闭包值类型、C签名与异步包装一致。筛选按**签名侧**
+        # （decl.ret_types）的AutoTypeName：槽位自身的type已随赋值被resolve改写，
+        # 按它筛会漏掉。必须在_get_async_body之前：异步包装的返回槽解包按签名
+        # 类型做赋值检查（见_get_async_body的ret_unpack_stmt），签名里残留的
+        # auto会触发代理报错。未赋值的auto槽在此报出（体内显式return的检查已由
+        # _check_return_stmts先行，隐式路径本就要求槽位被赋值，故到这里的auto
+        # 只剩"未在体内赋值"与"赋了auto类型表达式"两种，文案一并指向赋值）。
+        auto_rets: list[tuple[int, LocalVariableName]] = [
+            (index, ret) for index, ret in enumerate(self._rets)
+            if isinstance(self._decl.ret_types[index], AutoTypeName)]
+        if len(auto_rets) > 0:
+            resolved_rets: list[TypeName] = list(self._decl.ret_types)
+            for index, ret in auto_rets:
+                if isinstance(ret.type, AutoTypeName):
+                    raise CompilerException(
+                        "An auto return slot of a closure can not be resolved to a type: "
+                        "assign it a value of a concrete type in the closure body.",
+                        ret.src_info)
+                resolved_rets[index] = ret.type
+            self._decl.replace_return_types(resolved_rets)
         self._var_states.add_scope()
         if self._is_native or (self._method_decl is not None and self._method_decl.cls is not None and (
                 self._method_decl.cls.is_generic or self._method_decl.is_generic)):

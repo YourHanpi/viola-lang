@@ -1,0 +1,6 @@
+// 期望报错：A short lambda requires at least one parameter
+
+sq main() -> () {
+    auto f = () -> (1);
+    print(f().toString());
+}

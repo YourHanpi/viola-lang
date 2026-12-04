@@ -1457,7 +1457,12 @@ class CompilerVM:
         arg_types: list[str] = arg_items[::2]
         arg_names: list[str] = arg_items[1::2]
         ret_items: list[str] = ret_part.split("%") if ret_part else []
-        ret_types: list[TypeName] = [self._symbol_table[t, None] for t in ret_items[::2]]
+        # auto返回类型（闭包的auto返回槽，第276轮见开发疑问记录81）：类型对象直接
+        # 取AutoTypeName占位，函数体完成后由SqDef.finish按体内首次赋值的表达式
+        # 类型回填签名；具名函数与闭包外的auto仍按符号表查找（报未定义）。
+        ret_types: list[TypeName] = [
+            symbol.AutoTypeName(self._src_info) if t == "auto" else self._symbol_table[t, None]
+            for t in ret_items[::2]]
         ret_names: list[str] = ret_items[1::2]
         decl = symbol.FunctionName(
             self._src_info, self._symbol_table.namespace, self._symbol_table.get_counter(),

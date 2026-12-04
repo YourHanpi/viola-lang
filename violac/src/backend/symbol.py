@@ -10,8 +10,6 @@ from utils.import_cache import read_import_cache
 from utils.compiler_fingerprint import fingerprint_line, dependency_fingerprint_line
 
 from abc import ABC, abstractmethod
-.diff
-.diff
 from contextlib import contextmanager
 from copy import copy, deepcopy
 from enum import Enum
@@ -4118,56 +4116,6 @@ def type_descriptor(t: TypeName) -> str:
         return f"{origin.name}::<{args_text}>"
     return t.name
 
-def _external_generic_class_request_descriptors(
-        symbol_c_name: str, current_owner: Optional[str]) -> set[tuple[str, ...]]:
-    """具体类实例请求中由其他模块发起的类型实参描述符。
-
-    定义模块的自嵌套展开可能先登记一个未展开壳；若调用方模块另有C|请求，
-    该类型就是跨模块的真实布局/方法依赖，必须在定义模块补齐。定义模块自身
-    递归展开产生的请求仍保留壳过滤，以避免每轮编译多展开一层。
-    """
-    if current_owner is None:
-        return set()
-    snapshots: list[set[tuple[TypeName, ...]]] = []
-    with _MODULE_RECORDS_LOCK:
-        for owner, registrations in _MODULE_RECORDS.items():
-            if owner == current_owner:
-                continue
-            requests: Optional[set[tuple[TypeName, ...]]] = \
-                registrations.cls_requests.get(symbol_c_name)
-            if requests is not None:
-                snapshots.append(set(requests))
-    return {
-        tuple(type_descriptor(item) for item in request)
-        for requests in snapshots for request in requests
-    }
-
-
-
-def _external_generic_class_request_descriptors(
-        symbol_c_name: str, current_owner: Optional[str]) -> set[tuple[str, ...]]:
-    """具体类实例请求中由其他模块发起的类型实参描述符。
-
-    定义模块的自嵌套展开可能先登记一个未展开壳；若调用方模块另有C|请求，
-    该类型就是跨模块的真实布局/方法依赖，必须在定义模块补齐。定义模块自身
-    递归展开产生的请求仍保留壳过滤，以避免每轮编译多展开一层。
-    """
-    if current_owner is None:
-        return set()
-    snapshots: list[set[tuple[TypeName, ...]]] = []
-    with _MODULE_RECORDS_LOCK:
-        for owner, registrations in _MODULE_RECORDS.items():
-            if owner == current_owner:
-                continue
-            requests: Optional[set[tuple[TypeName, ...]]] = \
-                registrations.cls_requests.get(symbol_c_name)
-            if requests is not None:
-                snapshots.append(set(requests))
-    return {
-        tuple(type_descriptor(item) for item in request)
-        for requests in snapshots for request in requests
-    }
-
 
 def _descriptors_of(registrations: "_ModuleRegistrations") -> \
         tuple[set[str], dict[str, set[tuple[str, ...]]], set[tuple[str, str]]]:
@@ -4512,15 +4460,6 @@ def replay_module_record(record_path: str, src_path: str, symbol_table_path: str
                     continue
                 resolved_args: tuple[TypeName, ...] = tuple(resolved)
                 target_error: Optional[str] = _generic_request_target_error(
-    # A skipped caller still owns its C| request. Preserve that owner in the in-process
-    # module registry so the defining module can distinguish an external ABI dependency
-    # from its own recursively generated unexpanded shell.
-    with _MODULE_RECORDS_LOCK:
-        registrations = _MODULE_RECORDS.setdefault(module_cache_path, _ModuleRegistrations())
-        for prefix, name, resolved in resolved_generic_requests:
-            request_table = registrations.cls_requests if prefix == "C" else \
-                registrations.func_requests
-            request_table.setdefault(name, set()).add(resolved)
                     symtab, prefix, name, resolved_args)
                 if target_error is not None:
                     Logger("Symbol").warning(
@@ -4547,15 +4486,6 @@ def replay_module_record(record_path: str, src_path: str, symbol_table_path: str
                 _GENERIC_FUNC_INSTANCE_REQUESTS.setdefault(name, set()).add(resolved)
             else:
                 _GENERIC_CLS_INSTANCE_REQUESTS.setdefault(name, set()).add(resolved)
-    # A skipped caller still owns its C| request. Preserve that owner in the in-process
-    # module registry so the defining module can distinguish an external ABI dependency
-    # from its own recursively generated unexpanded shell.
-    with _MODULE_RECORDS_LOCK:
-        registrations = _MODULE_RECORDS.setdefault(module_cache_path, _ModuleRegistrations())
-        for prefix, name, resolved in resolved_generic_requests:
-            request_table = registrations.cls_requests if prefix == "C" else \
-                registrations.func_requests
-            request_table.setdefault(name, set()).add(resolved)
     # 类登记只有在本记录的类型和实例化请求都已恢复后才提交，避免坏记录里的旧
     # 继承关系误导跨模块TCO判据。
     if len(class_facts) > 0:
@@ -5231,6 +5161,12 @@ def _type_is_fully_concrete_deep(t: TypeName) -> bool:
     # 247五·2）；合并后每层只走一次，同时保持与"浅判据 AND 递归判据"逐例等价
     # （分支顺序与原浅判据一致：类/元组/数组/函数类型互为子类，顺序不可换）。
     if isinstance(t, (GenericArgument, DeferredTypeName)):
+        return False
+    if isinstance(t, AutoTypeName):
+        # 未推断的auto（闭包auto返回槽在函数体完成前的签名占位，见开发疑问
+        # 记录81）：不注册、不报错——回填后以具体类型重建并注册；代理属性
+        # （is_generic等）在未推断时报"Can not infer type."，这里先于它们
+        # 拦下，避免构建期的签名对象触发代理报错
         return False
     if isinstance(t, ArrayTypeName):
         return not isinstance(t, EmptyArrayTypeName) \
@@ -7119,43 +7055,49 @@ class AutoTypeName(TypeName):
     @property
     def c_alloc_name(self) -> str:
         if self._real_type is None:
-            raise CompilerException("Can not infer type.", self._src_info)
+            raise self._unresolved_error("c_alloc_name")
         return self._real_type.c_alloc_name
 
     @property
     def c_assigning_name(self) -> str:
         if self._real_type is None:
-            raise CompilerException("Can not infer type.", self._src_info)
+            raise self._unresolved_error("c_assigning_name")
         return self._real_type.c_assigning_name
 
     @property
     def c_calling_name(self) -> str:
         if self._real_type is None:
-            raise CompilerException("Can not infer type.", self._src_info)
+            raise self._unresolved_error("c_calling_name")
         return self._real_type.c_calling_name
 
     def convertible_to(self, target: "TypeName",
                        symbol_dict: dict[tuple[str, Optional[tuple["TypeName", ...]]], NamedSymbol]) -> bool:
         if self._real_type is None:
-            raise CompilerException("Can not infer type.", self._src_info)
+            raise self._unresolved_error("convertible_to")
         return self._real_type.convertible_to(target, symbol_dict)
 
     def instantiation(self, real_types: dict["GenericArgument", "TypeName"]) -> "TypeName":
         if self._real_type is None:
-            raise CompilerException("Can not infer type.", self._src_info)
+            raise self._unresolved_error("instantiation")
         return self._real_type.instantiation(real_types)
 
     @property
     def is_generic(self) -> bool:
         if self._real_type is None:
-            raise CompilerException("Can not infer type.", self._src_info)
+            raise self._unresolved_error("is_generic")
         return self._real_type.is_generic
 
     @property
     def is_object(self) -> bool:
         if self._real_type is None:
-            raise CompilerException("Can not infer type.", self._src_info)
+            raise self._unresolved_error("is_object")
         return self._real_type.is_object
+
+    def _unresolved_error(self, property_name: str) -> CompilerException:
+        """代理属性在真实类型未推断时的统一报错（见各property的代理说明）。"""
+        return CompilerException(
+            f"Can not infer type (auto is not resolved, property '{property_name}').",
+            self._src_info)
 
     def set_real_type(self, real_type: TypeName) -> None:
         self._real_type = real_type
@@ -7163,13 +7105,13 @@ class AutoTypeName(TypeName):
     @property
     def short_name(self) -> str:
         if self._real_type is None:
-            raise CompilerException("Can not infer type.", self._src_info)
+            raise self._unresolved_error("short_name")
         return self._real_type.short_name
 
     @property
     def used_types(self) -> set["TypeName"]:
         if self._real_type is None:
-            raise CompilerException("Can not infer type.", self._src_info)
+            raise self._unresolved_error("used_types")
         return self._real_type.used_types
 
 
@@ -7796,6 +7738,15 @@ class FunctionName(GlobalVariableName):
         self._source_self_name: str = source_self_name
         # 模块级访问修饰符（0.1起，默认public）
         self._modifier: Modifier = Modifier.PUBLIC
+
+    def replace_return_types(self, ret_types: list[TypeName]) -> None:
+        """以推断后的返回类型重建函数类型（闭包auto返回槽的回填，见开发疑问记录81）。
+
+        仅用于匿名闭包的auto返回（第276轮）：函数体完成、auto返回槽已按体内
+        首次赋值的表达式类型推断为具体类型后，把签名里的auto替换为推断结果，
+        使闭包值类型（FunctionTypeName）与生成的C签名一致。形参表不变。
+        """
+        self._type = FunctionTypeName(self._src_info, list(self._type.args), list(ret_types))
 
     @property
     def modifier(self) -> Modifier:
@@ -9810,25 +9761,19 @@ class GenericTable:
             (item for item in symbol_table.symbols.values()
              if getattr(item, "name", None) == new_name),
             None) if symbol_table is not None else None
-        if class_name.name == "shapes$Box" and name_collision is not None:
-            print("T69DBG_COLLISION", class_name.name,
-                  tuple(type_descriptor(item) for item in t), new_name,
-                  type(name_collision).__name__, getattr(name_collision, "name", None),
-                  getattr(name_collision, "source_name", None),
-                  getattr(name_collision, "is_unexpanded_shell", None),
-                  getattr(getattr(name_collision, "_generic_origin", None), "name", None),
-                  "generic-table-ids", id(self), id(symbol_table._generic_table)
-                  if symbol_table is not None else None,
-                  "collision-table-id", id(getattr(name_collision, "_generic_table", None)),
-                  "class-key-ids", [
-                      (id(key), key.name, [
-                          (tuple(type_descriptor(item) for item in args), value.name)
-                          for args, value in values.items()])
-                      for key, values in self._class_instances.items()
-                      if key.name == class_name.name],
-                  tuple(type_descriptor(item) for item in
-                        getattr(name_collision, "_generic_actual_args", ())), flush=True)
-        if name_collision is not None:
+        same_generic_instance: bool = False
+        if isinstance(name_collision, ClassName):
+            collision_origin: Optional[ClassName] = name_collision._generic_origin
+            same_generic_instance = collision_origin is not None \
+                and collision_origin.name == class_name.name \
+                and tuple(type_descriptor(item)
+                          for item in name_collision._generic_actual_args) \
+                == tuple(type_descriptor(item) for item in t)
+        # A caller module may already have the foreign ClassName mirror for this exact
+        # generic instance in its symbol table. The defining module must still emit the
+        # instance under that same canonical C name; treating the mirror as a user-name
+        # collision renames the definition but leaves callers referring to the old name.
+        if name_collision is not None and not same_generic_instance:
             new_name = f"{class_name.name}$$_G{instance_index}"
 
         def register_shell(shell: ClassName) -> None:
@@ -9909,29 +9854,8 @@ class GenericTable:
                     f"The C name '{function_name.name}' is already used by "
                     f"'{declared.source_qualified_name}'. Two declarations can not "
                     f"share one C name: rename the function, or give the existing implementation "
-            external_class_requests = _external_generic_class_request_descriptors(
-                symbol.name, _current_module_owner())
-            if symbol.name == "shapes$Box":
-                with _MODULE_RECORDS_LOCK:
-                    request_owners = [
-                        (owner, {
-                            name: {
-                                tuple(type_descriptor(item) for item in args)
-                                for args in values}
-                            for name, values in registrations.cls_requests.items()
-                        })
-                        for owner, registrations in _MODULE_RECORDS.items()
-                    ]
-                local_instances = [
-                    (tuple(type_descriptor(item) for item in args), instance.name,
-                     instance.is_unexpanded_shell)
-                    for args, instance in self._class_instances.get(symbol, {}).items()
-                ]
-                print("T69DBG_GET_ALL", _current_module_owner(), external_class_requests,
-                      request_owners, local_instances, flush=True)
                     f"another name with an assignment (`auto f = <the existing function>;`).",
                     self._source_info)
-            external_class_requests = set()
             raise InternalCompilerException("Function already exists.", self._source_info)
         self._function_instances[function_name] = {}
 
@@ -9971,29 +9895,8 @@ class GenericTable:
         """
         if isinstance(symbol, ClassName):
             instances = self._class_instances
-            external_class_requests = _external_generic_class_request_descriptors(
-                symbol.name, _current_module_owner())
-            if symbol.name == "shapes$Box":
-                with _MODULE_RECORDS_LOCK:
-                    request_owners = [
-                        (owner, {
-                            name: {
-                                tuple(type_descriptor(item) for item in args)
-                                for args in values}
-                            for name, values in registrations.cls_requests.items()
-                        })
-                        for owner, registrations in _MODULE_RECORDS.items()
-                    ]
-                local_instances = [
-                    (tuple(type_descriptor(item) for item in args), instance.name,
-                     instance.is_unexpanded_shell)
-                    for args, instance in self._class_instances.get(symbol, {}).items()
-                ]
-                print("T69DBG_GET_ALL", _current_module_owner(), external_class_requests,
-                      request_owners, local_instances, flush=True)
         elif isinstance(symbol, FunctionName):
             instances = self._function_instances
-            external_class_requests = set()
         else:
             raise InternalCompilerException("Unexpected type of symbol.", src_info)
         result: list[tuple[TypeName, ...]] = []
@@ -10021,16 +9924,15 @@ class GenericTable:
         # 故按类型名排序后再合并，使实例的生成顺序确定（见开发疑问记录115）
         for t in sorted(requests, key=lambda x: tuple(y.name for y in x)):
             if type_args_are_fully_concrete(t) and t not in result:
-                # 本地递归生成的"未展开泛型壳"默认不生成C定义（见get_cls_instance）：
-                # 即便注册记录重放了该请求，也不代表用户显式用到了它；把这种壳展开
-                # 会让每轮编译多展开一层（见开发疑问记录240五/D1）。但若请求来自
-                # **其他模块**，它就是调用方产物真实引用的类型布局，必须在定义模块
-                # 补齐；外部所有者由_MODULE_RECORDS区分（T69 regression嵌套Box回归）。
+                # 本地已登记为"未展开的泛型实例壳"的不生成（自嵌套族的更深层，
+                # 见get_cls_instance）：请求可能来自本模块注册记录的重放（旧
+                # 缓存里登记过壳的请求），而请求的存在并不表示该类型被显式写出
+                # （显式写出会把壳补齐、壳标志消失，见fill_instance_on_demand）；
+                # 不拦住会让壳与全量生成的实例并存，且每轮编译多展开一层，
+                # 同一工程的产物不再稳定（见开发疑问记录240五/D1）
                 existing = instances.get(symbol, {}).get(t)
                 if isinstance(existing, ClassName) and existing.is_unexpanded_shell:
-                    descriptor: tuple[str, ...] = tuple(type_descriptor(item) for item in t)
-                    if descriptor not in external_class_requests:
-                        continue
+                    continue
                 result.append(t)
         return result
 
@@ -11018,9 +10920,7 @@ class SymbolTable:
                     # 运行库自建的四种数组类型：常量定义在运行库（runtime.c），
                     # 编译器只输出extern声明（见type_def_texts），不在此定义
                     # （见开发疑问记录216）
-                    descriptor: tuple[str, ...] = tuple(type_descriptor(item) for item in t)
-                    if descriptor not in external_class_requests:
-                        continue
+                    continue
                 texts.append(_array_type_tag_text(_ARRAY_TYPE_DEFS[name]))
             elif category == _TYPEDEF_CATEGORY_TUPLE:
                 texts.append(_tuple_type_tag_text(_TUPLE_TYPE_DEFS[name]))

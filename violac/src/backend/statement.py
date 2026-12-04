@@ -2990,6 +2990,15 @@ class AssignStmt(Statement):
                 # 与声明语句同样直接报出，不再间接地以"元组不能赋给…"拒绝
                 raise too_few_unpack_targets_error(
                     len(expr_type.types), len(self._var), self._src_info)
+        elif len(self._var) == 1 and self._var[0].type.name == "auto" and \
+                isinstance(self._var[0], LocalVariableName) and getattr(self._var[0], "is_return", False):
+            # 闭包auto返回槽的首次赋值（第276轮，见开发疑问记录81）：按表达式类型
+            # 推断槽位类型（与auto声明语句同一推断方式）；SqDef.finish随后把推断
+            # 结果回填进闭包签名。非返回槽的auto目标不存在（裸auto声明被拒），
+            # 故不影响其它赋值路径；重复赋值由"已赋值"检查拦截，类型检查随后照常。
+            # 返回槽不是普通auto局部量（裸auto声明被拒），不会与声明语句的
+            # auto推断路径冲突。
+            self._var[0].resolve_auto_type(expr_type)
         elif len(self._var) == 1 and self._var[0].type.name != "auto" and \
                 _is_checked_assign_target(self._var[0]):
             # 函数值写进函数类型的槽位（返回槽位、成员槽位）时校验签名（同
