@@ -5138,6 +5138,41 @@ def type_args_are_fully_concrete(t: tuple[TypeName, ...]) -> bool:
     return all(_type_is_fully_concrete_deep(x) for x in t)
 
 
+def type_contains_template_placeholder(t: Optional[TypeName]) -> bool:
+    """判断类型是否含有**模板期占位**（278轮泛型特化的推迟判据）。
+
+    与_type_is_fully_concrete_*族的差别：**空数组占位不算**——空数组字面量的
+    元素类型由目标形参在调用点就地给出（没有实例化参与），按它推迟重载解析
+    会把`f(x, [])`这类普通调用也推迟（普通函数没有实例化步骤，推迟的调用
+    永远不会重解析；实测os.walk的walkIterate调用因此被误推迟，双目标解包在
+    模板上取不到declared_return_types而报"Too many variables for unpacking"）。
+    判据：裸泛型参数、待定类型（接收者待定的调用结果，见223二.1）、未推断的
+    auto（276轮）、伪实例（Box::<T>，240五/D1）、未展开的泛型实例壳与数组方法
+    类占位，以及上述各类嵌在数组/元组/函数类型/泛型实例的类型实参里的情形。
+    """
+    if t is None:
+        return False
+    if isinstance(t, (GenericArgument, DeferredTypeName, AutoTypeName)):
+        return True
+    if isinstance(t, EmptyArrayTypeName):
+        return False
+    if isinstance(t, ArrayTypeName):
+        return type_contains_template_placeholder(t.element_type)
+    if isinstance(t, FunctionTypeName):
+        return any(type_contains_template_placeholder(x) for x in t.args + t.returns)
+    if isinstance(t, TupleTypeName):
+        return any(type_contains_template_placeholder(x) for x in t.types)
+    if isinstance(t, ClassName):
+        if t.is_generic or t.is_generic_pseudo_instance \
+                or getattr(t, "_is_array_method_cls", False) \
+                or getattr(t, "is_unexpanded_shell", False):
+            return True
+        for arg in tuple(t._generic_actual_args or ()):
+            if type_contains_template_placeholder(arg):
+                return True
+    return False
+
+
 def _type_is_fully_concrete_deep(t: TypeName) -> bool:
     """_type_is_fully_concrete的**递归**版本：类实例的类型实参也要递归判定。
 

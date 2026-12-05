@@ -1,0 +1,36 @@
+// 278轮探针：自定义键类型（显式哈希器）不受autoDict影响 + 白名单负向情形。
+from viola.io import *;
+from viola.util.hashmap import *;
+
+class Point {
+    int32 x;
+    int32 y;
+
+    public sq __new__(int32 px, int32 py) -> (this) {
+        this.x = px;
+        this.y = py;
+    }
+
+    public fn toString() -> (string result) {
+        result = "(" + this.x.toString() + ", " + this.y.toString() + ")";
+    }
+
+    public sq __eq__(Point other) -> (bool result) {
+        result = this.x == other.x && this.y == other.y;
+    }
+}
+
+fn hashPoint(Point p) -> (uint64 result) {
+    result = (as uint64)p.x * 31u64 + (as uint64)p.y;
+}
+
+sq main() -> () {
+    // 自定义键：显式哈希器构造（短lambda也可）
+    dict::<Point, int64> pd = viola.util.hashmap.dict::<Point, int64>(hashPoint);
+    dict::<Point, int64> pd2 = pd.put(Point(1, 2), 42);
+    print(pd2.get(Point(1, 2)).toString());
+
+    set::<Point> ps = viola.util.hashmap.set::<Point>((Point p) -> (hashPoint(p)));
+    set::<Point> ps2 = ps.add(Point(3, 4));
+    print(ps2.length().toString());
+}

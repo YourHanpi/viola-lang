@@ -2,9 +2,13 @@
 //
 // 命名空间：viola.util.hashmap
 // 使用方法：import viola.util.hashmap; 然后使用
-//   viola.util.hashmap.dict::<K, V>(hasher)（或用newStringDict::<V>()等工厂
-//   函数）；viola.util.hashmap.set::<E>(hasher)。模块成员引用须带完整点路径
-//   前缀（与viola.os等的口径一致）。
+//   viola.util.hashmap.autoDict::<K, V>()（自动哈希，278轮泛型特化，支持
+//   string/int32/int64/uint32/uint64/bool六类键）或
+//   viola.util.hashmap.dict::<K, V>(hasher)（自定义键类型传哈希器）；
+//   或用newStringDict::<V>()等工厂函数；viola.util.hashmap.autoSet::<E>()/
+//   set::<E>(hasher)。模块成员引用须带完整点路径前缀（与viola.os等的口径一致）。
+//   字典/集合花括号字面量`{k: v}`/`{e}`/`{}`按期望类型展开为autoDict/autoSet
+//   +链式put/add（275轮起；278轮起走泛型特化的自动构造）。
 // 269轮新增API（开发疑问记录269；语义不变）：
 //   dict.get(key, default)（键缺失时返回default）、dict.putAll(keys, values)、
 //   hashmap.fromPairs::<K, V>(keys, values, hasher)、set.addAll(values)、
@@ -19,8 +23,10 @@
 //   - 键用语言内置的`==`比较（实例化时按K的具体类型解析），因此K必须支持`==`
 //     （字符串按内容比较；数值/布尔按值；类类型按引用相等，除非该类定义了
 //     `__eq__`，见手册"类与对象"）。
-//   - 哈希由调用方提供（`(K) -> (uint64)`）。自定义哈希函数必须**纯**；所有哈希器
-//     （包括内置hashString）都必须**稳定**：
+//   - 哈希默认由键的类型派发（278轮泛型特化）：自动哈希构造的实例按K的具体
+//     类型调用本模块的hashOf重载（string用SipHash、数值/布尔按位模式，见下文）；
+//     自定义键类型须用带哈希器的构造传入`(K) -> (uint64)`。自定义哈希函数必须
+//     **纯**；所有哈希器（包括内置hashString）都必须**稳定**：
 //     相等的键必须给出相等的哈希（`a == b`蕴含`hasher(a) == hasher(b)`）；
 //     同一进程内同一个键的哈希不得变化。哈希表不校验这一契约，违反时
 //     查找/删除会找不到键（trie按查找时算出的哈希分段路由）。内置hashString
@@ -67,8 +73,9 @@
 //     名下都能稳定编译。若再遇到同类报错，先清缓存重编（--clear-cache）并把
 //     类定义挪到签名引用者之前，见开发疑问记录75。
 //
-// 哈希由调用方提供（`(K) -> (uint64)`）；内置的hashString/hashInt64/hashBool
-// 是便利工厂。hashString对UTF-16LE码元做SipHash-2-4，孤立代理也有效；
+// 哈希默认按键类型派发（278轮泛型特化，见文件头）；自定义键类型用带哈希器的
+// 构造传入。内置的hashString/hashInt64/hashBool是便利工厂（可单独取用）。
+// hashString对UTF-16LE码元做SipHash-2-4，孤立代理也有效；
 // 它首次调用时用操作系统CSPRNG生成128-bit进程级key（并发安全），该进程内
 // 同一字符串哈希稳定，不承诺跨进程一致。随机源失败时运行库拒绝退回固定key。
 
@@ -105,6 +112,49 @@ fn hashUint32(uint32 value) -> (uint64 result) {
 
 fn hashUint64(uint64 value) -> (uint64 result) {
     result = value;
+}
+
+// 按键类型的默认哈希派发（278轮泛型特化）。
+// dict/set的自动哈希构造（不带哈希器的__new__）经闭包调用hashOf(key)，键的
+// 类型是泛型参数：调用在模板上推迟（278轮 CallOp._resolve_overload_call 机制），
+// 每个实例按K的具体类型绑定到对应重载——hashmap的dict/set因此**不需要手动
+// 传入哈希函数**（string/int32/int64/uint32/uint64/bool六类键）。
+// 本组函数只服务本模块的自动哈希派发，**protected**：仅模块内可访问（278轮
+// 起模块级protected强制）。自定义键类型没有对应重载，put/get等首次计算哈希时
+// 报"No matching overload: hashOf(...)"，此时应改用带哈希器的构造。
+protected fn hashOf(string value) -> (uint64 result) {
+    result = hashString(value);
+}
+
+protected fn hashOf(int64 value) -> (uint64 result) {
+    result = hashInt64(value);
+}
+
+protected fn hashOf(int32 value) -> (uint64 result) {
+    result = hashInt32(value);
+}
+
+protected fn hashOf(uint32 value) -> (uint64 result) {
+    result = hashUint32(value);
+}
+
+protected fn hashOf(uint64 value) -> (uint64 result) {
+    result = hashUint64(value);
+}
+
+protected fn hashOf(bool value) -> (uint64 result) {
+    result = hashBool(value);
+}
+
+// 自动哈希器（278轮泛型特化）：返回"按K特化到hashOf重载"的哈希闭包。闭包体内的
+// hashOf(key)在模板上推迟（键的类型是泛型参数K）、实例化后按具体类型解析——
+// K=string/int32/...各实例各自绑定到对应重载。本函数与autoDict/autoSet都是
+// **自由函数**，只在被调用时实例化：自定义键类型走显式哈希器构造
+// （dict::<K, V>(hasher)/set::<E>(hasher)），autoDict/autoSet不被调用就不会
+// 实例化，hashOf(自定义类型)也就不会被要求存在。
+fn autoHasherOf::<K>() -> ((K) -> (uint64) result) {
+    auto dispatch = sq(K key) -> (uint64 result) { result = hashOf(key); };
+    result = dispatch;
 }
 
 // 任意类型的零值（裸声明由编译器按实例化类型填零）。
@@ -582,7 +632,9 @@ class dict::<K, V> {
     uint64 size;
     (K) -> (uint64) hasher;
 
-    // hasher须纯且稳定（见文件头）。
+    // hasher须纯且稳定（见文件头）。自动哈希构造见autoDict::<K, V>()：
+    // 派发闭包放在自由函数里（类实例会生成全部方法，若放在__new__里，
+    // 自定义键类型的实例——包括显式哈希器构造——也会被迫解析hashOf(K)）。
     public sq __new__((K) -> (uint64) hasher) -> (this) {
         this.root = emptyNode::<K, V>();
         this.size = 0u64;
@@ -687,7 +739,7 @@ class dict::<K, V> {
 class set::<E> {
     dict::<E, bool> staging;
 
-    // hasher须纯且稳定。
+    // hasher须纯且稳定。自动哈希构造见autoSet::<E>()。
     public sq __new__((E) -> (uint64) hasher) -> (this) {
         this.staging = dict::<E, bool>(hasher);
     }
@@ -796,6 +848,19 @@ fn newUint64Set() -> (set::<uint64> result) {
 
 fn stringDict() -> (dict::<string, string> result) {
     result = newStringDict::<string>();
+}
+
+// 自动哈希构造（278轮泛型特化）：不传哈希器，按键的类型编译期派发到hashOf的
+// 重载（见autoHasherOf）。支持string/int32/int64/uint32/uint64/bool六类键；
+// 其它键类型改用dict::<K, V>(hasher)/set::<E>(hasher)显式构造。
+fn autoDict::<K, V>() -> (dict::<K, V> result) {
+    dict::<K, V> empty = dict::<K, V>(autoHasherOf::<K>());
+    result = empty;
+}
+
+fn autoSet::<E>() -> (set::<E> result) {
+    set::<E> empty = set::<E>(autoHasherOf::<E>());
+    result = empty;
 }
 
 // putAll的内部递归（269轮新增；尾递归，每步put返回新对象）。

@@ -542,11 +542,14 @@ sq main() -> () {
   字典/空集合；同一字面量内两种形态不能混用；允许尾随逗号（与数组字面量一致）。
 - 字面量的类型由**期望类型**决定（声明类型、赋值目标、类静态属性初值），键值
   元素不参与类型推断——因此`auto d = {...};`不被支持，报错提示写出显式类型。
-- 字面量是**语法糖**：编译器把它展开为默认哈希工厂加链式`put`/`add`
-  （`newStringDict::<int32>().put("alice", 90).put(...)`），语义与手写链完全一致
+- 字面量是**语法糖**：编译器把它展开为`autoDict::<K, V>()`/`autoSet::<E>()`
+  （第278轮起，泛型特化的自动哈希工厂）加链式`put`/`add`
+  （`autoDict::<string, int32>().put("alice", 90).put(...)`），语义与手写链完全一致
   （函数式容器、重复键后者覆盖前者）。默认哈希覆盖的键类型：`string`、`int32`、
-  `int64`、`uint32`、`uint64`、`bool`；其它键类型（类、数组、浮点等）报错，
+  `int64`、`uint32`、`uint64`、`bool`（第278轮起哈希按键的类型编译期派发到
+  hashmap内部`hashOf`的重载）；其它键类型（类、数组、浮点等）报错，
   请用`dict::<K, V>(哈希器)`/`set::<E>(哈希器)`显式传入`(K) -> (uint64)`哈希函数。
+- 模板体内（期望类型实参仍含泛型参数）暂不支持字面量，定向报错。
 - 语句位置的`{`仍按块语句解析；字面量作为方法调用的**接收者**（如`{...}.get(k)`）
   与`as`转换暂不支持（没有期望类型可下推），见开发疑问记录80。
 
@@ -3109,9 +3112,16 @@ bool inSet = s.has("y");
 ```
 
 键用语言内置的`==`比较（字符串按内容、数值/布尔按值、类按引用相等除非
-定义了`__eq__`）；哈希由调用方提供：`hashmap.hashString`（对内部UTF-16LE码元
-字节序列做SipHash-2-4，孤立代理也可用）、`hashmap.hashInt64`（按位转为uint64）、
-`hashmap.hashBool`，或自定义`(K) -> (uint64)`。
+定义了`__eq__`）；哈希**默认按键的类型派发**（第278轮泛型特化）：
+`viola.util.hashmap.autoDict::<K, V>()`/`autoSet::<E>()`（或花括号字面量，见
+"字面量"一节）不需要手动传入哈希函数——容器内部按K的具体类型调用hashmap
+内部protected的`hashOf`重载（string用进程级随机key的SipHash-2-4；int32/int64/
+uint32/uint64/bool按位模式），每个实例编译期各自绑定；第278轮起支持
+string、int32、int64、uint32、uint64、bool六类键。自定义键类型仍由调用方提供
+哈希函数：`hashmap.hashString`、`hashmap.hashInt64`、`hashmap.hashBool`，或自定义
+`(K) -> (uint64)`（显式构造`dict::<K, V>(hasher)`/`set::<E>(hasher)`；`autoDict`/
+`autoSet`是自由函数、不被调用就不会实例化，显式构造不受影响；短lambda可直接
+作哈希器，如`set::<Point>((Point p) -> (p.x * 31u64 + p.y))`）。
 哈希必须满足"相等键给相等哈希、同一进程内稳定"，否则查找/删除会找不到键
 （trie按查找时算出的哈希分段路由）。
 
@@ -3131,8 +3141,12 @@ uint64哈希按5位一段分层，深度d的节点用位[5d, 5d+4)选子节点�
 无效的capacity形参；`grow()`已删除（trie没有扩容概念）。旧代码需删除capacity
 实参与`grow()`调用；`fromPairs`逐个put。`get`缺失给V零值（类类型的零值是NULL，不要对它调
 方法）——需要区分"缺失"与"存了零值"时请用`get(key, default)`（269轮新增）；
-无`Hashable`接口、无按K特化的默认哈希派发、无数组默认哈希；构造器仍要求提供
-`(K)->uint64`哈希函数，常用工厂会为string使用进程级随机key的SipHash-2-4，为
+第278轮起新增**自动哈希构造**`autoDict::<K, V>()`/`autoSet::<E>()`（键类型须在
+默认哈希集内，见上文）与**花括号字面量**（第275轮；第278轮起展开为
+`autoDict`/`autoSet`加链式`put`/`add`，`{}`即空dict/空set）；键类型不在默认集时
+字面量报错并提示显式构造。仍无`Hashable`接口与数组默认哈希（第278轮的泛型
+特化机制已具备"按类型实参特化"的底座，公开注册自定义哈希属后续工作）。
+常用工厂（第275轮）继续可用：string用进程级随机key的SipHash-2-4，为
 int64/bool使用按值哈希。string key在首次调用`hashString`时由操作系统随机源
 生成，并通过平台once原语并发安全地初始化；同一进程内保持稳定，不承诺跨进程
 一致。Windows使用系统首选CNG随机源，Linux使用阻塞式`getrandom`，其他POSIX
@@ -3560,6 +3574,14 @@ object update form to a null viola.os.Stat`）。**方法值**的绑定与调用
 - 无访问修饰符的**默认情况为`public`**（0.1起；早期版本曾为`protected`）。
 
 如果试图访问不应被访问的成员，编译器会报出编译时错误。
+
+**模块级声明**（类、接口、自由`fn`/`sq`、变量/常量、类型别名）都可带这三个
+修饰符；第278轮起类与函数的`protected`/`private`与变量/别名同一口径**强制**：
+跨模块访问（裸名、限定名、`from...import`后使用）与跨模块**重载解析选中**
+（实参占位路径与泛型重载路径）都会报
+`Can not access protected/private member <限定名> from another module.`
+运行库`viola.util.hashmap`的`hashOf`重载组即此用法——它只服务本模块的
+自动哈希派发，外部模块不能直接调用（见"哈希表与集合"）。
 
 ## 类继承
 

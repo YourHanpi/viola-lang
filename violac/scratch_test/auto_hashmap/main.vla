@@ -1,0 +1,21 @@
+// 278轮探针：hashmap自动哈希构造（无需手动传入哈希函数）。
+from viola.io import *;
+from viola.util.hashmap import *;
+
+sq main() -> () {
+    dict::<string, int64> d = viola.util.hashmap.dict::<string, int64>();
+    dict::<string, int64> d2 = d.put("a", 1);
+    dict::<string, int64> d3 = d2.put("b", 2);
+    print(d3.get("a").toString());
+    print(d3.toString());
+
+    dict::<int32, string> di = viola.util.hashmap.dict::<int32, string>();
+    dict::<int32, string> di2 = di.put(7, "seven");
+    print(di2.get(7));
+
+    set::<uint32> s = viola.util.hashmap.set::<uint32>();
+    set::<uint32> s2 = s.add(3u32);
+    set::<uint32> s3 = s2.add(4u32);
+    print(s3.toString());
+    print(s3.length().toString());
+}

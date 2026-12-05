@@ -1,0 +1,14 @@
+// 278轮：模板体内暂不支持字典/集合花括号字面量（期望类型实参仍含泛型参数，
+// 伪实例没有对应的autoDict/autoSet工厂实例，定向报出；探针neg通过本机制
+// 提前于工厂查找报错）。
+// 期望报错：A brace literal is not supported inside a generic body
+from viola.io import *;
+import viola.util.hashmap;
+
+fn build::<T>(T v) -> (viola.util.hashmap.dict::<T, int32> result) {
+    viola.util.hashmap.dict::<T, int32> d = {v: 1};
+    result = d;
+}
+
+sq main() -> () {
+}

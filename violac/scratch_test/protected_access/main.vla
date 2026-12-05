@@ -1,0 +1,6 @@
+// 278轮探针A2：protected类跨模块使用（负向，应报错）。
+from lib import *;
+
+sq main() -> () {
+    Secret s = Secret();
+}

@@ -3669,6 +3669,11 @@ class DeferredOverloadRef(Expression):
 
     def resolve_to(self, func: FunctionName) -> None:
         """把占位解析为具体重载（见match_declared_type与resolve_arg_overloads）。"""
+        # 模块级访问修饰符检查（278轮补）：占位按被调方声明的形参类型解出具体
+        # 重载，受protected/private限制的模块级函数同样不能经此路径跨模块取用
+        # （与被调方位置的重载解析在compiler_vm里选中后立即检查同一口径，
+        # 见compiler_vm.__make_variable_ref的overloaded_func分支）。
+        self._symbol_table.check_module_access(func)
         self._resolved = VariableRef(self._src_info, self._symbol_table, func)
 
     def report_non_function_target(self, target: TypeName) -> None:
@@ -8389,6 +8394,13 @@ class CallOp(Expression):
         # 方法查找与绑定同样要等实例化（_deferred_generic_callee是"被调方类型
         # 待定"，本条是"接收者类型待定"；两条路径都汇入_resolve_deferred_callee）
         self._deferred_generic_receiver: bool = False
+        # **被调方是按名重载解析的自由函数、且实参类型含泛型参数**（278轮泛型
+        # 特化）：模板体内的`hashOf(key)`（key的类型是T，hashOf有按类型的多个
+        # 重载）在模板上既选不出唯一重载、也不能挑一条"占位地"绑定（每个实例
+        # 的正确重载不同），记下被调方名字、把解析推迟到实例化副本上按**具体
+        # 类型**重做（见_resolve_deferred_overload_call）。值为改写后的限定名
+        # （与__make_variable_ref查表用的名字一致）；未推迟时为None
+        self._deferred_overload_name: Optional[str] = None
         # 调用语句的异常保护：存放"实参求值前的异常缓存值"的局部变量名
         # （见front_text与开发疑问记录200二.5）；按需建立，故初值为None
         self._exc_before_name: Optional[str] = None
@@ -11171,7 +11183,17 @@ class CallOp(Expression):
             new_expr._args_tuple = new_expr._args_tuple.instantiation(type_args)
         if new_expr._closure_args is not None:
             new_expr._closure_args = new_expr._closure_args.instantiation(type_args)
-        if new_expr._func_expr is not None:
+        if new_expr._deferred_overload_name is not None:
+            # 泛型特化（278轮）：模板上推迟的按名重载调用在实例化副本上按
+            # **具体类型**重做解析（见_resolve_deferred_overload_call）。此刻
+            # 实参已实例化成具体类型（类型实参本身是伪实例的模板不产生实例，
+            # 见get_all_to_instantiate_symbols的过滤），恰好是普通调用点解析
+            # 重载所需的形状。分支放在_func_expr块之前：此刻_func_expr是None，
+            # 解析成功后由本分支自行填_func_expr/_func，不再走下面的
+            # instantiation/_bind_method（VariableRef.instantiation对具体函数
+            # 引用是多余的副本）。
+            new_expr._resolve_deferred_overload_call()
+        elif new_expr._func_expr is not None:
             if isinstance(new_expr._func_expr, VariableRef) and \
                     getattr(new_expr._func_expr, "generic_call_info", None) is not None:
                 # 泛型函数体内的递归调用：按实例化后的具体类型参数重新解析
@@ -11303,6 +11325,53 @@ class CallOp(Expression):
         # string形参，模板上不报，此前会一路生成到C被C编译器拒绝）
         self.validate()
 
+    def _resolve_deferred_overload_call(self) -> None:
+        """按实例化后的具体实参类型重做模板上推迟的按名重载解析（278轮泛型特化）。
+
+        见_deferred_overload_name：泛型函数/方法体内的`hashOf(key)`（key的类型
+        是T，hashOf按类型有多个重载）在模板上既选不出唯一重载、也不能"占位地"
+        挑一条绑定——T对任何形参类型都按可转换放行（实测两个候选报Ambiguous
+        call；只有一个候选时则更糟，所有实例都静默落到那一条上）。实例化把T
+        换成具体类型后，此处按与调用点同一套规则重新解析（find_functions，
+        只认本模块源码可见的候选，见visible_only），恰好一条才绑定——这正是
+        _resolve_deferred_callee"模板上推迟、实例上重判"机制在重载分派上的对应物。
+
+        解析失败按调用点既有文案报出（与compiler_vm.__make_variable_ref的重载
+        分支逐字同形，见开发疑问记录229五.2/230一.33）：多个候选都能接受这组
+        实参报Ambiguous call并列出命中的候选；一个都没有报No matching overload
+        并列出全部同名重载（名字必然存在——模板上能记下它就说明查到过）。
+        """
+        name: str = self._deferred_overload_name
+        self._deferred_overload_name = None
+        funcs: list[FunctionName] = self._symbol_table.find_functions(
+            name, self.arg_types, self.kwarg_types, visible_only=True)
+        if len(funcs) == 1:
+            func: FunctionName = funcs[0]
+            self._func_expr = VariableRef(self._src_info, self._symbol_table, func)
+            self._func = func
+            return
+        if len(funcs) > 1:
+            # 与compiler_vm同口径：Ambiguous列出的是**命中**的候选
+            matched: str = ", ".join(
+                f"{symbol_module.display_function_name(f, self._symbol_table)}"
+                f"({', '.join(symbol_module.display_type_name(t, self._symbol_table) for t in f.type.args)})"
+                for f in funcs)
+            raise CompilerException(
+                f"Ambiguous call: {name}(...) (candidates: {matched})",
+                self._src_info)
+        same_name: list[FunctionName] = self._symbol_table.find_functions_by_name(name)
+        candidates: str = ", ".join(
+            f"{symbol_module.display_function_name(f, self._symbol_table)}"
+            f"({', '.join(symbol_module.display_type_name(t, self._symbol_table) for t in f.type.args)})"
+            for f in same_name)
+        actual_args: str = ", ".join(
+            [symbol_module.display_type_name(t, self._symbol_table) for t in self.arg_types]
+            + [f"{kwarg_name} = {symbol_module.display_type_name(t, self._symbol_table)}"
+               for kwarg_name, t in self.kwarg_types.items()])
+        raise CompilerException(
+            f"No matching overload: {name}({actual_args}) (candidates: {candidates})",
+            self._src_info)
+
     @property
     def listener_name(self) -> Optional[str]:
         return self._listener_name if self._is_async else None
@@ -11346,7 +11415,11 @@ class CallOp(Expression):
             if receiver is not None and arg is receiver:
                 self._func_expr._caller = self._kwarg_dict[k]
                 receiver_optimized = True
-        if not receiver_optimized:
+        if not receiver_optimized and self._func_expr is not None:
+            # 泛型特化（278轮）：模板上推迟的按名重载调用此时还没有被调方表达式
+            # （_deferred_overload_name已记录名字，见__init__），实例化副本重做
+            # 解析后按普通调用走本方法。跳过被调方一侧的递归即可（实参已优化）；
+            # 其余调用在set_func之后_optimize，_func_expr必已设置
             self._func_expr = self._func_expr.optimize()
         self._returns_tuple = self._returns_tuple.optimize() if self._returns_tuple is not None else None
         self._args_tuple = self._args_tuple.optimize() if self._args_tuple is not None else None
@@ -11595,6 +11668,13 @@ class CallOp(Expression):
 
     @property
     def return_type(self) -> TypeName:
+        if self._deferred_overload_name is not None:
+            # 按名重载解析被推迟到实例化（278轮泛型特化，见__init__的
+            # _deferred_overload_name）：模板上取不到returns，给"待定类型"
+            # 占位——下游的赋值/实参检查按它一律放行（见DeferredTypeName），
+            # 与_deferred_generic_receiver同一口径；实例化副本重做解析后
+            # 不会再走到这里
+            return DeferredTypeName(self._src_info)
         if self._deferred_generic_receiver:
             # 接收者本身是类型参数（见开发疑问记录223二.1）：方法尚未查找，
             # 结果类型要等实例化后才确定。模板上给"待定类型"占位——下游的
@@ -11896,6 +11976,10 @@ class CallOp(Expression):
         selected_name: str = matches[0].name
         selected: FunctionName = next(
             candidate for candidate in candidates if candidate.name == selected_name)
+        # 模块级访问修饰符检查（278轮补）：泛型重载在此时才选出具体候选，
+        # 受protected/private限制的模块级函数同样不能经此路径跨模块取用
+        # （与被调方位置的重载解析同一口径，见compiler_vm.__make_variable_ref）。
+        self._symbol_table.check_module_access(selected)
         instance: FunctionName = self._symbol_table.get_generic_func_instance(selected, type_args)
         result: VariableRef = VariableRef(self._src_info, self._symbol_table, instance)
         if any(isinstance(t, GenericArgument) for t in type_args):
@@ -11924,6 +12008,15 @@ class CallOp(Expression):
         if isinstance(expr, VariableRef) and \
                 getattr(expr, "generic_overload_info", None) is not None:
             expr = self._resolve_generic_function_overload(expr)
+        if isinstance(expr, VariableRef) and \
+                getattr(expr, "deferred_overload_call_name", None) is not None:
+            # 泛型特化（278轮）：被调方是按名重载解析的自由函数、且实参类型含
+            # 泛型参数——模板上选不出（也不该选）具体重载，记下名字后就此返回：
+            # _func/_func_expr保持None（return_type给DeferredTypeName占位），
+            # 实参校验等由实例化副本在_resolve_deferred_overload_call里重做。
+            # 参考同一形状的_deferred_generic_receiver：模板上只登记、不绑定。
+            self._deferred_overload_name = getattr(expr, "deferred_overload_call_name")
+            return
         if isinstance(expr, AttrOp):
             # AttrOp被调方的身份须在**任何return_type读取之前**登记：下面的分支
             # 选择（类构造/可调用对象/元组类型/普通函数/AttrOp）会先行读取
@@ -12600,7 +12693,7 @@ class CallOp(Expression):
         result = set.union(
             *map(lambda x: x.used_variables, self._arg_list),
             *map(lambda x: x[1].used_variables, self._kwarg_dict.items()),
-            self._func_expr.used_variables
+            self._func_expr.used_variables if self._func_expr is not None else set()
         )
         return result
 

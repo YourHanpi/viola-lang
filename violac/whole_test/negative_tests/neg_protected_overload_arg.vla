@@ -1,0 +1,15 @@
+// 278轮G1补查：protected重载经"实参位置的重载名占位"路径选中时也要拦截。
+// takeIt的形参是(int32) -> (uint64)，protOv(int32)（protected）是唯一相符者；
+// protOv作为实参先建成DeferredOverloadRef占位、按形参类型解出后再检查
+// （改前resolve_to不查模块访问，protected重载可经此路径跨模块取用）。
+// 期望报错：Can not access protected member helper_mods.prot_mod.protOv from another module.
+from viola.io import *;
+from helper_mods.prot_mod import *;
+
+fn takeIt((int32) -> (uint64) f) -> (uint64 result) {
+    result = f(41);
+}
+
+sq main() -> () {
+    print(takeIt(protOv).toString());
+}

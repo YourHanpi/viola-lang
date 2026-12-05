@@ -1,0 +1,19 @@
+// 278轮探针：泛型自由函数体内的重载调用（282轮机制的自由函数形状）。
+from viola.io import *;
+
+fn h(string v) -> (uint64 result) {
+    result = 1u64;
+}
+
+fn h(int64 v) -> (uint64 result) {
+    result = 2u64;
+}
+
+fn tag::<T>(T v) -> (uint64 result) {
+    result = h(v);
+}
+
+sq main() -> () {
+    print(tag::<int64>(5).toString());
+    print(tag::<string>("x").toString());
+}

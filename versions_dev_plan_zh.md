@@ -367,5 +367,10 @@ sq myFunction() -> () {
 
 - `viola.util.hashmap`
     - 定义接口`interface Hashable`，这一接口要求实现`fn hash() -> (uint32);`方法。
+      （第278轮先行落地"按类型实参特化的默认哈希派发"：`autoDict::<K, V>()`/
+      `autoSet::<E>()`自动哈希构造与花括号字面量（`{}`为空dict/set）不需要手动
+      传入哈希函数，string/int32/int64/uint32/uint64/bool六类键编译期各绑到
+      hashmap内部protected的`hashOf`重载；公开的Hashable注册机制仍属后续工作，
+      届时统一`hash()->uint32`与现接口`hashOf->uint64`的宽度口径——78.txt二.2。）
     - 用哈希表实现字典类`class dict::<K, V>`和集合类`class set::<T>`。哈希算法默认使用SipHash-2-4，但是允许用户自定义哈希算法，并作为参数传入。
 

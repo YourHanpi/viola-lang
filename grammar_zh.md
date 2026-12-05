@@ -257,6 +257,13 @@ modifiers`，自由函数由后端报 `Declaration cannot be both ...`；见附�
 | 模块级 `cpart sq` | cpart + public/protected/private/static/export | abstract、final、unsafe、wrapper（定向报错并建议改写成 `sq` + 体内 `cpart {}`） |
 | 模块级变量/常量 | public/protected/private（第263轮起可用并按模块语义检查跨模块访问） | 其它任何修饰符 |
 | 模块级 `using` | public/protected/private（同上） | 其它任何修饰符 |
+
+第278轮起模块级 protected/private 对**类与函数**同样强制：protected/private 的
+模块级类/函数只能被其所在模块（含自身）访问，跨模块访问（裸名、限定名、
+`from...import` 后使用、重载解析选中——含实参占位与泛型重载两条路径）报
+`Can not access protected/private member ... from another module.`。默认 public；
+运行库 `viola.util.hashmap` 的 `hashOf` 重载组即 protected 用例（仅供本模块的
+自动哈希派发）。
 | 模块级 `cpart { ... }` | 仅 `cpart` | 其它任何前缀（`Unexpected prefix for C part: ...`） |
 | 类体方法 `fn`/`sq` | public/protected/private、static、abstract、final、export、unsafe | `cpart` 只能与 `sq` 组合（`cpart fn` 报 `Unexpected prefix: cpart`，`cpart sq` 走 cpart 方法）；abstract 方法带体；接口非 static 方法带体 |
 | 类体 `cpart sq` 方法 | cpart + public/protected/private/static | abstract、final、unsafe；**export**（方法级 export 被拒） |
@@ -417,6 +424,14 @@ cpart方法声明   = 类成员cpart方法前缀 "sq" 标识符
   `::<...>` 层层书写，源码里的 `>>` 词法上是右移记号，在类型/泛型上下文中按“一次
   闭合两层”处理。`::<>`、`::< >` 报 `Type arguments should not be empty`。
 - `::<` 必须三个字符紧邻；`:: <` 不是泛型起点。
+- **泛型体内的按名重载调用按实例特化**（第278轮）：泛型类/泛型函数体里对重载名
+  （自由函数）的调用，实参类型含类型参数（或待定类型/伪实例）时**不在模板上
+  解析**——模板上把该调用按名字推迟，每个泛型实例（`tag::<int64>`、
+  `Box::<string>` 的方法体）在实例化副本上按**具体实参类型**重新解析重载。
+  因此同一段模板体可以按 `T` 各自调到不同重载；特化后没有候选时报
+  `No matching overload: 名(具体形参) (candidates: ...)`（模板上无法先报，
+  报错位置是模板里的调用处）。方法调用（接收者或实参含类型参数）的推迟机制
+  早已有之（见手册"泛型"）；本条补齐自由函数重载的同一口径。
 
 ## 3. 类型语法
 
@@ -659,17 +674,21 @@ super赋值语句 = "super" "=" 表达式 ";" ;
   表达式 + 后缀），因此 `(as int32)x.y` 可以，`(as int32)-x`、`(as int32)!x`、
   `(as int32)*x`、`(as int32)super` 都不行（要写 `(as int32)(-x)` 等）。不存在
   `as?`、`is` 运算符；`(is T)v` 只会命中 C 风格转换的诊断。
-- **花括号字面量**（第275轮，0.2"字典和集合的语法"）只在**表达式位置**出现：
-  `{键: 值, ...}` 是字典形态、`{元素, ...}` 是集合形态、`{}` 由期望类型消解为空
-  字典/空集合。项是完整表达式（三目内的冒号不截断项）；同一字面量内两种形态
-  混用、空项（`{,}`、`{k:}`）报错；尾随逗号与数组字面量同一口径。字面量是
-  **语法糖**：期望类型（变量声明、赋值目标、类静态属性初值）已知时整体展开为
-  `viola.util.hashmap` 的工厂调用加链式 `put`/`add`，因此期望类型必须是
-  `dict::<K, V>`/`set::<E>` 且**键类型在默认哈希集内**（string、int32、int64、
-  uint32、uint64、bool）；其它键类型报错并提示用
-  `dict::<K, V>(自定义哈希器)` 显式构造。auto 声明、`as` 转换、方法接收者位置
-  （如 `{...}.get(k)`）没有类型下推，均不支持（报"needs an explicit dict/set
-  type"）。语句位置的 `{` 仍按块语句解析（裸块），字面量不能作表达式语句的开头。
+- **花括号字面量**（第275轮，0.2"字典和集合的语法"；第278轮起走泛型特化）只在
+  **表达式位置**出现：`{键: 值, ...}` 是字典形态、`{元素, ...}` 是集合形态、`{}`
+  由期望类型消解为空字典/空集合。项是完整表达式（三目内的冒号不截断项）；同一
+  字面量内两种形态混用、空项（`{,}`、`{k:}`）报错；尾随逗号与数组字面量同一口径。
+  字面量是**语法糖**：期望类型（变量声明、赋值目标、类静态属性初值）已知时整体
+  展开为 `viola.util.hashmap` 的 `autoDict::<K, V>()`/`autoSet::<E>()` 调用加链式
+  `put`/`add`，因此期望类型必须是 `dict::<K, V>`/`set::<E>` 且**键类型在默认哈希
+  集内**（string、int32、int64、uint32、uint64、bool；第278轮起哈希按键类型经
+  泛型特化派发到hashmap内部`hashOf`的重载——`autoDict`/`autoSet`是自由函数、
+  不被调用就不会实例化，自定义键类型的显式哈希器构造不受影响）；其它键类型
+  （含空字面量）报错并提示用 `dict::<K, V>(自定义哈希器)` 显式构造。模板体内
+  （期望类型实参仍含泛型参数）暂不支持，定向报错。auto 声明、`as` 转换、方法
+  接收者位置（如 `{...}.get(k)`）没有类型下推，均不支持（报"needs an explicit
+  dict/set type"）。语句位置的 `{` 仍按块语句解析（裸块），字面量不能作表达式
+  语句的开头。
 
 ### 5.4 调用实参、下标与切片
 

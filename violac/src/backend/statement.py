@@ -179,25 +179,28 @@ def infer_array_literal_element_type(value: Optional[Expression], target: TypeNa
         value.set_inferred_element_type(target.element_type)
 
 
-# 字典/集合字面量的默认哈希工厂（viola.util.hashmap）：键类型C名 ->
-# (dict工厂名, set工厂名)。不在表内的键类型没有默认哈希：类类型等键需要
-# Hashable约束与泛型虚分派（0.2计划项、开发疑问记录79二.7的承接项），
-# 字面量对其报错并提示显式传入哈希器构造。窄整数与浮点键暂不在默认集。
-_BRACE_KEY_FACTORIES: dict[str, tuple[str, str]] = {
-    "viola$lang$string": ("newStringDict", "newStringSet"),
-    "viola$lang$int32": ("newInt32Dict", "newInt32Set"),
-    "viola$lang$int64": ("newIntDict", "newIntSet"),
-    "viola$lang$uint32": ("newUint32Dict", "newUint32Set"),
-    "viola$lang$uint64": ("newUint64Dict", "newUint64Set"),
-    "viola$lang$bool": ("newBoolDict", "newBoolSet"),
-}
+# 字典/集合字面量有默认哈希的键类型（viola.util.hashmap，278轮泛型特化）：
+# 这些键类型的hashOf重载已由hashmap模块提供，autoDict/autoSet工厂的哈希闭包
+# 按K的具体类型在实例化期绑定到对应重载，字面量不需要按键类型挑选工厂（275轮
+# 的_BRACE_KEY_FACTORIES映射随之退役）。不在集内的键类型没有默认哈希：类类型
+# 等键需要Hashable约束与泛型虚分派（0.2计划项、开发疑问记录79二.7的承接项），
+# 字面量对其报错并提示显式传入哈希器构造（autoDict/autoSet是自由函数、不被
+# 调用就不会实例化，显式构造的实例因此不受影响）。窄整数与浮点键暂不在默认集。
+_BRACE_DEFAULT_HASH_KEYS: frozenset = frozenset({
+    "viola$lang$string",
+    "viola$lang$int32",
+    "viola$lang$int64",
+    "viola$lang$uint32",
+    "viola$lang$uint64",
+    "viola$lang$bool",
+})
 
-# viola.util.hashmap工厂函数在符号表里的键前缀（源码层点路径名，见.vlasymtab）。
+# viola.util.hashmap自动哈希工厂在符号表里的键前缀（源码层点路径名，见.vlasymtab）。
 _BRACE_HASHMAP_FACTORY_PREFIX: str = "viola.util.hashmap."
 
 
 def infer_brace_literal_type(value: Optional[Expression], target: TypeName) -> Optional[Expression]:
-    """已知期望类型时把字典/集合字面量替换为工厂+链式put/add（0.2字面量）。
+    """已知期望类型时把字典/集合字面量替换为自动构造+链式put/add（0.2字面量）。
 
     与infer_array_literal_element_type（原地改写字面量的元素类型）不同，
     字典/集合字面量是**整体替换**：返回替换后的调用链表达式；value不是花括号
@@ -213,13 +216,18 @@ def infer_brace_literal_type(value: Optional[Expression], target: TypeName) -> O
 
 
 def expand_brace_literal(ref: BraceRef, target: TypeName) -> Expression:
-    """把花括号字面量展开为viola.util.hashmap工厂调用+链式put/add（0.2）。
+    """把花括号字面量展开为viola.util.hashmap自动哈希工厂+链式put/add（0.2）。
 
-    展开规则（versions_dev_plan_zh.md 0.2"运行库"）：默认哈希按键类型选择
-    工厂（string/int32/int64/uint32/uint64/bool，见_BRACE_KEY_FACTORIES）；
-    字典工厂是泛型工厂::<V>，按期望类型的V实例化（集合工厂非泛型）；空字面量
-    展开为纯工厂调用（空容器）；字典/集合形态须与期望类型一致。put/add每步
-    返回新对象（函数式容器），链尾即字面量的值。
+    展开规则（versions_dev_plan_zh.md 0.2"运行库"；278轮起走泛型特化）：工厂
+    调用是autoDict::<K, V>()/autoSet::<E>()（见hashmap.vla），哈希按K的类型在
+    实例化期派发到hashOf的重载——字面量因此不再需要按键类型挑选工厂（275轮
+    的_BRACE_KEY_FACTORIES映射随之退役）。按键类型白名单（_BRACE_DEFAULT_HASH_
+    KEYS）预检：白名单外的键没有默认哈希，autoDict/autoSet的哈希闭包在实例化
+    期才会报错、报错位置落在库内，预检在字面量处提前给出可操作的提示。空
+    字面量`{}`同样过白名单（空表虽不计算哈希，但autoDict/autoSet的哈希闭包
+    随工厂调用一起实例化，键类型必须可派发）；模板体内的字面量（期望类型的
+    实参仍含泛型参数）暂不支持：伪实例没有对应的工厂实例，定向报出。
+    put/add每步返回新对象（函数式容器），链尾即字面量的值。
     """
     is_dict_target: bool
     if not isinstance(target, ClassName) or target._generic_origin is None:
@@ -246,15 +254,23 @@ def expand_brace_literal(ref: BraceRef, target: TypeName) -> Expression:
         raise CompilerException(
             "A set-form brace literal requires a set expected type: dict items are "
             "written as `{key: value}` pairs.", ref._src_info)
+    if not symbol_module.type_args_are_fully_concrete(actual_args):
+        raise CompilerException(
+            "A brace literal is not supported inside a generic body: the expected type "
+            f"{symbol_module.display_type_name(target, ref._symbol_table)} still has generic "
+            "type arguments. Build the container from the instantiated types instead "
+            "(pass it in as a parameter, or construct it after instantiation).",
+            ref._src_info)
     key_type: TypeName = actual_args[0]
-    factories: Optional[tuple[str, str]] = _BRACE_KEY_FACTORIES.get(key_type.name)
-    if factories is None:
+    if key_type.name not in _BRACE_DEFAULT_HASH_KEYS:
+        # 空字面量同样过白名单：autoDict/autoSet的哈希闭包随工厂调用一起
+        # 实例化，键类型必须能派发到hashOf的重载（见expand_brace_literal的说明）
         raise CompilerException(
             "A dict/set literal has no default hash for key type "
             f"{symbol_module.display_type_name(key_type, ref._symbol_table)}: construct the "
             "container explicitly with dict::<K, V>(hasher)/set::<E>(hasher) and pass a "
             "custom hasher.", ref._src_info)
-    factory_name: str = factories[0] if is_dict_target else factories[1]
+    factory_name: str = "autoDict" if is_dict_target else "autoSet"
     factory_symbol: Optional[NamedSymbol] = ref._symbol_table.symbols.get(
         (_BRACE_HASHMAP_FACTORY_PREFIX + factory_name, None))
     if not isinstance(factory_symbol, FunctionName):
@@ -262,10 +278,9 @@ def expand_brace_literal(ref: BraceRef, target: TypeName) -> Expression:
             f"hashmap factory {factory_name} is not available: import viola.util.hashmap "
             "before using a dict/set literal.", ref._src_info)
     factory_func: FunctionName = factory_symbol
-    if is_dict_target:
-        # 字典工厂是泛型工厂::<V>：按期望类型的V实例化后调用（集合工厂非泛型）
-        factory_func = ref._symbol_table.get_generic_func_instance(
-            factory_func, (actual_args[1],))
+    # 工厂是泛型工厂::<K, V>（dict）或::<E>（set）：按期望类型的实参实例化后调用
+    factory_func = ref._symbol_table.get_generic_func_instance(
+        factory_func, actual_args)
     src_info: SourceInfo = ref._src_info
     table: SymbolTable = ref._symbol_table
     factory_call: CallOp = CallOp(src_info, table)

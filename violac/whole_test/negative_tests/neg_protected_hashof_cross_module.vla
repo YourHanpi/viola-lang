@@ -1,0 +1,9 @@
+// 278轮：hashmap的hashOf是protected（仅服务本模块的自动哈希派发），
+// 跨模块直接调用被拦截——这是模块级protected的运行库实例。
+// 期望报错：Can not access protected member viola.util.hashmap.hashOf from another module.
+from viola.io import *;
+import viola.util.hashmap;
+
+sq main() -> () {
+    print(viola.util.hashmap.hashOf("x").toString());
+}

@@ -1,0 +1,8 @@
+// 278轮探针：定位歧义来源（二分5）。
+from viola.io import *;
+from viola.util.hashmap import *;
+
+sq main() -> () {
+    set::<int64> emptySet = {};
+    print(emptySet.length().toString());
+}

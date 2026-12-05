@@ -1,0 +1,20 @@
+// 278轮探针：旧工厂回归 + protected hashOf 跨模块负向。
+from viola.io import *;
+from viola.util.hashmap import *;
+
+sq main() -> () {
+    // 旧工厂（275轮API）继续工作
+    dict::<string, int64> d = viola.util.hashmap.newStringDict::<int64>();
+    dict::<string, int64> d2 = d.put("k", 5);
+    print(d2.get("k").toString());
+
+    set::<int64> s = viola.util.hashmap.newIntSet();
+    set::<int64> s2 = s.add(1);
+    print(s2.length().toString());
+
+    // fromPairs（带哈希器）回归
+    string[] keys = ["a", "b"];
+    int64[] vals = [1, 2];
+    dict::<string, int64> fp = viola.util.hashmap.fromPairs::<string, int64>(keys, vals, viola.util.hashmap.hashString);
+    print(fp.length().toString());
+}

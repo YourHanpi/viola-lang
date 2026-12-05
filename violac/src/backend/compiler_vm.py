@@ -1738,6 +1738,43 @@ class CompilerVM:
                                     self._src_info, self._symbol_table, var_name, same_name)
                             self.__make(placeholder)
                             return placeholder
+                    # 泛型特化（278轮）：**被调方位置**且实参类型含泛型参数的按名
+                    # 重载调用推迟到实例化解析。模板体内的`hashOf(key)`（key的类型
+                    # 是T）此刻无从选择重载——占位泛型参数对任何形参类型都按可转换
+                    # 放行：多个候选时全部命中（报与真实原因无关的Ambiguous call），
+                    # 单候选时更糟，会静默把每个实例都调到那一条上（K=int32的实例
+                    # 调到h(int64)，靠隐式转换掩盖了错误的特化）。记下名字推迟后，
+                    # 实例化副本按具体类型重做解析（见
+                    # expression.CallOp._resolve_deferred_overload_call）。只判被调
+                    # 方位置：实参位置的重载名走占位机制（按被调方声明的形参类型
+                    # 解析，见DeferredOverloadRef），与本判据无关。
+                    if self.__is_callee_position():
+                        # 谓词对未解出的实参占位（DeferredOverloadRef，见45二.10）
+                        # 读不到类型：那种实参由set_func开头的占位解析按被调方声明
+                        # 形参类型处理（推迟判定不能替它抢报），此处按"不含模板
+                        # 占位"处理、照常走下面的解析
+                        try:
+                            deferred_overload: bool = any(
+                                symbol.type_contains_template_placeholder(t)
+                                for t in [*call.arg_types, *call.kwarg_types.values()])
+                        except CompilerException:
+                            deferred_overload: bool = False
+                    else:
+                        deferred_overload: bool = False
+                    if deferred_overload:
+                        same_name: list[symbol.FunctionName] = \
+                            self._symbol_table.find_functions_by_name(var_name)
+                        if len(same_name) == 0:
+                            raise self.__undefined_name_error(var_name, name_error)
+                        # 占位引用同一名字下的第一条声明，仅供命令流入栈；真正的
+                        # 被调方身份由set_func按deferred_overload_call_name推迟
+                        # （不绑定到这条声明），见expression.CallOp.set_func
+                        callee_ref: expression.VariableRef = expression.VariableRef(
+                            self._src_info, self._symbol_table, same_name[0])
+                        callee_ref.deferred_overload_call_name = var_name
+                        expr: expression.VariableRef = callee_ref
+                        self.__make(expr)
+                        return expr
                     # 实参类型按**类型对象**交给find_functions（它两者都接受）：
                     # 原先取`.name`再查符号表，空数组字面量的类型名是内部占位
                     # `empty`，查不到而报"Type empty not found"——`pick([])`
@@ -1904,6 +1941,32 @@ class CompilerVM:
                     f"before instantiation (write the explicit function type with type "
                     f"arguments, e.g. `(int32) -> (int32) f = {var_name}::<int32>;`).",
                     self._src_info)
+            # 泛型特化（278轮）：被调方位置且实参类型含泛型参数时同样推迟。
+            # 只有一条声明的函数在符号表里有"无类型"默认键，正常查表就命中、
+            # 不走上面的重载分支；若在这里直接绑定，模板上占位泛型参数对形参
+            # 类型"可转换"放行，每个实例都会静默落到这一条上（K=string的实例
+            # 调到h(int64)，靠隐式转换掩盖了错误的特化）。机制与重载分支的
+            # 推迟相同：占位引用按名推迟（此刻栈顶正是"被调方待定"的调用），
+            # 实例化副本重做解析（见expression.CallOp._resolve_deferred_overload_call）。
+            if self.__is_callee_position():
+                pending: object = self._stack[-1] if len(self._stack) > 0 else None
+                if isinstance(pending, expression.CallOp) and pending._func_expr is None:
+                    # 谓词对未解出的实参占位（DeferredOverloadRef）读不到类型：
+                    # 那种实参由set_func开头的占位解析处理（推迟判定不能替它
+                    # 抢报），此处按"不含模板占位"处理
+                    try:
+                        deferred_overload: bool = any(
+                            symbol.type_contains_template_placeholder(t)
+                            for t in [*pending.arg_types, *pending.kwarg_types.values()])
+                    except CompilerException:
+                        deferred_overload: bool = False
+                    if deferred_overload:
+                        deferred_ref: expression.VariableRef = expression.VariableRef(
+                            self._src_info, self._symbol_table, var_type)
+                        deferred_ref.deferred_overload_call_name = var_name
+                        expr: expression.VariableRef = deferred_ref
+                        self.__make(expr)
+                        return expr
             # 函数引用（如import导入的原生函数按限定名注册）：直接引用函数符号
             self._symbol_table.check_module_access(var_type)
             expr = expression.VariableRef(self._src_info, self._symbol_table, var_type)
