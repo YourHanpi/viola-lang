@@ -6885,28 +6885,28 @@ class TupleTypeName(ClassName):
         return TupleTypeName.c_name_of_names(names)
 
     def __init__(self, src_info: SourceInfo, types: list[TypeName],
-                 written_void: bool = False) -> None:
+                 written_unit: bool = False) -> None:
         """创建元组类型名称。
 
-        written_void：本类型是否由**源码里写出的`void`**解析得到（`void x;`、
-        `using V = void; V x;`、`(void) -> ()`里的void部件）。第268轮起
-        用户答复"void不是关键字，只是`()`的别名"（72.txt二.2），`void`与
-        `()`在**全部位置**都可互换：数据变量、形参、有名返回项、类字段、
+        written_unit：本类型是否由**源码里写出的`unit`**解析得到（`unit x;`、
+        `using V = unit; V x;`、`(unit) -> ()`里的unit部件）。第279轮起
+        `unit`是空元组类型`()`的名字（此前写作`void`）：`unit`与`()`在
+        **全部位置**都可互换：数据变量、形参、有名返回项、类字段、
         泛型实参都接受两种写法。书写来源标记保留下来只作诊断/内省用途，
-        不参与相等比较（TypeName按C名比较）与生成的C代码，也不再有任何
+        不参与相等比较（TypeName按C名比较）与生成的C代码，也没有任何
         语义判据按它拒绝。
         """
         c_name: str = TupleTypeName.c_name_of(types)
         super().__init__(src_info, [], c_name, None, False, False)
         self._type_args: list[TypeName] = types
-        self._written_void: bool = written_void
+        self._written_unit: bool = written_unit
         # 注册到符号表，以便在头文件中生成结构体定义
         register_tuple_type(self)
 
     @property
-    def written_void(self) -> bool:
-        """本空元组类型是否由源码里写出的`void`解析得到（见__init__）。"""
-        return self._written_void
+    def written_unit(self) -> bool:
+        """本空元组类型是否由源码里写出的`unit`解析得到（见__init__）。"""
+        return self._written_unit
 
     @property
     def c_alloc_name(self) -> str:
@@ -7065,9 +7065,9 @@ class TupleTypeName(ClassName):
     @property
     def used_types(self) -> set["TypeName"]:
         if len(self._type_args) == 0:
-            # 无类型实参的元组类型（即void，见_TypeNameParser.parse）：
+            # 无类型实参的元组类型（即unit，见_TypeNameParser.parse）：
             # set.union()不接受空参数表（原先此处抛TypeError: unbound method
-            # set.union() needs an argument，用户写`void;`即可触发——拒绝该写法
+            # set.union() needs an argument，用户写`unit;`即可触发——拒绝该写法
             # 的检查在别处，先取used_types的路径（如语句的变量收集）就会崩，
             # 见开发疑问记录210五）
             return set()
@@ -10286,10 +10286,12 @@ class _TypeNameParser:
         self._lexer: _TypeNameLexer = _TypeNameLexer()
 
     def parse(self, src_info: SourceInfo, type_str: str) -> Optional[TypeName]:
-        if type_str.strip() == "void":
-            # void类型等效于()类型（空元组）。第268轮起两者在全部位置同义
-            # （72.txt二.2）；written_void只记录书写来源，见TupleTypeName.__init__。
-            return TupleTypeName(src_info, [], written_void=True)
+        if type_str.strip() == "unit":
+            # unit是空元组类型`()`的名字（第279轮起；此前叫void并被当作C风格
+            # 别名）。`()`是该类型**唯一的实例**（零成员元组字面量），类型名
+            # 与其字面量因此分开：unit x; 声明unit类型变量，`() x = ();`同义。
+            # written_unit只记录书写来源，见TupleTypeName.__init__。
+            return TupleTypeName(src_info, [], written_unit=True)
         self._src_info = src_info
         self._current: int = -1
         self._tokens = self._lexer.lex(src_info, type_str) + [Token("", ["_EOF"], src_info)]
@@ -10363,15 +10365,13 @@ class _TypeNameParser:
             raise CompilerException("real_type_getter not set", self._src_info)
         self._next()
         if self._match_type("IDENTIFIER"):
-            if self._tokens[self._current].text == "void":
-                # `void`作为**组成部件**出现的类型名（`Pointer::<void>`、
-                # `Box::<void>`、`(void, int32)`）：parse()只对整串恰为`void`的
-                # 类型做了特判，部件里的`void`原先走符号表查找，找不到同名类型
-                # 而报`Type Pointer::<void> not found`，与`Pointer::<()>`可用
-                # 自相矛盾。void等价于空元组（见parse与开发疑问记录265二.4的
-                # 答复"作为泛型参数应当支持"），此处按空元组构造；书写来源
-                # 记为void（数据变量判据只拒绝写出的void，见267二.7）。
-                result = TupleTypeName(self._src_info, [], written_void=True)
+            if self._tokens[self._current].text == "unit":
+                # `unit`作为**组成部件**出现的类型名（`Pointer::<unit>`、
+                # `Box::<unit>`、`(unit, int32)`）：parse()只对整串恰为`unit`的
+                # 类型做了特判，部件里的`unit`也必须按空元组构造（第279轮改名前
+                # 此处的特判叫void；若走符号表查找会报`Type Pointer::<unit> not
+                # found`，与`Pointer::<()>`可用自相矛盾）。书写来源记为unit。
+                result = TupleTypeName(self._src_info, [], written_unit=True)
             else:
                 result = self._real_type_getter(self._tokens[self._current].text)
             if result is None:
@@ -15259,9 +15259,9 @@ class SymbolTable:
             args = list(map(lambda arg: self[arg, None], item_args[::2])) if len(item_args) > 1 else []
             if any(map(lambda arg: not isinstance(arg, TypeName), args)):
                 raise CompilerException("Function arguments must be types.", self._src_info)
-            # 第268轮起`void`与`()`同义（72.txt二.2的答复"可以放开，
-            # void也可以放开——这不是关键字，只是`()`的别名"）：空元组可以作
-            # 形参类型，声明与调用按普通值类型处理。
+            # 第268轮起空元组可以作形参类型（第279轮起类型名是`unit`，此前
+            # 写作`void`；见72.txt二.2的答复"可以放开"）：声明与调用按普通值
+            # 类型处理。
             existing = self.symbols.get((item_name, tuple(args)))
             if existing is not None:
                 if is_native and isinstance(existing, FunctionName) and existing.is_native:
@@ -15294,8 +15294,9 @@ class SymbolTable:
                 item_returns) > 1 else []
             if any(map(lambda ret: not isinstance(ret, TypeName), returns)):
                 raise CompilerException("Function returns must be types.", self._src_info)
-            # 第268轮起空元组返回项（写出的`void`或`()`）是普通的有名返回槽
-            # （72.txt二.2）；"没有返回值"仍只能写成独立的`-> ()`/`-> (void)`。
+            # 第268轮起空元组返回项（写出的`unit`或`()`）是普通的有名返回槽
+            # （第279轮起类型名是`unit`）；"没有返回值"仍只能写成独立的
+            # `-> ()`/`-> (unit)`。
         finally:
             for arg in generic_arg_objs:
                 self._restore_name_binding(
@@ -15398,7 +15399,8 @@ class SymbolTable:
             var_namespace = self._namespace
         # noinspection PyTypeChecker
         var_type: TypeName = self[item_type, None]
-        # 第268轮起`void`是`()`的别名，可以作模块级变量类型（72.txt二.2）。
+        # 空元组类型可以作模块级变量类型（第279轮起类型名是`unit`，此前写作
+        # `void`；见72.txt二.2）。
         var = GlobalVariableName(self._src_info, var_namespace, var_self_name, var_type)
         if len(name_parts) > 1:
             var.modifier = self.__get_modifier(name_parts[1:])

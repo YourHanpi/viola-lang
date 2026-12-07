@@ -808,7 +808,7 @@ class CompilerVM:
             if not (isinstance(prop_type, symbol.TupleTypeName)
                     and len(prop_type.types) == 0):
                 raise CompilerException(
-                    "Can not initialize a variable with a call that returns no values (void): "
+                    "Can not initialize a variable with a call that returns no values (unit): "
                     "the call has no value to store (write the call as a statement instead, "
                     "or declare the static property with type '()').",
                     static_value.src_info)
@@ -1880,6 +1880,19 @@ class CompilerVM:
                         # 选出唯一重载；赋值位置（`(int32) -> (int32) f; f = ov;`）
                         # 先建占位、等目标入栈后再按目标的声明类型解析（见下）；否则
                         # 给出定向文案与候选表（见开发疑问记录240二.3、45二.11）
+                        if self.__is_default_value_position():
+                            # 默认参数值的位置（`fn f(int32 x, (int32) -> (uint64) g = h)`）：
+                            # 值之后是CALL SET_DEFAULT_PARAM，声明的形参类型在
+                            # SqDef.set_default_param里给出——先建占位、那里按形参
+                            # 声明类型解析（第279轮审计补，见开发疑问记录84）。泛型
+                            # 函数的默认值类型含T时模板上解不出，由
+                            # _instantiate_default_value_expressions在实例化后按
+                            # 具体类型再解。
+                            default_placeholder: expression.DeferredOverloadRef = \
+                                expression.DeferredOverloadRef(
+                                    self._src_info, self._symbol_table, var_name, funcs)
+                            self.__make(default_placeholder)
+                            return default_placeholder
                         resolved: Optional[symbol.FunctionName] = None
                         declared: Optional[symbol.TypeName] = \
                             self._decl_type_stack[-1] if len(self._decl_type_stack) > 0 else None
@@ -2007,14 +2020,14 @@ class CompilerVM:
             if isinstance(var, symbol.VariableName):
                 expr = expression.VariableRef(self._src_info, self._symbol_table, var)
             elif isinstance(var, symbol.TupleTypeName):
-                # 元组类型名（`void`是空元组类型）出现在值/语句位置：与`int;`同口径
+                # 元组类型名（`unit`是空元组类型）出现在值/语句位置：与`int;`同口径
                 # 报用户级错误（见开发疑问记录211二.1）。原先它落进下面的ClassName
-                # 分支被当成ClassRef，于是`void;`被静默接受为无操作语句——同为
+                # 分支被当成ClassRef，于是`unit;`被静默接受为无操作语句——同为
                 # "类型名当值用"，与int/其它类型名的口径不一致。
                 # 注意放在ClassName之前：TupleTypeName是ClassName的子类。
                 raise CompilerException(
                     f"Type name '{var_name}' can not be used as a value: a type name is not an "
-                    f"expression or a statement (void is the empty tuple type '()' and has no "
+                    f"expression or a statement (unit is the empty tuple type '()' and has no "
                     f"value to use).",
                     self._src_info
                 )
@@ -2027,7 +2040,7 @@ class CompilerVM:
             elif isinstance(var, symbol.TypeName):
                 # 名字解析到的是**类型**（TypeName）而不是值：用户把类型名写在了
                 # 表达式或语句位置（`int;`、`f(int)`、`int x = int;`、`x = int;`、
-                # `void;`等）。拒绝是对的，但原先报InternalCompilerException，
+                # `unit;`等）。拒绝是对的，但原先报InternalCompilerException，
                 # 用户看到"please report this exception"却无从判断哪里写错
                 # （见开发疑问记录210二.10）。用户源码触发的错误一律给用户级报错：
                 # 指明类型名不能作为值使用，并给出该类型的可用写法
@@ -2127,6 +2140,22 @@ class CompilerVM:
             if not stripped or stripped.startswith("SET_INFO"):
                 continue
             return stripped.startswith("CALL SET_FUNC")
+        return False
+
+    def __is_default_value_position(self) -> bool:
+        """判断当前命令位置是否是默认参数值的表达式（其后是CALL SET_DEFAULT_PARAM）。
+
+        默认参数值里写重载名（`fn f(int32 x, (int32) -> (uint64) g = h)`）时，
+        解析`h`此刻没有赋值目标可依（见__make_variable_ref的"函数作为值使用"
+        分支）：向前看第一条非空、非SET_INFO命令是否为CALL SET_DEFAULT_PARAM
+        即可把"重载名占位交给set_default_param按形参声明类型解析"这条路径
+        与"真正的值使用"区分开（第279轮审计补，见开发疑问记录84）。
+        """
+        for line in self._cmd_lines[self._line_index + 1:]:
+            stripped: str = line.lstrip(" \t").rstrip(" \r\n")
+            if not stripped or stripped.startswith("SET_INFO"):
+                continue
+            return stripped.startswith("CALL SET_DEFAULT_PARAM")
         return False
 
     def __is_attribute_caller_position(self) -> bool:

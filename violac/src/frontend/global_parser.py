@@ -198,7 +198,8 @@ _BLANK_TOKEN: Token = Token("", ["_BLANK"])
 # C习惯写法里"声明处的C关键字"到Viola写法的提示文本（见__c_style_decl_hint）。
 # 这些关键字既不是Viola的保留字、也不是Viola的类型名（Viola的类型见手册"基本数据
 # 类型"一节：int/int8..int64、uint/uint8..uint64、float/float32/float64/float128、
-# double、bool、string、size_t、void等——`size_t`是Viola自己的类型，不可列入本表）。
+# double、bool、string、size_t、unit等——`size_t`是Viola自己的类型，不可列入本表；
+# 空元组类型自第279轮起写作`unit`，此前写作`void`）。
 # 用户按C的习惯写出`const int C = 3;`、`long x = 5;`这类声明时，报错要么来自前端的
 # "类型-名称段计数"（`Expected comma. Unexpected token: ...`），要么来自后端的
 # `Type long not found`，都没说清Viola里该写成什么（见开发疑问记录209五.22）。
@@ -2407,7 +2408,7 @@ class GlobalParser:
                 result.append(f"CALL ADD_TEXT {code}")
                 has_text = True
         if not has_text:
-            # 空的cpart体（`cpart { }`、`cpart sq f() -> (void) { }`）：没有
+            # 空的cpart体（`cpart { }`、`cpart sq f() -> (unit) { }`）：没有
             # ADD_TEXT的C语句其is_finished为假（见CStmt.is_finished），加入语句块
             # 时被BlockStmt.add_stmt报成内部口径的`Statement is not finished.`
             # ——用户写的是一段合法（且为空）的C代码，却看不出与cpart有关。
@@ -4085,7 +4086,8 @@ class GlobalParser:
             self._raise("this is only allowed as the constructor return type.")
             return None
         if func_type == "DESTRUCTOR" and len(rets) > 0:
-            # B7：析构函数的返回表只能是`()`或`(void)`（开发疑问记录264二.7）
+            # B7：析构函数的返回表只能是`()`或`(unit)`（开发疑问记录264二.7；
+            # 第279轮起空元组类型名是unit）
             self._raise("__del__ cannot declare return items: a destructor returns nothing "
                         "(write '-> ()').")
             return None
@@ -5318,13 +5320,15 @@ class GlobalParser:
             self._raise_unexpected_token("Expected an alias name. ", expected="an alias name")
             return None
         alias_name: str = self._get_current().text
-        if alias_name in ("void", "auto"):
-            # 这两个词在**类型位置**有专门含义（void即空元组`()`、auto为自动
-            # 推断），后端/前端的类型解析先于符号表查别名，以它们命名的别名
-            # 永远用不上：`using void = int32;`原先被静默接受，而`void x = 5;`
-            # 仍按void的既有规则拒绝（探针agB/using_void_only与
-            # using_void_alias_local，见开发疑问记录265五·D50）。按"不可用作
-            # 别名"报出；`using V = void;`（void作用目标）不受影响。
+        if alias_name in ("unit", "auto"):
+            # 这两个词在**类型位置**有专门含义（unit即空元组类型`()`的名字、
+            # auto为自动推断），后端/前端的类型解析先于符号表查别名，以它们
+            # 命名的别名永远用不上：`using unit = int32;`会被静默接受，而
+            # `unit x = 5;`仍按unit的规则拒绝（探针agB/using_void_only与
+            # using_void_alias_local，见开发疑问记录265五·D50；第279轮
+            # void改名为unit）。按"不可用作别名"报出；`using V = unit;`
+            # （unit作用目标）不受影响。void自第279轮起是普通标识符，
+            # `using void = int32;`合法。
             self._raise(f"The type name '{alias_name}' can not be used as an alias "
                         f"name: it has a special meaning in type position.")
             return None
@@ -5355,8 +5359,8 @@ class GlobalParser:
         类型（见开发疑问记录239二.11）。
 
         is_return_list：本列表是函数/方法的**返回表**（`-> (...)`）时为True。
-        返回表对`void`与`this`有专门约束（见开发疑问记录264二.7的B5/B6）：
-        `void`只能作为表中唯一的项（`-> (void)`等价于`-> ()`），不能与其它项
+        返回表对`unit`与`this`有专门约束（见开发疑问记录264二.7的B5/B6）：
+        `unit`只能作为表中唯一的项（`-> (unit)`等价于`-> ()`），不能与其它项
         混写；`this`只能单独出现（由_parse_func_decl按"构造函数的唯一返回项"
         再校验）。其余位置（局部变量/模块级变量声明）保持原行为。
 
@@ -5367,19 +5371,19 @@ class GlobalParser:
         expect_comma: bool = False
         command: list[str] = []
         symbol: list[str] = []
-        # 返回表里`void`/`this`的出现情况（仅is_return_list时使用）：用于报出
+        # 返回表里`unit`/`this`的出现情况（仅is_return_list时使用）：用于报出
         # "与其他项混写"的定向错误，并把位置指到第一个出问题的项上（B5/B6）
-        void_count: int = 0
-        void_info: Optional[SourceInfo] = None
+        unit_count: int = 0
+        unit_info: Optional[SourceInfo] = None
         this_info: Optional[SourceInfo] = None
 
-        def raise_void_mix(info: Optional[SourceInfo]) -> None:
-            """报出"void与其它返回项混写"（B5），位置取第一个void项。"""
+        def raise_unit_mix(info: Optional[SourceInfo]) -> None:
+            """报出"unit与其它返回项混写"（B5），位置取第一个unit项。"""
             if info is not None:
                 self._src_info.set_loc(*info.location_tuple)
                 self._src_info.set_text(info.src_text)
-            self._raise("void must be the only item of a return type list "
-                        "(write '-> (void)' or '-> ()' for no return values).")
+            self._raise("unit must be the only item of a return type list "
+                        "(write '-> (unit)' or '-> ()' for no return values).")
 
         def raise_this_mix(info: Optional[SourceInfo]) -> None:
             """报出"this与其它返回项混写/重复"（B6），位置取第一个this项。"""
@@ -5415,8 +5419,8 @@ class GlobalParser:
                     else:
                         # B6：返回表里的`this`只能单独出现（是否真的是构造函数的
                         # 唯一返回项由_parse_func_decl以声明种类再校验）
-                        if void_count > 0:
-                            raise_void_mix(void_info)
+                        if unit_count > 0:
+                            raise_unit_mix(unit_info)
                             return None
                         if len(symbol) > 0:
                             raise_this_mix(this_info if this_info is not None
@@ -5438,23 +5442,23 @@ class GlobalParser:
                 type_decl = self._parse_type()
                 if type_decl is None:
                     return None
-                if type_decl == "void":
-                    # void是`()`的别名（72.txt二.2的答复"这不是关键字，只是`()`
-                    # 的别名"）：可以作数据变量类型与**有名**返回项（`void x;`、
-                    # `-> (void r)`）。返回表里**不带名字**的`void`仍是"没有
-                    # 返回值"的独立标记（`-> (void)`），必须唯一（B5）；带名字
+                if type_decl == "unit":
+                    # unit是空元组类型`()`的名字（第279轮起；此前写作void）：
+                    # 可以作数据变量类型与**有名**返回项（`unit x;`、
+                    # `-> (unit r)`）。返回表里**不带名字**的`unit`仍是"没有
+                    # 返回值"的独立标记（`-> (unit)`），必须唯一（B5）；带名字
                     # 时按普通空元组类型项处理。
                     if is_return_list and not self._match_type("IDENTIFIER"):
-                        if len(symbol) > 0 or void_count > 0:
-                            raise_void_mix(type_start_info)
+                        if len(symbol) > 0 or unit_count > 0:
+                            raise_unit_mix(type_start_info)
                             return None
-                        void_count = 1
-                        void_info = type_start_info
+                        unit_count = 1
+                        unit_info = type_start_info
                         expect_comma = True
                         continue
-                if is_return_list and void_count > 0:
-                    # `-> (void, int32 x)`：void与其它返回项混写（B5）
-                    raise_void_mix(void_info if void_info is not None else type_start_info)
+                if is_return_list and unit_count > 0:
+                    # `-> (unit, int32 x)`：unit与其它返回项混写（B5）
+                    raise_unit_mix(unit_info if unit_info is not None else type_start_info)
                     return None
                 if not self._match_type("IDENTIFIER"):
                     if self._match_type("COMMA"):
@@ -5526,9 +5530,9 @@ class GlobalParser:
                 type_decl = self._parse_type()
                 if type_decl is None:
                     return None
-                # 第268轮起`void`是`()`的别名，可以作形参类型（72.txt二.2）：
-                # `fn f(void x)`与`fn f(() x)`同义，都是普通的零成员元组形参；
-                # 没有名字的`fn f(void)`与其它类型一样按缺少形参名报错。
+                # unit是空元组类型`()`的名字（第279轮起，此前写作void），可以
+                # 作形参类型：`fn f(unit x)`与`fn f(() x)`同义，都是普通的零成员
+                # 元组形参；没有名字的`fn f(unit)`与其它类型一样按缺少形参名报错。
                 if not self._match_type("IDENTIFIER"):
                     self._raise_unexpected_token()
                     return None
@@ -5940,7 +5944,7 @@ class GlobalParser:
         if "L_BRACKET" in token_buffer[pos].type:
             pos += 1
             if pos < len(token_buffer) and "R_BRACKET" in token_buffer[pos].type:
-                # 空元组类型`()`（与void等价）：作为**成员类型**或顶层类型都是
+                # 空元组类型`()`（其类型名是unit）：作为**成员类型**或顶层类型都是
                 # 合法的类型语法（`((), int32) t;`、`(int32, ()) t;`）。原先这里
                 # 要求括号里至少两个元素（或"一个元素 + 尾随逗号"），`()`被当作
                 # 非类型形状，元组类型**裸声明**因此落到表达式解析器报
@@ -6057,8 +6061,8 @@ class GlobalParser:
             # 答复"考虑放开"）：括号里没有成员，`()`自身就是完整类型，游标直接
             # 落在右括号之后，再交给下面的数组后缀/函数类型/变量名判定。
             # 第267轮起用户答复"考虑支持`()`类型变量"（71.txt二.7），裸声明
-            # `() a;`同样合法（见下方single_element判据的例外）；第268轮起
-            # 写出的`void`也按`()`的别名接受（72.txt二.2）。
+            # `() a;`同样合法（见下方single_element判据的例外）；第279轮起
+            # 空元组类型名写作`unit`（`unit a;`同义；此前写作void）。
             pos = 2
             is_empty_tuple_type = True
         else:

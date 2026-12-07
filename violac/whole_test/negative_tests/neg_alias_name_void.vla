@@ -1,6 +1,0 @@
-// void 在类型位置有专门含义，不能作别名名（开发疑问记录265五·D50）。
-// 期望报错：The type name 'void' can not be used as an alias name
-using void = int32;
-
-sq main() -> () {
-}

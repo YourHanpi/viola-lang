@@ -1,0 +1,29 @@
+// 279轮审计探针2（83二.7）：默认形参值为重载名。
+// 2a：具体函数类型（按(int32)->(uint64)选，模板期解析）；
+// 2b：泛型函数的默认值类型含T（(T)->(uint64)，实例化后按具体类型解析）。
+// 预期输出7 7 7 9。
+import viola.io;
+
+fn h(int32 v) -> (uint64 result) {
+    result = 7u64;
+}
+
+fn h(string v) -> (uint64 result) {
+    result = 9u64;
+}
+
+fn useConcrete(int32 x, (int32) -> (uint64) f = h) -> (uint64 result) {
+    result = f(x);
+}
+
+fn useGeneric::<T>(T x, (T) -> (uint64) f = h) -> (uint64 result) {
+    T y = x;
+    result = f(y);
+}
+
+sq main() -> () {
+    print(useConcrete(41).toString());
+    print(useConcrete(41, h).toString());
+    print(useGeneric::<int32>(41).toString());
+    print(useGeneric::<string>("x").toString());
+}

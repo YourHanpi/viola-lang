@@ -1,0 +1,23 @@
+// 279轮审计探针3：短lambda体内调用按名重载、参数类型是模板参数T。
+// 短lambda展开为匿名闭包、返回类型auto——模板上h(x)推迟后返回类型
+// 取不到具体类型，回填机制与特化的交叉。
+// 预期输出2 1。
+import viola.io;
+
+fn h(string v) -> (uint64 result) {
+    result = 1u64;
+}
+
+fn h(int64 v) -> (uint64 result) {
+    result = 2u64;
+}
+
+fn applyTag::<T>(T v) -> (uint64 result) {
+    auto f = (T x) -> (h(x));
+    result = f(v);
+}
+
+sq main() -> () {
+    print(applyTag::<int64>(5).toString());
+    print(applyTag::<string>("x").toString());
+}

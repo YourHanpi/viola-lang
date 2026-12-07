@@ -3,18 +3,18 @@ from .compiling_item import CompilingItem
 from .expression import UnpackExpr, VariableRef, Expression, CallOp, AttrOp, ClassRef, TypeRef, \
     TAIL_RECURSIVE_CLEANUP_SUFFIX, _substitute_enter, float_int_convert_text, \
     ArrayRef, convert_array_argument, IntegerLiteral, runtime_exception_ctor_text, \
-    NULL_VALUE_ERROR_FUNC, BracketsOp, ConditionalOp
+    NULL_VALUE_ERROR_FUNC, BracketsOp, ConditionalOp, DeferredOverloadRef
 from .statement import Statement, BlockStmt, DeclStmt, AssignStmt, FnBlockStmt, CStmt, TryStmt, CatchStmt, OpStmt, \
     FinallyStmt, CondStmt, IfStmt, _CondKw, \
     ReturnStmt, STACK_B_POP_FUNC, STACK_B_PUSH_FUNC, CleanupBlock, THIS_OBJ_NAME, SUPER_NEW_SUFFIX, \
     MEMBER_THIS_NAME, FUNCTION_CLEANUP_LABEL, TempHoistContext, FunctionScopeNames, CastOp, \
     retain_text, _c_part_texts_in_block, _mentioned_in_c_part, _written_in_c_part, _is_generated_stmt, \
-    suppress_body_jump_marks, statement_may_throw, \
+    suppress_body_jump_marks, statement_may_throw, _resolve_deferred_value_overloads, \
     STACK_A_SIZE_FUNC, STACK_A_POP_FUNC, TAIL_DEPTH_VAR, FRAME_DEPTH_VAR, _contains_c_identifier, \
     LISTENER_WAIT_FUNC
 from .symbol import FunctionName, VariableName, LocalVariableName, VariableState, TupleTypeName, NamespaceName, \
     ClassName, MethodName, FUNCTION_T, FUNCTION_ASYNC_PTR_T, FUNCTION_SYNC_PTR_T, TypeName, EXCEPTION_T_NAME, \
-    ArrayTypeName, AutoTypeName, \
+    ArrayTypeName, AutoTypeName, DeferredTypeName, \
     RAISE_EXC_FUNC, \
     EnumName, GlobalVariableName, GenericArgument, GenericMethodMarker, \
     StringTypeName, PropertyVariableName, SymbolTable, VariableStateTable, FunctionTypeName, Object, LISTENER_T, \
@@ -140,7 +140,15 @@ def rename_define_text(self_name: str, name: str) -> str:
     故对非法宏名（只可能是带点号的这一类，全库共9条）直接不发映射：既不
     #undef也不#define，其余映射（含类名映射本身）保持原样，生成代码的可见
     行为不变（见开发疑问记录206二.9(c)）。
+
+    **C关键字名不发映射**（第279轮）：`#define void main$void`会把C关键字
+    `void`本身改写成标识符，头文件里**其后**的`void f(...)`声明全部损坏
+    （实测`unknown type name 'main$void'`）。这类源名不可能有宏映射，cpart
+    里引用该符号时直接写C名（如`main$void`）——与其它"宏无法两全"的场合同一
+    口径（见开发疑问记录279）。
     """
+    if self_name in symbol_module.C_KEYWORDS:
+        return ""
     if not is_valid_macro_name(self_name):
         return ""
     return f"#undef {self_name}\n#define {self_name} {name}"
@@ -613,8 +621,9 @@ class SqDef(Definition):
                     raise CompilerException(f"Name {arg_type} is not defined.", src_info)
                 if not isinstance(arg_type, TypeName):
                     raise CompilerException(f"Argument {arg_type} is not a type.", src_info)
-                # 第268轮起空元组可以作形参类型（72.txt二.2）：`void`与`()`
-                # 都是普通的值类型，闭包与具名函数同一口径。
+                # 第268轮起空元组可以作形参类型（72.txt二.2）：`unit`与`()`
+                # 都是普通的值类型（第279轮起类型名是unit），闭包与具名函数
+                # 同一口径。
                 arg_types_decl.append(arg_type)
             if decl is None:
                 # 泛型参数的注册须覆盖到此处：按（名称, 形参类型）查找方法声明时
@@ -804,6 +813,18 @@ class SqDef(Definition):
                     raise CompilerException(
                         "An auto return slot of a closure can not be resolved to a type: "
                         "assign it a value of a concrete type in the closure body.",
+                        ret.src_info)
+                if isinstance(ret.type, DeferredTypeName):
+                    # 槽位推断到"待定类型"（来自模板上推迟的重载调用，且各候选
+                    # 返回表不一致，见CallOp.return_type的推迟分支）：无法在模板
+                    # 上生成C签名。给出可行的写法（第279轮审计，开发疑问记录84）。
+                    raise CompilerException(
+                        "The auto return slot of this closure can not be resolved at template "
+                        "time: its value comes from an overloaded call whose candidates return "
+                        "different types, so the result type depends on which overload the "
+                        "instantiation selects. Write the closure's return type explicitly "
+                        "(e.g. 'sq(...) -> (uint64 r) {...}') or assign a value whose type does "
+                        "not depend on the overload choice.",
                         ret.src_info)
                 resolved_rets[index] = ret.type
             self._decl.replace_return_types(resolved_rets)
@@ -1580,6 +1601,24 @@ class SqDef(Definition):
         if param_name in self._default_params:
             raise CompilerException(
                 f"Default parameter '{source_name}' has already been set.", self._src_info)
+        # 默认值里的"重载名占位"（`fn f(int32 x, (int32) -> (uint64) g = h)`的h）
+        # 按形参的**声明类型**解析（第279轮审计补）：默认值的命令流里只有值、
+        # 没有"赋值目标"，占位原先无人解析，随后的 used_variables 检查/渲染
+        # 就按"重载名不能当值用"报错（开发疑问记录83二.7的收口）。声明侧存储
+        # 变量的类型就是形参声明类型；泛型函数的默认值在模板上解不出，由
+        # _instantiate_default_value_expressions在实例化后按具体类型再解。
+        # 必须放在下面任何一处取用默认值之前（DeferredOverloadRef的接口一律
+        # 委托给解出的引用，未解出即抛）。
+        declared_storage: VariableName = self._decl.default_params[param_name]
+        _resolve_deferred_value_overloads(default_value, [declared_storage])
+        # 泛型函数的默认值类型含类型参数时（`(T) -> (uint64) g = h`），上面的
+        # 模板期解析解不出（声明类型还不是具体类型，见45二.11的同一口径）：
+        # 占位保持未解出，等_instantiate_default_value_expressions在实例化后
+        # 按具体类型解析。此刻占位没有任何变量可登记/检查（它只是一个函数名），
+        # 跳过下面的 used_variables/模块级读取检查（未解出的占位取用即报错，
+        # 见DeferredOverloadRef._value）。
+        deferred_unresolved: bool = isinstance(default_value, DeferredOverloadRef) \
+            and default_value.resolved_function is None
         # 默认值的求值位置是模块的初始化文本（见_get_default_params_init，经
         # global_init_text渲染进模块的__global__），即函数入口之前、形参绑定之前，
         # 那里形参在C里也没有名字可用：引用同一形参表里的形参会生成引用未声明
@@ -1591,7 +1630,9 @@ class SqDef(Definition):
         # 只按形参名匹配：形参对象是LocalVariableName且名即源码名，模块级全局变量
         # 的C名带模块前缀（如main$a），非同形参时不受影响，读全局的默认值仍合法。
         arg_names: set[str] = {arg.name for arg in self._args}
-        for var in default_value.used_variables:
+        used_variables: set[VariableName] = set() if deferred_unresolved \
+            else default_value.used_variables
+        for var in used_variables:
             if isinstance(var, LocalVariableName) and var.name in arg_names:
                 raise CompilerException(
                     f"Default value of parameter '{source_name}' must not reference parameter "
@@ -1612,7 +1653,7 @@ class SqDef(Definition):
         # 只登记模块级变量：形参是LocalVariableName、类型/类/函数名不是
         # GlobalVariableName，导入模块的变量不在本模块的声明表里（见
         # note_module_global_read），三者都天然不受影响。
-        for var in default_value.used_variables:
+        for var in used_variables:
             self._symbol_table.note_module_global_read(var, default_value.src_info)
         self._default_params[param_name] = default_value
 
@@ -1673,8 +1714,16 @@ class SqDef(Definition):
         """
         if len(self._default_params) == 0:
             return
-        self._default_params = {
-            k: v.instantiation(type_args) for k, v in self._default_params.items()}
+        resolved: dict[str, Expression] = {}
+        for k, v in self._default_params.items():
+            # 默认值里的"重载名占位"在模板上解不出时（形参类型含泛型参数，
+            # 如`fn f::<T>(T x, (T) -> (uint64) g = h)`），此处按**实例化后**
+            # 的形参声明类型再解一次（第279轮审计补；与set_default_param的
+            # 模板期解析同一机制，见开发疑问记录84）。
+            declared_storage: VariableName = self._decl.default_params[k]
+            _resolve_deferred_value_overloads(v, [declared_storage])
+            resolved[k] = v.instantiation(type_args)
+        self._default_params = resolved
 
     def _isolate_default_value_temporaries(self) -> None:
         """泛型实例化后清空默认值表达式里按需分配的临时量缓存（见开发疑问记录

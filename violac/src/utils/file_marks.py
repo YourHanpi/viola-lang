@@ -311,7 +311,9 @@ LOG_DIR: str = "__log__"
 # 删行或导入表/符号表代际不一致时按缓存未命中重解析（开发疑问记录77·T73复核）。
 # 版本76（273轮）：仅在全局解析成功后发布.vlasymt，防止依赖未就绪时写入部分
 # 符号类型表，被其他解析线程当作新鲜缓存读取并形成不完整的.vlaimports（T73）。
-CACHE_VERSION: str = "viola-0.1-alpha2-cache-76"
+# 版本77（279轮）：空元组类型的源码名由void改为unit（类型位置Text与符号类型表
+# 里缓存了含void的类型文本），旧缓存的解析结果与新口径不一致，统一清空。
+CACHE_VERSION: str = "viola-0.1-alpha2-cache-77"
 CACHE_VERSION_FILENAME: str = "$cache_version"
 # 泛型实例C名序号表（工作区缓存目录下）：两趟编译的第一趟得出序号分配后写入，
 # 第二趟与后续各次编译沿用，使序号只取决于实例集合而不取决于请求顺序，且

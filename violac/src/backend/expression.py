@@ -136,13 +136,15 @@ def is_multi_return_call(value: Optional["Expression"]) -> bool:
 def is_void_call_expression(value: Optional["Expression"]) -> bool:
     """判断表达式是否是"没有返回值"的调用（void调用，见开发疑问记录267二.7）。
 
-    `()`自第267轮起是合法的数据变量类型（`() x;`），而写出的`void`仍非法。
-    两者在C层是同一个零成员结构体，区别在**值**：`()`是真值（元组元素/成员、
-    `()`字面量、类型为`()`的变量都可以整体赋值），被调方声明了零个返回值的
-    调用（`fn f() -> ()`）则根本没有值可读——它的返回类型同样是空元组，但
-    生成的C不会写任何返回槽位。声明/赋值处（DeclStmt/AssignStmt）与静态属性
-    初值（compiler_vm.__call_add_static_prop）都用本判据拒绝这种"没有值"的
-    用法（`auto x = nov();`、`() x = nov();`、`public static () s = nov();`）。
+    `()`自第267轮起是合法的数据变量类型（`() x;`），其类型名自第279轮起是
+    `unit`（此前写作void——本函数与相关内部标识符的"void"沿用C的"无返回值"
+    含义，不再是源码类型名）。`unit`与`()`在C层是同一个零成员结构体，区别在
+    **值**：`()`是真值（元组元素/成员、`()`字面量、类型为`()`的变量都可以整体
+    赋值），被调方声明了零个返回值的调用（`fn f() -> ()`）则根本没有值可读
+    ——它的返回类型同样是空元组，但生成的C不会写任何返回槽位。声明/赋值处
+    （DeclStmt/AssignStmt）与静态属性初值（compiler_vm.__call_add_static_prop）
+    都用本判据拒绝这种"没有值"的用法（`auto x = nov();`、`() x = nov();`、
+    `public static () s = nov();`）。
 
     判据是被调方**声明**的返回值个数（CallOp.declared_return_count）：间接
     调用取不到类型时为0，按"不是void调用"处理（它的值来自函数类型的返回组，
@@ -11325,6 +11327,30 @@ class CallOp(Expression):
         # string形参，模板上不报，此前会一路生成到C被C编译器拒绝）
         self.validate()
 
+    def _deferred_overload_common_return_type(self) -> Optional[TypeName]:
+        """模板期推迟的重载调用：全部同名候选的返回表一致时给出该返回类型。
+
+        见return_type的推迟分支：hashOf这类"按键类型重载、返回类型统一"的
+        派发函数，结果类型与最终选中哪一条重载无关，模板上可直接给出，
+        auto返回槽/auto变量因此能照常推断（第279轮审计补，见开发疑问记录84）。
+        返回表按**类型名**比较（`same_arithmetic_type`同一口径的精确比较）；
+        任一候选的返回表不同（个数或类型）即返回None，由调用方给待定占位。
+        """
+        same_name: list[FunctionName] = self._symbol_table.find_functions_by_name(
+            self._deferred_overload_name)
+        if len(same_name) == 0:
+            return None
+        first: list[TypeName] = list(same_name[0].type.returns)
+        for candidate in same_name[1:]:
+            returns: list[TypeName] = list(candidate.type.returns)
+            if len(returns) != len(first):
+                return None
+            if any(a.name != b.name for a, b in zip(returns, first)):
+                return None
+        if len(first) == 1:
+            return first[0]
+        return TupleTypeName(self._src_info, first)
+
     def _resolve_deferred_overload_call(self) -> None:
         """按实例化后的具体实参类型重做模板上推迟的按名重载解析（278轮泛型特化）。
 
@@ -11670,10 +11696,15 @@ class CallOp(Expression):
     def return_type(self) -> TypeName:
         if self._deferred_overload_name is not None:
             # 按名重载解析被推迟到实例化（278轮泛型特化，见__init__的
-            # _deferred_overload_name）：模板上取不到returns，给"待定类型"
-            # 占位——下游的赋值/实参检查按它一律放行（见DeferredTypeName），
-            # 与_deferred_generic_receiver同一口径；实例化副本重做解析后
-            # 不会再走到这里
+            # _deferred_overload_name）。模板上若能确定**所有同名候选的返回表
+            # 完全一致**，结果类型与最终选中哪一条重载无关，直接给出该类型——
+            # hashOf这类按键类型重载、返回类型统一的派发函数因此可以让
+            # auto返回槽/auto变量在模板上照常推断（第279轮审计补）。各候选
+            # 返回表不一致时给"待定类型"占位，下游按DeferredTypeName放行，
+            # 实例化副本重做解析后不会再走到这里。
+            common: Optional[TypeName] = self._deferred_overload_common_return_type()
+            if common is not None:
+                return common
             return DeferredTypeName(self._src_info)
         if self._deferred_generic_receiver:
             # 接收者本身是类型参数（见开发疑问记录223二.1）：方法尚未查找，

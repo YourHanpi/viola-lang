@@ -1,6 +1,6 @@
 // 静态属性是非空元组类型时仍然拒绝"没有返回值的调用"作初值
 // （72.txt二.1答复(c)只放开声明类型能容纳空元组的数据槽）。
-// 期望报错：Can not initialize a variable with a call that returns no values (void)
+// 期望报错：Can not initialize a variable with a call that returns no values (unit)
 sq nov() -> () {
 }
 

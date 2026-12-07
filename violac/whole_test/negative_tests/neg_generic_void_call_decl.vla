@@ -1,5 +1,5 @@
 // 泛型类型参数只有在特化为()时才可接收无返回值调用；int32特化必须拒绝。
-// 期望报错：Can not initialize a variable with a call that returns no values (void)
+// 期望报错：Can not initialize a variable with a call that returns no values (unit)
 sq noValue() -> () {
 }
 

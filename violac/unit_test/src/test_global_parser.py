@@ -1070,48 +1070,48 @@ class TestFrontendTightening264(unittest.TestCase):
         self.assertEqual(self.parser._error_count, 1)
         self.assertIn(fragment, self._error_message())
 
-    # ---------- B5：void ----------
+    # ---------- B5：unit ----------
 
-    def test_b5_void_return_alone_accepted(self):
-        """`-> (void)`与`-> ()`等价于无返回值。"""
-        for text in ("void)", ")"):
+    def test_b5_unit_return_alone_accepted(self):
+        """`-> (unit)`与`-> ()`等价于无返回值。"""
+        for text in ("unit)", ")"):
             with self.subTest(text=text):
                 result = self._returns(text)
                 self.assertIsNotNone(result)
                 self.assertEqual(result[1], [])
                 self.assertEqual(self.parser._error_count, 0)
 
-    def test_b5_void_return_mixed_rejected(self):
-        """**不带名字**的`void`与其它返回项混写是编译错误。"""
-        for text in ("void, int32 x)", "int32 x, void)", "void, void)"):
+    def test_b5_unit_return_mixed_rejected(self):
+        """**不带名字**的`unit`与其它返回项混写是编译错误。"""
+        for text in ("unit, int32 x)", "int32 x, unit)", "unit, unit)"):
             with self.subTest(text=text):
                 self.assert_rejected(self._returns(text),
-                                     "void must be the only item of a return type list")
+                                     "unit must be the only item of a return type list")
 
-    def test_void_named_return_item_accepted(self):
-        """第268轮起`void`/`()`可以作**有名**返回项（72.txt二.2）。
+    def test_unit_named_return_item_accepted(self):
+        """第268轮起`unit`/`()`可以作**有名**返回项（72.txt二.2）。
 
-        `void r`是普通的空元组返回槽，与其它返回项并存也合法；"没有返回值"
-        仍只能写成不带名字的`-> (void)`/`-> ()`。
+        `unit r`是普通的空元组返回槽，与其它返回项并存也合法；"没有返回值"
+        仍只能写成不带名字的`-> (unit)`/`-> ()`。
         """
-        for text in ("void r)", "() r)", "void r, int32 x)", "() r, int32 x)"):
+        for text in ("unit r)", "() r)", "unit r, int32 x)", "() r, int32 x)"):
             with self.subTest(text=text):
                 result = self._returns(text)
                 self.assertIsNotNone(result)
                 self.assertEqual(self.parser._error_count, 0)
-                self.assertTrue(any(entry.startswith("void%") or entry.startswith("()%")
+                self.assertTrue(any(entry.startswith("unit%") or entry.startswith("()%")
                                     for entry in result[1]))
 
-    def test_void_param_accepted(self):
-        """`void`/`()`可以作形参类型；缺形参名的`void`仍按语法错误拒绝。"""
-        for text in ("void x)", "() x)"):
+    def test_unit_param_accepted(self):
+        """`unit`/`()`可以作形参类型；缺形参名的`unit`仍按语法错误拒绝。"""
+        for text in ("unit x)", "() x)"):
             with self.subTest(text=text):
                 result = self._params(text)
                 self.assertIsNotNone(result)
                 self.assertEqual(self.parser._error_count, 0)
-                self.assertTrue(any(entry.startswith("void%") or entry.startswith("()%")
+                self.assertTrue(any(entry.startswith("unit%") or entry.startswith("()%")
                                     for entry in result[1]))
-        self.assert_rejected(self._params("void)"), "Unexpected token: )")
+        self.assert_rejected(self._params("unit)"), "Unexpected token: )")
 
     # ---------- B6：this ----------
 
@@ -1158,14 +1158,14 @@ class TestFrontendTightening264(unittest.TestCase):
             "Constructors and destructors cannot declare generic parameters.")
 
     def test_b7_destructor_return_rejected(self):
-        """析构函数的返回表只能是空表或`(void)`。"""
+        """析构函数的返回表只能是空表或`(unit)`。"""
         self.assert_rejected(
             self._func_decl("sq __del__() -> (int32 x)", "SQ", ["public"], cls_name="Res"),
             "__del__ cannot declare return items")
 
     def test_b7_destructor_empty_returns_accepted(self):
-        """`__del__`的`-> ()`与`-> (void)`仍然合法。"""
-        for text in ("sq __del__() -> ()", "sq __del__() -> (void)"):
+        """`__del__`的`-> ()`与`-> (unit)`仍然合法。"""
+        for text in ("sq __del__() -> ()", "sq __del__() -> (unit)"):
             with self.subTest(text=text):
                 result = self._func_decl(text, "SQ", ["public"], cls_name="Res")
                 self.assertIsNotNone(result)
@@ -1417,15 +1417,15 @@ class TestTypeShapeAndRecovery(unittest.TestCase):
         expression = self._tokens("() == ();")
         self.assertFalse(GlobalParser._GlobalParser__starts_with_tuple_decl(expression[:-1]))
 
-    def test_void_variable_declaration_accepted(self):
-        """第268轮起`void x;`按`()`的别名接受（72.txt二.2）。"""
-        tokens = self._tokens("void x;")
+    def test_unit_variable_declaration_accepted(self):
+        """`unit x;`是空元组类型变量（第279轮起类型名由此前的void改为unit）。"""
+        tokens = self._tokens("unit x;")
         self._load(tokens, 0)
         with patch.object(GlobalParser, "_add_parsing_slice", return_value="SLICE0"):
             result = self.parser._parse_decl_stmt()
         self.assertIsNotNone(result)
         self.assertEqual(self.parser._error_count, 0)
-        self.assertIn("void%x", result[1])
+        self.assertIn("unit%x", result[1])
 
     def test_empty_tuple_variable_declaration_accepted(self):
         """裸`() x;`在第267轮起被接受（`()`是合法的数据变量类型）。"""

@@ -60,7 +60,7 @@ cpart class CpScopeImpl impl CpScopeIface {
 // 空的cpart体（开发疑问记录265，69.txt一·T20）：`cpart { }`与函数体为空的
 // `cpart sq`都必须可用。改前没有ADD_TEXT的C语句`is_finished`为假，加入语句块
 // 时报内部口径的`Statement is not finished.`
-export cpart sq cp_scope_empty_body() -> (void) {
+export cpart sq cp_scope_empty_body() -> (unit) {
 }
 
 // 本模板的文件名固定为cpart_scope.vla，模块名因此是cpart_scope

@@ -56,6 +56,23 @@ fn tagOf::<T>(T v) -> (uint64 result) {
     result = describe(v);
 }
 
+fn pickH(int32 v) -> (uint64 result) {
+    result = 3u64;
+}
+
+fn pickH(string v) -> (uint64 result) {
+    result = 4u64;
+}
+
+fn withDefault(int32 x, (int32) -> (uint64) f = pickH) -> (uint64 result) {
+    result = f(x);
+}
+
+fn withDefaultGen::<T>(T x, (T) -> (uint64) f = pickH) -> (uint64 result) {
+    T y = x;
+    result = f(y);
+}
+
 sq expect(bool ok, string label) -> () {
     if (ok) {
         print("ok " + label + "\n");
@@ -73,6 +90,12 @@ sq main() -> () {
     expect(ts.tag() == 1u64, "tag-string");
     expect(tagOf::<int64>(${TAGV}) == 2u64, "tagOf-int64");
     expect(tagOf::<string>("s${PID}") == 1u64, "tagOf-string");
+
+    // 1b. 默认形参值为重载名（279轮）：模板期按声明类型解析、泛型实例化后
+    // 按具体类型再解
+    expect(withDefault(1) == 3u64, "default-param-overload");
+    expect(withDefault(1, pickH) == 3u64, "default-param-explicit");
+    expect(withDefaultGen::<string>("k") == 4u64, "default-param-generic");
 
     // 2. 泛型特化的负向面（编译期）：缺候选的特化由neg用例覆盖（neg_generic_dispatch）
 

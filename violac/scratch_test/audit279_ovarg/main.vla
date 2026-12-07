@@ -1,0 +1,25 @@
+// 279轮审计探针5：唯一声明的函数被推迟（实参含T）时，实参里的重载名占位
+// （inc）在模版期没有机会按被调方形参类型解析——实例化重解析读arg_types
+// 时占位仍未解出（预期暴露"can not be used as a value"或经修复后正常）。
+// 预期输出6。
+import viola.io;
+
+fn inc(int32 v) -> (int32 result) {
+    result = v + 1;
+}
+
+fn inc(string v) -> (string result) {
+    result = v;
+}
+
+fn consume(int64 x, (int32) -> (int32) f) -> (int64 result) {
+    result = (as int64)f((as int32)x);
+}
+
+fn run::<T>(T v) -> (int64 result) {
+    result = consume(v, inc);
+}
+
+sq main() -> () {
+    print(run::<int64>(5).toString());
+}

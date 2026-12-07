@@ -4,9 +4,10 @@
 //   (1) `()` 是合法的数据变量类型（71.txt二.7的答复"考虑支持`()`类型变量"）：
 //       局部裸声明、模块级别名变量、类字段、静态字段、从`()`字面量与元组成员
 //       赋值、toString一律为"()"；
-//   (2) 写出的`void`仍不能作数据变量类型（负例在negative_tests里）；
-//   (3) 泛型数据槽：`Box::<()>`与`Box::<void>`的字段、泛型函数体内的`T x;`
-//       在T=()/void时可编译（71.txt二.1的答复"考虑同时支持空元组的数据槽"）；
+//   (2) 写不出空元组类型名时（第279轮起`unit`是类型名、void已成为普通
+//       标识符）相关的负例在negative_tests里；
+//   (3) 泛型数据槽：`Box::<()>`与`Box::<unit>`的字段、泛型函数体内的`T x;`
+//       在T=()/unit时可编译（71.txt二.1的答复"考虑同时支持空元组的数据槽"）；
 //   (4) `()[]` 数组的toString与长度；
 //   (5) `os.path.splitdrive`（Windows按ntpath、POSIX按posixpath口径，71.txt二.9）；
 //   (6) `os.replace`（目标存在时静默替换、缺失源抛可捕获异常，71.txt二.9）。
@@ -151,21 +152,21 @@ sq main() -> () {
     ()[] xs = [(), ()];
     check(xs.toString() == "[(), ()]", "${LABEL_ARR}");
     check(xs.length() == 2, "${LABEL_ARR_LEN}");
-    // (3) 泛型数据槽：Box::<()> 与 Box::<void>，泛型函数 T=()/void
+    // (3) 泛型数据槽：Box::<()> 与 Box::<unit>，泛型函数 T=()/unit
     ${BOX}::<()> b1((), ${B});
     check(b1.getTag() == ${B}, "${LABEL_BOX_EMPTY}");
-    ${BOX}::<void> b2((), ${B});
+    ${BOX}::<unit> b2((), ${B});
     check(b2.getTag() == ${B}, "${LABEL_BOX_VOID}");
     check(b2.value.toString() == "()", "${LABEL_BOX_VOID_VALUE}");
     int32 g1 = ${GENPROBE}::<()>();
-    int32 g2 = ${GENPROBE}::<void>();
+    int32 g2 = ${GENPROBE}::<unit>();
     check(g1 == ${A} && g2 == ${A}, "${LABEL_GENPROBE}");
-    // auto推断的是**值**的类型：元组成员写作void、泛型返回槽实例化成void
+    // auto推断的是**值**的类型：元组成员写作unit、泛型返回槽实例化成unit
     // 都得到可用的`()`值（第267轮；"没有返回值"的调用仍被拒绝，见负向用例）
-    (void, int32) tv = (${NOVALUE}(), ${A});
+    (unit, int32) tv = (${NOVALUE}(), ${A});
     auto av = tv[0];
     check(av.toString() == "()", "${LABEL_AUTO_VOID_ELEM}");
-    auto am = ${MAKEPROBE}::<void>();
+    auto am = ${MAKEPROBE}::<unit>();
     check(am.toString() == "()", "${LABEL_AUTO_GENERIC_RET}");
     // 空元组值的相等：NULL槽位（元组成员未写入）与`()`字面量都是"()"，
     // 必须相等（第267轮；见267五·H1的相邻形状）

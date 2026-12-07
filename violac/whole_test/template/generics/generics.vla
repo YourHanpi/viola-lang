@@ -253,10 +253,11 @@ class DeepStaticBox::<T> {
     }
 }
 
-// void 作为泛型实参（开发疑问记录265二.4的答复"作为泛型参数应当支持"）：
-// `void` 与 `()` 等价，`Pointer::<void>`/`VoidArgBox::<void>` 与
+// unit 作为泛型实参（开发疑问记录265二.4的答复"作为泛型参数应当支持"；
+// 第279轮起空元组类型名由void改为unit）：
+// `unit` 与 `()` 等价，`Pointer::<unit>`/`VoidArgBox::<unit>` 与
 // `Pointer::<()>`/`VoidArgBox::<()>` 同义。泛型实例的方法形参按类型实参变成
-// 空元组（如 Array::<void> 的 append(T)）不构成"void 形参"声明，实例化本身
+// 空元组（如 Array::<unit> 的 append(T)）不构成"unit 形参"声明，实例化本身
 // 必须可用（这正是本席位的回归守卫）。
 class VoidArgBox::<T> {
     public T value;
@@ -278,7 +279,7 @@ using EmptyElem = ();
 
 // 默认值表达式的类型含当前泛型形参（`Box::<T>()`，见开发疑问记录265五·D46）：
 // 泛型实例化原先不实例化默认值表达式本身，实例的默认值初始化引用从未生成的
-// 实例C名（C阶段 `use of undeclared identifier 'Box__1'`）。此处T=void的方法
+// 实例C名（C阶段 `use of undeclared identifier 'Box__1'`）。此处T=unit的方法
 // 与T=int32的自由函数各占一条回归。
 class DefaultBox::<T> {
     public T value;
@@ -298,18 +299,18 @@ fn defaultPad::<T>(DefaultBox::<T> b = DefaultBox::<T>()) -> (int32 r) {
 }
 
 sq checkVoidGenericArgs() -> () {
-    Pointer::<void> voidPtr;
+    Pointer::<unit> voidPtr;
     Pointer::<()> emptyPtr;
-    VoidArgBox::<void> boxedVoid;
+    VoidArgBox::<unit> boxedVoid;
     VoidArgBox::<()> boxedEmpty;
     EmptyElem[] empties = [];
-    VoidArrBox::<void> boxedVoidArr(empties);
+    VoidArrBox::<unit> boxedVoidArr(empties);
     VoidArrBox::<()> boxedEmptyArr(empties);
     checkGeneric(boxedVoidArr.count() == 0 && boxedEmptyArr.count() == 0,
-                 "void/() are equivalent generic arguments (instantiation, members, ctor)");
-    DefaultTaker::<void> taker = DefaultTaker::<void>();
+                 "unit/() are equivalent generic arguments (instantiation, members, ctor)");
+    DefaultTaker::<unit> taker = DefaultTaker::<unit>();
     checkGeneric(taker.take() == 1,
-                 "default value expression mentioning T instantiates with the method instance (T=void)");
+                 "default value expression mentioning T instantiates with the method instance (T=unit)");
     checkGeneric(defaultPad::<int32>() == 2,
                  "default value expression mentioning T instantiates with the function instance (T=int32)");
 }

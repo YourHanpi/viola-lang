@@ -770,7 +770,8 @@ def _empty_tuple_accepts_void_call(vars_: list[VariableName]) -> bool:
 
     (c)的口径：数据槽也允许没有返回值的调用——把调用当语句执行、槽位写NULL
     （`() x = nov();`合法）。只有**单个目标**、且目标类型能表示空元组时成立：
-    显式写出的`()`/`void`、auto（按值推断为`()`，`auto x = nov();`），或尚待
+    显式写出的`()`/`unit`（第279轮起空元组类型名是unit）、auto（按值推断为
+    `()`，`auto x = nov();`），或尚待
     泛型特化判定的类型参数。泛型参数先在模板期放行，并在实例化后再次检查：
     仅当实参类型最终是`()`时成立；非空类型仍报错（见开发疑问记录271五·D1）。
     `int32 x = nov();`与多目标形状仍拒绝（空元组值写不进非空元组槽、
@@ -1975,8 +1976,8 @@ class DeclStmt(Statement):
         唯一名与改前逐字节相同（见开发疑问记录211二.3）。
         """
         declared_type: TypeName = var_type_ref.return_type
-        # 第268轮起空元组（`()`与写出的`void`）是普通的数据变量类型
-        # （72.txt二.2：void只是`()`的别名）；"没有返回值"的调用由finish按
+        # 第268轮起空元组（`()`与写出的`unit`；第279轮前写作void）是普通的
+        # 数据变量类型；"没有返回值"的调用由finish按
         # 被调方声明的返回值个数单独处理（见is_void_call_expression与72.txt二.1
         # 答复(c)）。
         if not is_global:
@@ -2097,11 +2098,11 @@ class DeclStmt(Statement):
                 and is_void_call_expression(self._var_value):
             # 72.txt二.1答复(c)：数据槽也允许没有返回值的调用——把调用当语句
             # 执行、槽位写NULL（`() x = nov();`合法）。只有**单目标且目标能容纳
-            # 空元组**（显式`()`/`void`，或auto按值推断为`()`）才走这条路径；
+            # 空元组**（显式`()`/`unit`，或auto按值推断为`()`）才走这条路径；
             # `int32 x = nov();`与多目标解包仍拒绝。
             if not _empty_tuple_accepts_void_call(self._var):
                 raise CompilerException(
-                    "Can not initialize a variable with a call that returns no values (void): "
+                    "Can not initialize a variable with a call that returns no values (unit): "
                     "the call has no value to store (write the call as a statement instead, "
                     "or declare the variable with type '()').",
                     self._src_info)
@@ -2352,7 +2353,7 @@ class DeclStmt(Statement):
             # 模板期的GenericArgument只能延迟判定；特化为非空类型时，空元组/
             # void调用没有可写入的值，必须在这里拒绝（开发疑问记录271五·D1）。
             raise CompilerException(
-                "Can not initialize a variable with a call that returns no values (void): "
+                "Can not initialize a variable with a call that returns no values (unit): "
                 "the call has no value to store (write the call as a statement instead, "
                 "or declare the variable with type '()').",
                 new_stmt._src_info)
@@ -2921,7 +2922,7 @@ class AssignStmt(Statement):
                 # 当语句执行、槽位写NULL；非空类型或多目标仍拒绝。
                 if not _empty_tuple_accepts_void_call(self._var):
                     raise CompilerException(
-                        "Can not assign a call that returns no values (void) to a variable: "
+                        "Can not assign a call that returns no values (unit) to a variable: "
                         "the call has no value to store (write the call as a statement instead, "
                         "or assign it to a variable of type '()').",
                         self._src_info)
@@ -3116,7 +3117,7 @@ class AssignStmt(Statement):
             # 与DeclStmt.instantiation同一口径：泛型目标在模板期暂缓，特化后若不是
             # 空元组，则不能把无返回值调用当成一个值写进去（开发疑问记录271五·D1）。
             raise CompilerException(
-                "Can not assign a call that returns no values (void) to a variable: "
+                "Can not assign a call that returns no values (unit) to a variable: "
                 "the call has no value to store (write the call as a statement instead, "
                 "or assign it to a variable of type '()').",
                 new_stmt._src_info)

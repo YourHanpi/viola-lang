@@ -2,7 +2,7 @@
 // 等副作用函数声明为`sq ... -> ()`，用单个变量接收它的"返回值"是把空返回列表当
 // 一个值来解包。手册：函数返回几个值就要写几个目标变量（manual_zh.md第753行），
 // 0个返回值就只能写成语句调用。
-// 期望报错：Can not initialize a variable with a call that returns no values (void)
+// 期望报错：Can not initialize a variable with a call that returns no values (unit)
 import viola.os;
 
 sq main() -> () {
