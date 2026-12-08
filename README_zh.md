@@ -167,7 +167,7 @@ sq main() -> () {
 ├── CHANGELOG.md                   版本变更摘要
 ├── LICENSE                        GPLv3 许可证全文
 ├── note.md                        开发环境备忘（不入库）
-├── .ai_changes/0.1/                   每轮开发的修复、裁定与测试记录（不入库）
+├── .ai_changes/                   每轮开发的修复、裁定与测试记录（不入库）
 ├── violac/                        编译器
 │   ├── .version                   编译器版本号（0.2.0）
 │   └── src/
