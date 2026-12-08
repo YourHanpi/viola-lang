@@ -1,0 +1,100 @@
+// 280轮：0.1计划一致性探针——control_flow、functools、闭包按参数名传参、
+// 元组是object子类（按引用共享、toString）。
+from viola.io import *;
+from viola.os import exit;
+import viola.util.control_flow as cf;
+import viola.util.functools;
+
+sq check(bool ok, string label) -> () {
+    if (ok) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+fn doubleIt(int32 x) -> (int32 result) {
+    result = x * 2;
+}
+
+fn isEven(int32 x) -> (bool result) {
+    result = x % 2 == 0;
+}
+
+fn inc(int32 x) -> (int32 result) {
+    result = x + 1;
+}
+
+fn lessThanFive(int32 x) -> (bool result) {
+    result = x < 5;
+}
+
+fn lessThanThree(int32 x) -> (bool result) {
+    result = x < 3;
+}
+
+sq logIt(int32 x) -> () {
+    _ = x;
+}
+
+// reduce：把一块元素求和为单个值（reducer形参是一块T[]）
+fn sumFrom(int32[] xs, uint64 i) -> (int32 result) {
+    if (i >= xs.length()) {
+        result = 0;
+    } else {
+        result = xs[i] + sumFrom(xs, i + 1u64);
+    }
+}
+
+fn sumChunk(int32[] xs) -> (int32 result) {
+    result = sumFrom(xs, 0u64);
+}
+
+// expand：最后inputs.length个元素 → 新元素（斐波那契式：末两个之和）
+fn nextFib(int32[] tail) -> (int32[] result) {
+    result = [tail[0] + tail[1]];
+}
+
+sq main() -> () {
+    int32[] items = [1, 2, 3];
+
+    // control_flow：forEach保证顺序（两种形态）
+    int32[] mapped = cf.forEach::<int32, int32>(items, doubleIt);
+    check(mapped.length() == 3 && mapped[0] == 2 && mapped[1] == 4 && mapped[2] == 6,
+          "forEach mapped in order");
+    cf.forEach::<int32>(items, logIt);
+    check(true, "forEach unit mapper");
+
+    // while / doWhile
+    check(cf.while::<int32>(1, inc, lessThanFive) == 5, "while stops when predicate fails");
+    check(cf.doWhile::<int32>(5, inc, lessThanFive) == 6, "doWhile runs the updater once first");
+    check(cf.while::<int32>(0, inc, lessThanThree) == 3, "while from zero");
+
+    // functools：map/filter（同步与异步两种）、reduce、expand、expandWithCut
+    int32[] asyncMapped = viola.util.functools.map::<int32, int32>(items, doubleIt, true);
+    check(asyncMapped.length() == 3 && asyncMapped[1] == 4, "map useAsync=true");
+    int32[] kept = viola.util.functools.filter::<int32>(items, isEven, false);
+    check(kept.length() == 1 && kept[0] == 2, "filter useAsync=false");
+    int32[] asyncKept = viola.util.functools.filter::<int32>(items, isEven, true);
+    check(asyncKept.length() == 1, "filter useAsync=true");
+    check(viola.util.functools.reduce::<int32>(items, sumChunk, 3) == 6, "reduce with reduceSize");
+    int32[] fib = viola.util.functools.expand::<int32>([1, 1], nextFib, 6);
+    check(fib.length() >= 6 && fib[0] == 1 && fib[1] == 1 && fib[2] == 2 && fib[3] == 3
+          && fib[4] == 5 && fib[5] == 8, "expand appends until targetSize");
+    int32[] cut = viola.util.functools.expandWithCut::<int32>([1, 1], nextFib, 5);
+    check(cut.length() == 5 && cut[4] == 5, "expandWithCut drops the excess");
+
+    // 闭包按参数名传参
+    auto add = sq(int32 a, int32 b) -> (int32 result) {
+        result = a + b;
+    };
+    check(add(b = 2, a = 1) == 3 && add(a = 10, b = 20) == 30, "closure keyword arguments");
+
+    // 元组是object子类：按引用共享、可整体赋值、toString按成员渲染
+    (int32, string) t = (1, "a");
+    (int32, string) u = t;
+    check(u[0] == 1 && u[1] == "a" && t.toString() == "(1, 'a')", "tuple as an object");
+
+    print("flow done\n");
+}

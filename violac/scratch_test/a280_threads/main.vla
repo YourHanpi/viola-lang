@@ -1,0 +1,20 @@
+// 280轮：线程数语义探针——打印addThread/setThreadsNum/delThread前后的线程数。
+import viola.io;
+import viola.threads;
+
+sq main() -> () {
+    viola.io.print("initial=" + viola.threads.getThreadsNum().toString()
+                   + " expected=" + viola.threads.getExpectedThreadsNum().toString() + "\n");
+    viola.threads.addThread(2);
+    viola.io.print("after addThread(2)=" + viola.threads.getThreadsNum().toString()
+                   + " expected=" + viola.threads.getExpectedThreadsNum().toString() + "\n");
+    viola.threads.setThreadsNum(3);
+    viola.io.print("after setThreadsNum(3)=" + viola.threads.getThreadsNum().toString()
+                   + " expected=" + viola.threads.getExpectedThreadsNum().toString() + "\n");
+    viola.threads.delThread(2);
+    viola.io.print("after delThread(2)=" + viola.threads.getThreadsNum().toString()
+                   + " expected=" + viola.threads.getExpectedThreadsNum().toString() + "\n");
+    viola.threads.delThread(10);
+    viola.io.print("after delThread(10)=" + viola.threads.getThreadsNum().toString()
+                   + " expected=" + viola.threads.getExpectedThreadsNum().toString() + "\n");
+}

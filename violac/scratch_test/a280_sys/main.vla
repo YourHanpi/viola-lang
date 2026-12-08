@@ -1,0 +1,62 @@
+// 280轮：0.1计划一致性探针——线程调度、全局资源管理器、Pointer::<T>、export。
+import viola.io;
+import viola.threads;
+import viola.lang.global_resource_manager as grm;
+from viola.os import exit;
+from liba280 import *;
+
+sq check(bool ok, string label) -> () {
+    if (ok) {
+        viola.io.print("ok " + label + "\n");
+    } else {
+        viola.io.print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+sq handleTest(_Request request) -> () {
+    _ = request;
+}
+
+cpart {
+static unsigned char a280_buf[4] = {1, 2, 3, 4};
+static void a280_getAt(void *p, viola$lang$uint64 index, viola$lang$uint8 *result,
+                       viola$threads$Listener *listener) {
+    (void)listener;
+    *result = ((const unsigned char *)p)[index];
+}
+}
+
+fn getAt(Pointer::<uint8> p, uint64 index) -> (uint8 result) = cpart sq "a280_getAt";
+
+sq main() -> () {
+    // 线程调度：addThread/delThread按数量增减（下限1），setThreadsNum直接设置
+    uint32 initial = viola.threads.getThreadsNum();
+    viola.threads.addThread(2);
+    check(viola.threads.getThreadsNum() == initial + 2, "addThread / getThreadsNum");
+    viola.threads.setThreadsNum(3);
+    check(viola.threads.getThreadsNum() == 3, "setThreadsNum");
+    viola.threads.delThread(2);
+    check(viola.threads.getThreadsNum() == 1, "delThread");
+    viola.threads.delThread(10);
+    check(viola.threads.getThreadsNum() == 1, "delThread keeps at least one thread");
+    check(viola.threads.getExpectedThreadsNum() >= 1, "getExpectedThreadsNum");
+
+    // 全局资源管理器：注册请求处理器（Viola函数封装为Function结构体传入）
+    grm.register_request_handler(280u32, handleTest);
+    check(true, "register_request_handler");
+
+    // Pointer::<T>：与C互操作（C层为void *；指针值经cpart块写入）
+    Pointer::<uint8> p;
+    cpart {
+        p = a280_buf;
+    }
+    check(getAt(p, 0u64) == 1u8 && getAt(p, 3u64) == 4u8, "Pointer interop");
+
+    // export：导出的函数与类可跨模块使用
+    check(exportedFn() == 7, "export fn");
+    Exported e();
+    check(e.v == 9, "export class");
+
+    viola.io.print("sys done\n");
+}

@@ -1,0 +1,15 @@
+// 280轮审计探针：final方法能否被覆写（预期：编译错误）。
+class Base {
+    public final fn m() -> (int32 result) {
+        result = 1;
+    }
+}
+
+class Child extends Base {
+    public fn m() -> (int32 result) {
+        result = 2;
+    }
+}
+
+sq main() -> () {
+}

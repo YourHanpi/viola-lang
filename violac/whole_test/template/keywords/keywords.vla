@@ -31,6 +31,12 @@ final class FinalBox {
     public sq __new__(int v) -> (this) {
         this.value = v;
     }
+
+    // final方法：不能被子类覆写（第280轮审计补正向用法；反例见
+    // negative_tests/neg_final_method_override.vla）
+    public final fn doubled() -> (int result) {
+        result = this.value * 2;
+    }
 }
 
 // wrapper类：包装非安全资源。非unsafe成员的释放与对象回收由编译器在用户__del__体之后
@@ -130,9 +136,9 @@ sq main() -> () {
         viola.os.exit(1);
     }
 
-    // final类
+    // final类与final方法
     FinalBox box(9);
-    if (box.value != 9) {
+    if (box.value != 9 || box.doubled() != 18) {
         perror("final class check failed");
         viola.os.exit(1);
     }

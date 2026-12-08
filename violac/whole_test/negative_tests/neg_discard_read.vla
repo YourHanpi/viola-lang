@@ -1,0 +1,9 @@
+// 丢弃变量`_`只能作为赋值目标、不可被读取（0.1关键字`_`；第280轮审计补测）。
+// 期望报错：The discard variable '_' can not be read.
+from viola.io import *;
+
+sq main() -> () {
+    int32 _ = 1;
+    _ = 2;
+    print(_.toString());
+}

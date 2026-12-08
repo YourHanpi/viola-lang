@@ -17,14 +17,21 @@ Viola是一个以内存安全、高并发简化和高性能为设计目标的编
 
 # 开发进度
 
-目前，0.1版本已经完成开发与测试。0.1版本的开发计划见
-[versions_dev_plan_zh.md](versions_dev_plan_zh.md)，包含：
+编译器版本号为**0.2.0**（`violac/.version`）。0.1版本已经完成开发与测试，
+其计划各项经逐项审计确认已按预期实现（见开发疑问记录85）；版本计划见
+[versions_dev_plan_zh.md](versions_dev_plan_zh.md)。0.1版本包含：
 `export`、`final`、`impl`/`interface`、`public`/`protected`/`private`、
 `return`、`static`、`unsafe`、`wrapper`、丢弃变量`_`等关键字，
 以及`viola.io`、`viola.lang`、`viola.math`、`viola.os`、
 `viola.os.path`、`viola.stat`、`viola.threads`、
 `viola.util.control_flow`、`viola.util.functools`、
 `viola.util.array`等运行库模块（详见[参考手册](manual_zh.md)）。
+
+当前进行0.2版本的开发，已落地：字典/集合花括号字面量（`{k: v}`、`{e}`、`{}`，
+基于`viola.util.hashmap`的自动哈希构造）、短lambda表达式
+（`(T x, ...) -> (expr, ...)`）、泛型特化（泛型体内按类型实参选重载）、
+模块级`protected`/`private`对类与函数的访问检查；计划中的其余条目
+（装饰器、联合类型、`Hashable`接口等）见版本计划。
 测试方式见`violac/whole_test/run_full_test.py`
 （编译全部模板工程、用gcc链接运行库并运行，检查退出码）、
 `violac/whole_test/run_negative_test.py`（编译`violac/whole_test/negative_tests`
