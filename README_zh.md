@@ -205,14 +205,11 @@ sq main() -> () {
    `run_negative_test.py` 与 `unit_test/run_test.py`；改动会生成代码的路径
    （前端语法、后端语义/代码生成、运行库）需要跑全量
    `run_full_test.py`（WSL/GCC 与 Windows/zig 两侧）。
-3. **把疑问、需求、设计问题与描述冲突写入 `开发疑问记录/`**：每轮一份
-   （`N.txt` 续记），包含本轮修复、用户裁定原文、剩余未决项与测试结果。
-   历史记录保持原文不改。
-4. **新增测试**放入对应目录：行为探针放 `violac/scratch_test/`、负向用例放
+3. **新增测试**放入对应目录：行为探针放 `violac/scratch_test/`、负向用例放
    `violac/whole_test/negative_tests/`（文件头以 `// 期望报错：` 给出期望
    文本）、可入库的回归模板放 `violac/whole_test/template/`（附 runner，
    每族 8 变体）、单元测试放 `violac/unit_test/src/`。
-5. 提交前自查：`git diff --check`（行尾空白）、改动过的 Python 文件可过
+4. 提交前自查：`git diff --check`（行尾空白）、改动过的 Python 文件可过
    `py_compile`；源码统一 UTF-8 + LF。
 
 # 许可证
