@@ -8,7 +8,7 @@
 // 其中涉及到文件系统查询的函数（exists、isdir、getsize等）
 // 由子线程发送请求、由主线程串行执行（见global_resource_manager）。
 //
-// 失败上报（见开发疑问记录210一.7、二.7，212二.9、二.10，213二.10、二.13，223二.12）：
+// 失败上报（见.ai_changes/0.1/210一.7、二.7，212二.9、二.10，213二.10、二.13，223二.12）：
 // 按CPython的口径**分族**处理——
 //   ① 纯字符串运算（basename/commonpath/commonprefix/dirname/isabs/
 //      join/normpath/split/splitext）不访问文件系统，失败不上报；
@@ -129,7 +129,7 @@ fn isfile(string path) -> (bool result);
 // 判断是否为junction（目录联接）
 // Windows上等价于CPython 3.12新增的os.path.isjunction：lstat（不跟随重解析点）
 // 读出的重解析点标签为IO_REPARSE_TAG_MOUNT_POINT才给true（符号链接给false，
-// 普通文件/目录、不存在的路径都给false，见开发疑问记录216）。
+// 普通文件/目录、不存在的路径都给false，见.ai_changes/0.1/216）。
 // POSIX上**恒为false且不访问文件系统**——CPython的posixpath.isjunction实现就是
 // `os.fspath(path); return False`，故本库在POSIX上不提交请求。
 // （失败上报：谓词族——吞掉一切失败给false，见exists；含内嵌NUL的路径也给false，
@@ -157,7 +157,7 @@ fn islink(string path) -> (bool result);
 //      返回True、不抛——3.14.7实测ismount("//server/\0share")=True、
 //      ismount("\\\\.\\C:\0")=True，只有最后一步_getvolumepathname撞上NUL抛
 //      ValueError；改前自213二.10起对含NUL的Windows路径一律抛，是"假阳性"，
-//      见30.txt二.12）；
+//      见225.txt二.12）；
 // 其余失败仍是谓词族口径——吞掉给false，见exists）。POSIX侧与
 // posixpath.ismount一致：lstat的OSError/ValueError全吞、从不抛异常，
 // 含内嵌'\0'的路径同样给false（自225二.5起，见该条答复；改前POSIX侧按抛异常处理，
@@ -248,7 +248,7 @@ fn split(string path) -> (string[] result);
 // `\\\\?\\UNC\\srv\\share\\x`→("\\\\?\\UNC\\srv\\share", "\\x")）；
 // POSIX上驱动器恒为空串（同posixpath.splitdrive）。纯字符串运算、不访问
 // 文件系统、失败不上报（NULL按空串，见文件头①）。第267轮新增，见开发
-// 疑问记录71.txt二.9的答复"可以"。
+// 疑问记录266.txt二.9的答复"可以"。
 fn splitdrive(string path) -> (string[] result);
 // 将路径拆分为(root, ext)
 fn splitext(string path) -> (string[] result);

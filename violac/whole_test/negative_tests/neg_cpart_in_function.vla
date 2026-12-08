@@ -1,6 +1,6 @@
 // cpart块不能出现在fn函数体中：fn函数体按依赖排序、只输出返回值计算所需的
 // 语句，裸C代码没有可据以排序的输入/输出变量，也没有确定的执行次数，故给出
-// 明确报错（见开发疑问记录200一.5）。sq函数体中允许cpart块（其C代码中按
+// 明确报错（见.ai_changes/0.1/200一.5）。sq函数体中允许cpart块（其C代码中按
 // 源码名引用Viola局部变量，由编译器生成`#define`名字映射）。
 // 期望报错：The cpart statement can not be used in an fn function. Try to use "sq" for instead.
 from viola.io import *;

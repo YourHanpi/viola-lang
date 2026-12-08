@@ -1,5 +1,5 @@
 // interfaces上的static前缀：报文按实际声明种类给（interface），
-// 且类体不再被当作顶层定义重复解析（开发疑问记录266二.8）。
+// 且类体不再被当作顶层定义重复解析（.ai_changes/0.1/266二.8）。
 // 期望报错：Unexpected prefix for interface: static
 import viola.io;
 

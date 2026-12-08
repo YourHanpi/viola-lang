@@ -4,7 +4,7 @@
  * 编码名在open()时解析成一个编码id，记在file对象上（viola$io$file.encoding）；
  * 之后read/readline/readlines按它解码、write/writelines按它编码。readBytes/
  * writeBytes不经转换，仍按原字节读写。string.encode/decode与open走**同一份**
- * 解析器（fromName）与编解码层（见开发疑问记录269三），两者接受的编码名集合
+ * 解析器（fromName）与编解码层（见.ai_changes/0.1/269三），两者接受的编码名集合
  * 一致；差别只在错误处理口径（见下）。
  *
  * 支持的编码（见encoding.c的fromName）：
@@ -13,7 +13,7 @@
  *     utf-16-be（utf-16按BOM判定字节序，无BOM按小端——与CPython在x86/ARM
  *     小端平台上的本地序一致）；
  *   · 仅Windows：经MultiByteToWideChar/WideCharToMultiByte的代码页。除内置
- *     别名表与cp<N>/windows-<N>写法外，本轮（开发疑问记录269二.9的答复
+ *     别名表与cp<N>/windows-<N>写法外，本轮（.ai_changes/0.1/269二.9的答复
  *     "考虑使用操作系统库扩大可用的编码名"）再经EnumSystemCodePagesW +
  *     GetCPInfoExW枚举系统支持的代码页、按显示名的记号匹配（如"932
  *     (ANSI/OEM - Japanese Shift-JIS)"可匹配shift-jis/shift/jis等写法），
@@ -90,7 +90,7 @@ viola$lang$uint32 viola$io$encoding$utf16Order(viola$lang$uint32 encoding,
    并在errorMessage里给出CPython形状的报文（调用方按UnicodeDecodeError上报）。
    *encoding可能被改写：utf-16自动判定出字节序后改成显式LE/BE。
    iconv编码每次调用重置转换状态（无状态编码正确；ISO-2022/UTF-7这类带
-   转义状态的编码在跨边界限长读取下可能不可靠，属已知限制，见开发疑问记录
+   转义状态的编码在跨边界限长读取下可能不可靠，属已知限制，见.ai_changes/0.1/
    269五·O）。 */
 viola$lang$string *viola$io$encoding$decodeStream(
         viola$lang$uint32 *encoding,
@@ -105,7 +105,7 @@ char *viola$io$encoding$encodeStream(
         viola$lang$uint32 encoding, const viola$lang$string *s, int atStart,
         size_t *outLength, char *errorMessage, size_t errorCapacity, int *failed);
 
-/* 一次性严格编码（string.encode用，见开发疑问记录269三）：与encodeStream的
+/* 一次性严格编码（string.encode用，见.ai_changes/0.1/269三）：与encodeStream的
    差别只在utf-8——严格模式下孤立代理报错而不是按surrogateescape写回字节；
    其余编码与encodeStream(atStart=1)同口径（utf-16自动判定带BOM）。
    返回malloc缓冲区（末尾追加'\0'，长度按*outLength），调用方free；失败返回

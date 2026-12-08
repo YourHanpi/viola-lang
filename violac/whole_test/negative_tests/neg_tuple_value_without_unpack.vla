@@ -1,7 +1,7 @@
 // 把元组值直接写入"恰好一个、且类型不是元组"的目标必须写解包标记`*`
 // （`int x = *one();`）：目标恰好一个时原先的判据按解包语义接受、代码生成却走
 // 整体赋值，渲染出"把元组指针赋给 int32"的C（C阶段报incompatible pointer to
-// integer conversion）——219起按语言级错误拒绝（见开发疑问记录219五）。
+// integer conversion）——219起按语言级错误拒绝（见.ai_changes/0.1/219五）。
 // 期望报错：requires the explicit unpack marker
 from viola.io import *;
 

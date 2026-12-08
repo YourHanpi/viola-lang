@@ -38,7 +38,7 @@ fn doubleValue(int x) -> (int result) {
 }
 
 // 接收一个元组值的函数：多返回值调用出现在**值位置**时，它的值就是由各返回值
-// 构成的元组（见开发疑问记录225二.7）
+// 构成的元组（见.ai_changes/0.1/225二.7）
 fn tupleSum((int, int) t) -> (int result) {
     result = t[0] + t[1];
 }
@@ -65,14 +65,14 @@ sq main() -> () {
     int q;
     int r;
     // 语句形式的多返回值调用（返回值全部丢弃）：原先只按一个返回槽位渲染，
-    // 生成的C报`too few arguments to function call`（见开发疑问记录224二.3）。
+    // 生成的C报`too few arguments to function call`（见.ai_changes/0.1/224二.3）。
     // 丢弃其中的返回值不影响后续调用。
     divMod(${VAL_C}, ${VAL_D});
     q, r = divMod(${VAL_C}, ${VAL_D});
     check(q * ${VAL_D} + r == ${VAL_C}, "multiret");
 
     // 多返回值调用出现在值位置：它的值是(T1, T2)元组——可作实参、作接收者
-    // （见开发疑问记录225二.7：上一轮对此形状直接报错）
+    // （见.ai_changes/0.1/225二.7：上一轮对此形状直接报错）
     check(tupleSum(divMod(${VAL_C}, ${VAL_D})) == q + r, "multiret tuple argument");
     check(divMod(${VAL_C}, ${VAL_D}).toString() ==
           "(" + q.toString() + ", " + r.toString() + ")", "multiret tuple receiver");
@@ -86,7 +86,7 @@ sq main() -> () {
 
     // 与C库函数同名的局部变量（`free`）：生成的C里局部变量按`free$c`改名，不再
     // 遮蔽生成的清理代码`free(...)`（原先生成的C报`called object type ... is not
-    // a function`，见开发疑问记录224五.11）
+    // a function`，见.ai_changes/0.1/224五.11）
     auto free = sq(int x) -> (int r) { r = x * 3; };
     int tripled = free(${APPLY_VAL});
     check(tripled == ${APPLY_VAL} * 3, "c-library-name variable");

@@ -15,6 +15,6 @@ wrapper class _Request {
 
 // 注册请求处理器：request_id对应的请求到达后，由主线程调用handler。
 // 任意线程都可调用（可与主线程的派发并发）：实现内部以violaHandlerLock串行化登记
-// 与派发侧的读取（见global_resource_manager.c的说明与开发疑问记录210二.7）。
+// 与派发侧的读取（见global_resource_manager.c的说明与.ai_changes/0.1/210二.7）。
 // 处理器本身始终在主线程上执行。
 sq register_request_handler(uint32 request_id, (_Request) -> () handler) -> ();

@@ -1,5 +1,5 @@
 // 表达式位置的未声明标识符：按"名字未定义"报，而不是"类型找不到"
-// （见开发疑问记录218二.4a）。类型位置（形参/返回值/成员类型）仍报
+// （见.ai_changes/0.1/218二.4a）。类型位置（形参/返回值/成员类型）仍报
 // `Type <名> not found`（见neg_bare_identifier_stmt的同族用例）。
 // 期望报错：Name undefinedName is not defined
 from viola.io import *;

@@ -1,0 +1,379 @@
+Viola 0.1 当前仍存在的开发疑问（第260条汇总）
+
+来源：259.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实或评估——
+  二.1 "确认。在发生阻塞时，考虑让线程去任务队列中获取任务并执行，以免空转"：
+       "确认"部分（主线程在收敛点服务收件箱）维持第259轮实现；"阻塞时取活干"
+       在等待异步任务/等待委托的循环里本已实现，本轮又为**删除线程的等待**
+       （removeWorkers）实现了同一行为并做了A/B对抗测试——结果它会让删除的
+       **有界等待**（VIOLA_THREADS_REMOVE_WAIT_MS，默认1000毫秒）失效，
+       且"任务等待删除返回后才置位的标志"会与删除方自锁。故该处改为
+       **编译期选入、默认关闭**（VIOLA_THREADS_REMOVE_WAIT_STEAL=0），
+       见三.2、五·F1，并作为二·1的问题请确认。
+  二.2 "可以"：已实现（三.1、五·A1..A3）：工作线程在生成代码的每个函数
+       调用/返回收敛点上服务自己的收件箱（编译期开关
+       VIOLA_THREADS_WORKER_CONVERGE_POINTS，默认开）。
+  二.3..二.9（"确认/维持现状即可/确认/确认/确认/确认/确认"）：无代码改动，
+       维持第259轮实现（见三.3）。
+汇总日期：2026-11-23（本地master提交：dc7346a；仅本地，未推送远程）。
+本轮改动清单见文末"附：本轮改动清单"；带语义决定的改动见"三"；
+本轮探索与覆盖测试发现的缺陷清单见"五"，代码注释中指向该清单的引用写作
+"开发疑问记录260五·N"。
+（260.txt与本轮探针目录均不入库：开发疑问记录/与violac/whole_test/scratch_*/
+都在.gitignore里。）
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接259.txt一与本轮新记录）
+
+259.txt一的条目中，本轮**状态有变化**的是：
+  - 64二·1/二·2 跨线程与收敛点：二·1的"删除等待也取活干"已实现但默认关闭
+    （五·F1、二·1）；二·2的worker收敛点服务已实现（三.1）。其余残余口径
+    （主线程收敛点插入执行、嵌套深度上限2048、无超时、退休/未知所有者兜底）
+    不变。
+  - 64一·新259.9 "形参名为listener时生成重复C形参（前端未改名）"：**已修**
+    （五·A1：listener与C关键字/库函数名同等改名；顺带修了同族的A2/A3）。
+  - 60新·255·F 对象更新块缺`}`且其后还有语句时仍报裸的
+    `Unexpected EOF: expected ';'`：仍未修（文件末尾形状已修，见255.txt三.6）。
+  - 新·257·C 泛型实例的等待语句按实例重建的编译代价：仍未单独测量。
+  - 258.10 前向父类声明被误报为"native类"：仍未修（探针fwd_plain/fwd_wrap：
+    `class D extends W`在W声明之前 → "Class D can not extend the native class
+    W"）。类声明预扫描才能支持该形状，属0.2。
+  - 258.11 导入模块内部在类声明前引用该类（签名/成员类型）失败：仍未修
+    （fwd_sig_plain：`fn makeP(...) -> (P r)`在class P之前 → "Type lib.P not
+    found"；fwd_field_lib：成员类型B在class B之前 → "Type lib.B not found"）。
+  - 258.12 模块级语句在类声明前调用其静态方法：维持**有意拒绝**（类静态成员
+    按源码顺序初始化，见fwd_static_same的报文）。
+  - 258.13 stdlib差分的若干预存在差异：仍未修（手册已记录口径）。
+  - 259.7 接口变量重新赋值不归还旧值（预存在，泄漏）：仍未修（归0.2）。
+  - 259.9 其余两项：抽象方法的C体为空；把派生类构造结果赋给基类类型槽位不
+    归还旧值——仍未修。
+  - 本轮新记录：F1（删除等待取活干与有界承诺的冲突，已改为默认关闭，问题见
+    二·1）、A1/A2/A3（命名与C宏冲突，已修）、S1/S2（手册bool口径、数组==
+    诊断去重，已修）。O1（stdlib面缺口）与O2（"已知typedef冲突"不再复现的
+    观察）见五。
+
+其余条目原样保留（细节见259.txt一，及其转引的63/62/61/60/59/58/57/56/55/249.txt一）：
+  - 38一.1 `viola.io.open`的`encoding`未生效（0.2）。
+  - 38一.2 线程退役对象不释放；等待有代做、停滞诊断与有界阻塞。
+  - 38一.5/38一.26 异步变量必须被取用，否则进程退出时挂起（不加诊断）。
+  - 38一.6 跨模块类登记表只增不减。
+  - 38一.7 "使用未赋值变量"检查路径不敏感（219.txt二.8"可以不做"）。
+  - 38一.8 编译器嵌套深度上限（写产物阶段C栈预算）。
+  - 38一.9 数组字面量/数组类型体积限制（手册已写明）。
+  - 38一.10 析构异常文本带句柄创建位置：搁置。
+  - 38一.11 `unsafe`类局部变量永不析构（216.txt二.1"认可"）。
+  - 38一.12 函数类型外套括号的两种写法不支持（不兼容改动）。
+  - 38一.13 `_heapwalk`统计CRT活堆字节不可用：测量备忘。
+  - 38一.15 `type_is_fully_concrete(None)`返回True（文档已说明）。
+  - 38一.16 尾递归析构体按216口径（`suppress_body_jump_marks`）。
+  - 38一.17 析构体重抛进入时那条异常时多持有一份引用。
+  - 38一.18 标准库API面清单：0.2。
+  - 38一.19 `viola.stat`在Windows上组/其他权限位等于用户位。
+  - 38一.20 构造函数的隐式成员槽位清理范围未逐一构造用例。
+  - 38一.21 接口元素/`ptr`元素的元组`toString`：维持明确报错。
+  - 38一.24 锁"持有者存活但无取得时刻"的mtime兜底。
+  - 38一.25 异步捕获闭包UAF已修；"具名函数直接调用改按结构体传递需加持有"备忘。
+  - 38一.29 路径字符串仍按WTF-8（`toCharString`），`print`/`perror`已按surrogateescape。
+  - 38一.30 `math.min`/`max`相等（含±0）时返回第二个。
+  - 38一.32 `viola_libs/`曾在227.txt时段整目录消失（原因未定位；近几轮未再发生）。
+  - 38一.33/34/35 Windows reparse三条与`cpart sq`提前return缺口。
+  - 38一.36 默认形参值在模块初始化期急切物化（232.txt二.2"暂不需要"改）。
+  - 38一.38 折叠期不可判定的浮点常量转换保持运行期助手。
+  - 38一.40 `cpart`手写C转换不受检查。
+  - 38一.43 NUL路径文本按Windows CPython的`embedded null character`。
+  - 38一.47/41一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41一.44 `fn`函数体内的子句体仍是按需执行的块。
+  - 41一.45 `a[i] == v;`等运算符表达式语句被接受（238.txt二.4"不需要"警告）。
+  - 41二 NULL数组的失败口径与NULL分隔符同空串口径：维持。
+  - 42一 主线程卡在不经过收敛点的长`cpart`调用时，工作线程资源请求仍等待；
+    本轮又给这类形状加了"worker收敛点也不服务（cpart无收敛点）"的注脚。
+  - 新·243 具名元组的复合元素类型仍不可写（46二.7(b)"暂时不需要"）。
+  - 47一.30 函数值/方法值调用不补默认值（到0.2）。
+  - 47一.42 差分电池缺口：真符号链接、POSIX系统级逐项CPython对照、
+    `os.scandir`/`walk`/`environ`/`cpu_count`等0.2面。
+  - 47一.43 函数值`$managed`覆盖不到"按关键字传的接口/具体类静态类型实参"。
+  - 47一.44 深度嵌套类型的编译代价超线性（深度200约38s、400约197s，247口径）；
+    2MB字符串字面量、约1e4项拼接、98KB单个类未重测。
+  - 47二.8 `viola_libs/viola/runtime.h`的`ClassTypeInfo.$flags`新增常量须同步置位。
+  - 新·246 `isUnsafeManagedObject`/`function$isManaged`移入runtime.h后
+    `check_runtime_decls.py`不再提示这两个名字。
+  - 新·246 实参物化范围：纯变量读也物化（51二.1"接受现状"）。
+  - 新·246 函数值/闭包调用实参物化按值自身类型声明临时量（51二.2"暂时不需要"）。
+  - 新·246 `_struct_arg_temps`按表达式身份（`id()`）作键（51二.4"未来再改"）。
+  - 新·246 `fn`体间接写unsafe成员仍允许（手册已写明）。
+  - 新·247 增量编译保守化（52三.17，未改）。
+  - 新·247 生成C的闭包清理块`if ($$exc) goto $$cleanup;`可能跳过局部量初始化
+    （52二.10"可以按后者处理"，仍未修）。
+  - 新·249 三个及以上通配来源的歧义报文只点名两个（用户答复"暂时不需要"）。
+  - 新·249 同一类不能实现同一泛型接口的两个"仅返回类型不同"的实例（重载规则）。
+  - 新·249 `__get_parent_class`对未解析的**点分**父类名报`Unexpected character .`
+    （预存在）；`__get_interface`已归一为`$`后按类型解析；两者口径可统一。
+  - 新·249 运行库`viola$threads$currentThreadId`不在`.vla`声明面（检查提示类）。
+  - 新·249 `-DVIOLA_FLOAT_INT_CONVERT_CHECK=0`时成员转换的写回守卫仍生成
+    （助手退化为纯C转换、守卫恒真，只增加代码体积）。
+  - 新·249 模块级**单条**长左结合表达式链的编译代价超线性（24项>90s、32项>120s；
+    与async无关）；250未重测，留给0.2。
+  - 新·250 traceback计数器优化未实施（二.9"确认"）。
+  - 新·252 泛型参数遮蔽导入名时，作值使用的报错文本显示内部限定名
+    （`Type name 'helper.Foo' ...`）而不是用户写的`Foo`（预存在，见252.txt五·195）。
+  - 新·252 闭包写外层局部量的报错位置：部分形状指向闭包定义处而不是赋值处
+    （252.txt五·190的次要记录）。
+  - 新·252 模块级前向调用的静态判据会拒绝永不执行的分支里的调用
+    （`if (false) { late(); }`，252.txt五·196的保守性记录）。
+  - 新·254·A（59二.4）前向调用数据流仍未覆盖：函数值存入对象成员/数组后
+    经`obj.f(...)`/`fs[i](...)`调用、经导入模块/方法回调（0.2）；另有5个相邻
+    漏报形状（254.txt新·255·B）。
+  - 新·254·B cpart字段映射与用户原始C声明的交互：256按接收者静态类型收窄、
+    257确认口径（三.6），仍有"接收者类型不可知/被C局部量遮蔽"的边界，见62二·3。
+  - 新·254·C 返回槽位的"路径敏感"填充检查未做（0.2）。
+  - 新·255·B 前向调用数据流的5个漏报形状（D7-D11，未修，归0.2）。
+  - 新·255·C `async string s = f();`（f只返回string）不在声明处串行化：维持现状。
+  - 新·255·D 跨模块泛型类用导入方模块定义的类型作类型实参（0.2按(a)处理）。
+  - 新·255·F 对象更新块缺`}`且其后还有语句时仍报裸的`Unexpected EOF`。
+  - 新·255·G `functools.reduce`小reduceSize的时间复杂度（0.2分块合并）。
+  - 新·255·H 标准库API面缺口（0.2尽可能全部纳入；本轮复核见五·O1）。
+  - 新·256·B cpart字段宏"接收者类型不可知/被C局部量遮蔽"边界：已知边界。
+  - 新·256·D 空元组解包：按IndexError处理（256三.10）；确认。
+  - 新·258·A 线程所有权的残留口径：由"代为执行"回答，残余见二·1..二·5。
+  - 新·258·B `unsafe`成员赋值不retain：维持（63二·3的答复(a)）。
+  - 新·258·C cpart类/固定布局类不跟踪所有权：维持。
+  - 新·258·D 跨线程释放时析构体的方法调用：在所有者线程执行，所有者不可用
+    时就地执行（见二·5）。
+  - 新·258·E 原始C与静态方法里的字段写入不受检查：维持。
+  - 新·259·B 接口变量重新赋值不归还旧值（预存在，见五·259.7）。
+  - 新·259·C 抽象方法的空C体（预存在）。
+  - 新·259·D 形参名为`listener`时生成重复形参：**本轮已修**（五·A1）。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1.【中·口径】删除线程的等待期间是否代做队列任务？**当前默认不做**。
+    64二·1的答复"在发生阻塞时，考虑让线程去任务队列中获取任务并执行"已
+    实现在等待异步任务/等待委托的循环里；本轮把它也加进 removeWorkers 的
+    等待循环（唯一候选线程已暂停、没有别的可领取者时，主线程代做队列任务）。
+    对抗测试发现两处冲突（五·F1）：
+      (a) 有界承诺失效：队列里一个20秒的任务让 setThreadsNum(1) 等了19999
+          毫秒（文档承诺上限 VIOLA_THREADS_REMOVE_WAIT_MS=1000毫秒）；
+      (b) 可自锁：队列任务等待一个"删除返回之后"才由主线程置位的标志时，
+          删除方在任务里等标志、主线程又在删除里等任务，程序挂死（探针p28）。
+    故现在 VIOLA_THREADS_REMOVE_WAIT_STEAL 默认0，定义成1才启用（启用方需
+    自行保证队列任务会返回）。请确认这个默认值；若希望默认取活干，需要
+    同时接受"删除等待不再有界"并更新手册承诺（或设计真正的可抢占执行，
+    属0.2）。
+    ↑确认。
+ 2.【低·口径】模块级/导入名与生成代码固定名同名时的宏保护范围。
+    本轮让 `listener`（隐式形参）与 `free`/`memcpy`/`memset`/`pow`/`fmod`
+    （生成代码的裸调用）在函数定义与文件作用域包装函数外**无条件**加
+    `#undef/#define` 保护（五·A2）。代价：函数体内的 `cpart` 块**看不到**
+    模块级同名变量的改名宏——若用户写了模块级变量 `free` 又在函数内 `cpart`
+    里按裸名 `free` 引用它，会解析到C库函数。这种组合本身有歧义（同名变量与
+    C库函数），请确认"生成代码正确性优先、cpart 里请写限定名/别名"的口径。
+    ↑确认。
+ 3.【低·API】数组与元组的**值相等**比较（`==`/`!=`）尚不存在（CPython的
+    list/tuple 按元素比较）。本轮只把"同一签名写两遍"的诊断去重（五·S2），
+    并新增负向用例 neg_array_eq。值相等是否列入0.2？
+    ↑确认。如果可能，考虑尽快加入。
+ 4.【低·文档】`bool`参与算术的静态类型按实现改正：`bool + bool` 的静态类型
+    与运行期值都是 `int32`（`true + true` 为 `2`，重载解析也按 `int32`），
+    赋给 `bool` 目标才截断为 `true`；手册原先写"结果类型仍是bool"。
+    请确认以实现为准（221轮起即如此）。
+    ↑确认。
+ 5.【低·观察】模块级变量名恰为 `listener` 时：函数定义里的隐式形参现在保持
+    `listener`（宏保护），但**头文件原型**里的形参名仍会被文件作用域宏改写成
+    `main$listener`（原型形参名无ABI意义，因此无害）。确认维持。
+    ↑确认。
+ 6.【低·口径】工作线程收敛点服务同上轮"可以"：插入执行点扩展到任意调用
+    边界，被执行的调用可能与该任务当前语句读写的状态交错；编译期可用
+    VIOLA_THREADS_WORKER_CONVERGE_POINTS=0 退回第259轮行为。请确认默认开。
+    ↑确认。
+ 7.【低·观察】`tlsServicingInbox` 防重入：工作线程在收敛点执行委托A时，
+    若A体内又有另一个委托B到达本线程的收件箱，B 不会在A执行期间再被收敛点
+    取出（要等A返回后的下一个收敛点；等待循环里的服务不受此限）。这是
+    "C栈深度不随收件箱长度增长"的既有边界（探针p24）。确认维持。
+    ↑确认。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **工作线程在纯计算中服务自己的收件箱**（64二·2的答复"可以"，见五·A1..A3）：
+    - WorkerSlot 新增原子计数 `inboxPending`（入队加一、取走减一，均在
+      s_queueMutex下）；`workerMain` 把槽位指针缓存进TLS（tlsOwnWorkerSlot）。
+    - `convergeRequests`（生成代码每次函数调用/返回都经过）在非主线程分支里
+      检查本线程的计数，非零时经 `takeOwnInboxTask` 取一个代做调用执行；
+      tlsServicingInbox 防收敛点重入。为0时只多一次原子读。
+    - 编译期开关 `VIOLA_THREADS_WORKER_CONVERGE_POINTS`（默认1）。
+ 2. **删除等待取活干改为编译期选入**（64二·1的答复，见五·F1）：
+    removeWorkers 的等待循环在 `VIOLA_THREADS_REMOVE_WAIT_STEAL=1` 时调用
+    stealOneTask()（默认0，理由见二·1与五·F1）。等待异步任务/委托的循环
+    维持既有代做行为。
+ 3. **64二·3..二·9的确认项无代码改动**（见来源段）。
+ 4. **隐式形参名 `listener` 与用户变量同名导致的C编译失败**（五·A1）：
+    `listener` 加入 C_RESERVED_BARE_NAMES（与C关键字/库函数名同等改名，
+    C名为 `listener$c`）；成员 `obj->listener` 不受影响。
+ 5. **保留名遮蔽查找按作用域深度判定**（五·A2）：形参/default存储以C名登记、
+    语句局部量以源码名登记；查找时C名绑定严格更深（或同层且源码可见）才取
+    C名，否则保持源码名；同层且C名绑定不可见（default存储）时取源码名。
+ 6. **模块级/导入名与生成代码固定名同名的宏保护**（五·A2续例）：
+    `_macro_protected_names` 无条件列入隐式 `listener` 与
+    C_LIBRARY_FUNCTION_NAMES；`__global__` 与 SqDef.outer_text（文件作用域
+    包装/适配函数）也施加 `_macro_guarded_source`。
+ 7. **异步包装函数的元组形参改名**（五·A3）：`params`/`returns` →
+    `$$params`/`$$returns`（编译器与 gen_async_wrappers.py 同步，
+    native_async.c 已重新生成）；调用约定按位置，不影响ABI。
+ 8. **数组/元组 `==` 诊断去重**（五·S2）：两边类型相同时只报一次
+    `Method int32[].__eq__(int32[] other) is not defined.`；新增负向用例。
+ 9. **手册 `bool` 算术口径按实现改正**（五·S1）。
+ 10. **CACHE_VERSION → viola-0.1-alpha2-cache-63**（前端接受/拒绝与生成C
+     文本均有改动）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+1. 单元：`python violac/unit_test/run_test.py` → **8/8 PASS**（全部修改完成后）。
+2. 声明一致性：`python build_tools/lib_tools/check_runtime_decls.py` →
+   282条原生声明一致、native_async.c新鲜度通过（改名后已重新生成）、
+   ClassTypeInfo布局通过。
+3. 增量：`python run_incremental_test.py` → **PASS**（跳过19个模块；跨模块泛型
+   函数/类、元组类型、异步包装元组均ok）。
+4. 负向：`python run_negative_test.py` → **267/267 PASS**（266 + 新增
+   neg_array_eq；最终代码；日志 scratch_M260/negative260_final.log）。
+5. 整体套件：`VIOLA_RT_CACHE_TAG=M260suite python scratch_runner.py --suite
+   --shard=i/8 --O0`（600模板工程 + runtime_test_project = 601；运行前以同参数
+   预热运行库缓存并重新生成全部工程）。8分片TOTAL：
+   **73/78/68/82/64/82/81/73（合计601）**，**601 PASS / 0 FAIL**。
+   （日志 scratch_M260/suite/shard0..7.log。）
+6. 模板与探针（Windows，--O0 与默认 -O2 各跑过）：
+   - 新模板族 thread_owner 0..7（含形状16 worker收敛点服务）：**8/8 PASS**
+     （-O2 与 --O0 各一轮 16/16）。
+   - 主会话命名/编译探针：probe_listener_param、probe_listener_shapes、
+     probe_params_shapes、probe_internal_names、probe_name_kw/kwfree/min、
+     probe_equal_depth、probe_listener_xmodule/class/funcval、
+     probe_global_free/free_bound/pow、probe_local_free、probe_exc_name：
+     **16/16 PASS**。
+   - 本轮新特性探针：probe_workerconv2（worker收敛点，默认PASS、
+     CONVERGE_POINTS=0 时任务看不到beat而FAIL——A/B对照通过）；
+     probe_remove_steal（REMOVE_WAIT_STEAL=1 时PASS、默认0时删除返回后才执行
+     ——A/B对照通过）；probe_remove_steal的默认形状另由
+     agDeleg260/p28_remove_steal_nonreturning 验证（默认构建 dt≈1000ms、
+     PASS；=1构建60秒超时——F1证据）。
+   - 对抗代理（agDeleg260，约28个探针）：worker收敛点上的异常/析构/返回对象/
+     三线程链/try-finally、多worker并发、删除竞态、任务内增删线程、
+     8 worker × 500 委托 × 多轮无丢失更新、深度上限、循环委托等；除F1外
+     全部PASS（p01/p02/p03/p06a/p06b/p17 ×3 复跑稳定；-O0 复跑p02/p03/
+     p06c/p17/p22 PASS）。p24确认了防重入边界（二·7）。
+   - 覆盖面代理（agStd260）：85+个差分标签组与44个模板工程。CPython 3.14.7
+     差分（os.path 136项、字符串251项、math/stat 174项、io 91项等）除手册
+     已记录的口径外无未解释差异；语言面（OOP/重载/泛型/接口/异步/元组/数组/
+     异常/cpart）探针全部PASS；18个非法程序均给出带源位置的诊断、无Python
+     回溯、无C阶段错误。模板回归44/44 PASS。
+7. WSL/gcc 15.2 端到端（tag wsl260，日志 scratch_M260/wsl_e2e260_final.log）：
+   thread_owner_0/4/7 + probe_workerconv2 + p28_remove_steal_nonreturning +
+   p01_convex_exc + p03_convex_dtor + probe_deleg6 + probe_deleg10 +
+   probe_listener_shapes → **10/10 PASS**。
+8. WSL+ASan/LSan（gcc 15.2，-fsanitize=address，detect_leaks=1，tag
+   wsl260asan，日志 scratch_M260/wsl_asan260_final.log）：thread_owner_0、
+   probe_workerconv2、p28_remove_steal_nonreturning、p01_convex_exc、
+   probe_deleg6 → **5/5 CLEAN**。
+9. WSL+TSan（gcc 15.2，-fsanitize=thread，tag wsl260tsan，日志
+   scratch_M260/wsl_tsan260_final.log）：probe_workerconv2、probe_deleg6、
+   p28_remove_steal_nonreturning、thread_owner_0 → **4/4 无ThreadSanitizer
+   报告**。
+10. 运行库C告警：threads.c 与重新生成的 native_async.c 在 zig cc
+    `-Wall -Wextra -O2` 下无告警；WSL gcc 编译通过（上面电池）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索与覆盖测试发现的缺陷清单（编号"260.x"与A/S/O/F）
+
+**已修**
+ A1【高·编译失败】形参/局部量名为`listener`时生成重复C形参：
+    `sq f(int32 listener)` 里生成的 `pushStackA(listener->currentThreadId,...)`
+    被C解析为用户整型形参的成员访问，报 "member reference type 'int' is not
+    a pointer"。修复：`listener` 加入保留裸名集合（C名 `listener$c`），
+    cpart 按书写名写（映射表衔接）。探针 probe_listener_param、
+    probe_listener_shapes（函数/类/字段/枚举项/泛型/方法/cpart局部/异步）全部
+    PASS。
+ A2【高·合法程序编不过】保留名的符号表遮蔽与模块改名宏：
+    (a) **跨作用域**：`sq kw(int32 listener = 3)` 的default存储登记为
+        `listener$c`（根作用域），另一函数的局部 `int32 listener` 登记为
+        `listener`（内层）；查找先命中根作用域的C名，报 "declared in module
+        main.kw$_0"（`free` 等既有保留名同样中招）。修复：按作用域深度取更深
+        绑定；同层优先源码可见绑定。
+    (b) **模块级同名量的宏**：模块级 `int32 listener` 时，文件作用域的
+        `#define listener main$listener` 把 `__global__` 的隐式形参改写成
+        同名全局量（C报 "assigning to 'Listener *' from 'int'"）；模块级
+        `int32 free` 时，生成代码的 `free(_this)`/捕获释放 `free($$p)` 被改写
+        成对整型变量的调用；`pow`/`fmod`/`memcpy`/`memset` 同理。修复：
+        隐式 `listener` 与五个库函数名无条件纳入宏保护；`__global__` 与
+        outer_text 也施加保护。探针 probe_equal_depth、probe_name_kw、
+        probe_name_kwfree、probe_listener_class、probe_listener_xmodule、
+        probe_listener_funcval、probe_global_free、probe_global_free_bound、
+        probe_global_pow、probe_local_free 全部 PASS。
+ A3【高·编译失败】用户形参名为 `params`/`returns` 时异步包装解包错位：
+    包装函数的元组形参固定叫 `params`/`returns`，解包声明同名用户局部量后
+    `$$_6 = params; params = $$_6->$0;` 读的是用户标量。修复：元组形参改用
+    `$$params`/`$$returns`。探针 probe_internal_names（含异步调用）PASS。
+ S1【文档】手册称 `bool + bool` 的结果类型是 bool；实际（221轮起）是 C 整型
+    提升的 int32。按实现改正手册（表达式一节与差异清单两处）。
+ S2【诊断】数组/元组 `==` 的未定义报文把同一签名写两遍：
+    `Method int32[].__eq__(int32[] other) and int32[].__eq__(int32[] other)
+    are not defined.` 现在两边签名相同时只报一次；新增负向用例 neg_array_eq。
+    数组/元组的值相等比较本身仍不存在（0.2，见二·3）。
+
+**已评估、默认关闭**
+ F1【中·口径/活性】删除等待代做队列任务会破坏 `VIOLA_THREADS_REMOVE_WAIT_MS`
+    的有界承诺（20秒任务实测19999毫秒；探针p27），且"任务等待删除返回后才
+    置位的标志"会自锁（p28在默认构建下60秒超时）。已改为宏默认0；=1的A/B
+    对照与探针保留。问题见二·1。
+
+**观察/记录（不修）**
+ O1【低·API面】标准库相对CPython 3.14.7的缺口（复核）：`viola.os.path` 的
+    sep/altsep/curdir/pardir/extsep/devnull/relpath/splitdrive/splitroot/lexists；
+    `viola.os` 的 getpid/getppid/urandom/environ/replace/walk/scandir 与
+    SEEK_SET/CUR/END；`viola.math` 的 copysign/fsum/prod/isqrt/nextafter/ulp/
+    expm1/exp2/cbrt/fma；string 的 format/center/casefold/encode。
+    归0.2（承接255·H）。
+ O2【观察】手册记的"(int, int[])与(int, int)[]同程序 → C typedef重定义"
+    已不再复现（known_collision探针编译运行正常）；原因未定位，可能是既有
+    修复的结果，保留观察。
+ O3【口径】`bool` 参与算术、`os.getenv`含NUL的名字（CPython返回None、本库
+    抛ValueError）等差异均为既有口径（手册已记录）。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+运行库（viola_libs）
+- viola/threads.c：WorkerSlot.inboxPending；tlsOwnWorkerSlot；workerMain缓存
+  槽位并维护计数；takeOwnInboxTask递减；convergeRequests的工作线程分支；
+  VIOLA_THREADS_WORKER_CONVERGE_POINTS（默认1）；
+  VIOLA_THREADS_REMOVE_WAIT_STEAL（默认0）与removeWorkers里的stealOneTask。
+- viola/threads.h：收件箱/收敛点/删除等待的契约说明更新。
+- viola/native_async.c：随生成器改名重新生成。
+
+编译器（violac/src）
+- backend/symbol.py：C_INTERNAL_PARAMETER_NAMES（listener）与保留裸名集；
+  AsyncFuncName._tuple_define_name 的 $$params/$$returns；
+  _binding_scope_index 与 _lookup_symbol/__contains__ 的作用域深度判定。
+- backend/definition.py：隐式listener与库函数名的宏保护；__global__与
+  outer_text 的宏保护；异步包装体解包/写回的 $$params/$$returns。
+- backend/expression.py：_missing_magic_message（诊断去重）。
+- utils/file_marks.py：CACHE_VERSION → viola-0.1-alpha2-cache-63。
+
+生成器与检查
+- build_tools/lib_tools/gen_async_wrappers.py：$$params/$$returns。
+
+模板与负向用例
+- template/thread_owner：新增形状16（worker在纯计算中服务收件箱），8变体。
+- negative_tests/neg_array_eq.vla（新增）。
+
+手册
+- manual_zh.md：worker收敛点、删除等待默认关闭、listener/free等保留名与宏
+  保护、异步包装内部名、bool算术口径、数组==诊断；第260轮口径变更一节。
+
+探针与证据（不入库）
+- violac/whole_test/scratch_M260/（probe_workerconv/2、probe_remove_steal、
+  probe_equal_depth、probe_name_*、probe_listener_*、probe_params_shapes、
+  probe_internal_names、probe_global_*、probe_local_free、probe_exc_name、
+  agDeleg260/p01..p28、agStd260/*、suite/shard*.log、negative260_final.log、
+  wsl_e2e260_final.log、wsl_asan260_final.log、wsl_tsan260_final.log）。
+
+提交
+- 本轮提交：dc7346a（仅本地master，未推送远程）。

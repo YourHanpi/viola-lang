@@ -1,5 +1,5 @@
 // 元素类型未知的空数组字面量不能赋给非数组目标（ptr/object）：原先生成未定义
-// 的空数组C类型（见开发疑问记录264五·D25）。
+// 的空数组C类型（见.ai_changes/0.1/264五·D25）。
 // 期望报错：Element type not specified
 sq main() -> () {
     ptr p;

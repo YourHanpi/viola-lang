@@ -1,0 +1,444 @@
+Viola 0.1 当前仍存在的开发疑问（第243条汇总）
+
+来源：242.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实——
+      一.40/二.1"不需要修，这是为了防止循环引用的发生"：`this`作**值**在`__new__`里
+      不可用，本轮把这条有意边界写进手册（新增"`this`作为值在构造函数里不可用"一节），
+      行为不变；另按同一精神给"静态方法里用`this`"加了**解析期**定向报错（见五·13）；
+      二.2"此分工可以接受。不过如果有可能的话，应当支持`f(kw = kw)`这种写法"：复核为
+      既有行为**已经支持**（函数/方法/构造函数/函数值/方法值/接口/异步/重载各路径实测
+      正确），本轮在`kw_args`与`method_value`两个模板族补断言把它钉住（见五·15）；
+      二.3"可以接受显式写出"（超过自动展开上限的自嵌套静态成员，读取维持定向报错）；
+      二.4"可以在0.2中支持"（函数值/方法值调用不补默认值，维持到0.2）；
+      二.5"尽可能支持"（接口与抽象类上的方法作值：本轮实现，见三.1）；
+      二.6"应当每次都上报"（空接收者绑定失败后，对该值的每次调用都再上报：本轮实现，见三.2）；
+      二.7"认可"（负向用例的退役与改写）；
+      二.8"可以"（stdlib_hunt的"同平台生成并运行"要求写进README的测试一节））。
+汇总日期：2026-10-08（本地master提交：04eecb2；仅本地，未推送远程）。
+（243.txt与探针目录均不入库：`开发疑问记录/`与`violac/whole_test/scratch_*/`都在.gitignore里。）
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录243"。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接242.txt与本轮新记录）
+
+本节的编号沿用242.txt一（删去本轮已解决的条目：47一.40的`this`作值（补文档，见三.14）、
+47一.34（arg_owner族在242轮已修好）），状态有变化的条目在开头标注。
+
+ 1. 【38一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2）。
+ 2. 【38一.2】线程相关、0.1已接受的语义：(b)`retireIdleTopOne`刻意不释放退役线程
+    对象；(c)`reportPendingExceptions`的等待有代做、停滞诊断与有界阻塞。
+ 3. 【38一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发。
+ 4. 【38一.5·环境】磁盘/缓存：本轮开工时C:盘空闲约50GB；`CACHE_VERSION`本轮递增到
+    `viola-0.1-alpha2-cache-46`；本轮清理了`test_compiled/`下历轮跑板产物（约9GB）与
+    zig全局缓存中4天前的条目（见文末"附"的磁盘记录）。（见文末"四.11"）
+ 5. 【38一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+ 6. 【38一.7】跨模块类登记表的只增不减：未动。
+ 7. 【38一.8】"使用未赋值的变量"检查的判据边界（路径不敏感等）：219.txt二.8答复"可以不做"。
+ 8. 【38一.9】编译器的嵌套深度上限仍未消除（写产物阶段的C栈预算）。
+ 9. 【38一.10】数组字面量/数组类型的体积限制：未做代码处理（手册已写明）。
+10. 【38一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+11. 【38一.12】`unsafe`类的局部变量永不被析构（216.txt二.1答复"认可"）。
+12. 【38一.13】"函数类型外套一层括号"的两种写法都不成立；支持它是不兼容改动
+    （本轮探索再次记录：`((int32) -> (int32))`不能赋给`(int32) -> (int32)`，
+    `((int32) -> (int32))[]`是一元组数组——后者由负向用例pin住）。
+13. 【38一.15】`_heapwalk`统计CRT活堆字节不可用：测量备忘。
+14. 【38一.16】`type_is_fully_concrete(None)`仍返回True（说明写在文档里）。
+15. 【38一.17】尾递归的析构体：仍按216口径（`suppress_body_jump_marks`）。
+16. 【38一.18】析构体里"重抛的正是进入时那条异常"时多持有一份引用：未动。
+17. 【38一.19】标准库API面清单：0.2范围。
+18. 【38一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+19. 【38一.21】构造函数的隐式成员槽位清理范围：未逐一构造用例。
+20. 【38一.22】接口元素/`ptr`元素的元组`toString`：维持原样（明确报错、不静默）。
+21. 【38一.24】锁"持有者存活但锁记录无取得时刻"的mtime兜底：未动。
+22. 【38一.25】异步"捕获闭包"的UAF已修（224）；"若日后把具名函数的直接调用也改成
+    按结构体传递，需要同步加上持有"这一条备忘仍在。
+23. 【38一.26】异步变量必须被取用（否则进程退出时挂起）：不加编译期警告/运行期报告。
+24. 【38一.29】路径字符串仍按WTF-8（`toCharString`）；`print`/`perror`的写出已按
+    surrogateescape（227），路径那条路未动。
+25. 【38一.30】`math.min`/`max`的相等口径：两个操作数相等（含`±0`）时返回第二个。
+26. 【38一.33/34/35】`os.rmtree`顶层reparse的判据比CPython宽；POSIX侧顶层符号链接的
+    异常文本与CPython不同；Windows上文件操作族不带`(WinError n)`后缀。均未动
+    （本轮差分复核：仍与CPython不同，属已记载偏离）。
+27. 【38一.32·环境】`viola_libs/`目录曾在227.txt记录的时段整目录消失（原因未定位）；
+    本轮未再发生（每轮开工与收工都核对目录完整）；恢复方式仍是
+    `git checkout HEAD -- viola_libs/`。
+28. 【38一.33】`"ab" * -1`（`ljust`/`rjust`/`zfill`/`repeat`同理）以不可捕获的方式
+    终止进程并打印OOM消息：有意偏离CPython，手册已写明；**本轮复核发现三者后果并不
+    相同**（`repeat`立刻终止、`ljust/rjust/zfill`长时间分配填充），手册措辞已按实修改，
+    见五·14与三.15。
+29. 【38一.35】`cpart sq`的"提前return"缺口：232.txt二.1答复"接受现状"。
+30. 【38一.36】默认形参值是模块初始化期急切物化的：232.txt二.2答复"暂不需要"改。
+31. 【38一.38】折叠期**不可判定**的浮点常量（long double来源等）在浮点→整型时保持
+    运行期助手（行为正确，但不给编译期报错）。
+32. 【38一.40】`cpart`里手写的C转换不受检查（编译器不解析那段的类型）。
+33. 【38一.43】NUL路径文本按Windows CPython的`embedded null character`（两平台
+    统一）：233.txt二.4的答复是"保持现状即可"，未动。
+34. 【41一.44】`fn`函数体内的**子句体**（catch/finally体）仍是按需执行的块
+    （238.txt二.6的答复"可以保持现状"，未动）。
+35. 【41一.45】`a[i] == v;`等运算符表达式语句被接受（238.txt二.4的答复"不需要"
+    警告，未动）。
+36. 【41一.47】异步等待点放置新口径下的行为差（等待点未执行时任务异常的时机）：
+    已写进手册，行为未变。
+37. 【41二·记录】运行库对"NULL数组"的失败口径与"NULL分隔符与显式空串同口径"
+    （236轮统一，非问答项）：维持。
+38. 【42一·记录】主线程卡在**不经过任何收敛点的长cpart调用**里时，工作线程的
+    资源请求仍要等它返回（46二.4的答复"暂时保持现状"）。
+39. 【新·243】`this`作为**表达式**出现在`__new__`里时生成的C编不过（既有缺口，
+    47一.40；本轮按47二.1的答复"不需要修"保持行为，只在手册里写明这条有意边界）。
+    可选改进：把C阶段的`use of undeclared identifier '_this'`提前成解析期定向报错
+    （与五·13对静态方法所做的一样）——要不要做，见二.6。
+40. 【新·243】具名元组的**复合元素类型**仍不可写（47一.41）。46二.7(b)的答复是
+    "暂时不需要支持"，本轮维持。
+41. 【新·243】差分电池未覆盖的角落（47一.42的续）：本轮已补上描述符级接口、
+    真实junction、`\\?\`前缀、`realpath`、`getEnv`大小写等一大批（见四.6的覆盖统计），
+    仍缺：`os.read`/`write`在**跨2GiB边界**上的分块（本轮修了读，写的分块已按
+    同一手法改，但"写2GiB载荷"本身代价太大未跑）、`ftruncate`≥2GiB、`os.system`/
+    `popen`交互、`viola.os.time`精度。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1. 【中·口径】异步**"写unsafe变量强制串行化"的边界**（见五·16）：手册"unsafe与
+    wrapper"一节写"涉及到对`unsafe`变量进行写操作的语句会被强制串行化"，实现是
+    "`async`语句**自己声明的**变量是unsafe（或类型是unsafe类）时该语句退化为同步"。
+    于是`async c.bump(1);`（`bump`内部写`this.n`，Counter为wrapper类）不会被识别，
+    多任务并发调用时**丢失更新**（实测4任务×2000次递增，期望8000、实测7078/7222/
+    7448，见agExpl243E/p11_lost_update）。修法有三种，请选一种：
+    (a) 只把手册写精确（保证只覆盖"async语句自己声明的unsafe变量"与直接在语句里
+        写的`对象.unsafe成员`，被调方法内部的不在其列，用户需自行用`viola.threads`
+        的设施或避免并发写）；
+    (b) 扩大判据到"async语句里调用的方法**声明它的类**是wrapper/unsafe类"（实现
+        简单，能覆盖`c.bump(1)`这类最常见的形状；代价是这类异步调用退化为同步，
+        例如`async read(f)`也会同步执行）；
+    (c) 做调用图分析（0.1不做，建议0.2再议）。
+    ↑按照原设计是按(b)处理。
+ 2. 【低·口径】关键字实参的**求值顺序**（见五·17）：直接调用/方法/构造/异步调用按
+    **形参声明顺序**求值，只有函数值调用（运行期按名匹配那条路径）按**书写顺序**，
+    同一条语句里两种顺序的副作用可观察（CPython一律按书写顺序）。要不要统一为
+    书写顺序？（改动落在`set_func`的关键字折入处：保持求值顺序=按用户书写顺序
+    渲染每个实参的front_text，而现在折入后按声明顺序。）
+    ↑可以统一为按书写顺序。
+ 3. 【低·口径】虚分派下**关键字名按静态声明绑定**（见五·18）：`Base.mm(int32 v, int32 z)`
+    与`Derived.mm(int32 z, int32 v)`覆写时，`b.mm(z = z, v = v)`（b的静态类型是Base）
+    按**Base的声明**绑定成位置实参`[z, v]`，再虚分派到`Derived.mm`——结果与
+    `b.mm(z, v)`不同（201 vs 102），且`d.mm(v = v)`在Derived把形参改名为`w`时仍被
+    接受（关键字名只认静态声明）。这是"静态绑定名字+动态分派"的固有结果，但用户可
+    观察。可选：(a) 维持现状并写进手册；(b) 覆写时**要求形参名与顺序一致**（违反者
+    编译报错）；(c) 关键字调用在虚分派下退化报错（要求改用位置实参）。
+    ↑按(a)处理。
+ 4. 【低·口径】不同枚举类型之间用`==`比较被静默接受（见五·19）：`enum Color{Red=1}`
+    与`enum Mood{Happy=1}`的`c == m`编过且为真，而"不同枚举不能互相赋值"是既有口径。
+    要不要按类型定向拒绝比较（或在手册里说明比较按基于类型进行）？
+    ↑可以。
+ 5. 【低·记录】零值（NULL）`file`句柄上的`read`/`write`**静默当空文件成功**（见五·20）：
+    类/接口的空接收者会报`null receiver: ...`，而wrapper类由其原生实现决定口径；
+    `viola.io.file`的原生实现只判`readable/writable`不判NULL句柄。CPython对已关闭的
+    文件抛`ValueError`。要么给一条定向错误，要么维持现状（手册写清）。
+    ↑请给出类似`null receiver`的定向错误。
+ 6. 【低·记录】`this`作值在`__new__`里编不过（一.39）：要不要像静态方法那样，把它
+    提前成**解析期定向报错**（文案示例："构造函数里`this`只能出现在成员赋值的左边"）？
+    用户答复"不需要修"指的是**不实现这个能力**，这里问的是**要不要给干净的报错**。
+    ↑可以给出报错。
+ 7. 【低·记录】未绑定数组/元组方法值的**写法**：`int32[].length`这类以类型名开头的
+    表达式不被解析（报"Type name 'int32' can not be used as a value"），写
+    `using Ints = int32[];` 之后`Ints.length`可用（实测）。要不要支持直接写
+    `int32[].方法名`？（现在有别名这条出路，优先级低。）
+    ↑可以。
+ 8. 【低·记录】源码可见性：`viola.lang.exception`里那些**内置异常族类**在不显式导入
+    时按"未定义"处理（230轮口径），`catch (Exception e)`因此要先`import`；本轮探针多次
+    踩到（探索会话的记录）。是否在0.2给一条"你可能是想写viola.lang.exception.Exception"
+    的提示？——维持现状也可。
+    ↑可以先维持现状。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **接口与抽象类上的方法可以作值**（47二.5的答复"尽可能支持"）：`I.m`（未绑定）与
+    `i.m`（绑定）都按接收者的**实际类型**经接口槽位/虚表槽位分派；`abstract fn`声明的
+    抽象方法同样可以作值（未绑定、绑定都按实际子类分派）；接口继承（在派生接口类型上
+    取基接口声明的方法）也成立。判据从"抽象方法一律拒绝"改为"拿不到分派槽位才拒绝"
+    （`_method_value_slot`），拿不到槽位的情形（不参与虚分派的泛型类方法）维持原拒绝。
+ 2. **空接收者绑定失败后，对该值的每次调用都再上报**（47二.6的答复"应当每次都上报"）：
+    绑定处仍报`cannot get`（可被`catch`接住），此后每次调用报可捕获的
+    `null receiver: cannot call 'C.m' on a null object`并跳过调用（同步与异步两侧，
+    返回槽位/返回元组先写零值）；报文位置是方法取值的表达式（包装体是共享的，
+    调用点进不去）。
+ 3. **"NULL是合法空值"的接收者经方法值调用与直接调用同口径**（本轮探索发现，见五·1）：
+    string/数组/元组的NULL就是空串/空数组/空元组，方法值的包装入口**不做**空接收者
+    守卫（改前绑定形态生成引用`__arg0`的守卫、C阶段报未声明标识符而整条编不过；
+    未绑定形态把NULL串报成null receiver异常）。
+ 4. **方法值包装体按方法声明的接收者类型转换**（本轮探索发现，见五·2）：接口继承下
+    在派生接口上取基接口声明的方法时，同步包装体把接收者按声明类型补一次显式C转换
+    （异步包装体的`__args.$0`填槽同样补转换）。类继承不会踩到（继承方法的接收者类型
+    随派生类替换）。
+ 5. **引用计数在clang（含zig cc）下一律走原子实现**（本轮探索发现，见五·3）：
+    `runtime.h`的原子分支判据补`defined(__clang__)`——clang把`__GNUC__`报成4、
+    `-std=gnu99`下`__STDC_VERSION__`是199901L，两个旧判据都不成立而落到非原子退化
+    分支，多线程并发持有同一对象时计数丢失更新（实测堆破坏0xC0000374、重复析构）。
+ 6. **对象更新式的成员写入按目标类型**适配**值**（本轮探索发现，见五·4/5）：
+    `.成员 = 值;`的值经`convert_array_argument`（与声明/赋值、实参同一入口）适配
+    ——数组/元组按目标逐元素转换、字面量按目标元素（成员）类型改写；**转交所有权**的
+    值（字面量、转换器结果）写入成员时不再额外retain。
+ 7. **更新式的源是临时量时归还源**（本轮探索发现，见五·6）：`mk() => {...}`、
+    `mk() => {...};`（语句形式）改前每轮泄漏一个源对象（实测40字节/轮）。
+ 8. **丢弃变量（`_`）在赋值形式下立即归还其值**（本轮探索发现，见五·9）：
+    `_ = Blob(k);`改前生成的对象只分配不释放（每轮96字节、析构体从不执行）；
+    现在写入之后立即归还（值类型不是对象、类型未实例化、unsafe变量时不生成释放）。
+ 9. **覆写方法上的关键字调用按"最派生者胜"解析**（本轮探索发现，见五·8）：
+    `d.mm(v = v)`（d为派生类静态类型、`mm`在派生类覆写）改前报
+    `Ambiguous method call`（位置形式正常）；现在按"同一虚方法身份里定义在更派生类上的
+    那条胜"收窄，与类方法表继承处的去重判据一致。
+10. **无体方法声明的两种越界写法在声明处报错**（本轮探索发现，见五·10/11）：
+    普通类里无体的`fn`（会被当成原生方法、调用时链接失败）与接口/抽象类里无体的
+    `static fn`（静态方法没有虚槽位、编译器生成空体，经接口名调用**静默返回零值**）
+    都在声明处报出定向错误；wrapper类的原生声明（运行库提供实现）与抽象方法维持可用。
+11. **报文与运行期匹配一律使用源码名**（本轮探索发现，见五·11/12）：与C保留字同名的
+    形参/关键字（如`pow`）不再在编译期报文、`argNames`表、运行期
+    `unexpected keyword argument 'x'`里露出内部改名（`pow$c`）。
+12. **`Ambiguous method call` 报出候选表**（本轮探索发现，见五·5）：与手册"列出全部
+    候选"的口径一致（此前该方法调用路径只报一句`Ambiguous method call: C.m`）。
+13. **静态方法里的`this`在解析期报错**（本轮探索发现，见五·13）：改前生成
+    `_this->成员`、C阶段报`use of undeclared identifier '_this'`。
+14. **`this`作值在构造函数里不可用**（47二.1的答复）：行为不变，手册新增
+    "`this`作为**值**在构造函数里不可用"一节写明这是有意边界（防止循环引用），
+    并说明`this.成员 = 值`这类**赋值目标**写法照常可用。
+15. **手册修正**（本轮差分发现，见五·14）：`ljust`/`rjust`/`zfill`传负数的后果
+    原写作"立刻以不可捕获的方式终止进程"（与`repeat`相同），实测三者是"按回绕后的
+    极大长度分配并填充、长时间不结束"；手册已按实改写。
+16. **标准库两处对齐CPython**（本轮差分发现，见五·20/21）：
+    `viola.os.read`在Windows上对`nbyte > INT_MAX`的请求改按CPython口径**截断到
+    INT_MAX**（改前把无符号长度喂给CRT的`_read`，报假EINVAL；CPython实测也是截断
+    而非分块续读——`os.read(fd, 2**31+11)`返回长度恰为2147483647）；路径含非法字符
+    （`<>`等，Windows `ERROR_INVALID_NAME`）时`viola.os`与`viola.os.path`的errno
+    从ENOENT改为**EINVAL**（改前`except FileNotFoundError`会把"路径非法"当
+    "文件不存在"）。
+17. **测试基建**：`method_value`模板族新增接口/抽象类方法值、NULL合法接收者、
+    空接收者逐次上报、`f(kw = kw)`等30余项断言（8变体×59项）；`kw_args`模板族新增
+    `f(kw = kw)`的7项断言；`object_update`模板族新增"成员写入的类型适配 + 重复执行的
+    净增"9项断言（含存活堆字节探针）；负向用例新增3条（无体方法声明、接口无体静态
+    方法、静态方法里的`this`）；README写明`stdlib_hunt`必须**同平台生成并运行**。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+（本节由主会话在全部跑板完成后填写。）
+
+ 1. 整体测试（viola → C → C编译器 → 运行）：按本轮改动重新生成了全部模板工程
+    （`python generate_test.py`，71族×8=568），按
+    `python scratch_runner.py --suite --shard=i/4`（`VIOLA_RT_CACHE_TAG=main`）跑4分片。
+    结果：分片**130/150/141/148**（共569个工程，含`runtime_test_project`），
+    PASS **569**、FAIL **0**。`CACHE_VERSION`本轮递增到`viola-0.1-alpha2-cache-46`。
+    （本项只把"编译+链接+运行+退出码"作为判据；判据细节见各模板自身的断言。）
+ 2. 负向测试：`python run_negative_test.py` → **207/207 PASS**（204条既有+本轮新增3条：
+    `neg_bodyless_method`、`neg_iface_bodyless_static`、`neg_this_in_static_method`）。
+ 3. 编译器单元测试：`python violac/unit_test/run_test.py`（**在仓库根目录运行**）→
+    **7/7 PASS**。
+ 4. 增量编译回归：`python run_incremental_test.py` → **PASS**（跨模块泛型类、元组类型、
+    异步包装元组等形状逐条打印ok）。
+ 5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py`
+    → **282条声明、0 error**；`native_async.c`新鲜度检查通过。
+ 6. 运行库C文件编译：本轮改动的`os.c`、`os/path.c`与`runtime.c`、`threads.c`用
+    `zig cc -std=gnu99 -Wall -Wextra -O2`（`-include runtime.h`）编译均**0警告**；
+    WSL侧`gcc -std=gnu99 -Wall -Wextra -O2`同样0警告（agFix243F实测）。
+ 7. WSL（POSIX/glibc、gcc 15.2）端到端：两轮共**64项**（模板族method_value/kw_args/
+    object_update/indexing_matrix/interfaces/classes/generics/inheritance/exceptions/
+    runtime_check/os_test/stdlib_check + 探针i2/i5/i10/x1/n1/u1/u2/f2/leak_discard/
+    mk17b/mk17c/p23_refcount_race）全部PASS（唯一的"FAIL"是**负向探针m1**——它期望
+    编译错误，`FAIL(compile)`是预期结果）。
+ 8. WSL + ASan/LSan：以`VIOLA_CC=包装脚本(gcc -fsanitize=address)`跑
+    `method_value_0`、`method_value_5`、`object_update_0`、`i2`、`u2`、`leak_discard`、
+    `mk17b_asyncleak`、`p23_refcount_race` 共8个工程 **ASAN CLEAN**（无泄漏、无越界）；
+    `indexing_matrix_0`报`48 byte(s) leaked in 2 allocation(s)`——**在HEAD的
+    worktree里以同一手法复现同样48字节**，属**既有**的小泄漏（不是本轮引入），
+    未定位到具体形状，见五·25。
+ 9. 探索/验证子会话（六个，均由主会话复核关键结论）：
+    - **方法值对抗探索（agExpl243A）**：41个探针，发现接口无体静态方法静默零值、
+      无体`fn`声明被接受→链接失败、异步函数值调用+内联字面量实参逐次泄漏（均已修）。
+    - **关键字实参穷举（agExpl243B）**：约60个探针，发现覆写+关键字歧义（已修）、
+      内部改名`pow$c`泄进报文（已修）、候选表缺失（已修）、求值顺序与虚分派绑定
+      （记录，见二.2/二.3）。
+    - **标准库CPython差分（agExpl243C）**：Windows上约700个标注用例双侧运行，
+      发现`os.read`假EINVAL（已修）、非法字符路径errno（已修）、手册`ljust`措辞
+      （已修）、getEnv重复大小写条目（边缘偏离，记录）。
+    - **编译器鲁棒性探索（agExpl243D）**：发现更新式成员写入静默错值、`_`丢弃变量
+      泄漏、更新式临时量/接收者泄漏、静态方法里的`this`（均已修）、枚举跨类型比较
+      （记录）。
+    - **异步/并发探索（agExpl243E）**：发现clang+gnu99下引用计数非原子（**已修**，
+      堆破坏级）、async+unsafe成员串行化的边界（记录，见二.1）、NULL`file`句柄
+      （记录，见二.5）。
+    - **os.c修复会话（agFix243F）**：os.read/errno两处修复与双平台验证（见五·20/21）。
+10. 本轮探针与证据目录：`violac/whole_test/scratch_M243/`
+    （main/agExpl243A..E/agFix243F/final，不入库）。
+11. 磁盘：开工时C:盘空闲约50GB；本轮未新增清理（上一轮刚清理过），收工时约48GB
+    （本轮跑板产出约2GB，`test_compiled/`下另有历轮残留）。zig全局缓存未再增长
+    （约24GB，按内容寻址）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录243"）
+
+**已修**
+
+ 1. 【方法值对抗·高】**"NULL是合法空值"的接收者经方法值调用**：`string`/数组/元组的
+    NULL是空串/空数组/空元组，直接调用照常处理，而方法值的包装入口按"有接收者变量
+    就守卫"生成——**绑定**形态生成`if (__arg0 == NULL)`（绑定包装体里没有这个形参），
+    C阶段报`use of undeclared identifier '__arg0'`、整条编不过（`auto h = s.lower; h()`、
+    `auto f = arr.length; f()`实测）；**未绑定**形态把NULL串报成可捕获的null receiver
+    异常，与直接调用不一致。修法：守卫判据统一到`_null_legal_receiver_type`
+    （`_guard_receiver_var`：绑定用`$$recv`、未绑定用`__arg0`/`params->$0`，
+    NULL合法的类型不生成守卫）。复测：probe s1（直接/绑定/未绑定×string/数组）
+    全部与直接调用一致。
+ 2. 【方法值对抗·高】**接口继承下的绑定方法值**：在派生接口`MVShapeEx`上取基接口
+    `MVShape`声明的`area`作绑定值，同步包装体把`MVShapeEx *`直接传给签名要求
+    `MVShape *`的函数指针——gcc 15按`-Wincompatible-pointer-types`**报错**（clang/zig cc
+    只警告，故Windows上此前看不出来；探针i_inh在WSL实测）。修法：`_receiver_call_text`
+    按方法声明的接收者类型补显式转换，异步包装体的未绑定分支（`__args.$0`）同样补
+    转换。复测：method_value模板（Windows与WSL）全过。
+ 3. 【异步对抗·高】**clang+`-std=gnu99`下引用计数退化为非原子**：`runtime.h`的原子
+    判据`(__STDC_VERSION__ >= 201112L) || (__GNUC__ >= 5)`对clang不成立（clang报
+    `__GNUC__ 4`、`-std=gnu99`下`__STDC_VERSION__`是199901L），于是`$refCount`的增减
+    变成普通减法：多任务并发持有同一对象时丢失更新→同一对象析构两次、free两次
+    （Windows实测`0xC0000374`堆破坏；4任务×20000轮5/5崩溃，仅把`-std=gnu99`换成
+    `-std=gnu11`即5/5干净、`DEL`恰好1次）。修法：判据补`|| defined(__clang__)`
+    （clang在C99/gnu99下同样提供`_Atomic`与`<stdatomic.h>`，已单独编译验证）。
+    复测：agExpl243E/p23_refcount_race连跑5次全部`DEL`一次、rc=0；
+    agExpl243E/p06_shared的内存安全部分干净。
+ 4. 【更新式·高】**成员写入不做逐元素转换**：`h => { .d = [7, 8, 9]; }`（`d`为`int64[]`）
+    把int32字面量的数据区按int64重解释，静默得到错值（实测`sum=7683043908440707421`，
+    应为24；`int32[]→int64[]`、`int64[]→int32[]`、元组同理）。修法：成员写入的值经
+    `convert_array_argument`（与声明/赋值、实参同一入口）适配；类型检查在其前（按用户
+    写的值报错）。复测：probe u1四种形状全部得到24。
+ 5. 【更新式·高】**字面量成员的承载临时量泄漏**：成员写入无条件retain，而字面量/
+    转换器的结果是**转交所有权**的值，再retain一次就只增不减（实测`t => { .data =
+    [k, k+1, k+2]; }`每轮64字节）。修法：`transfers_ownership`为真时不retain
+    （与声明/赋值处判据相同）。复测：probe u2的A相131980→48字节（噪声级）。
+ 6. 【更新式·高】**源是临时量时不释放**：`mk() => { .v = 3; }`（声明与语句两种形式）
+    的源对象每轮泄漏40字节（2000轮净增80048）。修法：物化出的源临时量在正文末尾
+    归还（`_src_temp_release_lines`，与`ArrayConvertExpr`对同一情形的处置同款）。
+    复测：probe u2的D/E相80048→48字节。
+ 7. 【丢弃变量·高】**`_ = 值;`（赋值形式）从不归还**：生成的对象只分配不释放、
+    析构体从不执行（实测2000轮净增195260字节；`Tick _ = Tick(2);`声明形式早已正常，
+    只有赋值形式两处逻辑都跳过）。修法：`AssignStmt._discard_release_text`在写入之后
+    立即归还（每个赋值语句的丢弃变量各有唯一C名，不存在旧值）。复测：
+    agExpl243D/leak_discard的A相195260→3884字节（噪声）、B/C/D/E相为0。
+ 8. 【方法解析·高】**派生类静态类型上的覆写方法+关键字调用报歧义**：
+    `d.mm(v = v)`（`Derived.mm(int32)`覆写`Base.mm(int32)`）报
+    `Ambiguous method call: Derived.mm`，而位置形式`d.mm(v)`正常。根因：派生类方法表里
+    同身份的两条（自己定义的与父类复制来的）在"关键字调用没有位置实参"的
+    positional_trivial 下并列。修法：`find_methods`按"同一虚方法身份里定义在更派生类上
+    的那条胜"收窄（`_prefer_most_derived_receiver`，判据与类方法表继承处的去重一致）。
+    复测：probe x1位置/关键字都是102。
+ 9. 【声明检查·高】**普通类里无体的`fn`声明被静默接受**：`class C { public fn f() ->
+    (int32 r); }`编译通过，调用/取值时才在C链接阶段报`undefined symbol: main$C$f$_0`。
+    修法：解析器给"仅声明不定义"的声明记一条`bodyless`标记，读侧在**声明处**报错
+    （wrapper类的原生声明与抽象方法除外）。复测：探针mk28a/mk28d1/mk28d2/mk27a全部在
+    声明处给出定向错误；`public abstract fn`（mk28b）与wrapper类声明照常可用。
+10. 【声明检查·高】**接口里无体的`static fn`静默返回零值**：静态方法没有虚槽位，
+    编译器为它生成空体，经接口名调用`IShape.helper(3)`得0（经实现类`Sq.helper(3)`得4），
+    而"作值"路径又拒绝同一方法——三处口径互不一致。修法：接口/抽象类里**无体的静态
+    方法**在声明处报错（静态方法没有动态分派，不能留实现给子类）。复测：
+    agExpl243A/mk23d现在给出定向错误。
+11. 【诊断·中】**关键字名撞C保留字时报文露出内部改名**：形参名`pow`/`free`（与生成的C
+    里同名库函数冲突而被改名为`pow$c`）时，编译期报`Function kwfree has no argument
+    named pow$c.`、运行期报`g() got an unexpected keyword argument 'pow$c'`。修法：
+    编译期报文与运行期的`argNames`表、关键字名一律按源码名写（`demangle_c_keyword`），
+    两侧同改故匹配不受影响。复测：probe m1/m3分别给出`pow`。
+12. 【诊断·低】**`Ambiguous method call`缺候选表**（手册要求列出全部候选）：改前只报
+    `Ambiguous method call: K.method`。修法：改用`_ambiguous_method_message`的完整
+    格式。复测：probe m2给出`(candidates: method(float64), method(int64))`。
+13. 【诊断·中】**静态方法里用`this`只在C阶段报错**：生成`_this->成员`（静态方法没有
+    `_this`形参），C阶段报`use of undeclared identifier '_this'`。修法：解析期在
+    **记录表达式切片**处检查（此时持有"是否静态方法"的上下文与记号的源位置），
+    报`'this' can not be used in a static method: ...`并指向`this`本身。复测：
+    probe t10/t14给出带位置的定向错误，非静态方法（t7/t12）不受影响。
+14. 【手册·低】**`ljust/rjust/zfill`传负数的后果写错**：手册称"立刻以不可捕获的方式
+    终止进程"（与`repeat`同），实测`"ab".ljust(-1, "*")`在42GB空闲的机器上分配约8.6GB
+    并继续填充、300秒未结束（`"ab" * -1`才是立刻终止）。修法：手册按实改写
+    （哪种方法哪种后果）。
+15. 【复核·记录】**`f(kw = kw)`已支持**（47二.2的答复）：复核函数、方法、静态方法、
+    构造函数、泛型、默认参数、跨模块、函数值/闭包/方法值（绑定/未绑定/接口）、
+    重载选定、异步调用、`super`构造、生命周期各条路径，均按"与形参同名的外层变量"
+    取值正确；本轮在`kw_args`（7项）与`method_value`（4项）模板族补断言固化。
+    若答复的本意是别的形状（例如"把接收者按关键字传"），请给一个具体例子。
+16. 【差分·中】**`viola.os.read`在Windows上对`nbyte > INT_MAX`报假EINVAL**：
+    `os.read(fd, 2**31)`在CPython返回可读到的10字节、位置前移到10，本库报
+    `read failed: cannot read file descriptor N: Invalid argument`（Windows CRT的
+    `_read`拒绝count>INT_MAX）且位置不动。修法：按CPython实测口径把长度**截断**到
+    `INT_MAX`（`2**31+11`与`2**32`在CPython都返回2147483647，故CPython也是截断而非
+    分块）；`handleWrite`本就按4096分块，无需改。复测：边界探针
+    （`n=INT32_MAX/2**31/UINT32_MAX`、坏描述符、`n=0`、EOF）全部对齐。
+17. 【差分·中】**非法字符路径的异常类不对齐**：`viola.os.stat("C:\\a<>b")`报
+    "No such file or directory"（FileNotFoundError族），CPython报
+    `OSError errno=22 winerror=123`（EINVAL）。修法：`viola/os.c`的
+    `errnoFromWindowsError`把`ERROR_INVALID_NAME`(123)从ENOENT移出、独立返回EINVAL，
+    `statFromHandle`的CRT分支按`GetLastError() == ERROR_INVALID_NAME`补同一判据
+    （CRT只写errno=2，不看GetLastError区分不出"缺失"与"非法"）；`viola/os/path.c`
+    的同名映射同轮一并改（改了os.c不改path.c时`viola.os.path.getsize`仍报ENOENT）。
+    复测：14个入口（stat/lstat/mkdir/listdir/remove/rename/chdir/open/readlink/
+    chmod/utime/makedirs/rmtree/removedirs/link/symlink）与CPython逐条对齐，
+    反向形状（缺失路径ENOENT、把文件当目录ENOTDIR）未变。
+
+**未修（按严重度排序，均记录待答复）**
+
+18. 【异步·高】**多任务并发写同一wrapper对象的unsafe成员丢失更新**（手册承诺的
+    "强制串行化"未生效）：`async c.bump(1)`（`bump`内`this.n = this.n + step`）4任务
+    ×2000次得7078/7222/7448（期望8000）；实现只在"async语句自己声明的变量是unsafe"时
+    退化为同步（`statement.py`两处`as_async`）。三种修法及取舍见二.1。
+19. 【语义·中】**关键字实参的求值顺序按声明顺序**（只有函数值调用按书写顺序）：
+    副作用可观察，两条路径自相矛盾，与CPython（一律书写顺序）不同。见二.2。
+20. 【语义·中】**虚分派下关键字名按静态声明绑定**：`Base.mm(v,z)`/`Derived.mm(z,v)`下
+    `b.mm(z = z, v = v)`得201、`b.mm(z, v)`得102；`d.mm(v = v)`在Derived把形参改名后
+    仍被接受。见二.3。
+21. 【语义·低】**不同枚举类型之间`==`被静默允许**（"不能互相赋值"的既有口径的另一面）。
+    见二.4。
+22. 【记录·低】**NULL`file`句柄的`read`/`write`静默成功**（同步/异步一致）。见二.5。
+23. 【记录·低】未绑定数组/元组方法值的写法需要`using`别名（`int32[].length`不被解析）。
+    见二.7。
+24. 【记录·低】`this`作值在`__new__`里仍是C阶段报错（一.39）：要不要提前成解析期
+    定向报错，见二.6。
+25. 【既有·低·ASan发现】**`indexing_matrix`族在LSan下有48字节（2次分配）泄漏**：
+    分配栈落在`main$_0`的`viola$mallocArray`，HEAD的worktree同样复现（同一手法、
+    同一大小），故不是本轮引入；未定位到具体形状（该族是最大的生成工程，逐段
+    二分成本高）。建议下一轮用"逐个场景裁剪"把形状钉出来。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/expression.py：
+  - `BoundMethodValue`：空接收者守卫判据统一（`_guard_receiver_var`，见三.3）、
+    绑定形态每次调用都上报（三.2）、接收者实参按声明类型转换（`_receiver_call_text`，
+    三.4）、argNames按源码名写（三.11）；
+  - `UpdateExpr`：成员写入经`convert_array_argument`适配（三.6）、转交所有权的值不再
+    retain（三.6）、源临时量归还（`_src_temp_release_lines`，三.7）；
+  - `ClosureCallArgs`：位置实参按形参类型转换（五·3的异步侧）、关键字名与两条TypeError
+    报文按源码名（三.11）、`_own_arg_temporaries`对异步调用同样登记（三.7/五·14）；
+  - `CallOp`：歧义报文带候选表（三.12）、`_check_kwarg_names`/方法值关键字检查按源码名；
+  - `AttrOp`：`_method_value_slot`（抽象方法可作值的判据，三.1）。
+- backend/statement.py：`AssignStmt._discard_release_text`（丢弃变量赋值后立即归还，三.8）。
+- backend/symbol.py：`_prefer_most_derived_receiver`（覆写+关键字歧义，三.9）、
+  无体方法声明的两种越界写法（三.10）、关键字报文的源码名（三.11）。
+- backend/definition.py：函数值argNames表按源码名写（三.11）。
+- frontend/global_parser.py：`_in_static_method`标记与`_add_parsing_slice`里的`this`检查
+  （三.13）、`bodyless`标记（三.10）。
+- utils/file_marks.py：`CACHE_VERSION` → `viola-0.1-alpha2-cache-46`。
+
+运行库（viola_libs）
+- viola/runtime.h：引用计数原子分支判据补`defined(__clang__)`（三.5）。
+- viola/os.c：`read`对`nbyte > INT_MAX`按CPython口径截断到`INT_MAX`（见三.16）、
+  `ERROR_INVALID_NAME`的errno映射改EINVAL（`errnoFromWindowsError`与`statFromHandle`，
+  见三.16）。
+- viola/os/path.c：`errnoFromWindowsError`同名映射同样改EINVAL（三.16）。
+
+测试与文档
+- `template/method_value`（+30余项断言：接口/抽象类方法值、继承接口、NULL合法接收者、
+  空接收者逐次上报、`f(kw = kw)`）；`template/kw_args`（+7项`f(kw = kw)`断言）；
+  `template/object_update`（+9项：成员写入的类型适配、临时量接收者与字面量成员
+  重复执行的存活堆净增）；
+- negative_tests：新增`neg_bodyless_method`、`neg_iface_bodyless_static`、
+  `neg_this_in_static_method`（三.10、三.13）；
+- README_zh.md：测试一节写明`stdlib_hunt`的同平台要求（三.16）；
+- manual_zh.md：方法名作值一节（接口/抽象类、逐次上报、`f(kw = kw)`）、
+  "`this`作为值在构造函数里不可用"新一节、第243轮口径变更一节、
+  字符串一节`ljust/rjust/zfill`负数的实际后果（三.15）。
+- 探针：`violac/whole_test/scratch_M243/`（main/agExpl243A..E/agFix243F，不入库）。

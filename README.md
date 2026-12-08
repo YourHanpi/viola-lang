@@ -29,7 +29,6 @@ dicts/sets, short lambdas, and generic specialization have landed — see
 | [grammar_zh.md](grammar_zh.md) | Full lexer and grammar productions (EBNF, Chinese) |
 | [versions_dev_plan_zh.md](versions_dev_plan_zh.md) | Version plan for 0.1 / 0.2 (Chinese) |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
-| 开发疑问记录/ | Per-round development log: fixes, user rulings, test results (not tracked; latest is 85.txt) |
 
 [简体中文](README_zh.md)
 
@@ -186,7 +185,7 @@ project under `violac/whole_test/template/`.
 ├── CHANGELOG.md                   Release notes
 ├── LICENSE                        GPLv3 license text
 ├── note.md                        Development environment notes (not tracked)
-├── 开发疑问记录/                   Per-round development log (not tracked)
+├── .ai_changes/0.1/                   Per-round development log (not tracked)
 ├── violac/                        The compiler
 │   ├── .version                   Compiler version (0.2.0)
 │   └── src/
@@ -227,7 +226,7 @@ Suggestions and pull requests are welcome. Before submitting changes:
    code generation (frontend syntax, backend semantics/codegen, runtime)
    need the full `run_full_test.py` on both WSL/GCC and Windows/zig.
 3. **Record questions, requirements, design problems, and spec conflicts in
-   开发疑问记录/**: one file per round (`N.txt`), containing that round's
+   .ai_changes/0.1/**: one file per round (`N.txt`), containing that round's
    fixes, the user's rulings, open items, and test results. Historical
    records are never edited.
 4. **Put new tests in the right place**: behavior probes in

@@ -1,0 +1,460 @@
+Viola 0.1 当前仍存在的开发疑问（第222条汇总）
+
+来源：221-196.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-29（本轮自2026-09-29上午起）。
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录222"（即本文件）。
+本轮由多路会话并行工作（主会话；泛型/一元会话 agGen222；词法会话 agLex222；
+后端诊断会话 agBack222；并发判据会话 agConc222；挂起定位会话 agHang222；
+修复会话 agFix222P、agLexFix222；探索会话 agHunt222A/B/C/D）。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接221-196.txt与本轮新记录）
+
+1. 【221-196.txt一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2，本轮未动）。
+2. 【221-196.txt一.2】线程相关、0.1已接受的语义（本轮未动）：(a)删到只剩主线程时队列里
+   未被领取的异步任务无人执行；(b)`retireIdleTopOne`刻意不释放退役线程对象；
+   (c)`reportPendingExceptions`的等待无上限。**本轮更正归因**：221轮记录的"看起来
+   挂起"（h13探针）经agHang222定位，是**编译期指数爆炸**（见三.6）与"被强杀的编译
+   留下陈旧解析锁"（见三.7）两件事，与(a)/(c)无关。**本轮给出(a)/(c)的确定性实例**：
+   `setThreadsNum(1)` 后 `async int v = twice(21); print(v)` 永久自旋挂起（线程
+   `waitListener` 的主线程分支不代做任务、等待无上限、无任何诊断输出）——15秒/40秒
+   两次超时、强杀后无残留（探针 `scratch_M222/agHunt222C/p06_wait_no_worker`）。
+   (a)/(c)本身仍未修（见二.9）。
+3. 【221-196.txt一.3】`tuple`/数组的其它类型检查缺口（开发疑问记录158的既有缺口）未动。
+   **本轮补充实测**：赋值检查只对函数类型槽位生效——返回槽（`r = x`）、构造前成员
+   （`this.v = x`）允许 string→int32 并漏到C编译器（`incompatible pointer to integer
+   conversion`，泛型与非泛型同形）；数组元素赋值有检查（报
+   `Method not found: int32[].__setitem__(int32, string)`）。见二.10。
+4. 【221-196.txt一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发，未动。
+5. 【221-196.txt一.5】zig缓存命中时不回放C诊断、`zig cc`手工调用路径写法不一致报
+   `CacheCheckFailed`：环境备忘，未动。**本轮补充**：`CACHE_VERSION`已递增到
+   `viola-0.1-alpha2-cache-24`（见文末改动清单）。
+6. 【221-196.txt一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+7. 【221-196.txt一.7】跨模块类登记表的**只增不减**：本轮未动。
+8. 【221-196.txt一.8】"使用未赋值的变量"检查的**判据边界**（路径不敏感等）：219.txt二.8
+   答复"可以不做"。
+9. 【221-196.txt一.9】**编译器的嵌套深度上限仍未消除**（写产物阶段的C栈预算，每层约2.9kB）：
+   用户答复"不启用`_prop()`、也不降上限"，本轮未动。**本轮补充**：长链的编译代价
+   在指数形状（见三.6）修掉后仍有 Θ(n²) 的残余（字符串拼接链最重：192项约57秒，
+   1000项按此推算约25分钟）——见二.4。
+10.【221-196.txt一.10】**数组字面量/数组类型的体积限制**：未做代码处理（手册已写明）。
+11.【221-196.txt一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+12.【221-196.txt一.12】`unsafe`类的**局部变量**永不被析构（216.txt二.1答复"认可"）。
+13.【221-196.txt一.13】"函数类型外套一层括号"：`((int) -> (int))[]`仍是"一元组的数组"。
+14.【221-196.txt一.14】`viola.io.file`等标准库的API面小于CPython：属0.2的补全范围。
+15.【221-196.txt一.15】`_heapwalk`统计CRT活堆字节**不可用**：测量备忘。
+16.【221-196.txt一.16的残留】泛型类方法族默认形参、闭包体内的泛型调用（221）、伪实例
+   调用点（222）、声明/赋值站点（222）均已修。**新的残留**：
+   (a)**接收者本身是类型参数**的成员访问/方法调用（`fn f::<T>(T x)` 里的
+   `x.toString()`、`this.v.toString()`、`a[0].toString()`）仍报
+   `Variable to get attribute is not a class type`——推迟它需要一个"待定类型"占位
+   （见二.1）；
+   (b)`type_is_fully_concrete(None)` 返回True（None被当作"完全具体"，见二.7）。
+17.【221-196.txt一.17】**尾递归的析构体**：仍按216口径（`suppress_body_jump_marks`）。
+18.【221-196.txt一.18】**析构体里"重抛的正是进入时那条异常"**时多持有一份引用：未动。
+19.【221-196.txt一.19】标准库API面清单：0.2范围。
+20.【221-196.txt一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+21.【221-196.txt一.21】**构造函数的隐式成员槽位清理范围**：未逐一构造用例。
+22.【221-196.txt一.22】**整数幂折叠的"括号挡折叠"**：未动。
+23.【221-196.txt一.25】**`INT64_MIN`相关表达式的残留**：整型`+ - *`与一元`-`已于221轮改为
+   "无符号运算再转回"；**移位**（负数移位、移位量不小于提升后的位宽）与**`MIN / -1`**
+   仍是C的UB——`--O0`（带UBSan）下仍panic。要不要定语义见二.2。
+24.【221-196.txt一.26】**异步等待期间读目标变量**的语义未定义：未动。
+25.【221-196.txt一.28】**泛型模板体内的元组类型没有`toString()`**：未动。
+26.【221-196.txt一.29】**接口元素的元组`toString`不做虚分派**：未动。
+27.【221-196.txt一.30】**`ptr`/函数值元素的元组没有`toString()`**：明确报错（不静默）。
+28.【本轮新记录】**4条负向用例的诊断插入符为空跨度**（agBack222/agHunt222D发现）：
+   跨度 end_col ≤ start_col（改前即全空）：`neg_cpart_in_fn.vla:15:11`、
+   `neg_cpart_in_function.vla:10:11`、`neg_interface_inst.vla:5:13`、
+   `neg_wrapper_subclass_no_ctor.vla:18:12`。见二.5。
+29.【本轮新记录】**生成的C里调试标记（`$$_MARK_*`）仍带空源码行**（agBack222发现）：
+   `backend/statement.py` 的 `_Mark.__init__` 用 `src_info.traceback_no_location` 拼
+   标记文本，而该src_info没有源行。**有意不补**（每条语句一个标记，补源行会显著增大
+   生成C且改变全部产物字节）。见二.5。
+30.【本轮新记录】**`ValueRef.as_inline` 的自递归死代码**（agGen222审计发现）：
+   `expression.py` 里 `new_expr._unpack_expr = self.as_inline(self._unpack_expr.inline_mapping)`
+   写错了对象（应为内层对象的`as_inline`），`_unpack_expr`为None时还会AttributeError。
+   整套`as_inline`机制当前**无任何调用者**，故不是活缺口。见二.3。
+31.【本轮新记录】**类一元运算符魔术重载的结果值没有回写变量**（agGen222观察）：
+   类定义`__neg__`后 `-c` 确实派发到了方法，但结果槽没有覆盖到接收变量（生成的C里
+   临时被丢弃）；改动前后行为一致，属既有语义问题（见二.6）。同一区域在template
+   家族里**没有任何覆盖**（类的`__neg__`/`__invert__`）。
+32.【本轮新记录】**陈旧解析锁接管的阈值**（见三.7）：持有者进程已消失时立即接管；
+   "持有者进程还活着却卡死"要等锁龄超过 `STALE_LOCK_TIMEOUT*6 = 3600` 秒才接管。
+   实测（agHunt222C `p05_stale_lock` C用例）：活着的持锁者会让编译以约9条/秒刷
+   `File is being parsed by another thread` 并无限空转，最长3600秒后才被兜底规则接管。
+   见二.8。
+33.【本轮新记录】**未捕获异步异常的退出路径不释放入口帧分配**（agHunt222C，WSL+LSan）：
+   正常退出泄漏2条/48B、未捕获退出泄漏4条/184B（多出的136B是`__main__.c`里argv解码的
+   字符串）。每进程固定量、非增长型，进程随即`exit(1)`；是否要管见二.11。
+34.【本轮新记录】**标准库与CPython的"未披露偏差"26条**（agHunt222B差分）：
+   最要紧的四类——(a)`abspath`保留尾分隔符（`x/`与`x`结果不等，且与自家`normpath`
+   自相矛盾）并对内嵌NUL静默截断（可能命中另一个真实路径）；(b)`ismount`另有11种形状
+   偏离`ntpath`（文档只承认2处，且`isabs("/")=true`而`ismount("/")=false`，同库两条
+   谓词对"根"的定义相反）；(c)`exists()`对Windows设备名（`nul`/`CON`）与`\\.\`命名
+   空间路径给false（假否定）；(d)int/float解析的细节（`"42\0abc".int()==42`、
+   `"0x10".float()==16`、int64溢出**饱和**到LLONG_MAX/MIN）只在手册以"strtoll/strtod
+   口径"总述、未逐条示例。其余见 `scratch_M222/agHunt222B/*_diff.txt`。见二.12~二.14。
+35.【本轮新记录】**`fn main()` 会静默丢弃整个函数体**（agHunt222B观察）：程序编译、
+   链接、运行，退出码0、**零输出**，只有编译期一条`UnreachableWarning`。`fn`体的
+   "只输出返回值计算所需的语句"是既有语义，但入口点这样"静默什么都不做"对用户不友好。
+   见二.15。
+36.【本轮新记录】**类成员的`cpart`修饰符被接受但完全无作用**（agHunt222D发现）：
+   `class A { public cpart sq get() -> (int32 r) { … } }` 正常编译运行，修饰符被静默
+   忽略；写成C体（`*r = 9;`）时用户拿到的是费解的后端类型词法报错（见下条）。
+   见二.16。
+37.【本轮新记录】**非类型记号被当成类型名 → 后端类型词法器报`Unexpected character X`**
+   （agHunt222D发现）：`*x = 1;`（fn体内）报 `CompilerException: Unexpected character *`
+   （`[ERROR] Compiler VM`），`+x = 1;`、`*x;` 同形——前端`_parse_type`对首记号不做
+   校验，直到后端类型词法器才炸。见二.16。
+38.【本轮新记录】**诊断里的内部名残留1处**（agHunt222D扫描）：`Cannot cast … to
+   viola$lang$global_resource_manager$Request` 未走`display_type_name`（应为源码名
+   `viola.lang.global_resource_manager._Request`）；负向用例只比对片段故套件看不到。
+   见二.17。
+39.【本轮新记录】**`UnreachableWarning` 把编译器内部路径与`warn(...)`源码行打到用户
+   控制台**（agHunt222D观察）：首行是 `…\src\utils\compiler_exceptions.py:135: UserWarning:`、
+   末行是 `warn(f"{src_info.traceback}\nUnreachableWarning: {message}")`；正文本身正确。
+   见二.18。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+1. 【泛型】接收者站点的类型检查推迟（一.16(a)）：泛型体内 `x.toString()`（x的类型是T）
+   报 `Variable to get attribute is not a class type`。agGen222的改法方向：在
+   `CallOp.set_func` 的 AttrOp 分支检测"接收者静态类型是未实例化的类型参数"时置
+   `_deferred_generic_callee`，在实例化副本上重跑 set_func；**难点**是未解析调用的
+   `return_type` 为None会向下游扩散（`resolve_auto_type(None)`、
+   `_check_assignable_type(None, …)`、实参检查、二元运算都会踩到），正解需要先引入一个
+   "待定类型"占位（`type_is_fully_concrete=False`、`convertible_to=True`、实例化下稳定），
+   已触及 symbol.py 的语义。**要不要下一轮做？**
+   ↑可以。
+2. 【主会话】移位与 `MIN / -1` 的UB（一.23）：C里它们是UB，`--O0`（UBSan）会panic，
+   `-O2`下也可能给出意外值。可选口径：(a)按无符号回绕（与`+ - *`一致）；
+   (b)运行期抛可捕获异常（像`viola.math`的溢出）；(c)保持现状（记录为"构建档差异"）。
+   **选哪个？**（若选(a)/(b)，折叠侧与运行期两侧都要改。）
+   ↑按(a)改动。
+3. 【主会话】`ValueRef.as_inline` 的死代码（一.30）：**要不要顺手修掉**（一行，把
+   `self.as_inline(` 改成 `self._unpack_expr.as_inline(` 并防None），还是等真正启用
+   内联机制时再动？
+   ↑等到真正启动内联机制时再动。
+4. 【主会话】长链的 Θ(n²) 编译代价（一.9补充）：`BinaryMathOp.return_type`/
+   `UnaryMathOp.return_type` 是无缓存的递归属性，字符串拼接链192项约57秒。要不要给
+   它们加**实例级缓存**（需要在子树变更/实例化时失效——本轮未做，风险中等）？还是
+   接受现状（1000项约25分钟，属"病态输入"，手册已声明嵌套上限）？
+   ↑暂时接受现状。
+5. 【后端】4条负向用例的空跨度诊断（一.28）与`$$_MARK_*`的空源码行（一.29）：
+   (a) 空跨度要不要修（修后这4条诊断会多出插入符行）？
+   (b) `$$_MARK_*` 保持现状，还是只在`--keep`/调试构建时补源行？
+   ↑(a)可以修。(b)在调试构建时补充源行。
+6. 【泛型】类一元运算符魔术重载的结果值语义（一.31）：现在 `-c` 派发了 `__neg__`
+   但结果没有回写到变量。**期望语义是什么**（像二元运算符那样回写？还是只允许
+   `x = -c` 显式接收？），要不要下一轮连同 `__invert__` 一起补用例与实现？
+   ↑考虑所有魔术重载都只允许显式接收。下一轮可以进行相关修复。
+7. 【主会话】`type_is_fully_concrete(None)` 返回True（一.16(b)）：**要不要把它改成
+   False**（影响面：所有调用点都要能处理"类型未定"）？还是只在推迟机制的占位类型上规避？
+   ↑可以选择后者。
+8. 【主会话】陈旧锁的接管上限（一.32）：持有者存活（或pid复用）时按
+   `STALE_LOCK_TIMEOUT*6`（当前3600秒）接管。**这个上限合适吗**（调小/调大/改为
+   "等待期给出周期性warning"）？agHunt222C建议至少加"周期性警告"避免静默空转。
+   ↑上限合适。可以加周期性警告。
+9. 【异步】一.2(a)/(c) 的确定性实例（`setThreadsNum(1)`后异步取值永久自旋、约9条/秒
+   刷日志、无诊断）：**要不要排期修**（可选形状：等待循环里主线程代做任务；或超时后
+   报"任务无人领取"并终止；或至少周期性warning）？这是0.1已接受的语义，但表现是
+   "静默死不退出"，属最差的一类失败形状。
+   ↑考虑主线程代做任务。
+10.【主会话】赋值检查只覆盖函数类型槽位（一.3补充）：返回槽/构造前成员允许
+   string→int32 并漏到C编译器（`rc2b`/`rc6`/`nc1`/`nc2`，泛型与非泛型同形），
+   数组元素有检查。**要不要统一**（把这两类槽位也纳入可赋值性检查）？
+   ↑可以。
+11.【异步】未捕获异步异常退出路径的136B argv字符串泄漏（一.33）：**要不要管**
+   （每进程固定量、`exit()`不跑清理），还是记为"有意为之"？
+   ↑如果你认为有必要，可以清理。
+12.【标准库】`abspath`（一.34(a)）：要不要改成"先normpath再GetFullPathNameW"
+   （与`ntpath.abspath`同序、结果串会与既有输出不同）？内嵌NUL要抛异常（与
+   `realpath`/`ismount`同口径）还是保留截断但写进文档？
+   ↑可以修改。内嵌NUL应当抛异常。
+13.【标准库】`ismount`与`isabs`对"根"的判定要统一吗（一.34(b)）？`exists`要不要把
+   Windows设备名/`\\.\`命名空间识别为存在（需换`CreateFileW`探测）？
+   ↑前者应当统一。后者可以识别为存在。
+14.【标准库】int/float解析的细节（NUL截断、`0x10`浮点、int64溢出**饱和**）：
+   饱和是最终语义还是改抛`OverflowError`（`viola.math`整数族已改抛）？
+   要不要在手册的对应条目补逐条示例？
+   ↑可以改为抛异常。考虑补加示例。
+15.【主会话】`fn main()` 静默零输出（一.35）：要不要在编译期把它升级为错误
+   （"入口必须是`sq`函数"）或运行期报"入口为空"？
+   ↑要求入口必须为`sq`，否则应当报错。
+16.【前端】类成员的`cpart`修饰符（一.36）与非法类型记号（一.37）：(a) 类内`cpart`
+   方法要实现还是"拒绝并给改写指引"？(b) `*x = 1;` 一类要不要在前端就报"不是类型名"
+   （会改变接受/拒绝面：由"后端拒绝"变"前端拒绝"）？
+   ↑(a)尽可能实现，如果难度大可以拒绝并给改写指引。(b)可以改为前端报错。
+17.【诊断】`viola$lang$global_resource_manager$Request` 的内部名残留（一.38）：
+   下一轮顺手改成源码名即可（无需答复，登记备查）。
+   ↑确认。
+18.【诊断】`UnreachableWarning` 的内部路径+源码行（一.39）：改走logger（或
+   `warnings.warn(..., stacklevel=…)`）只留正文？
+   ↑考虑走logger。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定（含221-196.txt答复的落实）
+
+1. **泛型体内的类型检查推迟到实例化**（221-196.txt二.1的答复"可以"）：调用实参、声明初值、
+   赋值三处，模板上"任一侧类型含未实例化类型参数"时跳过检查，语句树实例化后按具体类型
+   **重查**（`CallOp._check_arg_types` 由 `validate` 抽出并在 `instantiation` 重跑；
+   `_recheck_assignable_types` 供 DeclStmt/AssignStmt 用，措辞统一 `X cannot be assigned
+   to Y.`）。实测：`g02f`（泛型体内 `inner::<T>(0)`）由报错变为输出5；`p_sq_asm_ok`
+   （`T y = 0;`）由误报变为PASS；`inner::<int>("s")` 仍报
+   `string cannot be converted to int32.`；`outer::<string>` 里的 `T y = 0;` 与
+   `string s = inner::<T>(x);` 在Viola层报 `int32 cannot be assigned to string.`
+   （原先后者漏到C编译器）；每个错误恰好报一次；非泛型路径日志与生成的C逐字节不变。
+   泛型体内的**闭包体**同样参与实例化复查（agHunt222A `g2b`）。
+2. **一元`+ - ~`的静态类型按C的整型提升，`!`恒为`int`的0/1**（221-196.txt二.2的答复"可以"）：
+   比int窄的整型（含bool）提升到int32，浮点原样，非基本类型原样；`!`恒为int32的0/1；
+   `~`对浮点操作数是编译错误（`Operator ~ is not defined for floating-point operands.`）。
+   实测差分矩阵（bool/i8/u8/i16/u16/i32/u32/i64/u64 × `+ - ~ !` × 变量/字面量，含
+   INT32_MIN/INT64_MIN）在`-O0`与`-O2`下各15行全部与独立按C语义建模的结果一致；
+   赋值/返回/实参/数组元素/`(as T)`/一元与二元混用全部正确（agHunt222A `a01`/`a03`）；
+   生成的C只有一元`-`上了`(T)((UT)0 - (UT)x)`的无符号回绕包装（221三.5的语义保持）。
+3. **无魔术方法的一元运算符作用在类对象上的措辞**：`!c` 由
+   `Method C.None() is not defined.` 改为 `Operator ! is not defined for C operands.`；
+   有魔术方法的运算符保持 `Method C.__neg__() is not defined.`（提示可实现的方法）。
+4. **`$`、反引号、`#` 在`cpart`体外是词法错误、体内一律放行**（221-196.txt二.5的答复
+   "可以做，在cpart体内一律放行"）：词法器自己在记号序列上跟踪cpart区域（`cpart`后遇`{`
+   进入原始C文本，按花括号深度配对，`\{`/`\}`不计深度）；体外报
+   `Unexpected character X`（插入符指向该字符）。保留的唯一体外例外是行首
+   `#include <…>`/`"…"`（仍给解析器的C风格提示）。同一趟修掉既有缺陷：`cpart {` 块首
+   紧跟 `#include`/`#define` 时那一跳会丢掉`#`。**随后探索会话又发现两处并修掉**：
+   (a) 体内的`cpart`只是普通标识符，不会重新武装区域（原先体内出现叫`cpart`的C函数会
+   让**下一个**`{`被误判成cpart体、`$`在那里被静默放行——这是本轮改动自身的回归）；
+   (b) 体内的`\`+行延续（`#define A(x) \`）与`a\b`不再被词法器拒绝。
+   实测：`int32 x$ = 1;` 由rc=0变为词法错误（列号精确；含文件首1:1、行首、Tab缩进、
+   末行无换行、CJK前缀等矩阵）；`cpart`体内`$`/反引号/`#include`/`#define`/`##`/注释里
+   的花括号/嵌套`cpart {`全部照常编译运行；`viola_libs`的4个真实cpart模块与3个cpart
+   重度模板族回归通过；24个"cpart体之后"的定向fuzz用例0条不符、模糊测试0个Python逃逸。
+5. **后端诊断打印源码行 / 9条只有Python回溯的负向用例改正常诊断**（221-196.txt二.6的答复
+   "可以"）：`compiler_vm._report_compiler_error` 报告前按需读回源行（与前端
+   `global_parser._fill_src_text` 同口径）；`MainController` 收尾阶段的报告点同样补齐；
+   `UnreachableWarning` 的警告块也补齐。后端在**读符号表缓存**时抛出的语义错误
+   （普通类定义`__del__`、类/方法重名等9条）原先逃出任务报告点、只剩Python回溯，现在
+   在两处调用点捕获并走正常报告点。实测：73条后端诊断由"空源码行"变为全部有源码行、
+   且诊断正文**0条变化**；9条由回溯变为`[ERROR]`+源码行，期望片段全部命中。
+6. **编译期指数爆炸的修复**（221-196.txt二.7的定位结论，连锁缺陷，**非语义变化**）：
+   `BinaryMathOp._c_arith_type` 原先在四条路径上各读一次左操作数类型（`return_type`
+   是无缓存的递归属性），左深链按3^链长增长；非数值（ptr/类/枚举）左深链按2^链长。
+   现在左操作数类型只求一次并作为参数传入（`_c_arith_type(left_type)`）。实测：16项
+   加法链 146秒→4.6秒、h13探针 24项 >400秒不结束→15.7秒跑完（`PASS`、17项计数
+   `live=0`、`acc=162`）、ptr链16/20项 8.3s/33.2s→5.2s/4.9s；四个探针生成的C
+   `cmp` 逐字节相同。
+7. **陈旧解析锁的接管**（221-196.txt二.7定位到的第二个挂起机制，**非语义变化**）：
+   解析锁文件现在写有持有者的pid与取得时刻；取锁失败时，持有进程已消失（Windows用
+   `OpenProcess(SYNCHRONIZE)`+`WaitForSingleObject(0)`、POSIX用`os.kill(pid,0)`探活）
+   立即接管并记一条warning；判断不出存活时按锁龄>600秒接管；持有者存活但持锁超过
+   3600秒也接管（写侧是原子改名、读侧本就有超时退化，接管不会读到半成品）。实测：
+   伪造"已死pid"的锁与"空+旧mtime"的锁，编译各在1次接管后正常完成；8例单元矩阵
+   （agHunt222C `p05`：死pid立即接管/别处活pid不接管/本进程pid不接管/无pid新锁不接管/
+   无pid超龄接管/活pid超持锁时长接管/无锁文件返回None/取锁释放）全过；2进程×2轮与
+   3进程×1轮并发编译同一工作区全部成功。
+8. **`concurrency_hunt` 恢复"窗口净增恰好为0"的零容差判据**（221-196.txt二.3的答复
+   "可以这一轮做"）：一次性惰性分配定标为"新工作线程的启动分配"（1936B/线程，实测
+   块数==活线程数）；每个严格窗口取起点前做一次"屏障预热"（提交K=线程数-1个自旋任务，
+   任务自身不发异步调用，故会被K个不同工作线程同时领取），把一次性分配全部落到窗口之前。
+   实测：同一exe重复99次 **99/99**；历史真泄漏形状（88B/轮、96B/轮）注入后新判据
+   **抓得住**而221判据漏掉（合计≤13440B）；不预热时40次里4次假失败（10%），
+   证明判据确实零容差、假失败确由不预热而来。
+9. **不可变数据的标记一律按"构造器继承"**（221-196.txt二.4的答复"对于不可变数据，均按照
+   前者处理"）：逐条审计了`_borrow_members`、`_tco_pre_jump_stmts`、
+   `suppress_body_jump_marks`、`_delegate_call`、`_whole_tuple_source`、`_explicit_unpack`
+   与基类各标记，**未发现活缺口**；agHunt222C的实测（`p07`：借用对象再作实参/数组元素/
+   再赋值/元组元素，100轮800/800、每形状每轮恰持有1次）与11例间接异步调用所有权矩阵
+   （`p01`：100轮1600/1600、200轮3200/3200，每轮净增0）**证实**该结论。
+   审计中发现`ValueRef.as_inline`的自递归死代码（见一.30）。
+10. **一元运算符连写（既有缺陷，本轮修）**：`!-x`、`~-x`、`~+x`、`!+x`、`- -x`、`- -1`
+   原先报 `Unexpected token: -`（`check_unary_op` 在遇到前缀运算符之后被置False，
+   紧随的`+`/`-`/`*`不再改写成POS/NEG/UNPACK），与手册"从右到左"的结合性矛盾。
+   现在前缀运算符集合（`POS/NEG/NOT/INVERSE/UNPACK`）参与该判据。实测：25例连写
+   （`!-x`=0、`~-x`=0、`- -5`=5、`!!x`=1、`~-~x`=-3…）全部正确；既有形状
+   （`-!x`/`-~x`/`!~x`/`~!x`、`a--b`、`a- -b*2`、`-x**2`、`*p`相邻）不回归且生成C
+   逐字节相同；42条表达式/一元/解包相关负向用例全部仍被拒且正文相同。
+11. **泛型类实例上的方法默认形参（既有缺陷，本轮修）**：`class Box::<T>` 的**非泛型**
+   方法带默认形参时，`Box::<int32> b; b.defd()` 原先报
+   `Method not found: Box::<int32>.defd()`——"非泛型方法+泛型类实例"这条实例化路径
+   丢失默认形参。现在 `FunctionName._rebuild_default_params_for_instance` 对方法同样
+   重建（删去`_is_method`提前返回），`MethodName.set_cls` 把C名改写为实例方法的最终名
+   （`<方法C名>$$default$<形参>`）。实测：m2由报错变为 `full: 5 default: 2`；
+   同模块两个实例（`Box::<int32>`与`Box::<string>`）各有独立存储、类型随实例；
+   **构造函数（`__new__`)的默认形参同形缺陷一并修好**（`Box::<int32>()` 全省略）；
+   跨模块（helper.vla定义、main.vla省略实参调用）经header的extern引用通过；
+   `--O0`/`--O2`一致；非默认形参路径生成C逐字节不变。
+12. **异步调用的被调方可以是任意表达式（既有缺陷，本轮修，编译失败）**：
+   `async int v = fns[0](b);`（被调方取自数组元素/调用结果/成员取出的函数值）原先生成的C
+   是 `…->$1 = NULL->$capture;`（C编译器报 `member reference base type 'void' is not a
+   structure or union`）——语句入块时建立的捕获环境缓存了旧的被调表达式，优化期
+   `substitute` 替换成新对象（如`$array$__getitem__`调用）后没有同步。现在
+   `_ensure_closure_args` 的"已存在"分支把被调表达式一并同步（实参早已有同步），
+   关键字实参的`argNames/argTypes`读的是同一对象、一并修好。实测：`p07`（原复现）
+   由C编译失败变为输出`v=11 12 13`、Box计数`new=3 del=3 live=0`、全C `NULL->` 0处；
+   自造7形状（数组元素×两实参/两返回值、调用结果作被调方、静态成员取出的函数值…）
+   改前5处`NULL->`+C编译失败、改后PASS且`x200 1800/1800`；11例间接异步调用所有权矩阵
+   改前改后都PASS且生成C逐字节相同；9个**同步**函数值调用形状改前改后生成C逐字节相同。
+13. **运算符操作数校验失败只报一块诊断**：`Operator.validate` 的
+   `raise CompilerException(str(e), self._src_info)` 把已渲染的内层诊断（源码行+插入符+
+   消息）再包一层，按嵌套深度重复打印；现在只带内层消息体与**内层位置**重抛。
+   实测：`(~1.5).toString()` 3块→1块且插入符指向`~1.5`本身；8层左深链10块→1块；
+   其它运算符报错（`!c`、`-c`、二元类型不匹配等）逐字节不变（含位置）。
+14. **符号表缓存不再被重复写头（既有缺陷，本轮修）**：`.vlasymtab` 的三行元数据
+   （源路径、缓存目录、`---`）由`ParsingResult.write`每次写出，而读侧不剥头，缓存命中
+   路径又写回一次 → 第2轮起头部重复、导入方残留行被当条目内联并报
+   `Unknown symbol table head: <路径>`（无位置）。现在读侧按同一判据剥头（读/写互为
+   逆操作，文件格式与写入方不变）。实测（隔离树）：相对导入与VIOLA_HOME两种拼法下，
+   改善前第2/3轮符号表逐轮增长并出警告，改善后三轮恒等、0警告，且**第1轮输出与改前
+   逐字节一致**；单测（parser/expression_parser/lexer 共194项）全过。
+   **旧版本遗留的重复头缓存不自愈**，需一次`--clear-cache`（本轮`CACHE_VERSION`递增，
+   实际会自动清除）。
+15. **C习惯写法提示的报错位置改指指令本身**：`#include <stdio.h>` 等原先报在收集停止处
+   （往往是文件末尾的`}`或下一条语句）；现在指向该指令起点（`#include`的`#`）。
+   判定逻辑与消息文本未变。实测：10种形状的位置由"几行之后"变为指令行（如13:23→11:1、
+   17:20→14:5）；全量140条负向用例中124条逐字节相同、9条仅位置修正、7条为当时新增的
+   无快照用例。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录222"）
+
+1. **【agHang222发现，已修】编译期指数爆炸（221轮引入）**：`BinaryMathOp._c_arith_type`
+   对左操作数类型重复递归求值，左深表达式按3^链长增长（非数值链2^链长）——16项加法链
+   编译146秒、24项（h13探针）400秒不结束，24项以上实际永远编不完（MAX_NESTING_DEPTH
+   允许1000层）。221轮把它误记为"异步挂起"。**严重度：编译不结束（正常程序被卡死）。**
+2. **【agHang222发现，已修】被强杀的编译留下陈旧解析锁 → 后续编译永不结束**：
+   锁文件不会被清理，之后每次编译都在"锁被占用→重新入队"之间无限重排（日志每秒数MB）。
+   221轮"第二次运行不结束"即此。**严重度：挂起（不可自愈）。**
+3. **【agLex222发现，已修】词法器静默丢弃`$`/反引号/`#`**（=221-196.txt一.36）：
+   `int32 x$ = 1;`编译通过（rc=0）。**严重度：静默接受错字。**
+4. **【agLex222发现，已修】`cpart`块首的`#include`/`#define`丢掉`#`**（既有缺陷）：
+   生成的C里 `#include <string.h>` 变成 `include <string.h>`，C编译器报
+   `unknown type name 'include'`。**严重度：编译失败。**
+5. **【agLexFix222发现，已修·本轮改动的回归】cpart区域被误重新武装**：cpart体内一个叫
+   `cpart`的C函数会让**下一个**`{`（如`main`的函数体）被当成cpart体，`$`/反引号/`#`
+   在那里被静默放行（a07形状rc=0）。**严重度：静默接受错字（回归）。**
+6. **【agLexFix222发现，已修】cpart体内`\`+非花括号被拒**：`#define A(x) \`（行延续）与
+   `a\b` 报 `Unexpected character`——违反"cpart体内是原样C文本"。**严重度：合法C代码被拒。**
+7. **【agBack222发现，已修】后端诊断打印空源码行（73条）**（=221-196.txt一.37）与
+   **9条负向用例只有Python回溯没有`[ERROR]`行**（=221-196.txt一.38）。
+   **严重度：诊断质量（低），但后者让工具完全取不到错误正文。**
+8. **【agLexFix222发现，已修】符号表缓存重复头 → `Unknown symbol table head` 警告 +
+   导入者符号表被污染**（既有缺陷）。**严重度：诊断噪声+缓存语义（中）。**
+9. **【agGen222发现，已修】泛型函数体内以具体类型实参调用泛型函数误报**（=221-196.txt二.1）：
+   **严重度：编译失败（阻断合法代码）。** 同一模式的声明初值/赋值站点（`T y = 0;`
+   误报；`string s = inner::<T>(x);` 真错漏到C编译器）一并修复。
+10.**【agGen222发现，已修】`!类对象`报`Method C.None() is not defined.`**：
+   把内部值None播给用户。**严重度：诊断质量（低）。**
+11.**【agHunt222A发现，已修】前缀运算符连写解析失败**（`!-x`/`~-x`/`- -x`）：
+   与手册"从右到左"矛盾，阻断合法代码。**严重度：中（编译失败）。**
+12.**【agHunt222A发现，已修】泛型类实例上的非泛型方法丢失默认形参**：
+   `Box::<int32> b; b.defd();` 报 `Method not found`（构造函数同形）。
+   **严重度：中高（编译失败）。**
+13.**【agHunt222C发现，已修】异步调用被调方为非变量表达式生成`NULL->$capture`**：
+   数组元素/调用结果/成员取出的函数值作被调方时C编译失败。
+   **严重度：高（编译失败）。**
+14.**【agHunt222A发现，已修】运算符校验重复包装内层诊断**：嵌套越深打印块数越多。
+   **严重度：低（诊断质量）。**
+15.**【agHunt222D发现，已修】C风格提示的报错位置不指出错语句**。
+   **严重度：中低（诊断质量）。**
+16.**【agConc222发现，已修·测试】`concurrency_hunt` 严格判据的假失败与灵敏度**
+   （=221-196.txt一.34/五.9）：已恢复零容差并证明灵敏度。
+17.**【agGen222发现，未修】接收者本身是类型参数的成员访问/方法调用**：泛型体内
+   `x.toString()` 报 `Variable to get attribute is not a class type`。
+   **严重度：编译失败（误报）**；修法需要"待定类型"占位（见二.1）。
+18.**【agGen222发现，未修】类一元运算符魔术重载的结果值没有回写变量**：
+   **严重度：语义不明（低）**。见二.6。
+19.**【agHunt222C发现，未修·已接受语义】只剩主线程时队列任务无人领取 → 取值永久自旋**：
+   `setThreadsNum(1)` 后异步取值15s/40s两次超时，输出停在`enqueued`，约9条/秒刷日志、
+   无诊断。**严重度：挂起（0.1已接受的语义，但失败形状最差）**。见一.2、二.9。
+20.**【agHunt222C发现，未修·低】未捕获异步异常退出路径不释放入口帧分配**
+   （每进程184B，含136B argv字符串）。见一.33。
+21.**【agBack222/agHunt222D发现，未修·低】4条负向用例的诊断插入符为空跨度**；
+   **生成的C里`$$_MARK_*`调试标记仍带空源码行**（有意不补）。见一.28/一.29。
+22.**【agGen222审计发现，未修·死代码】`ValueRef.as_inline` 自递归**（无调用者）。
+23.**【agHunt222D发现，未修·低】类成员`cpart`修饰符被静默忽略；非类型记号（`*x = 1;`）
+   被当类型名、由后端类型词法器报 `Unexpected character *`；1处内部名残留
+   （`…Request`）；`UnreachableWarning` 打到控制台的内部路径与源码行**。
+   见一.36~一.39。
+24.**【agHunt222B发现，未修·文档级】标准库与CPython的26条未披露偏差**（`abspath`尾
+   分隔符/NUL截断、`ismount` 11种形状、`exists`设备名假否定、数值解析细节等）。
+   见一.34。**严重度：低-中（多数属"有意取舍未写全"）。**
+25.**【agHunt222B观察，未修】`fn main()` 静默零输出**。见一.35。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果（明细见文末"附：测试结果明细"）
+
+1. 整体测试（viola → C → C编译器 → 运行）：`cd violac/whole_test && python generate_test.py`
+   （**66个模板族×8＝528个模板工程** + `runtime_test_project`＝**529**），
+   再按 `python scratch_runner.py --suite --shard=i/4 --O0`（4分片并行、运行库对象缓存预热）：
+   **529/529 PASS、0 FAIL**（分片 **123/140/129/137**）。日志：
+   `violac/whole_test/scratch_M222/main/shard{0,1,2,3}.log`（本轮主修复落地后的干净复跑；
+   `final{0,1,2,3}.log` 是随后三处修复会话（前缀连写/泛型默认形参/异步被调方/词法回归/
+   诊断去重/符号表头）落地后的最终复跑）。
+2. 负向测试：`python run_negative_test.py` → **140/140 PASS**（上轮129→本轮140：新增
+   `neg_dollar_outside_cpart`、`neg_backtick_outside_cpart`、`neg_hash_outside_cpart`、
+   `neg_logical_not_on_class`、`neg_dollar_line_start_in_fn`、`neg_dollar_at_file_start`、
+   `neg_dollar_eof_no_newline`、`neg_hash_line_start_not_include`、
+   `neg_cpart_body_unterminated_comment`、`neg_cpart_in_enum`、
+   `neg_dollar_after_tab_indent` 共11条）。日志：`scratch_M222/main/neg222_final3.log`。
+3. 编译器单元测试：`python violac/unit_test/run_test.py` → **7/7 PASS**。
+4. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py` → 通过
+   （**237条声明、0 error**）。
+5. 平台口径一致性：`python build_tools/lib_tools/check_platform_conformance.py` → PASS。
+6. 增量编译回归：`python run_incremental_test.py` → PASS。
+7. 静态零告警：运行库12个C文件在Windows（`zig cc -std=gnu99 -Wall -Wextra`，
+   `VIOLA_CC_NO_CACHE=1`）下重编一次，**12/12 零告警**（本轮未改运行库C文件，WSL侧
+   由端到端运行覆盖）。
+8. WSL（POSIX/glibc）端到端：hello_world/functions_values/operators/generics/cpart_hunt/
+   io/os_test/exceptions/destructors/runtime_check/stdlib_check/tco_release
+   **12/12 PASS**（`VIOLA_CC=gcc VIOLA_RT_CACHE_TAG=wsl222`）。
+9. WSL + AddressSanitizer：agHunt222C 对所有权限/异常探针（`p01`/`p03`/`p04`/`p07`/`p08`）
+   在 `-fsanitize=address`（含`detect_leaks=1`）下重编重跑：**0条ASan内存错误**、
+   各形状计数平衡；LSan只剩进程级固定基线（入口Listener 40B + argv 8B，与221轮同条目）。
+10.探索会话：`scratch_M222/agHunt222A`（语义，137K）、`agHunt222B`（标准库差分，514K）、
+   `agHunt222C`（异步/所有权，327K）、`agHunt222D`（词法/诊断，5.9M）；修复会话
+   `agGen222`、`agFix222P`、`agLexFix222`；主会话探针 `scratch_M222/main/`。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/expression.py：泛型体内实参检查的延迟与实例化后重查（`CallOp._check_arg_types`
+  + `instantiation`）；一元`+ - ~`的C整型提升（`UnaryMathOp._c_arith_type`、`!`恒int32、
+  `~`对浮点报错）；`_c_arith_type(left_type)`（左操作数类型只求一次，消指数/二次爆炸）；
+  无魔术方法运算符的措辞（`_undefined_operator_error`）；`Operator.validate` 只重抛内层
+  消息体与位置；`_ensure_closure_args` 同步被调表达式 + `ClosureCallArgs.set_func_expr`
+  （异步被调方为非变量表达式）。
+- backend/statement.py：`_check_assignable_type`/`_recheck_assignable_types`，DeclStmt/
+  AssignStmt 模板上跳过、实例化副本上重查。
+- backend/symbol.py：泛型类实例上的方法（含构造函数）默认形参重建
+  （`_rebuild_default_params_for_instance` 对方法生效 + `MethodName.set_cls` 改名）。
+- backend/compiler_vm.py：后端诊断按需补源码行（`_fill_src_text`）；读符号表缓存与
+  重放记录路径的 `CompilerException` 收敛到正常报告点（原9条只有Python回溯）。
+- frontend/expression_parser.py：前缀运算符集合参与 `check_unary_op`（`!-x` 等连写）。
+- frontend/lexer.py：cpart区域的跟踪与体外 `$`/反引号/`#` 报错、体内放行；体内的
+  `\`+非花括号放行；体内`cpart`不重新武装区域、深度归零清登记。
+- frontend/global_parser.py：cpart块首的 `_next_no_skip`（不丢`#`）；C习惯写法提示的
+  报错位置指回指令首记号。
+- frontend/utils.py：`ParsingResult.read/try_read` 剥符号表头部（读/写互逆）。
+- controller/main_controller.py：收尾阶段报告点补源码行。
+- utils/file_marks.py：陈旧解析锁的探活与接管（`_process_is_alive`、
+  `break_stale_file_lock`、锁文件写pid+时刻）；`CACHE_VERSION` →
+  `viola-0.1-alpha2-cache-24`。
+- utils/cache_io.py：取锁失败后尝试接管陈旧锁并记warning。
+- utils/compiler_exceptions.py：`unreachable_warning` 渲染前按需补源码行（复用文件内的
+  行缓存）。
+
+测试与手册
+- negative_tests：新增11条（见四.2）。
+- template/concurrency_hunt/** 与 template_runner/concurrency_hunt.py：零容差判据 +
+  屏障预热。
+- template/operators/operators.vla：一元提升矩阵断言、前缀连写断言、长左深链（16项）
+  编译代价回归。
+- template/generics/generics.vla：泛型体内具体实参调用、泛型类实例方法默认形参断言。
+- template/functions_values/functions_values.vla：异步被调方取自数组元素的断言。
+- manual_zh.md：新增"十三、一元运算提升、泛型体内类型检查延迟与编译期代价的更正（222）"；
+  更新"编译期限制与诊断"一章的 cpart/诊断条目、运算符优先级表的连写说明。

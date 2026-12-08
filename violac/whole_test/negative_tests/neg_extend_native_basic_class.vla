@@ -1,7 +1,7 @@
 // 与neg_extend_native_class同一条口径的另一半：语言内置类型（string/slice等）
 // 的C结构体与运行库共用、布局里没有$$vtable，同样不能继承。判据取"是否含$$vtable"
 // （而不是"是否在.vla里以wrapper声明绑定"），因为这类名字不必经.vla即可使用
-// （此处未导入viola.lang）——见开发疑问记录219二.2。
+// （此处未导入viola.lang）——见.ai_changes/0.1/219二.2。
 // 期望报错：Class S can not extend the native class string: only viola.lang.exception.Exception supports being extended
 from viola.io import *;
 

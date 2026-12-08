@@ -1,4 +1,4 @@
-// regression模板的辅助模块（见开发疑问记录204五）：跨模块的嵌套泛型类型
+// regression模板的辅助模块（见.ai_changes/0.1/204五）：跨模块的嵌套泛型类型
 // 实参（shapes.Box::<shapes.Box::<int>>）、语句位置的泛型调用（返回值丢弃）、
 // 显式类型实参的泛型函数调用。regression.vla以`import shapes;`引入本模块。
 from viola.io import *;

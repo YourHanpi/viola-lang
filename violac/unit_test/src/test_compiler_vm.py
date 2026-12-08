@@ -194,7 +194,7 @@ class TestCompilerVMCheckSkip(unittest.TestCase):
             return False
         return exists
 
-    # 编译器指纹（记录里的V|行，见开发疑问记录211五.17(A)）：本测试的mock环境里
+    # 编译器指纹（记录里的V|行，见.ai_changes/0.1/211五.17(A)）：本测试的mock环境里
     # 没有记录文件可读，真实的record_matches_current_compiler必然判为"不一致"。
     # 本测试只验证"记录就绪时按mtime跳过"这一条，故把指纹判定mock为一致。
     @patch("backend.compiler_vm.record_matches_current_compiler", return_value=True)
@@ -754,7 +754,7 @@ class TestCompilerVMCompile(unittest.TestCase):
         """Should skip and return SUCCESS when output is up to date.
 
         Skipping also requires the module record to exist and to be replayable
-        (its registrations have to be restored, see 开发疑问记录200二.7).
+        (its registrations have to be restored, see .ai_changes/0.1/200二.7).
         """
         mock_exists.side_effect = lambda p: ".vla" in p or p.endswith(".h")
         mock_getmtime.side_effect = [200, 100]  # header newer than source

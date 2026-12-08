@@ -1,4 +1,4 @@
-"""返回槽位旧值释放（F3）测试模板填充器（见开发疑问记录220一.18）。
+"""返回槽位旧值释放（F3）测试模板填充器（见.ai_changes/0.1/220一.18）。
 
 Usage:
     python slot_release.py <project_id>

@@ -4,7 +4,7 @@ Usage:
     python xmodule.py <project_id>
 
 Generates: template_projects/xmodule_<project_id>/ with main.vla, lib_items.vla,
-lib_extras.vla（开发疑问记录248二.14：跨模块泛型模板继承与跨模块枚举项访问的
+lib_extras.vla（.ai_changes/0.1/248二.14：跨模块泛型模板继承与跨模块枚举项访问的
 永久回归覆盖）。变体只改变数值，断言集合不变；8个变体都应PASS。
 """
 

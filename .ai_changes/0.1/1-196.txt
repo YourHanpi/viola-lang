@@ -1,0 +1,4457 @@
+Viola 0.1 开发过程中的疑问与待确认事项
+==============================================
+
+1. 【命名前缀不一致】viola_lib_dev_plan_zh.md 要求 viola/lang/thread.c 的所有接口
+   使用前缀 `viola$lang$threads$`（带s），但编译器后端（violac/src/backend/symbol.py
+   及生成的C代码）实际引用的是 `viola$lang$thread$Listener`、`viola$lang$thread$initListener`
+   等（不带s）。已按编译器实际引用为准实现（不带s），前缀规则函数 get_prefix 的示例
+   （viola/lang/global_resource_manager.c -> viola$lang$global_resource_manager$addThread）
+   也与计划的 `viola$lang$threads$` 不一致。待确认是否需要统一。
+
+   ↑统一为viola.threads。
+
+2. 【viola.io.print 归属】编译器内置的 print/perror 函数生成代码为
+   `viola$io$print$sync` / `viola$io$perror$sync`，即属于 viola.io 命名空间，
+   而 manual_zh.md 中的示例写的是全局函数 `print(...)`、`perror(...)`。
+   运行库中需要在 viola/io 下提供对应实现（print/perror/input 等）。
+
+   ↑更新manual_zh.md，导入相关符号。
+
+3. 【print 函数重载】编译器后端以 `viola$io$perror` + 参数类型 `(StringTypeName,)`
+   查找重载。print/perror 支持哪些参数类型组合（string？多参数？）需要以编译器的
+   生成逻辑为准；当前按 `sq print(string content = "") -> ();` 的单参形式实现。
+
+   ↑print和perror支持的都是string单参数。
+
+4. 【数组类型的C名称】生成的C代码中数组类型为 `viola$lang$string[]`（即
+   `元素类型[]` 形式），而 viola 语言中数组是泛型类。viola_libs 中是否需要提供
+   viola/collections.vla 定义 Array 泛型类（供用户代码 import viola.collections），
+   还是编译器已完全内置数组？数组的 `$decode`、`size`、`data`、`$refCount` 等接口
+   在运行库何处定义？
+
+   ↑请把viola.collections合并到viola.util下，并在viola.util.array中定义Array泛型类。
+
+5. 【元组类型修复】versions_dev_plan_zh.md 要求"修复元组类型在C语言层上的表示，
+   使之成为包含 c_calling_type 类型成员的结构体"。需要确认当前生成的元组C结构
+   （成员名为返回值名，如 viola$lang$int$a / viola$lang$int$b）与新要求
+   （成员类型为各元素的 c_calling_type）的具体差异，以及是否影响已有测试。
+   计划未给出新结构体的成员命名规则。
+
+   ↑如果第n元素在Viola中显示为T类型，那么：当T类型为类类型时，在C语言中对应字段为T *$n（n为具体数字），否则为T $n。
+
+6. 【函数类型修复】versions_dev_plan_zh.md 要求"修复函数类型在C语言层上的表示，
+   使之符合语法"。需要确认"符合语法"的具体含义：是使 viola$lang$function$Closure
+   结构体的 func 字段类型与 Viola 函数类型的语法一致（含异步函数指针），还是
+   另有要求。
+
+   ↑重点是函数指针的类型符号需要在语义不变的前提下符合C语言的语法。
+
+7. 【return 语义】0.1 计划要求 return 后直接跟随分号（返回变量在函数声明处确定），
+   并且"如果编译器发现此时有返回值没有被赋值，应当报出编译时错误"。需要确认：
+   - fn 函数中 return 是否允许？fn 是"按需执行，求出所有返回值后自动退出"。
+   - sq 函数中 return 提前退出时，未赋值的返回值如何处理（报错即可？）。
+   - 返回值为 void 的函数（-> ()）是否允许使用 return？
+
+   ↑fn函数应当禁用return。遇到未赋值的返回值，应当直接报错。返回值为void时也可使用return。
+
+8. 【export 的C层表示】export 导出的符号在生成C代码中如何体现（是否需要在头文件
+   中直接暴露，供其他C库链接）？计划未详细说明。
+
+   ↑export用于声明可被链接的符号，在C语言中相应声明该符号可被链接。需要在头文件中暴露。
+
+9. 【unsafe 串行化】"涉及到对 unsafe 变量进行写操作的语句，会被强制串行化"——
+   编译器如何检测对 unsafe 变量（或 wrapper 对象）的写操作并强制串行化，
+   计划未给出实现细节；当前实现方案为：包含 unsafe 成员写操作的 async 语句
+   退化为同步执行。
+
+   ↑按照当前实现方案即可。
+
+10. 【wrapper 析构保证】"编译器会保证 __del__ 方法被正常调用"——在引用计数
+    归零时调用 __del__ 的机制已在编译器生成的清理代码中（$refCount 检查 +
+    $$__del__$sync 调用），需要确认 wrapper 类与非 wrapper 类的区别处理：
+    非 wrapper 类是否由编译器自动生成默认析构（释放动态属性），wrapper 类
+    则调用用户 __del__ 且用户负责 del(super)？
+
+    ↑wrapper类的__del__调用与普通类一致，仅仅是要求用户手动定义__del__方法。
+
+11. 【viola.io.files 的文件句柄】manual_zh.md 中标注"尚不确定是否会采用文件句柄
+    这一形式，因为目前已知的方法都可能导致死锁"。0.1 计划的"串行读写系统
+    （子线程发起请求，主线程执行请求并返回相关数据）"是否意味着 API 形式为
+    `fn read(path) -> (string)` 之类的路径直接操作，还是仍需要 open/close 句柄？
+
+    ↑manual_zh.md中的信息过时，可以使用文件句柄。
+
+12. 【viola.math 的绑定范围】"直接包含 math.h 并生成相关绑定函数"——
+    需要绑定的函数清单未给出（sqrt/sin/cos/tan/log/exp/pow/fabs/floor/ceil...？）
+    目前按常用函数全集绑定。
+
+    ↑按照目前计划执行。
+
+13. 【viola.os 的绑定范围】"绑定 Windows 和 POSIX 的相关接口"——具体接口清单
+    未给出。目前实现 sleep、exit、getEnv 等最小集。
+
+    ↑按照目前计划执行。如有需要可以参考Python的os库进行实现。
+
+14. 【global_resource_manager 的初始化】request queue 和 handlerVector 由谁初始化？
+    计划的接口只有 handleRequest 和全局变量。目前由 thread.c 的运行时初始化
+    阶段统一初始化。
+
+    ↑按照目前计划执行。
+
+15. 【unit_test 工作目录】violac/unit_test/src/test_global_parser.py 第603行
+    `os.chdir("./violac/unit_test")` 要求从仓库根目录运行 run_test.py；
+    而 test_lexer.py 的一个用例要求 cwd 为 violac/unit_test。两个测试对工作
+    目录的要求互相矛盾，run_test.py 未做目录处理。已在 test 代码中做兼容处理
+    （以仓库根目录为基准），待确认。
+
+    ↑test_global_parser.py的运行方式已经过时，可忽略。
+
+16. 【whole_test 的定位】violac/whole_test/run_test.py 只测试 viola->C 代码生成，
+    不测试 gcc 编译与运行。0.1 要求"所有功能都需要经过测试"，因此新增了
+    "编译C+运行"层级的测试（见 violac/whole_test 或新测试目录），需要确认
+    是否有既定的运行测试基础设施。
+
+    ↑由于现在已经补充运行时，请测试C代码。注：此前观察到C代码似乎有大量冗余traceback标记和跳转，如有可能请尽量修改编译器实现，以减少冗余。
+
+【2026-09-02 代码生成调研补充】
+17. 【size与length不一致】编译器声明字符串属性为 length（symbol.py:1874），但
+    字符串字面量生成代码写 ->size（expression.py:780 附近）。运行库字符串结构体
+    需同时包含两者或统一。当前方案：结构体同时含 size 与 length，两者同步维护。
+
+    ↑使用length。
+
+18. 【$$vtable成员被注释】symbol.py:2977 生成类结构体时 $$vtable 字段被注释掉，
+    但 catch 与动态转换代码会读取 $$exc->$$vtable（statement.py:1522、2428）。
+    运行库中的 Exception 类需要自行声明该字段；用户自定义异常子类也需要。
+    待确认是否应恢复编译器自动生成该字段。
+
+    ↑注释掉这一字段是因为观察到这一字段可能被重复生成。如果实际不存在这一问题，请取消注释这一代码。
+
+19. 【__main__.c 的入口问题】project.py:158-175 存在三处不一致：
+    (a) argvArray 用数组类型 .name（含[]，非法C标识符）malloc 与调用
+        viola$lang$string[]$decode(...)——[] 不能出现在C标识符/宏名中，必须改为
+        $$array 形式的 c_alloc_name；
+    (b) decode 的第二实参 utf-8 是裸 token（非法C，且无引号）；
+    (c) 入口函数声明（header 只带 listener 形参）与 __main__.c 中的调用
+        （main_0(argvArray)）签名不一致，另外入口调用未传 listener。
+    这些问题均已在 0.1 修复中处理（以实际可编译运行为准）。
+
+    ↑按照可编译运行为准。
+
+20. 【$__del__两种拼名】块内释放调用生成 `变量$__del__$sync(var, listener)`
+    （经CallOp），函数尾CleanupBlock生成 `{类型}$__del__({v})`（symbol.py:484-490
+    free_text，不带$sync不带listener），catch块中硬编码
+    `viola$lang$exception$Exception$__del__({exc})`。运行库需要同时提供这两种
+    形态（或编译器统一——待确认）。
+
+    ↑取消$sync后缀。
+
+21. 【闭包调用不一致】Closure.front_text 设置 ->func 成员，但 _call_struct 调用
+    生成 `闭包->$sync(...)` / `闭包->$async(...)`。运行库闭包结构体需要同时提供
+    func 与 $sync/$async 成员（或宏别名），且初始化 func 后 $sync 如何获得值？
+    待确认统一方案（当前方案：Closure 结构体含 void *func、void *capture、
+    void *$sync、void *$async；闭包设置代码由编译器生成同时赋值 func 与 $sync）。
+
+    ↑使用void *$sync。另：void *capture改为void *$capture，以免被用户意外修改。
+
+22. 【元组修复方案】计划要求"元组类型在C层成为包含c_calling_type类型成员的
+    结构体"。实现方案：TupleTypeName 按元素类型生成唯一C名
+    （viola$collections$Tuple$elem1$elem2...，$为合法C标识符字符），编译器在
+    使用该元组类型的模块头文件中用 include guard 生成结构体定义
+    （成员为各元素的 c_calling_type，名为 _0、_1、...），异步函数的 params/
+    returns 形参改用具体元组类型。UnpackExpr 改为成员访问。此方案与计划描述的
+    "包含c_calling_type类型成员的结构体"一致，待确认。
+
+    ↑确认。
+
+23. 【函数类型修复方案】FunctionTypeName 的 c_assigning_name 目前拼出的文本
+    （void(**)(args, rets, listener)）需验证合法性；计划要求"使函数类型在C层
+    表示符合语法"。实现方案：以 c_calling_name 生成的函数指针类型为准修正
+    c_assigning_name（rets 使用 c_calling_name 而非 c_assigning_name，避免双重
+    指针）。待确认具体差异。
+
+    ↑rets的具体做法是：传入期望赋值的变量的指针，然后解引用、赋值。请按照此思路确定具体使用的类型。
+
+24. 【打印函数位置】生成的 print/perror 调用是 viola$io$print$sync（sync后缀），
+    而 SymbolTable 中注册的 _print FunctionName 是 viola$io$print。编译器在
+    CallOp 中为原生函数追加 $sync/$async 后缀。运行库需提供
+    viola$io$print$sync / viola$io$perror$sync（及 input 等）的实现。
+
+    ↑$sync后缀应取消。
+
+25. 【gcc编译选项】生成的C代码大量使用$标识符（gcc扩展），编译器默认
+    cCompile-flags 含 -pedantic -Werror 会报错。构建脚本使用
+    -std=gnu99 -Wall -Wextra（不含 -pedantic/-Werror），待确认。
+
+    ↑确认。
+
+【2026-09-04 补充：0.1版本完成阶段】
+26. 【运行库模块的编译顺序】泛型函数（如viola.util.functools的map）的实例化请求
+    发生在调用方模块的虚拟机执行期间，而定义方模块（viola_libs）的实例化
+    在调用方之前完成。已通过“全局实例化请求注册表 + Project.finish时刷新
+    实例并重写输出”解决。编译顺序与请求合并的时序仍然脆弱，后续可考虑将
+    泛型实例化集中到项目级统一处理。
+
+    ↑确认。
+
+27. 【静态属性的赋值】静态属性是全局唯一的且要求有初始值。目前对静态属性的
+    重新赋值（如Counter.total = Counter.total + 1）不受支持（数据不可变性），
+    静态属性只能读取。0.1测试中已按此语义编写。
+
+    ↑确认。
+
+28. 【泛型函数体内的递归调用】泛型函数体内以泛型参数作为类型实参的递归调用
+    （如forEachEach::<T>）采用延迟解析：GenericCall记录原函数与类型参数，
+    实例化时按具体类型重新解析。伪实例（类型实参仍为泛型参数）不会生成定义。
+
+    ↑确认。
+
+29. 【函数指针typedef的依赖顺序】同步函数指针typedef不依赖元组，异步函数指针
+    typedef引用参数/返回元组，元组成员可能引用同步函数指针typedef。头文件中
+    的输出顺序为：数组 -> 同步函数指针 -> 元组 -> 异步函数指针。
+
+    ↑确认。
+
+30. 【文件读取待验证】运行时综合测试中open("w")写入后重新open("r")读取，
+    读取结果未出现在输出中（文件本身写入成功）。viola.io的read路径需要
+    进一步验证。
+
+    ↑确认。
+
+31. 【while标识符】`while`不是关键字，可作为普通标识符使用
+    （viola.util.control_flow的while函数即如此）。
+
+    ↑确认。
+
+【2026-09-04 晚间补充】
+32. 【文件读取与缓冲】已定位：write后立即read时内容缺失的原因是C标准IO的
+    缓冲未刷新（fflush）。已在viola_libs/viola/io/file.c的handleWrite与
+    handleWriteBytes中加入fflush修复。
+
+    ↑确认。
+
+33. 【字符串字面量首尾空格】表达式命令按空白分割且执行时strip，字符串字面量
+    的首尾空格会丢失。已通过将空格转义为\s并在虚拟机端解码修复
+    （expression_parser._parse_string与compiler_vm的STRING_LITERAL）。
+
+    ↑确认。
+
+34. 【字符串拼接链】多操作数左结合运算符链（如a + b + c + d）曾生成重复的
+    子表达式构造代码与重复的临时变量声明。已修复：
+    - BinaryMathOp.front_text/head_text在_call_op存在时只输出_call_op的文本；
+    - BlockStmt._inner_text对头声明按行去重。
+
+    ↑确认。
+
+35. 【静态属性访问的C表示】静态属性的访问生成 类名$属性名 形式的C标识符
+    （AttrOp.text对静态属性使用$而非->），与ClassDef.outer_text中静态属性
+    全局变量的命名一致。
+
+    ↑确认。
+
+【2026-09-05 补充：viola_libs 函数声明（.vla 声明文件）】
+36. 【sq/fn 分类标准】为 viola_libs/viola 的 C 函数编写声明时，按如下标准分类：
+    sq（有副作用）：print、perror、input、open、write、writeBytes、file.__del__、
+    sleep、exit、system、addThread、delThread、setThreadsNum、string.__del__、
+    Exception.__del__；fn（无副作用）：全部 math 函数与 pi/e、getEnv、time、
+    getThreadsNum、read、readBytes、全部 string 方法（除 __del__）。
+    getEnv/time/read 等"纯查询"归为 fn，写入类操作归 sq。待确认此分类标准。
+
+    ↑确认。
+
+37. 【string 声明文件位置】字符串类型在编译器中的命名空间是 viola.lang
+    （C 名称 viola$lang$string，方法 viola$lang$string$xxx$_i），而开发计划的
+    源码路径是 viola/lang/string.vla（对应命名空间 viola.lang.string）。
+    若放在 viola/lang/string.vla，wrapper class string 的 C 名称会变成
+    viola$lang$string$string，与运行库不一致。因此本次将 wrapper class string
+    放在 viola_libs/viola/lang.vla（命名空间 viola.lang），引用方式为
+    import viola.lang;。待确认是否接受，或是否需要编译器支持跨命名空间
+    绑定内置类。
+
+    ↑确认。
+
+38. 【__new__ 未声明】声明文件未声明构造函数（如 Exception.__new__、string.__new__）：
+    分号声明的 __new__ 会走 CONSTRUCTOR 特殊解析路径（与 ADD_METHOD 冲突），
+    且编译器已内置注册各内置类的 __new__（用户代码直接 Exception("msg") 构造）。
+    待确认是否需要在声明文件中以某种形式声明构造函数。
+
+    ↑所有注册都是用于此前的临时测试的，应当删除相关注册。请在声明文件中声明构造函数。
+
+39. 【open 的默认参数】io.vla 中 open 声明为 open(path, mode, encoding) 三参数，
+    未声明默认参数（mode="r"、encoding="utf-8"）。默认值由编译器内置绑定
+    （_open.set_default_params）与运行库全局变量（file.c 中
+    viola$io$open$$default$mode/encoding）提供，调用时省略参数仍可用默认值。
+    若需要在声明文件中体现默认参数，编译器还需支持原生函数的默认参数
+    表达式（当前原生声明复用内置绑定时跳过默认参数生成）。
+
+    ↑确认。
+
+40. 【内置绑定保留】编译器仍在每个模块的符号表中预注册 viola.io/math/os/
+    threads/lang 等原生绑定（_init_builtin_types），因此即使不导入声明文件，
+    这些函数也可直接使用（runtime_test_project 即如此）。声明文件的作用是
+    让 viola_libs 自描述并支持 import viola.xxx。是否应移除内置绑定、
+    强制显式 import？（涉及较大改动，本次未做。）
+
+    ↑仅保留viola.lang的内置绑定，其余显式import。
+
+41. 【内部函数未声明】viola/lang/global_resource_manager 与 runtime.c 的内部函数
+    （init/handleRequest/enqueueRequest/convertibleTo/Tuple.__del__ 等）按开发
+    计划"不提供Viola接口"跳过，未生成 Viola 声明。
+
+    ↑已确认。
+
+42. 【编译器改动摘要】为使分号声明可用，修改了编译器：
+    (a) 前端将无函数体的 fn/sq 声明在符号表中标记 "native"（接口内的无体方法
+        仍按抽象方法处理）；
+    (b) 原生函数不使用重载序号（C 名称与运行库一致，如 viola$math$sqrt），
+        不生成函数体与异步包装体，仅输出声明；与内置绑定同名同型时复用内置
+        声明；
+    (c) wrapper class 与编译器内置类同名时绑定到内置类，不生成结构体/虚函数表/
+        析构的 C 代码；
+    (d) 修复 MethodName.set_cls 丢失 is_native 导致的重载序号二次拼接
+        （__del__$_0$_1）问题；
+    (e) 修复 find_methods 中数组类型实参无法解析的问题（用 元素类型[] 形式
+        查找）；
+    (f) 重载方法解析优先按参数个数精确匹配（解决 rsplit(string) 与
+        rsplit(string, uint64) 的歧义）。
+    以上改动已通过单元测试、运行时综合测试与 13 个模板工程测试。
+
+    ↑已确认。
+
+43. 【既有问题：del(super)】keywords 测试（wrapper + del(super)）编译失败
+    "Unexpected token: super"：词法分析器关键字表没有 "del"（lexer.py 的
+    keywords 列表），del(super); 无法解析。用修改前的编译器验证同样失败，
+    属既有问题，与本次改动无关。待确认是否需要修复（在关键字表中加入 del）。
+
+    ↑应将del视为位于`viola.lang`模块或其子模块的内置函数。
+
+【2026-09-09 补充：0.1版本收尾（viola.os/os.path/stat与编译器修复）】
+44. 【os模块的平台差异】计划要求viola.os绑定Windows和POSIX接口并使用条件编译，
+    但Windows（MinGW）没有chflags/chown/chroot/fchdir/fchmod/fchown/lchflags/
+    lchmod/lchown/mkfifo/mknod/openpty/readlink/pathconf/fpathconf/tcgetpgrp/
+    tcsetpgrp等接口。0.1无异常机制，处理方案：sq函数在Windows上静默忽略
+    （no-op），fn函数返回约定值（-1/0/空字符串/空状态）；POSIX侧完整实现
+    （本机为Windows，POSIX路径仅保证编译正确）。已按此实现。
+
+    ↑按计划，0.1应有异常机制。如果无法正常实现，请修复。
+
+45. 【O_*常量缺失】计划的os.open(path, flags, mode)使用uint32 flags，
+    但计划未列出flags的常量（Python的os.O_RDONLY等）。已在os.vla补充
+    O_RDONLY/O_WRONLY/O_RDWR/O_CREAT/O_EXCL/O_TRUNC/O_APPEND/O_BINARY
+    原生全局常量，统一取POSIX取值，Windows在viola$os$open内转换。
+    待确认是否需要补充其他flags常量。
+
+    ↑请补充其他flags常量。
+
+46. 【pipe()签名冲突】计划为`sq pipe() -> (int32 result);`单返回值，
+    但POSIX pipe需要两个fd（读端/写端）。按计划签名实现：返回读端fd，
+    写端保持打开（无法通过单返回值获取）。建议0.2改为返回元组。
+
+    ↑请改为`sq pipe() -> (int32 readFd, int32 writeFd);`。
+
+47. 【fdopen/popen的FILE类型】计划中fdopen/popen的返回类型写作FILE，
+    Viola中无FILE类型，实现为viola.io.file（从文件描述符/管道包装）。
+    popen文件在关闭时需pclose而非fclose，已在viola$io$file结构体
+    增加isPopen字段（runtime.h），file.c的handleClose按此分派。
+    fdopen无mode参数，按"r"模式包装。待确认。
+
+    ↑确认。
+
+48. 【Stat/StatVFS字段】计划只给出`class Stat;`未列字段，按Python的
+    stat_result（st_mode/st_ino/st_dev/st_nlink/st_uid/st_gid/st_size/
+    st_atime/st_mtime/st_ctime）与statvfs_result（f_bsize/f_frsize/
+    f_blocks/f_bfree/f_bavail/f_files/f_ffree/f_favail/f_flag/f_namemax）
+    实现。statvfs的返回类型StatVFS计划未声明，已在os.vla补充wrapper
+    class StatVFS。待确认字段集合。
+
+    ↑如果无法确认，请按Python实现。
+
+49. 【原生全局变量声明】计划中的`int32 STDERR_FILENO;`等为模块级原生
+    全局变量声明（存储由C提供）。修复了编译器对顶层纯声明语句的支持
+    （_parse_decl_stmt的分号未消费导致符号表写入损坏，产生空VAR块），
+    现生成头文件extern声明+模块C定义，运行库C提供初值（C共同符号合并）。
+
+    ↑确认。
+
+50. 【既有bug修复记录】本次修复的编译器问题（均附测试）：
+    (a) if/elif/else的elif/else分支从未渲染与实例化（既有问题，被
+        常量折叠掩盖：模板测试条件恒真导致分支缺失未被发现）；
+    (b) 泛型实例化请求传播：Project.finish单遍refresh无不动点迭代，
+        导致filterInner等被泛型实例化间接调用的泛型函数无定义；
+    (c) 同步调用的返回元组幽灵释放：CallOp为同步调用生成了从未分配
+        的返回元组的释放代码，零参数原生调用作为语句时段错误
+        （getThreadsNum等此前未真正运行过）；已改为仅异步调用生成
+        返回元组的声明与释放；
+    (d) 嵌套模块（viola/os.vla.h）对其他模块头文件的include路径，
+        需gcc增加-I输出目录（build.py与run_full_test.py已改）；
+    (e) 模块解析命中缓存时，其导入的模块不再被安排编译任务，导致
+        viola/io.vla.c缺失链接失败；已在parser（缓存路径恢复导入）
+        与VM（从FromImportDef补充run-vm任务）两层修复。
+
+    ↑确认。
+
+51. 【同步多返回值的元组值使用】`a, b = 多返回值同步函数()`路径中
+    返回元组可能从未被分配（与50c同源），当前测试未覆盖此场景。
+    按50c修复后同步调用不再生成返回元组相关代码，此路径若被使用
+    需要另行实现元组物化。待确认是否需要覆盖。
+
+    ↑请实现相关功能。
+
+52. 【del内置函数化（疑问43落实）】del不再作为关键字（从lexer关键字表
+    移除），解析器对标识符del后随(super)的语句特殊处理为DEL_SUPER语句；
+    在viola/lang.vla中声明`sq del(object _this) -> ();`（native，runtime.c
+    中为空操作实现），使del成为viola.lang模块的内置函数符号。
+    del(super)的语义仍由编译器按当前类生成$__del__super$_0调用。
+    待确认此方案是否符合"将del视为viola.lang内置函数"的答复。
+
+    ↑确认。
+
+53. 【capture改名（疑问21落实）】viola$lang$function$Function的capture
+    字段已改名$capture（runtime.h与编译器生成代码同步修改），
+    避免被用户意外修改。
+
+    ↑确认。
+
+54. 【interface补充检查】按计划补充：接口实例化报编译错误；接口只允许
+    静态属性（动态属性报错）。
+
+    ↑确认。
+
+55. 【unsafe语义补充】按计划补充三项检查：unsafe成员只允许存在于
+    wrapper类；对unsafe变量的写操作所在语句在async上下文中退化为同步
+    执行（疑问9的当前方案）；unsafe变量不得作为返回值。
+
+    ↑确认。
+
+56. 【static初始值】按计划补充：静态属性必须带有初始值，否则报编译错误。
+
+    ↑确认。
+
+57. 【stat/path模块的C实现模式】viola.os.path与viola.stat为纯C实现
+    （.vla声明+C实现），文件系统查询走global_resource_manager请求机制
+    （viola$os$path$registerPathHandlers），路径算法直接作用于UTF-16
+    单元（Windows/POSIX共用算法、分隔符语义不同）。
+
+    ↑确认。
+
+【2026-09-09 补充：编译器既有缺陷的修复记录（均经测试验证）】
+58. 【if/elif/else分支从未渲染】既有缺陷：IfStmt的_branches（elif/else）
+    从不参与渲染与实例化（被常量折叠掩盖：模板测试的分支条件编译期
+    求值为常量真）。已修复：IfStmt覆写_inner_text/instantiation/
+    as_async/as_inline/optimize/new_variables/variables_states/
+    global_init_text/head_text/outer_text/insert_finally_stmt，
+    CondStmt对else分支（无条件表达式）做空值防御。
+
+    ↑确认。
+
+59. 【泛型实例化请求传播缺陷】Project.finish的refresh为单遍无不动点，
+    且write与refresh交错导致跨模块请求丢失（filterInner等链接失败）。
+    已修复：refresh迭代至不动点（64轮上限）后统一write；以
+    (泛型定义, 类型实参名元组)缓存已实例化项避免重复实例化。
+
+    ↑确认。
+
+60. 【实例化内存爆炸】SqDef.instantiation_full_by_dict的deepcopy把
+    SymbolTable/GenericTable整表随每个实例复制，实例化期间的注册
+    落在私有表副本上、跨副本无法查重，64轮刷新导致内存无界增长
+    （实测8GB+）。已修复：SymbolTable/GenericTable.__deepcopy__返回
+    自身（实例化期间表共享）。另：get_generic_func_instance仅注册
+    具体类型实参的请求（伪请求不污染全局注册表）。
+
+    ↑确认。
+
+61. 【CallOp.instantiation顺序缺陷】先绑定方法后替换实参，方法查找
+    时实参类型仍为泛型参数（Type U not found）。已修复：先实例化
+    实参/kwargs/返回列表，再重解析被调函数与重新绑定方法。
+    另：AttrOp.instantiation对_arg_types/_kwarg_types中的泛型参数名
+    做替换；find_methods对含$$的组合类型C名不做clean_namespace
+    （防止viola$lang$int$$array被破坏为int..array），__getitem__对
+    $$array类型名按元素类型重建ArrayTypeName。
+
+    ↑确认。
+
+62. 【fn函数体声明语句丢失】fn函数体的依赖排序（FnBlockStmt._sort_stmt）
+    把if/else缓冲包装后，BlockStmt.add_stmt将外部"已声明未赋值"的
+    变量从_input_variables中减去，导致排序找不到分支内声明语句的
+    生产者、将其丢弃（如else分支的`T item = iterable[index];`）。
+    已修复：仅减去已赋值（ASSIGNED）的外部变量。
+
+    ↑确认。
+
+63. 【同步调用返回元组幽灵释放】CallOp对同步调用生成了从未分配的
+    返回元组的声明与释放代码（零参数原生调用作为语句时段错误，
+    getThreadsNum等此前未真正运行过）。已修复：仅异步调用生成
+    返回元组的声明与释放。
+
+    ↑确认。
+
+64. 【AttrOp实参误绑定】VM对新表达式统一bind_parent栈顶下元素，
+    作为调用实参的AttrOp被绑定到外层CallOp、_set_expected_type
+    设置参数类型，属性访问被渲染为方法调用形式（dirStat$st_mode）。
+    已修复：AttrOp.text即使参数类型已设置，仍校验attr确为方法，
+    否则按属性（静态$或动态->）渲染。
+
+    ↑确认。
+
+65. 【模块头文件include路径】嵌套模块（viola/os.vla.h）以
+    "viola/io.vla.h"形式包含其他模块头文件，相对自身目录无法解析。
+    已在gcc命令行增加-I输出目录（build.py与run_full_test.py）。
+
+    ↑确认。
+
+66. 【缓存命中模块的导入链】模块解析命中缓存时不再安排其导入模块的
+    编译任务（viola/io.vla.c缺失链接失败）。已修复：parser从
+    .vlaimports恢复导入模块并安排任务；CompilerVM从FromImportDef
+    补充导入模块的run-vm任务（双保险）。
+
+    ↑确认。
+
+67. 【请求类型编号重叠】viola/io/file.c、viola/os.c、viola/os/path.c
+    的请求类型编号均从1开始，后注册的处理器覆盖先注册的
+    （os.access被path的exists覆盖导致段错误）。已修复：
+    file=1~6、os=101起、path=201起，互不重叠。
+
+    ↑确认。
+
+68. 【导入类类型名限定】from...import导入的类（如Stat）不能在类型
+    位置以裸名使用（Type Stat not found）。已修复：解析器的
+    _parse_type对以导入类名开头的类型替换为限定名（Stat ->
+    viola.os.Stat）。
+
+    ↑确认。
+
+69. 【顶层全局变量声明】`int32 STDERR_FILENO;`形式的模块级原生全局
+    变量声明（存储由C运行库提供）：_parse_decl_stmt的分号未消费
+    导致符号表写入损坏（空VAR块崩溃）。已修复分号消费；
+    生成头文件extern声明+模块C定义，运行库C提供初值（C共同符号
+    合并）。viola.os的STDIN/STDOUT/STDERR_FILENO、O_*常量、
+    viola.stat的S_*常量、viola.os.path的pathsep均按此实现。
+
+    ↑确认。
+
+70. 【file默认参数的静态字符串】viola$io$open$$default$mode等静态
+    字符串全局的$refCount为0，若清理代码对其调用__del__会释放
+    静态对象。新增的pathsep等全局已设为$refCount=1。file.c的默认
+    参数全局仍为0（默认参数路径的清理行为尚未验证），待确认是否
+    需要一并修改。
+
+    ↑已改为$refCount=1（与pathsep一致）。
+
+【2026-09-09 补充：完整测试的偶发失败】
+71. 【strings模板测试偶发崩溃】完整测试两次运行中分别出现strings_0与
+    strings_4的运行时0xC0000005崩溃、strings_4的编译静默失败，手动
+    单独编译/运行均无法复现（strings_0连续15次、strings_4连续10次
+    通过）。疑似Windows环境下的文件锁/进程时序偶发问题（测试脚本
+    --clear-log清理与残留进程日志句柄竞争），暂按环境偶发处理。
+    如后续重现需进一步排查运行时线程竞态。
+
+    ↑确认。
+
+【2026-09-09 补充：泛型实例化性能修复】
+72. 【泛型实例化性能爆炸】runtime_test_project冷缓存编译实测曾达
+    8分钟（cProfile：14亿次函数调用），根因三层：
+    (a) 深拷贝沿表达式的_parent_item父级链复制整个模块（CompilingItem
+        的__deepcopy__不跟随父级链，直接共享父引用）；
+    (b) SymbolTable/GenericTable/TypeName随定义深拷贝逐实例复制
+        （三者__deepcopy__返回自身：类型视为不可变，实例化一律通过
+        instantiation创建新对象）；
+    (c) TypeName按对象身份比较导致实例表查重失效、重复实例化
+        （TypeName按名称实现__eq__/__hash__）。
+    修复后冷缓存编译约8秒。另：find_methods/find_functions的
+    clean_namespace对含$$的组合类型C名做了保护。
+
+    ↑确认。
+
+【2026-09-10 补充：0.1功能全面核对与修复】
+73. 【异常机制（重大修复，合并修复4个缺陷）】核对发现try/catch的catch块
+    从不执行（此前的异常测试只检查退出码，故未被发现）。根因四处：
+    (a) 语句的异常跳转标记默认硬编码为函数级$$cleanup（statement.py的
+        Statement.__init__），块内清理路径（cleanup_mark/after_cleanup_mark/
+        临时变量释放语句）因此携带 if ($$exc) goto $$cleanup;，异常时直接
+        跳出函数，绕过try块的catch分发标签；
+    (b) catch命中后未清除listener->exc/$$exc，catch块内后续语句的异常检查
+        立即跳转，catch块只执行第一条语句；
+    (c) 同步调用后未刷新$$exc（函数入口只读一次listener->exc），被调函数
+        抛出且未捕获的异常无法被调用方感知（跨函数throw/catch完全失效）；
+    (d) 子类C结构体的字段顺序把自身字段排在父类字段之前，以父类类型
+        （Exception）接收子类对象时按父类偏移读写字段（$$vtable被错读为
+        message指针）→段错误，且属未定义行为。
+    修复：(a) 块内清理/释放语句不再携带跳转标记，改为落到块自身的跳转标记
+    （由try块或外层块决定异常去向）；(b) catch命中后 $$exc = NULL;
+    listener->exc = NULL;（statement.py CatchStmt）；(c) 同步调用后追加
+    $$exc = listener->exc;（expression.py CallOp.front_text）；(d) 新增
+    ClassName.ordered_properties（父类属性在前，同名属性沿用父类槽位），
+    类结构体按此顺序生成（definition.py）。
+    验证：exceptions_0模板现在输出全部catch内容；自定义异常子类
+    （class X extends Exception）的throw/catch、跨函数传播、catch后继续
+    执行、finally均通过。另：os.c中Stat/StatVFS的结构体镜像已同步为新布局。
+    ↑待确认：修复方向是否符合预期；(c)会对每个同步调用追加一行刷新，
+    生成代码略增，如有需要可改为按需刷新。另：run_full_test.py/build.py中
+    “异常处理代码与gcc -O2内联存在未定义行为”的注释指向的记录条目并不存在，
+    该现象应即上述(d)的结构体布局错位；-fno-inline是否仍需保留待定。
+    ↑(c)暂不需要改为按需刷新。如果保留-fno-inline需要的改动最小，则请保留，否则请删除；如果改动规模相近，请删除。
+
+74. 【viola.math常量无定义（使用即链接失败）】math.vla声明了pi/e/tau/nan/inf，
+    但编译原生模块时不生成定义、math.c也没有提供，实际使用即
+    “undefined reference to viola$math$pi”。已改为与os/stat相同的模式：
+    math.vla只声明（并去掉误导性的初值），math.c提供存储与初值（NAN/INFINITY）。
+    ↑确认。
+
+75. 【log(x)单参重载无法调用】log(x)与log(x, base)并存时，log(x)报
+    “Type viola.math.log not found”。已在find_functions中增加“形参个数与
+    实参个数精确匹配优先”规则（与find_methods的重载解析规则一致）。
+    ↑确认。
+
+76. 【zfill在带符号时少补一个零并读取未初始化内存】"-42".zfill(6)输出
+    "-00?42"（?为随机堆字节）。已修复补零个数（total - length + signLen）。
+    ↑确认。
+
+77. 【print()/perror()缺少默认参数】手册声明为print(string content = "")，
+    但io.vla未声明默认值，print()会生成少一个实参的调用（gcc报错）。
+    已在io.vla补充 = ""，并在运行库新增默认值全局变量
+    viola$io$print$$default$text / viola$io$perror$$default$text。
+    ↑确认。
+
+78. 【原生方法的C名称双重后缀】Exception.__new__与_Request.__del__等
+    在.vla中声明、运行库以单后缀（$_0）实现的原生方法，编译器生成了
+    双重后缀（$_0$_0）→链接失败（例：throw Exception("msg")）。
+    已修复：原生方法不再预先追加重载序号（由ClassName.add_method统一追加
+    一次）。os.c中Stat/StatVFS的__del__实现同步改为单后缀。
+    ↑确认。
+
+79. 【impl单接口不检查抽象方法实现】class C impl IA{}（未实现IA的方法）
+    此前编译通过：解析器把extends与impl合并为一个父类型列表，后端仅在其
+    长度>1时登记接口。已修复：解析器区分extends/impl（impl部分以!分隔），
+    后端对impl的接口全部登记，缺失抽象方法即报编译错误。
+    ↑确认。
+
+80. 【unsafe类无法实例化】unsafe class的构造函数必须返回this，而this的
+    类型是unsafe类，被“unsafe变量不得被返回”检查拒绝，导致unsafe类无法
+    构造。已修复：构造函数（ConstructorDef）的返回值检查跳过该规则。
+    ↑确认。
+
+81. 【protected成员不能被同模块的模块级代码访问】manual的访问修饰符表
+    写明“同一模块内的其他成员”可访问protected，但实现要求当前必须在类体内，
+    模块级函数访问同模块类的protected成员被拒绝。已修复为按模块判定。
+    ↑确认。
+
+82. 【_不支持单独赋值】计划要求_可“多次声明和赋值”，但此前只支持声明
+    （_ = 2; 报“Type _ not found”）。已修复：AssignStmt支持_目标（类型按
+    表达式推断，C名唯一，不登记符号表）。
+    ↑确认。
+
+83. 【同步多返回值解包（疑问51落实）】a, b = 多返回值同步函数()此前使编译器
+    崩溃（AttributeError: 'NoneType' object has no attribute 'text'）。
+    已实现：返回值个数与目标个数相同时由调用直接把结果写入目标变量
+    （不物化临时元组）；异步调用仍走返回元组机制。
+    ↑待确认：返回值个数与目标个数不同的尾部子元组情形（如
+    int a, T[] rest = f()）仍不支持（会报明确的编译错误），如需支持请指示。
+    ↑暂时不需要支持。
+
+84. 【异步调用的参数/返回元组从未分配（未定义行为）】异步调用生成的
+    call->args/&rets 指向从未分配/初始化的元组变量，工作线程读取垃圾指针；
+    异步结果也从不写回目标变量（async int v = f(1); 的v为垃圾值）。
+    已修复：调用方分配并填充参数元组、分配返回元组；异步包装函数把返回值
+    写回返回元组；waitListener之后由语句块把元组成员复制回目标变量。
+    验证：async int v = f(41); v == 42成立；异步多返回值解包成立；
+    concurrency_0..7通过（此前它们只检查退出码，未发现结果错误）。
+    关键字实参与默认参数同样可用（CallOp.finish已把它们并入位置实参列表，
+    故参数元组按位置填充即可，实测 add(b=2,a=40)=42、带默认值的add(5)=15）。
+    ↑待确认：异步调用抛出异常时，其异常如何传播到调用方的try/catch。
+    ↑按照原始设计，通过Listener的相关字段，可以考虑叫exception字段。应当为指针字段，无异常时置为NULL。如果此设计不可行，请在此文件中追加关于新设计的详细说明。
+
+85. 【IfStmt.check_tail_recursive置空分支（既有崩溃）】sq函数的最后一条
+    语句为if/elif/else时编译崩溃（AttributeError: 'NoneType' object has no
+    attribute 'tail_recursive_mark'）：insert_finally_stmt返回None却被用于
+    赋值。已修复。此前测试的if/else都不在函数末尾，故未暴露。
+    ↑确认。
+
+86. 【待确认：线程调度语义（未被计划完全实现）】addThread/delThread/
+    setThreadsNum目前只维护记账数组，不增减真实工作线程（工作线程仅在首次
+    enqueue时按当时的线程数创建一次），delThread也没有“有空闲线程则直接移除、
+    否则等待直到某线程完成当前任务再移除并将未执行任务移回任务队列”的语义
+    （threads.c:235-278）。README/开发计划描述的是完整语义。
+    ↑待确认是否需在0.1内实现。
+    ↑需要实现。
+
+87. 【待确认：traceback双栈未接通】README描述“调用函数时A栈压栈、异步函数
+    取出任务时B栈压栈”，但0.1的编译器不生成pushStackA（statement.py注明
+    “0.1暂不生成traceback标记”），生成代码中popStackB只弹不压。
+    ↑待确认：B栈/ThreadInfo是否仍需在0.1接通。
+    ↑请生成traceback标记，否则代码将难以调试。
+
+88. 【待确认：control_flow的sq/fn标注】versions_dev_plan_zh.md写sq，
+    实现与manual_zh.md为fn（forEach::<T,U>/while/doWhile有返回值故用fn）。
+    两者需统一。
+    ↑有返回值的不一定使用fn，仅当无副作用时才推荐使用fn。因此相关函数应当使用sq。
+
+89. 【待确认：factorial/perm/comb签名】manual为factorial(double)->double、
+    perm/comb(int64,int64)->int64，实现为factorial(uint32)->uint64、
+    perm/comb(uint32,uint32)->uint64。
+    ↑确认。
+
+90. 【待确认：functools的useAsync无实际效果】map/filter的mapAsync/filterAsync
+    与同步实现完全相同，reduce完全忽略useAsync；计划只要求该参数存在，
+    但“map不保证顺序”的语义需要对useAsync=true有实际异步实现。
+    ↑reduce可考虑删除useAsync。map的useAsync的原理是产生一组函数调用，并放入任务队列；其他几个函数也是——应当保留。
+
+91. 【待确认：viola.util.array泛型类】import viola.util.array编译失败。
+    计划/README/manual均声明该模块可用，且无任何测试覆盖。
+    经核对，根因是编译器对“泛型类自身的方法使用类泛型参数/自身泛型类型”的
+    支持不完整，具体两类报错（均在array.vla中出现）：
+      (a) 方法签名中的返回类型Array::<T>无法解析（Type Array::<T> not found，
+          出现在_read_method_decl解析返回类型时）；
+      (b) 泛型类方法体/表达式中使用T类型的值时报Type T is not defined
+          （如_set_call_op对操作数类型的检查）。
+    已做的最小改进：find_methods在按方法查找的类型名无法解析时，若该名字是
+    当前类的泛型参数名，则按GenericArgument处理（使Array::<T>的方法查找可以
+    进行）；但这不足以让array.vla通过编译（仍有(a)(b)两类问题）。
+    最小复现：class Box::<T> { public T value; ... public fn wrap() -> (Box::<T> r) { r = this; } }
+    待确认：是否需要在0.1内补全泛型类方法对自身泛型类型的支持（涉及类型名
+    解析器、泛型实例化与表达式类型检查多处），或暂时从README/手册中移除
+    viola.util.array的可用性声明。
+    ↑请设法支持泛型类。项目已备份，允许大规模改动。
+
+92. 【待确认：dist的长度不等行为】math.vla注释与计划写“要求a与b长度相同”，
+    实现按较短者静默计算。
+    ↑如果长度不同，应报错。
+
+93. 【待确认：viola.io的C标识符前缀不符合计划的路径规则】计划的前缀规则
+    由.c文件路径生成（viola/io/file.c → viola$io$file$open），实现为
+    viola$io$open（按.vla模块命名空间），与编译器内置调用一致。若严格执行
+    计划需同步修改编译器与运行库。
+    ↑修改为viola$io$file$open。
+
+94. 【缓存路径与测试产物】编译器把工作区外模块（viola_libs）的缓存写到
+    ../viola_libs 相对解析出的位置（曾出现 violac/viola_libs/），
+    --clear-cache不覆盖这些缓存；若.vla声明被修改而缓存未失效，会生成与
+    新声明不符的代码（本次核对中遇到过一次）。另：io类测试会在仓库根目录
+    生成 test_output*.txt（未跟踪文件）。
+    ↑待确认是否需要在0.1内处理（run_full_test.py已有针对性的缓存清理）。
+    ↑请处理这一问题。
+
+【2026-09-10 补充：核对期间新发现的两个重大既有缺陷】
+95. 【>比较运算符与>>移位运算符丢失右操作数（重大修复）】expression_parser.py
+    的_split_by_bin_op中，GT/R_SHIFT分支位于运算符判定之前且无条件递减
+    angle_bracket_count，于是不在泛型参数列表中的 `a > b` 被当作泛型闭合
+    尖括号消费掉（表达式退化为左操作数a），`a >> b` 同理。
+    影响：所有用`>`的条件分支恒为“左操作数非0”，`>>`位移全部失效；
+    因测试只检查退出码，此前未被发现（分支模板用`>`，恰好走了“真”分支）。
+    修复：仅当angle_bracket_count > 0（GT）或 >= 2（R_SHIFT）时才按泛型
+    闭合处理，否则交给运算符分支。
+    验证：x > 1（参数/字面量/浮点）、16 >> 2、嵌套泛型Array::<Array::<T>/>
+    的闭合均正确。
+    ↑确认。
+
+96. 【SourceFile.add_def 变成死代码，全局初始化全部丢失（重大修复）】
+    上一提交（49f3324）在add_def后新增了definitions属性，并误把add_def的
+    后半段（收集global_init_text到_global_stmt）留在了definitions的return
+    之后，成为不可达代码。后果：所有定义的全局初始化文本都不再进入模块的
+    __global__函数（如静态属性初值、类虚函数表的$parent链、常量初始化）。
+    影响：interface/class的静态属性初值丢失（static uint32 KIND = 7 读到0）、
+    catch基类异常（catch Exception 捕获子类实例）失效、其他全局初始化失效。
+    修复：把该段代码放回add_def，并保留definitions属性。
+    验证：静态uint32/string属性初值正确；catch Exception成功捕获子类异常。
+    ↑确认。
+97. 【静态对象属性被自动析构当作实例成员】类自动生成的__del__把static的
+    对象属性按结构体成员访问（_this->name），生成无效C（编译失败）。
+    已修复：析构只释放非静态属性。验证：static string属性可正常使用。
+    ↑确认。
+98. 【嵌套泛型类型名】Box::<Box::<int>> 作为类型名（声明中）解析失败
+    （Unexpected EOF）；作为表达式/泛型实例化是否支持待确认。
+    ↑待确认。
+    ↑请支持此特性。可能是因为`>>`被识别为右移运算符导致的。
+99. 【待确认：调用实参个数不校验】编译器不校验实参个数与形参个数是否一致：
+    多传实参（如print("a","b")）或缺少无默认值的实参（如add(1)）都会生成
+    实参错位的C调用，最终以gcc报错（too many/few arguments）暴露，而不是
+    编译期的Viola错误信息。函数值（Function结构体）调用时还可能静默错位。
+    ↑待确认是否在0.1内补充编译期实参个数检查。
+    ↑应当进行检查，并确保除cpart {...}以外的代码不会在C中报错。
+100. 【待确认：global_resource_manager.init与threads.ensureRuntime相互递归】
+    global_resource_manager.c的init()会调用initListener()，后者又回到
+    ensureRuntime()（此时threads尚未赋值），造成一次性重复分配/泄漏
+    （threads.c:92-105 与 global_resource_manager.c:40-68）。不影响正确性，
+    但建议改为幂等初始化。另：handleRequest未做handler==NULL保护。
+    ↑待确认。
+    ↑请修改为幂等初始化，并对handleRequest进行handler==NULL保护。
+
+【2026-09-11 补充：0.1收尾第二批（#73起的答复落实与新发现）】
+101. 【已完成项摘要（#73/#84/#86/#87/#88/#90/#92/#94/#98/#99/#100）】
+   详见各条目下的实现说明与提交记录。要点：
+   - #87 生成traceback标记：语句执行前压入A栈、执行后弹出（异常时留在
+     栈上）；异步包装函数压入/弹出B栈，退栈置于$$cleanup之后使正常与
+     异常路径都恰好退栈一次。标记改为静态结构体+静态UTF-16文本数组，
+     不做堆分配、不占用临时变量计数器（原先的临时变量方案与编译器
+     计数器冲突，导致生成代码以垃圾指针调用string析构而崩溃）。
+     验证：A栈/B栈压退栈计数平衡。
+   - #99 编译期实参个数检查：缺少无默认值的实参、实参过多均报Viola
+     编译错误（如"Missing argument b for function ..."），不再由gcc
+     报"too many/few arguments"。
+   - #98 嵌套泛型类型名：词法分析器输出的是RSHIFT/LSHIFT，而解析器中
+     四处闭合判断写的是"R_SHIFT"，均为死代码；统一为RSHIFT后
+     Box::<Box::<int>>作为声明类型可解析（已用编译失败/成功对比验证）。
+   ↑确认。
+
+102. 【待确认：#91 泛型类的自身类型引用仍未支持】
+   本次修复后泛型类已可编译运行：支持嵌套泛型类型名（Box::<Box::<int>>
+   作为声明类型）、Box::<int>字段/构造/方法调用均正确。
+   但方法签名中引用“所在泛型类自身”的类型（如viola.util.array的
+   concat(Array::<T>) -> (Array::<T>)）仍然失败：
+   该类型解析到伪实例Box__0（无对应定义），链接时报
+   undefined reference to `Box__0$__del__$_0'。
+   尝试让get_cls_instance对伪实例直接返回泛型类声明后，失败点转移到
+   析构调用（main$Box$__del__$_0）与方法查找（Box__0$combine$_0$_0$_0），
+   说明需要类型名解析、泛型实例化、表达式类型检查三处协同修改。
+   另：表达式位置的嵌套泛型类型实参（Box::<Box::<int>>(b)）仍报
+   “Unexpected token: ::<”。
+   ↑待确认：是否在0.1内继续补全（涉及多处），或暂时从README/手册移除
+   viola.util.array的可用性声明。
+   ↑请继续补全。
+   【2026-09-12 落实】已补全方法签名中的“自身类型引用”。排查中发现根因比
+   本条记录的更基本：泛型类此前根本无法编译（连generics模板的
+   class Container_0::<T>都失败），共修复5处：
+   1. MethodName.is_generic判定错误：泛型类的每个方法都会在方法类型中
+      携带该类的泛型参数（MethodName.__init__中cls_generic_args +
+      t_generic_args），因此泛型类的所有方法都被当作“泛型方法”，
+      ClassName.add_method按空实参表登记（_methods[name, ()]），
+      导致find_methods按参数类型查找时len(键实参)=0>=1不成立而找不到
+      任何方法（如“Symbol Box.__del__ not found”、编译期即失败）。
+      现改为记录“方法自身声明的泛型参数”（_own_generic_args，
+      经set_cls/as_async/rebuild传递）并据此判定is_generic。
+   2. 伪实例解析：类型名解析产生的实例（如Array<T>方法签名中的
+      Array::<T>经get_cls_instance得到Array__0）现在记录来源泛型类、
+      类型实参与泛型表（ClassName.mark_generic_instance）；泛型类实例化时
+      ClassName.instantiation先替换类型实参，再解析为具体实例——
+      若来源类正是本次实例化的目标（Array<T>内的Array::<T>）则直接取该
+      目标以避免重入，否则经泛型表取得对应实例。
+      add_cls_instance改为先登记空壳再填充成员，打破自引用递归。
+   3. SqDef.instantiation（类方法路径）原先只替换_decl与_body，
+      未替换_args/_rets/_body._new_variables（泛型函数路径
+      instantiation_full_by_dict已有），导致释放/清理代码仍按伪实例名
+      生成Box__0$__del__$_0而链接失败；现补齐。
+   4. VariableName.free_text原先硬编码“<类型名>$__del__$_0”，而实例化的
+      泛型类其析构方法名带额外重载序号（Box__1$__del__$_0$_0）；
+      改为按类型实际注册的__del__方法取名。
+   5. 类型名解析：注册的导入符号用限定名（viola.util.array.Array），
+      未限定名查找失败；__real_type_getter增加“按自身名唯一匹配已注册类”
+      的回退；find_methods.lookup_type对实例化的泛型类回退到其来源模板的
+      泛型参数名。
+   验证：本条的Box场景（combine(Box::<T>) -> (Box::<T>)）现可编译、链接、
+   运行并输出正确结果；模板工程generics_0..generics_7全部由“编译失败”
+   转为PASS。
+   仍未完成：viola.util.array端到端仍不可用，剩余两处见文末第111、112条。
+
+103. 【待确认：#93 io文件前缀无法在保持API的前提下改为viola$io$file$open】
+   编译器的C名由.vla命名空间生成，而计划的前缀规则由.c路径生成。
+   要让open/read/write等成为viola$io$file$open，声明必须放在
+   viola/io/file.vla（命名空间viola.io.file）。
+   已排除的方案与实测结论：
+   - 三段式from导入本身是支持的（from viola.os.path import *;可正常编译），
+     不是阻塞点；
+   - 真正的阻塞是循环依赖：file类的C名必须是viola$io$file
+     （编译器内置类型+runtime.h），其wrapper声明若随函数一起搬到
+     viola/io/file.vla，file.vla就需要from viola.io import file，
+     而io.vla又要from viola.io.file import *，形成循环导入；实测该
+     循环下解析io.vla报“Expected comma. Unexpected token: .”（定位到
+     from viola.io.file那一行的点号处）。
+   - 模块转发（在io.vla中from viola.io.file import *后再由用户
+     from viola.io import *）不可行：实测编译器不转发模块自身导入的符号，
+     用户侧报“Type innerFn not found”（已用pkg/pkg.inner最小工程验证）。
+   因此保持from viola.io import *写法不变的前提下无法完成本次改名，
+   本次未改动（已回退）。
+   ↑待确认采用哪种方案：
+   (a) 让.vla声明支持显式指定C名（最直接，且可一并解决print.c的同类问题）；
+   (b) 支持模块循环导入并实现符号转发；
+   (c) 文件相关函数迁到viola.io.file并要求用户显式导入（改动调用方代码）；
+   (d) 维持按命名空间生成（即viola$io$open）。
+   另：viola/io/print.c的print/perror/input仍为viola$io$xxx，若严格执行
+   路径规则应为viola$io$print$xxx，一并待定。
+   ↑按照a方案执行。
+   【2026-09-12 落实】已按a方案实现：.vla声明支持显式指定C名，语法为在
+   函数声明末尾追加 cname "C名称"（仅允许用于以分号结尾的原生函数声明），
+   例如：
+       sq open(string path, string mode = "r", string encoding = "utf-8")
+           -> (file f) cname "viola$io$file$open";
+   前端新增cname关键字与_parse_explicit_c_name；后端_read_func_decl以
+   空命名空间+该名称构造FunctionName，故默认参数全局变量也按该名称派生
+   （viola$io$file$open$$default$mode）。非原生声明上使用cname会报编译错误。
+   已据此改名（保持from viola.io import *的API不变）：
+   - print.c：print/perror/input -> viola$io$print$print / $perror / $input
+   - file.c：open/read/readBytes/write/writeBytes
+     -> viola$io$file$open / $read / $readBytes / $write / $writeBytes
+   同步更新了runtime.h的声明、两个.c中的$default$全局变量名，以及编译器内
+   构造perror符号处（PERROR_FUNC_NAME；另新增PERROR_VIOLA_NAME按Viola名
+   查找符号表）。手册的“引入其他文件中的声明”后新增“声明的C名称（cname）”
+   一节。
+   验证：io模板工程（template_projects/io_*）编译、链接、运行均通过；
+   生成的C中已无viola$io$print/viola$io$open等旧名。
+
+104. 【既有缺陷：嵌套块内对已初始化变量赋值会被静默丢弃】
+   例：
+       bool flag = false;
+       try { ... } catch Exception e { flag = true; }
+       if (flag) { ... }        // 恒为假
+   编译通过但赋值无效。原因：AssignStmt.optimize把“值为常量”的赋值语句
+   从语句列表中移除，改为在所在块的_const_vars中登记常量；该表随块结束
+   而丢弃，外层块仍持有旧常量并据此做了常量折叠。
+   VariableStateTable.set_assigned中的“已赋值”报错存在，但没有任何调用点。
+   由于Viola是数据不可变语言，推测正确行为是报编译错误（_除外）。
+   ↑待确认：是否在0.1内补充“重复赋值”检查（会拒绝一部分当前合法的写法）。
+   ↑请补充重复赋值检查。
+   【2026-09-12 落实】已补充重复赋值检查。实测发现赋值之所以“静默丢弃”
+   有两个独立原因，均已修复：
+   1. 变量状态表未记录“声明即初始化”：前端命令顺序为
+      MAKE STMT DECL / 表达式 / SET_VAR_VALUE / ADD_VAR / FINISH，
+      DeclStmt.set_var_value被调用时_var尚为空，其set_assigned(空表)不生效；
+      待ADD_VAR调用set_declared后变量一直停留在“已声明”。于是嵌套块
+      （如catch体）的_outer_variables快照里该变量是DECLARED而非ASSIGNED，
+      BlockStmt.add_stmt的“已赋值”分支不触发。
+      现于DeclStmt.finish中把仍为DECLARED的本语句变量补登记为ASSIGNED
+      （异步声明登记为ASYNC_ASSIGNED）；只登记当前状态为DECLARED的变量，
+      以免影响运行库异步包装体等程序内构造的声明语句。
+   2. 常量折叠会删除赋值语句：AssignStmt.optimize把常量赋值从语句列表中
+      移除、只在所在块的_const_vars登记，而该表随块结束丢弃。因此“在嵌套块
+      内给块外变量赋常量”会被整条删除（赋值丢失）。现仅对“本块内定义的变量”
+      （不在本块_outer_variables中的变量）做折叠，块外变量只登记常量、
+      保留赋值语句。
+   验证：bool flag = false; try{...}catch Exception e{flag = true;} 现报
+   “Variable flag is already assigned.”；bool b; try{b = true;}
+   catch{...} 现正常运行（修复前两个分支的赋值都被丢弃，b保持未初始化，
+   打印结果为FAIL）。
+   回归：模板工程与runtime_test_project整体测试通过（见文末说明）。
+
+105. 【既有缺陷：fn函数体中的throw被丢弃】
+   fn f(...) -> (int result) { if (c) { throw E("x"); } result = 1; }
+   中throw语句被FnBlockStmt的依赖排序丢弃，异常不会抛出（改为sq即正常）。
+   ↑待确认：fn是否允许throw；若不允许应报编译错误，若允许需保留该语句。
+   ↑fn不允许throw，应当报编译错误。
+   【2026-09-12 落实】已在FnBlockStmt.add_stmt中对ThrowStmt直接报编译错误
+   （"fn functions can not use the throw statement."），并从原先“仅告警后
+   丢弃”的语句类别中移除ThrowStmt。
+   注：fn函数体内部的嵌套块（if块等）同样按FnBlockStmt构建，因此
+   嵌套在if中的throw也能被检出。验证：fn f(int c){ if(c>0){ throw
+   MyException("x"); } result = 1; } 现报编译错误（修复前仅告警且异常被丢弃）。
+
+106. 【待确认：原生（声明式）函数没有异步包装】
+   async double d = dist(a, b);
+   会生成对viola$math$dist$async的引用，但编译器只为有函数体的定义生成
+   异步包装，math.c也未提供该符号，链接失败。当前综合测试改用有函数体的
+   函数验证异步异常传播。
+   ↑待确认：由编译器为原生函数生成异步包装，还是由运行库为每个原生函数
+   提供$async实现。
+   ↑由运行库提供$async实现。建议提供一个可复用的Python脚本（位于build_tools/lib_tools目录下），以批量生成$async实现，以及相关函数结构体的实现。
+   【2026-09-12 落实】已按此执行：
+   1. 新增脚本build_tools/lib_tools/gen_async_wrappers.py：解析.vla中的
+      原生函数声明（以分号结尾；支持默认参数、cname显式C名、同名重载的
+      $_N序号），按编译器的异步调用约定
+      void <C名>$async(<参数元组>*, <返回元组>*, Listener*)
+      批量生成$async实现；同时输出所需的元组结构体typedef（带与编译器
+      一致的include guard）与数组结构体typedef（“相关函数结构体”），
+      以及各同步函数的原型声明，使生成文件可独立编译。
+      用法：python gen_async_wrappers.py <文件.vla>... --root <viola_libs> -o <输出.c>
+   2. 生成viola_libs/viola/native_async.c（math/stat/threads/lang共62个
+      $async实现），并把该文件加入viola_libs/build.py与
+      violac/whole_test/run_full_test.py的RUNTIME_SOURCES。
+   3. 编译器原先对原生函数只输出同步声明（SqDef.header_no_wrap），
+      现同步输出其$async声明，否则调用侧报“undeclared”。
+   验证：async float64 d = viola.math.dist(a, b); 与
+   async float64 s = viola.math.sqrt(16.0); 均可编译、链接并得到正确结果
+   （分别输出dist-ok、sqrt-ok；修复前报viola$math$dist$async未定义）。
+   未覆盖：viola.os与viola.io（其原生函数的参数/返回值涉及Stat、StatVFS、
+   file等wrapper类，结构体定义由编译器按编译单元生成，独立的运行库
+   翻译单元中不可见），详见文末第113条。
+
+107. 【异步包装的异常上报使用静态绑定的what()】
+   异步包装捕获异常后调用viola$lang$exception$Exception$what$_0（基类实现）
+   上报，不按$$vtable虚分派（0.1的vfunc为NULL，未实现虚调用）。
+   因此子类若重写what()但未设置message，上报会取到未设置的message。
+   已缓解：构造函数改用calloc清零、Exception.what在message为空时返回空串。
+   ↑待确认：0.1是否需要实现虚方法分派，或在文档中要求异常子类必须同时
+   调用基类构造/设置message。
+   ↑子类应当调用基类构造。语法：`super = <父类名>(...);`。
+   【2026-09-12 落实】已实现该语法。要点：
+   - 前端：语句以super开头且第二个记号是ASSIGN时，按赋值语句处理，
+     目标复用AssignStmt的this.super形式；`父类名(...)`按普通构造调用
+     表达式解析（其函数符号仅用于解析，实际调用由后端生成）。
+   - 语义：子类对象已由本类构造函数分配，super只在该对象上初始化父类成员
+     （不重新分配对象、不覆盖子类vtable、不写回_this）。为此编译器为每个
+     有函数体的构造函数生成一个父类构造初始化函数
+     <类C名>$__new__super$_<重载序号>（形参为本类构造实参 + <父类>*_thisObj
+     + listener，体内为本类构造体去掉“分配/vtable/写回”三条语句），
+     子类的super调用即调用父类的该函数。
+   - 原生父类（如Exception）：由运行库提供同名函数；已在
+     viola_libs/viola/lang/exception.c中新增
+     viola$lang$exception$Exception$__new__super$_0（设置message），
+     并在runtime.h中声明。
+   - 手册“类继承”一节补充了super调用示例；原先手册中的
+     `this.super = __new__(...)` 形式实测不可用（RHS的__new__表达式无法
+     解析，报“Type __new__ not found”），已从手册中替换为新语法。
+   验证：class Point3D extends Point { public sq __new__(x,y,z) -> (this)
+   { super = Point(x, y); this.z = z; } } 编译、链接、运行正确；
+   异常子类 class MyError extends Exception { public sq __new__(string msg)
+   -> (this) { super = Exception(msg); } } 抛出后catch到的what()正确返回
+   构造时传入的消息（"boom-message"）。
+   待确认见文末第114条。
+
+108. 【已定位：#71“偶发编译失败”的根因】
+   编译器的--clear-output/--clear-cache/--clear-log直接调用shutil.rmtree，
+   而Windows上刚结束的进程（上一次测试运行的可执行文件）可能仍短暂持有
+   输出目录句柄，rmtree抛PermissionError导致编译失败。已改为重试若干次
+   后容忍失败（后续写入会覆盖文件）。若后续再出现偶发失败，可优先查看
+   是否存在残留进程占用输出目录。
+   ↑确认。
+
+109. 【既有缺陷：清理代码对未初始化指针做if(var)判断】
+   块的清理代码以 if (var) { var->__del__(...); } 释放对象型临时变量，
+   但声明处原先不给初值；异常路径上尚未赋值的变量会保留栈上垃圾值而被
+   误判为有效对象，进而崩溃（本次修复异步异常传播后暴露）。
+   已修复：对象类型局部变量声明时初始化为NULL
+   （VariableName.declaration_text）。
+   ↑确认。
+
+110. 【已缓解：线程高频增减与在途异步调用交错时的偶发失败】
+   验收测试中把setThreadsNum放大/缩小与异步调用交错执行时，出现过
+   1/25~3/25的偶发失败：表现为functools.reduce结果错误（check失败后
+   exit(1)）或直接0xC0000005崩溃；单独反复运行同一可执行文件通常不重现，
+   在gdb下（线程被串行化）也不重现，属竞态。
+   已定位并修复一处确定的竞态：viola$threads$threads会被运行中的工作线程
+   经pushStackA/popStackA/pushStackB/popStackB并发读取，而addThread/
+   delThread原先用realloc增删该数组，并发读者可能访问已释放的块。
+   现改为按容量增长、旧块不释放、删除时保留容量。
+   修复后：把“线程增减”与“异步调用”改为先后执行（不再交错）时，
+   30次直接运行与5次整体测试均无失败。
+   ↑待确认：是否要求支持“在途异步任务期间增删线程”的强语义。
+   若需要，建议后续为线程数组与各线程栈引入独立的读写同步
+   （如自旋锁或RCU式回收），当前实现只保证不访问已释放内存。
+   ↑暂不需要支持“在途异步任务期间增删线程”的强语义。
+
+【2026-09-12 补充：101~110答复落实后新发现/待确认项】
+111. 【待确认：跨模块泛型类的实例化定义归属（viola.util.array仍不可用）】
+   本次修复后泛型类可编译运行（generics模板全部通过），方法签名中的自身
+   类型引用（Array::<T>）也能解析到具体实例。但viola.util.array仍无法
+   端到端使用：调用方模块（from viola.util.array import *; 后使用
+   Array::<int>）会引用Array__1$length$_0等符号，而实例化类的定义需在
+   定义该泛型类的模块（viola.util.array）中生成——该模块的编译发生在
+   调用方之前（其缓存被调用方读取），此时还没有任何实例化请求。
+   泛型函数对此已有机制：模块级注册表 _GENERIC_FUNC_INSTANCE_REQUESTS
+   （GenericTable.get_all_to_instantiate_symbols 对FunctionName会合并该
+   注册表），而泛型类没有对应机制，get_all_to_instantiate_symbols 对
+   ClassName只读取本表的实例键。
+   若同一进程内先后编译两个模块（-j=1且顺序合适）可能偶然可用，
+   并行编译（-j=4，默认）下与顺序相关、不可靠。
+   ↑待确认采用哪种方案：
+   (a) 为泛型类增加与 _GENERIC_FUNC_INSTANCE_REQUESTS 对应的请求注册表
+       （需同时解决“请求晚于定义模块编译”的时序问题，如把请求缓存到
+       符号缓存文件并允许定义模块在读取到请求后补实例化）；
+   (b) 由调用方模块生成实例定义（与泛型函数一致，改动较大）；
+   (c) 0.1内暂不支持跨模块泛型类，并在README/手册中说明
+       viola.util.array 需与使用方在同一编译单元内（或暂时移除其可用性
+       声明）。
+   本次未改动（避免引入不确定的时序行为），viola.util.array仍不可用。
+   ↑按照b方案执行。
+
+112. 【待确认：限定名泛型类型在声明中的解析】
+   形如 viola.util.array.Array::<int> a(data); 的声明在解析时报
+   “Unexpected token: .”（定位到命名空间第二个点号处）。
+   推测与语句分派（_parse_decl_assign_op_stmt 的 __get_segments_num/
+   __is_generic_call 判定）只按前两个记号分类有关，限定名（IDENTIFIER .）
+   未被识别为“类型 名称”声明。
+   ↑待确认：是否在0.1内支持（同时需确认限定名的泛型类在表达式位置
+   （viola.util.array.Array::<int>(data)）是否也需要一并支持）。
+   ↑两个功能都确认支持。
+
+113. 【待确认：viola.os / viola.io 的原生$async未生成】
+   第106条已为math/stat/threads/lang生成$async（native_async.c），
+   但未覆盖os与io：这两者的原生函数涉及Stat/StatVFS/file等wrapper类，
+   其结构体由编译器按编译单元生成（如viola/os.vla.h），独立的运行库
+   翻译单元中不可见，生成的文件无法通过编译。
+   ↑待确认：
+   (a) 由脚本一并输出这些类的结构体定义（需与编译器生成的完全一致，
+       并处理重复定义）；
+   (b) 在运行库头文件（runtime.h或各模块的.h）中为这些wrapper类提供
+       正式的结构体定义，供运行库与生成代码共用；
+   (c) 仅对不含wrapper类参数的原生函数提供$async（当前做法），
+       并在文档中说明。
+   当前实现为(c)。
+   ↑按(b)实现。
+
+114. 【待确认：this.super = __new__(...) 旧形式是否保留】
+   手册原先记载的 this.super = __new__(...) 实测不可用（右值中的__new__
+   表达式无法解析，报“Type __new__ not found”）。第107条已按
+   super = <父类名>(...); 实现新语法，手册已同步改为新语法，
+   但后端仍保留 _is_super 分支对“this.super”赋值形式的处理
+   （即 this.super = 父类名(...) 也是可用的）。
+   ↑待确认：是否正式保留 this.super 形式（若保留，需在手册中补充说明
+   其右值必须是父类构造调用而非__new__）；或从后端/手册中移除。
+   ↑改为super形式，移除this.super。
+
+115. 【既有缺陷：块收尾的释放语句可能被插到最后一次使用之前（用后释放/使用已释放内存）】
+   本次整体测试中runtime_test_project偶发失败（FAILED functools.reduce，
+   与第110条记录的表现相同）。排查结论：该失败与本次改动无关，
+   而是“块收尾释放语句的位置”问题，且其位置依赖编译器进程的哈希种子
+   （PYTHONHASHSEED）：用未改动的编译器重新编译该工程，
+   PYTHONHASHSEED=0/1/2时25次运行的失败数分别为15/25、4/25、9/25，
+   改动后为7/25、8/25、11/25，两者相当。
+   观察到的错误代码形态（runtime_test_project生成的main.vla.c中）：
+       viola$math$dist(shortArr, shortArr, &goodDist, listener);
+       ...
+       viola$lang$double$$array$__del__$_0(shortArr, listener);   // 提前释放
+       shortArr = NULL;
+       do {
+           ...
+           main$thrower$_0(shortArr, longArr, &$$_575, listener);  // 传入NULL/已释放
+   即：BlockStmt.finish按语句逆序扫描、在“最后一次使用”之后插入释放语句，
+   但在某些语句形态下判断失误，把释放插到了仍会使用该变量的语句之前。
+   另：释放顺序取自list(set(...))（BlockStmt.new_variables返回set），
+   故同一源码在不同编译进程下会生成不同的释放顺序，失败的工程/位置随之漂移。
+   ↑待确认：是否在0.1内修复释放语句的定位（需要复核
+   BlockStmt.finish中_used_outer_variables/used_variables的判定与
+   stmt.input_variables对try块内调用的统计），以及是否把
+   new_variables的迭代顺序固定下来（如排序或用列表）以保证输出确定。
+   ↑确认修复。
+
+116. 【待确认：AttrOp作为调用实参时误绑定外层CallOp的实参类型（既有缺陷）】
+   排查第102条时发现：AttrOp._set_expected_type 会把“父节点是CallOp”的
+   AttrOp一律视为该调用的被调方，于是作为实参出现的属性访问也会被写上
+   外层调用的实参类型列表。该误绑定在源码注释中已被承认
+   （“作为调用实参出现的AttrOp也可能被误绑定到外层CallOp”），
+   本次以“类型名解析失败时回退到实例来源模板的泛型参数名”规避，
+   未改动绑定逻辑。
+   ↑待确认：是否改为“仅当该AttrOp确为CallOp的被调表达式时才设置
+   实参类型”（需在CallOp.set_func中先绑定_func_expr再bind_parent，
+   并处理实参AttrOp先于set_func被绑定的情形）。
+   ↑确认修改。
+
+【2026-09-12 落实后的整体测试】使用 violac/whole_test/run_full_test.py
+ 运行全部232个模板工程 + runtime_test_project：
+ - 232个模板工程全部PASS（改动前基线中，8个generics工程因泛型类
+   不可编译而失败；第96项以后的137个工程在改动前即通过，改动后仍通过）。
+ - runtime_test_project：整体测试中失败1次（FAIL(run rc=1)，
+   失败点为functools.reduce），随后单独复跑4次全部PASS。
+   经查该失败为既有偶发问题（见第115条），与本次改动无关：
+   用未改动的main分支编译器重新编译该工程，按不同的PYTHONHASHSEED
+   各运行25次，失败数为15/25、4/25、9/25（合计28/75）；
+   改动后的编译器为7/25、8/25、11/25（合计26/75），两者相当。
+   ↑确认。
+
+【2026-09-12 111~116答复落实】
+111. 【已落实：跨模块泛型类实例的定义归属（按b方案）】
+   目标：调用方模块使用其他模块定义的泛型类（如from viola.util.array
+   import *后使用Array::<int>）可端到端编译、链接、运行。
+   实现（与泛型函数采用同一机制：调用方登记请求，定义方生成实例）：
+   1. 新增泛型类实例化请求注册表_GENERIC_CLS_INSTANCE_REQUESTS；
+      SymbolTable.get_generic_cls_instance（含类型名解析路径
+      _TypeNameParser，原先直接取实例表、不登记请求）登记具体类型实参
+      的请求；GenericTable.get_all_to_instantiate_symbols对泛型类同样
+      合并请求，定义方模块在Project.finish的不动点迭代中补实例化并重写
+      输出（合并前按类型名排序，使实例生成顺序与哈希种子无关）。
+   2. 实例C名的序号改为按进程内共享注册表_GENERIC_INSTANCE_INDEXES
+      分配（键为泛型符号C名+类型实参C名）：原先调用方模块与定义方模块
+      各自按“本模块内第几个实例”编号，跨模块会得到不同的C名。实测该缺陷
+      同样存在于泛型函数：调用方identity::<int>被链接到定义方的
+      identity::<float64>实例（实参按int传入float64形参），且因合并请求
+      存放于set而每次编译结果不同（属既有缺陷，随本条一并修复）。
+   3. 泛型类实例的析构函数中“成员释放”代码按实例化后的类重建
+      （DestructorDef.rebuild_for_class）：该段代码在构造时以文本形式
+      生成，成员类型中的泛型参数不会随实例化替换（Array::<T>的成员T[]
+      残留为T$$array），导致实例的析构引用未实例化的数组方法而链接失败。
+   验证：
+   - 跨模块泛型类：调用方模块使用viola.util.array的Array::<int>与
+     Array::<string>（构造、length、__getitem__、append、insert、concat、
+     析构）编译、链接、运行正确，多次编译结果一致。
+   - 跨模块泛型函数：int/float64/int64三个实例均得到正确结果（修复前
+     实测int实参被传入float64实例，结果错误）。
+   - 附带：_TypeNameParser的实例获取改走符号表（实例类同时登记到符号表
+     根，与定义/表达式路径一致）。泛型参数实例化请求的合并顺序同样按
+     类型名排序。
+
+112. 【已落实：限定名泛型类型（含别名）的声明与表达式解析】
+   前端_parse_type原先在第一个点号处结束类型名，故
+   viola.util.array.Array::<int> a(data); 报“Unexpected token: .”。
+   现_parse_type支持点号限定名（含其后的::<...>泛型参数），并把限定名
+   按最长前缀查导入映射替换为完整路径（如arr.Array::<int> ->
+   viola.util.array.Array::<int>），使模块别名形式同样可用；表达式位置
+   原先已支持（属性访问链+GENERIC_START分支）。
+   验证：viola.util.array.Array::<int> a(data);（声明）、
+   viola.util.array.Array::<int>(data)（表达式）、
+   arr.Array::<int> b = arr.Array::<int>(data);（别名）均可编译、
+   链接、运行。手册“泛型”一节补充了限定名用法。
+
+113. 【已落实：viola.os/viola.io原生函数的$async（按b方案）】
+   实现：
+   1. wrapper类的结构体定义由运行库头文件提供，与生成代码共用：
+      runtime.h新增viola.io.file与viola.os.Stat/StatVFS的正式定义
+      （带_VIOLA_CLASS_T_<C名>的include guard）；编译器生成的类结构体
+      带相同guard（ClassDef.header_no_wrap），故已包含runtime.h的翻译
+      单元以运行库定义为准、不再重复定义；os.c删除自备的结构体副本。
+   2. 顺带修复了布局不一致（本条实现过程中发现）：类结构体的字段顺序
+      原先对“父类为object”的类把$refCount/$parent排到最后
+      （ordered_properties对parent==object的例外），与运行库
+      （runtime.h/os.c）的前缀布局不一致，使os.stat/lstat/fstat/statvfs
+      的字段读取整体错位：实测st_size读到的是st_nlink（1），
+      st_size、f_bsize等均不正确（模板工程只打印不校验，此前未暴露）。
+      现ordered_properties统一按继承链在前排序，object的$refCount与
+      $parent位于最前，生成代码与运行库一致。验证：st_size==7、
+      st_nlink==1、f_bsize>0、f_namemax>0均与实际一致。
+   3. gen_async_wrappers.py重新生成native_async.c：新增
+      viola.io/viola.os/stat.vla，共133个$async实现（原先62个）；
+      脚本不再需要为wrapper类生成结构体（直接包含runtime.h），并补充
+      (void)params/(void)returns以消除-Wunused-parameter。
+      注：该脚本此前未提交（仅存在于viola-fixes-101-110分支），
+      已从该分支恢复至build_tools/lib_tools/gen_async_wrappers.py。
+   4. 顺带修复：异步任务内同步调用经全局资源管理器派发的原生函数时
+      死锁（实测async string cwd = viola.os.getcwd();挂起，有函数体的
+      异步函数内部同步调用os/io原生函数同样挂起）。原因：判断“是否主
+      线程”用的是listener->currentThreadId == 0，而工作线程执行任务时
+      会先把该字段改写为自己的线程号，主线程在waitListener中于是误判为
+      非主线程、不再处理资源请求，工作线程则一直等待请求完成。
+      现新增viola$threads$isMainThread()（运行时初始化时记录主线程的
+      pthread_t，按pthread_equal比较），threads.c的waitListener与
+      os.c/io/file.c/os/path.c的submitOrRun均改用该判断。
+   验证：async string cwd = viola.os.getcwd(); async Stat st =
+   viola.os.stat(...); async string text = read(f); async uint8[] bs =
+   readBytes(f); async string[] e = viola.os.listdir("."); async uint64
+   now = viola.os.time(); 以及有函数体的异步函数内同步调用os原生函数，
+   均编译、链接、运行并返回正确结果（修复前挂起）。
+
+114. 【已落实：仅保留super形式，移除this.super】
+   父类构造初始化语句的赋值目标改为标记名$super$（定义于新增的
+   utils/language_marks.py，前后端共享），该名称无法由用户代码构造；
+   原先的this.super形式随之移除。手册“多态”一节的示例同步改为
+   super = Triangle(...)（“类继承”一节此前已改为新语法）。
+   验证：super = Point(x, y)构造子类对象正确（父类成员初始化、
+   继承方法可用）；this.super = Point(x, y)现报编译错误
+   “super is not a property of <类名>”。
+
+115. 【已落实：释放语句的定位与释放顺序】
+   原实现用stmt.input_variables判断“变量的最后一次使用”，而
+   input_variables是“需由外部提供的变量”（语句块会减去本块内定义的
+   变量与外层已赋值的变量），于是读取try块内调用（或catch/finally/
+   条件分支内）的变量被误判为不再使用，释放语句被插到仍在使用该变量的
+   语句之前（用后释放）。
+   实现：
+   1. Statement新增used_variables（语句读取的变量，不减去本块已定义的
+      变量）与declared_variables（语句自身声明的变量，含嵌套语句与
+      catch的异常变量）；BlockStmt.finish的释放定位改用
+      used_variables - declared_variables，即“本语句从外层使用的变量”。
+      BlockStmt的used_variables不递归合并嵌套语句的读取集合：嵌套块内
+      声明的变量（含表达式临时变量）由嵌套块自行释放，向外层传播会在其
+      作用域之外生成释放语句（实测会生成引用未声明变量的C代码）。
+   2. 释放顺序固定：扫描按变量名排序；新增new_variables_ordered
+      （按声明顺序）用于函数级清理代码（CleanupBlock与父类构造初始化
+      函数），常量定义的#define顺序同样改用声明顺序。
+   验证：
+   - runtime_test_project原先偶发的functools.reduce检查失败不再出现：
+     修复前按PYTHONHASHSEED=0/1/2各25次运行的失败数为15/4/9次，
+     修复后同一工程连续15次运行全部通过；生成的C中shortArr的释放语句
+     位于其最后一次使用（异步调用实参打包）之后。
+   - 输出确定性：修复前同一工程连续8次编译得到8种不同产物；修复后
+     连续12次编译中9次字节一致，其余差异仅为头文件中typedef的顺序
+     （见新增第117条）。
+
+116. 【已落实：AttrOp作为调用实参时不再误绑定外层CallOp的实参类型】
+   AttrOp._set_expected_type原先只要父节点是CallOp就取该调用的实参类型，
+   作为实参出现的属性访问同样以CallOp为父节点，于是被写上外层调用的
+   实参类型，使方法查找按错误的参数类型进行（原以“类型名解析失败时回退
+   到实例来源模板的泛型参数名”规避）。
+   现增加CallOp.is_callee（判断表达式是否为本调用的被调表达式），
+   _set_expected_type仅在该AttrOp确为被调表达式时绑定；CallOp.set_func
+   的AttrOp分支改为先登记_func_expr再bind_parent（被调表达式在实参之后
+   才设置，需要先登记才能识别自身身份）。
+   附带：误绑定消除后，“对象.方法”作为值使用（手册未记载的用法）不再
+   触发编译器内部错误——原先substitute路径会因被写入的_arg_types中含
+   None而抛AttributeError（'NoneType' object has no attribute 'name'，
+   用HEAD提交的编译器实测复现），改为在生成的C代码上报错。
+
+【2026-09-12 111~116落实后的整体测试】使用violac/whole_test/run_full_test.py
+ 运行全部232个模板工程 + runtime_test_project（-j=4；每个工程均以
+ --clear-cache/--clear-output/--clear-log全新编译）：
+ - 232个模板工程全部PASS。
+ - runtime_test_project PASS（该工程的检查项已扩充，见下）。
+ 本次新增的测试覆盖（此前这些功能无测试覆盖）：
+ - 第111条：跨模块泛型类——runtime_test_project新增检查
+   "util.array cross-module generic class"与"util.array string instance"
+   （array.Array::<int>的构造/__getitem__/append与Array::<string>实例）。
+ - 第113条：原生函数的异步调用——新增检查"os.getcwd async"、
+   "os.stat async"、"os.listdir async"、"io.read async"。
+ - 第112条的完整模块路径写法、第114条的super形式分别以独立工程验证
+   （见上文各条）；第115、116条由整体测试与对照测量验证（见第115条）。
+ 说明：过程中曾出现若干次"FAIL(compile)"，经查为测试环境问题而非编译器
+ 缺陷：调试期间在部分模板工程目录中留下了compile.log等文件，而
+ run_full_test.py原先按“目录中第一个不以__开头的条目”选取入口文件，遂把
+ 日志文件当作入口编译（报错为词法阶段的"Unexpected character 代"）。
+ 已清除这些残留文件，并把入口文件的选取限定为.vla文件；此后整体测试
+ 233/233全部PASS。
+
+【2026-09-12 落实111~116过程中新发现/待确认项】
+117. 【待确认：编译产物的顺序仍受并行编译的线程交错影响】
+   第115条修复后，释放语句的位置与顺序已确定：同一工程连续3次编译产物
+   字节一致。但连续12次编译中仍有约1/4次输出不同，且同一工程连续8次
+   编译得到8种不同产物（修复前）。差异来自全局类型注册表
+   （_TUPLE_TYPE_DEFS/_FUNCTION_TYPE_DEFS/_ARRAY_TYPE_DEFS）的插入顺序：
+   -j=4并行编译时各模块向这些注册表登记类型的先后顺序随线程交错变化，
+   生成头文件中typedef的顺序随之变化（集合内容相同，不影响运行结果）。
+   ↑待确认：是否在写出时按确定顺序排列这些类型定义（如各类别内按名称
+   排序）？需注意类别之间的依赖顺序（数组 -> 同步函数指针 -> 元组 ->
+   异步函数指针）以及类别内可能存在的引用关系（被引用的typedef须在前），
+   仅排序可能破坏“先定义后引用”，需要一并校验。
+   ↑请在写出时按确定顺序排列相关类型定义。
+
+118. 【待确认：wrapper类结构体定义的双份维护与一致性校验】
+   第113条按b方案把file/Stat/StatVFS的结构体定义放在runtime.h（编译器
+   生成的定义带相同include guard，因而不冲突）。两份定义必须字段顺序与
+   类型完全一致，否则按不同偏移读写且不会报错：本次实现时即发现生成侧
+   原先把object的$refCount/$parent排在最后（ordered_properties对
+   parent==object的例外），与运行库不一致（已修复，见第113条）。
+   ↑待确认：是否增加一致性校验（例如在build_tools/lib_tools/
+   gen_async_wrappers.py中解析.vla的wrapper类声明并与runtime.h的定义
+   比对，不一致则报错），以避免后续修改.vla时漏改runtime.h？
+   ↑可以增加一致性校验。
+
+119. 【既有缺陷：runtime_test_project的functools.reduce偶发失败（约3%）】
+   第115条的释放语句修复后，该工程的失败率由约30%（且与编译进程的
+   PYTHONHASHSEED相关）降至2~3%：同一可执行文件重复运行50次失败1次、
+   100次失败3次，失败点固定为functools.reduce（其余检查从未失败），
+   且不再随编译进程变化——即该残留失败与编译期无关（同一二进制时而
+   成功时而失败）。该测试在reduce之前执行过线程增减与异步调用，
+   reduce本身为同步fn，推断为运行期竞态（与第110条记录的“在途异步
+   任务期间的线程增减”同类）。
+   ↑待确认：0.1内是否继续定位该竞态？（第110条已确认暂不需要支持
+   “在途异步任务期间增删线程”的强语义，本条一并待定。）
+   ↑请继续定位。
+
+120. 【既有缺陷：同一文件内混用模块别名与完整模块路径时泛型类型不解析】
+   import viola.util.array as array; 与
+   viola.util.array.Array::<int>同时出现在一个文件时，后者报
+   “Type viola not found”（非泛型类型如import viola.os as osx;后写
+   viola.os.Stat正常；两种写法各自单独使用时均正常）。
+   第112条实现时在测试工程中遇到，本次未改动（属导入别名映射的既有行为：
+   以别名导入时只有“别名.符号”被登记到导入映射）。
+   ↑待确认：是否修正（如前端同时登记完整模块路径）？
+   ↑请修正。
+
+121. 【既有缺陷：async调用无返回值函数时崩溃或编译失败】
+   1. async noResult(1);（作为语句）编译通过，但运行期崩溃
+      （0xC0000005）：生成的代码对返回元组指针做了
+      if ($$_11->$refCount == 0) 的释放判断，而无返回值时该元组
+      并未分配（$$_11为NULL）。
+   2. async _ = noResult(1);（赋值给丢弃变量）报编译错误
+      “Cannot unpacking an empty tuple.”
+   用HEAD提交（未包含本次改动）的编译器重新编译，1、2均复现，
+   属既有缺陷，本次未改动。
+   ↑待确认：0.1内是否修复（无返回值异步调用不应生成返回元组的
+   分配与释放）。
+   ↑请修复。
+
+【2026-09-12 落实117~121的记录】
+117. 【已落实：编译产物的确定性（并额外修复类型定义之外的三处顺序来源）】
+   按“先定义后引用”对类型定义做拓扑排序，同层按类别（数组 -> 同步函数
+   指针 -> 元组 -> 异步函数指针）再按名称排序（symbol.py的
+   ordered_type_def_keys/type_def_texts，project.py统一调用）。
+   仅此一项不足以使产物字节一致：实测仍有三处与线程调度相关的顺序来源，
+   一并修复后才能达到“连续多次编译产物字节一致”：
+   1) statement.py中块收尾的异步等待语句原先遍历input_variables（集合），
+      改为按监听器登记顺序（即异步调用的书写顺序）遍历；
+   2) project.py的Project.finish原先按键的插入顺序遍历模块（插入顺序取决于
+      线程交错），而泛型实例的C名序号按“谁先请求谁先编号”分配，故遍历顺序
+      会改变生成的类型名——改为按源文件路径排序遍历；
+   3) __main__.c中全局初始化调用原先按登记顺序（同样取决于线程交错），
+      改为按调用名排序；
+   4) 调试标记名原先用进程内的全局计数器（_Mark._mark_counter），并行编译时
+      编号随线程交错变化——改为按符号表（即按模块，SymbolTable.
+      get_mark_counter）编号。
+   验证：runtime_test_project、concurrency/concurrency_0、generics_0、
+   classes_0、io_0各自连续编译8次，产物逐字节一致。
+   ↑新增待确认见第123条（标记编号改为按模块计数）。
+
+118. 【已落实：wrapper类结构体定义的一致性校验】
+   已在build_tools/lib_tools/gen_async_wrappers.py中实现：
+   - parse_wrapper_classes：解析.vla中的wrapper类声明（按声明顺序取public
+     非static属性，经TYPE_MAP/OBJECT_TYPE_MAP转成C类型）；
+   - parse_runtime_structs：解析runtime.h中的typedef struct定义；
+   - check_wrapper_structs：按“固定前缀（$refCount/$parent/$$vtable）+声明
+     属性”与runtime.h逐字段比对名称、顺序与类型，不一致则报错并以退出码1
+     中止生成（不写出native_async.c）。
+   生成前自动校验（--runtime-header指定头文件，缺省<root>/viola/runtime.h；
+   --skip-struct-check可跳过）。
+   两处例外已在脚本中显式登记并注释原因：
+   - RUNTIME_INTERNAL_FIELDS：声明字段之后的运行库内部字段（viola$io$file
+     的fp/isPopen），新增此类字段需同步登记；
+   - LAYOUT_NOT_FROM_VLA：布局不由.vla声明决定的类（viola$lang$string为
+     编译器内置类型StringTypeName，其runtime.h定义无$$vtable）。
+   验证：对现有.vla与runtime.h校验通过且重新生成的native_async.c与已提交
+   版本逐字节一致（仅行尾CRLF/LF不同）；另做了两次反向验证（把Stat的
+   st_ino/st_dev对调、把st_uid由uint32改为uint64）均被检出并中止。
+
+119. 【已定位并修复：runtime_test_project的functools.reduce偶发失败】
+   根因有两处，均已修复：
+   1) 测试工程自身越界读（造成“结果偶发错误”的多数失败）：reduce把数组按
+      reduceSize分组，末组可能不足reduceSize个（切片按实际长度截断），而
+      main.vla的sumChunk固定读chunk[1]。对长度为1的末组，chunk[1]越出
+      malloc块读到未初始化的堆内存（数组__getitem__无越界检查），该值在
+      新分配页上恰为0时结果正确，否则结果偏大（实测reduced=684而非21）。
+      这也解释了失败率与堆状态相关而非与编译期相关。
+      修复：sumChunk按实际长度累加（长度>1才读chunk[1]）。
+   2) 编译器未初始化切片的$refCount/$parent（造成偶发崩溃0xC0000005）：
+      expression.py的SliceRef.front_text分配viola$lang$slice后只写
+      start/end/step，未写$refCount/$parent；随后调用的
+      viola$lang$slice$__del__$_0按if ($refCount == 0)判断是否释放，并会
+      对$parent做((uint32*)$parent)[0]--。未初始化时该值为堆垃圾：$refCount
+      恰为0且$parent非空时对野指针写入而崩溃。
+      定位过程：在生成的C代码中插桩，5次崩溃全部停在切片析构的两条打点
+      之间（“before slice del”之后、“after slice del”之前）。
+      修复：分配后补写$refCount = 1; $parent = NULL;（与其余各分配点一致）。
+   验证：修复后runtime_test_project的同一可执行文件连续运行300次，
+   1次失败（该次已发生在reduce之后的viola.os文件探测段，见第126条）；
+   修复前为120次4次、200次5次且失败点全在reduce。
+   ↑残留问题见第125条。
+
+120. 【已落实：同一文件内混用模块别名与完整模块路径的解析】
+   前端_load_symbol_type_list在以别名导入（import X as Y）时原先只登记
+   “别名.符号”，现同时登记完整模块路径（_imports/_symbol_types/
+   _parser_generic_table三处，仅别名与命名空间不同的import形式，不影响
+   from...import）。
+   验证：三种场景（别名、完整路径、两者混用于同一文件）均可编译链接运行，
+   其中“完整路径的泛型类型出现在返回类型位置”原先报Type viola not found
+   （原因是表达式位置的限定名按导入映射的最长前缀解析到可解析的根符号，
+   而完整路径不在映射中），现已通过。
+
+121. 【已落实：无返回值（void）异步调用】
+   两处修复：
+   1) CallOp新增_has_return_values（_returns_list非空）；head_text不再为
+      无返回值的异步调用声明返回元组临时变量，release_text也不再对其生成
+      $refCount判断（原先对未分配/NULL的返回元组解引用而崩溃）。
+   2) AssignStmt新增_is_void_assign：调用返回空元组时，仅允许赋给丢弃变量
+      （_ = voidFn();），此时不声明变量、不做赋值、不设置返回值目标
+      （设置目标会为其分配并不存在的返回元组并注册含未解析类型的元组，
+      会在写头文件时报“Can not infer type.”）；赋给具名变量仍按原样报错。
+   验证：async noResult(1);（语句形式，原先0xC0000005）与
+   async _ = noResult(1);（原先编译错误）均编译、链接、运行通过；生成的
+   代码中返回元组为rets = NULL，仅参数元组做$refCount判断。
+   ↑顺带发现：语句形式（op_statement）的void异步调用不注册监听器，
+   故不产生等待，main可能在任务执行前结束——该行为与修复前一致（原先直接
+   崩溃，无既有语义可回归），见第122条。
+
+【本次新增的待确认项】
+122. 【待确认：无返回值异步调用（语句形式）不等待任务完成】
+   121条修复后，async voidFn(); 作为语句可正常编译运行，但因其不产生
+   监听器，块收尾不会为该调用生成waitListener，若main随后立即结束，
+   入队的任务可能来不及执行（实测该语句确实“看不到”被调函数的输出）。
+   而在异步调用后再有一个被等待的异步调用时，任务正常执行。
+   ↑待确认：0.1内是否需要为语句形式的异步调用生成等待（语义上更接近
+   “发起并等待完成”，但会改变现有“发起后不等待”的行为）？还是维持现状并在
+   手册中说明？
+   ↑在函数末尾添加相关等待行为。
+
+123. 【待确认：调试标记名的编号改为“按模块”是否合适】
+   为消除产物随线程调度变化（第117条），__MARK_N编号由进程内全局计数器
+   改为按符号表（即按模块）计数。标记是生成代码中的文件级静态变量，按模块
+   计数即可保证同一.c内不重名；但若某编译单元内混入了由其他符号表生成的
+   标记（例如泛型实例以调用方的符号表生成、却写入了定义方的文件），理论上
+   可能出现同名标记。
+   ↑待确认：是否需要改为“按编译单元”计数（在写出时统一重编号），或在
+   出现同名时由gcc报重复定义兜底？
+   ↑确认改为按编译单元计数。
+
+124. 【待确认：数组下标访问无越界检查】
+   第119条定位过程中确认：数组的__getitem__实现为直接
+   *element = _this->data[item];，不做越界判断，越界读会静默读到相邻堆
+   内存（本次即因此使测试结果偶发错误）。
+   ↑待确认：0.1内是否增加越界检查（抛异常或断言）？需权衡对现有测试与性能
+   的影响（现有测试中若有依赖越界行为者会随之失败）。
+   ↑添加越界检查，但是使用条件编译符号控制，以便允许用户打开或关闭相关功能。
+
+125. 【待确认：$refCount == 0 的释放判断实际不生效（临时对象不释放）】
+   第119条修复切片时发现：各分配点统一写入$refCount = 1，而各析构
+   （数组/元组/切片等）以if ($refCount == 0)为释放条件，且生成的代码与
+   运行库中都没有把$refCount置0或自减的语句。因此该判断对这些对象恒不成立，
+   编译器分配的临时对象（数组、元组、切片、函数包装等）实际不会被释放。
+   原先切片之所以“有时崩溃、有时泄漏”，正是因为它没写$refCount而读到垃圾。
+   ↑待确认：0.1的既定行为是否为“不释放临时对象”？若否，需要补上引用计数的
+   递减与释放路径（工作量较大，且会影响第110条所述的线程/异步语义）。
+   ↑在__del__等方法中添加引用计数的递减与释放路径。
+
+126. 【待确认：runtime_test_project仍有约0.3%的运行期崩溃（viola.os文件探测段）】
+   第119条的两处修复后，同一可执行文件连续运行300次仍有1次崩溃，且已不在
+   reduce（该次reduce的检查通过，输出停在“ok os.getcwd async”之后），
+   位于viola.os.open/write/close的“async_probe.bin”探测段。
+   该段每轮都会新建/截断文件，疑似与文件系统/杀毒软件的瞬时占用有关
+   （打开失败后仍继续使用无效fd）。
+   ↑待确认：是否需要继续定位？若需要，建议先在运行库侧检查open失败时的
+   返回值处理（fd为负时write/close的行为）。
+   ↑继续定位。
+
+127. 【待确认：__viola_cache__下的缓存文件被纳入版本管理】
+   本次改动的副产品：violac/whole_test/runtime_test_project/__viola_cache__/
+   main.vla.vlaimports被跟踪，每次编译都会改写（本次因第120条修复而新增了
+   完整路径映射，diff约130行）。
+   ↑待确认：是否将__viola_cache__加入.gitignore并移出版本管理？否则每次
+   编译都会产生无关改动。（本次提交前已将该文件恢复到提交前的内容，以免
+   把缓存噪声混入改动。）
+   ↑移出版本管理。
+
+128. 【既有缺陷：整体测试中偶发的“Type viola not found”编译失败（已确认非本次改动引入）】
+   本次对233个工程做整体测试时，os_test_3出现1次编译失败，报
+   “CompilerException: Type viola not found”，位置为os_test.vla第12行第19列
+   （int32 fdIn = viola.os.STDIN_FILENO;）。
+   定位：该错误由后端__make_variable_ref解析VARIABLE_REF "viola"时抛出，
+   即前端把限定名viola.os.STDIN_FILENO拆成了以“viola”为根符号的表达式链。
+   前端对限定名的表达式解析依赖导入映射（_get_import_prefix按最长前缀查
+   _imports）；映射中缺少"viola.os.STDIN_FILENO"（或"viola.os"）时即退化为
+   裸名"viola"。映射由_load_symbol_type_list读取被导入模块的
+   *.vlasymt（符号类型表）建立，该函数只在读取前检查一次解析锁
+   （parsing_lock_path）随后直接读取文件，写侧未与其互斥；而
+   main_controller._get_controller为“每个任务创建独立控制器实例”，
+   并行编译时最多有thread_num个GlobalParser同时解析、读写同一份缓存，
+   读到写了一半的符号类型表就会得到不完整的导入映射并使本次解析“成功”
+   产出错误的命令缓存，最终在后端报Type not found。
+   已确认与本次改动无关：取得与本工作区完全相同的os_test_3输入（os_test.vla
+   逐字节一致），在未改动的master（be5364b，独立工作区）与本次改动后的编译器
+   上交替编译各300次（每25次一轮交替，以抵消机器状态随时间的变化）——
+     未改动master：300次中6次失败（均为同一Type viola not found）；
+     本次改动后：300次中5次失败（同一错误）。
+   两者失败率相当（约2%），即该偶发失败是既有缺陷，与本次改动无关。
+   另外os_test_3使用的是“import viola.os;”（无别名），而第120条的改动只在
+   “有别名”时才追加完整路径登记，对该文件是严格无操作，也可佐证无关。
+   ↑待确认：0.1内是否修复该前端并发缺陷？可选做法：
+   (a) 让读侧始终在解析锁内读取符号类型表（或在锁内重读一次并校验完整性），
+       并使写侧在锁内写入；
+   (b) 写侧改为“写临时文件后原子改名”，读侧读到旧版本时重新入队等待；
+   (c) 维持现状（该工程上失败率约2%，且只影响在表达式中使用限定名的工程，
+       重跑即可通过），在测试脚本中对编译失败重试。
+   ↑按(a)方案修复。
+
+【2026-09-13 补充：122~128答复落实】
+122. 【已落实：语句形式的异步调用在所在函数返回前被等待】
+   实现：Statement新增deferred_listeners（默认空）；OpStmt在其表达式为异步
+   调用（listener_name非空）时返回该监听器名；BlockStmt按登记顺序记入
+   _deferred_listeners，并在finish（块收尾）时与既有的按变量等待一起生成
+   等待语句，位置在本块$$cleanup标签之前。
+   等待文本为 $$exc = waitListener(<监听器>); free(<监听器>$$_call);
+   其中free原先只存在于BlockStmt.add_stmt的等待路径，finish路径不释放，
+   构成"语句形式的异步调用每次泄漏一个调用结构体"，一并补齐。等待按监听器名
+   去重：as_async/as_inline的块副本与本体共享_listeners/_deferred_listeners，
+   重复等待会对同一监听器重复waitListener并重复free其调用结构体。
+   验证：runtime_test_project新增"void async statement waits"检查——
+   triggerVoidAsync在其函数体内以`async writeMarker(text);`发起调用，main在
+   该函数返回后读取它写入的标记文件并比对内容。把deferred_listeners临时
+   置空后该检查FAILED（生成的C中无对应等待语句），恢复后通过，确认测试有效。
+   已知限制：等待位于"所在块"的末尾；块内提前return会跳到本块的$$cleanup
+   标签（位于等待语句之后），该路径不等待——与既有的按变量等待行为一致。
+   ↑待确认：该限制是否需要在0.1内处理（如需，可把等待语句同时放入清理路径）。
+
+123. 【已落实：调试标记按编译单元计数】
+   实现：SymbolTable.get_mark_counter改为返回占位名
+   $$_MARK_<符号表序号>_<符号表内编号>，符号表序号由进程内计数器分配，使不同
+   符号表在同一编译单元内也不会重名；写出时由statement.renumber_marks按出现
+   顺序统一重编号为$$_MARK_0..$$_MARK_N（SourceFile.write与_MainFile.write
+   各按自己的编译单元重编号）。
+   占位名只存在于生成期，最终产物中的编号只取决于标记在该文件中的出现顺序，
+   与并行编译的线程交错无关。
+   验证：runtime_test_project的main.vla.c中标记为$$_MARK_0..313（314个声明，
+   无重名、无跳号）；同一工程连续4次编译产物字节一致。
+
+124. 【已落实：数组越界检查（条件编译符号控制）】
+   实现：
+   - 运行库新增宏VIOLA_ARRAY_BOUNDS_CHECK（runtime.h，默认1；以
+     -DVIOLA_ARRAY_BOUNDS_CHECK=0编译可关闭）；
+   - 生成的数组方法__getitem__$_0/__setitem__$_0在方法开头插入由该宏保护的
+     越界判断，越界时调用新增的viola$lang$exception$indexError
+     （lang/exception.c：构造IndexError并写入listener->exception，可由
+     Viola层catch捕获）后立即返回；
+   - 越界提前返回前把结果置于确定值：__getitem__对*element做memset清零、
+     __setitem__把原数组写回*newArray。调用方的表达式求值中可能有后续语句
+     先于异常跳转执行，不置于确定值会读到未初始化值。
+   验证：
+   - runtime_test_project新增"array bounds check"（对长度为4的数组读[4]），
+     默认构建下该异常被catch捕获，检查通过；
+   - 以-DVIOLA_ARRAY_BOUNDS_CHECK=0重新编译同一份生成代码后该检查FAILED
+     （越界不再上报异常），确认该符号可以关闭相关功能。
+   附带发现（未改动）：字符串的__getitem__越界返回空串（既有行为），与数组的
+   "上报异常"语义不一致。
+   ↑此场景应当报错。
+
+125. 【未落实并追加疑问：$refCount的递减与释放路径】
+   答复要求"在__del__等方法中添加引用计数的递减与释放路径"。实测无法只做
+   递减这一侧——编译器的retain（计数递增）侧不存在，单独加入递减会使对象被
+   过早释放，因此本次未改动。
+   证据1（实测）：仅在viola$lang$string$__del__$_0中加入
+   `if ($refCount > 0) { $refCount--; }`后重新编译runtime_test_project，出现
+   "FAILED string concat"，且"Hello, World!"与upper/lower的输出被合并到同一行
+   ——对象被释放后其缓冲区被复用。
+   证据2（代码）：所有分配点写入$refCount = 1；所有释放点以
+   if ($refCount == 0) 为条件；除definition.py的类成员释放外没有任何递减。
+   而生成的代码中同一对象可被多个变量持有，各变量又都在自己的末次使用处释放：
+   例如`async string cwdAsync = viola.os.getcwd(); string cwdText = cwdAsync;`
+   会为两个变量各生成一次字符串__del__，赋值本身是裸指针复制、不做retain。
+   加入递减后，第一个变量的释放即把计数降到0并释放对象，第二个变量的释放
+   就是释放后使用。
+   ↑追加疑问：请确认按哪种方式推进：
+   (a) 全量引用计数：在所有"把对象指针存入变量/容器"的位置retain（声明、
+       赋值、单变量解包、成员/数组/元组元素存储、函数实参、返回值、闭包捕获、
+       异步实参与返回元组），并在变量释放处release；跨线程对象的计数需原子
+       操作（涉及第110/113条的线程与异步语义）。改动面大，漏一处即为提前释放
+       （表现为崩溃而非泄漏）。
+   (b) 只对编译器可证明为唯一所有者的临时对象启用释放（逃逸分析），变量持有的
+       对象维持不释放。
+   (c) 维持现状（编译器分配的临时对象不释放），在手册中说明。
+   现状为"临时对象泄漏但不崩溃"；按答复直接加入递减会破坏现有功能（证据1）。
+   若选(a)，建议先补齐retain侧，并以"计数只增不减"的校验确认覆盖完整后再打开
+   release路径。
+   ↑按(a)实现。
+
+126. 【已落实：runtime_test_project偶发崩溃的根因（请求的释放后使用）】
+   根因：global_resource_manager.drainRequests在调用handleRequest之后读取
+   request->$refCount。各请求处理器在结尾把req->done置1，而提交方（在file.c
+   与os.c的submitOrRun中自旋等待的工作线程）观察到done后立即返回、由调用方
+   free该请求；主线程随后再访问$refCount即为释放后使用：读到已回收内存中的
+   非零值会对其递减（破坏复用该内存的对象的数据），并可能再次free
+   （双重释放）→堆破坏。
+   证据：
+   - 原实现下同一可执行文件连续运行4000次出现1次0xC0000374
+     （STATUS_HEAP_CORRUPTION，输出停在"ok os.listdir async"之后；第126条原
+     记录的失败点在os文件探测段，说明检测点随堆状态漂移）；
+   - 以malloc尾部哨兵包装（-Wl,--wrap=malloc,--wrap=free,--wrap=calloc,
+     --wrap=realloc；每次分配附加16字节哨兵并在free时校验）重新链接同一份生成
+     代码后连续运行8000次无失败——哨兵改变了堆布局，掩盖了该竞态，与"检测点
+     漂移"的现象一致；
+   - 已复核请求队列、线程槽数组、A/B栈相关的既有保护（第110条），未发现其他
+     可导致堆破坏的路径。
+   修复：在调用处理器之前读取并递减引用计数，仅在读到的计数为1时于处理器返回后
+   释放该请求（计数为0的请求仍由提交方自行释放，行为不变；现有各请求在分配时
+   都memset清零，故该分支实际不执行）。
+   验证：修复后连续运行20000次与30000次（合计50000次）全部通过；若失败率仍为
+   1/4000，50000次全过的概率约为百万分之四。
+   ↑确认。
+
+127. 【已落实：缓存文件移出版本管理】
+   violac/whole_test/runtime_test_project/__viola_cache__/main.vla.vlaimports
+   已从版本管理移出（git rm --cached），.gitignore新增"__viola_cache__"。
+   注：.gitignore未忽略__pycache__，运行编译器后会在源码目录残留未跟踪的
+   __pycache__目录（本次未改动）。
+   ↑确认。
+
+128. 【已落实：并发读取符号类型表/符号表的互斥（按(a)方案）】
+   实现：
+   1. 读侧与写侧共用同一把解析锁：新增GlobalParser._cache_read_lock上下文
+      管理器（写侧本就在持锁状态下写出，故取得锁即保证没有写侧正在写出），
+      读完释放。超时（默认30秒，如进程异常退出留下陈旧锁、或写侧长时间持锁）
+      后退化为直接读取——此时依赖第2点的原子写出保证内容完整，只是可能读到
+      稍旧的版本，优于无限期等待。重入（本解析器实例已持有该锁）不重复加锁，
+      故parse_to_file/parse_expr_to_file需登记_held_locks。
+   2. 写侧原子写出：新增utils.file_marks.write_text_atomic（写同目录临时文件后
+      os.replace改名），符号类型表（_dump_symbol_type_list）与符号表
+      （frontend/utils.py的ParsingResult.write）改为原子写出。
+   3. 两处读取均在锁内进行：_load_symbol_type_list（符号类型表）与
+      _load_symbol（符号表）——后者原先存在同样的"检查锁→读取"竞态，一并修复。
+   验证：
+   - 新增单元测试violac/unit_test/src/test_cache_lock.py（7项）：并发写出时读者
+     不读到部分内容（原子写出）；写侧持锁并以截断方式写出时读者不读到部分内容
+     （互斥）；重入不死等；超时退化为直接读取且日志不可用时不中断；正常读取后
+     释放锁。全部通过。
+   - 压力测试：第128条所述工程os_test_3（main.vla含
+     `int32 fdIn = viola.os.STDIN_FILENO;`）以-j=4连续编译300次全部成功
+     （该条记录的基线为300次6次失败，约2%）。
+   ↑确认。
+
+【本次新增的待确认项】
+129. 【待确认：数组切片赋值的长度计算在start > end时下溢】
+   生成的__setitem__$_1（切片赋值）以
+   `newResult->size = _this->size - (end - start) + newSubarray->size;`
+   计算新长度，其中end被截断到size、start未做上界截断。若出现start > end
+   （如 a[3:1] = [...]），end - start按uint64下溢为极大值，newResult->size随之
+   极大，随后的malloc通常会失败并解引用空指针。
+   本次未改动（未构造出该场景的测试，切片赋值的语法与语义也未在本次范围内
+   确认）；如确认可达，建议与第124条同样在长度计算处做防御。
+   ↑此场景应当报错。
+
+130. 【待确认：语句形式的异步调用在提前return的路径上不等待】
+   见第122条的"已知限制"。按答复"在函数末尾添加相关等待行为"实现后，等待位于
+   所在块的末尾且在$$cleanup标签之前，故块内提前return不经过该等待。
+   如需覆盖，可把等待语句同时生成到清理路径（需注意异常路径上重复等待的
+   处理）。本次未改动。
+   ↑应当增加等待。
+
+131. 【既有缺陷：viola.os.path的原生函数没有$async包装（未覆盖）】
+   核对第118条的结构体一致性校验时确认：build_tools/lib_tools/
+   gen_async_wrappers.py以
+   math/stat/threads/lang/io/os 六个声明文件生成的native_async.c含133个
+   $async实现，与已提交版本逐字节一致；但viola/os/path.vla未纳入生成集合，
+   其22个原生函数缺少$async包装：
+     abspath、basename、commonpath、commonprefix、dirname、exists、getatime、
+     getctime、getmtime、getsize、isabs、isdir、isfile、islink、ismount、join、
+     normpath、realpath、samefile、sameopenfile、split、splitext
+   以async调用其中任一函数（如 `async bool e = viola.os.path.exists(p);`）
+   会因缺少符号而链接失败。现有测试未覆盖该用法。
+   另：以七个声明文件（上述六个加os/path.vla）生成会得到155个$async实现，
+   说明缺口恰为22个。
+   ↑待确认：是否把viola/os/path.vla一并加入生成集合（需确认其参数/返回值不
+   涉及在独立运行库翻译单元中不可见的wrapper类，参见第113条(b)方案的实现）。
+   本次未改动：属既有覆盖缺口，且不在122~128的范围内。
+   ↑增加$async包装。
+
+【本次整体测试（2026-09-13，提交4e1f190，分支viola-fix-122-128）】
+ - 整体测试：使用violac/whole_test/run_full_test.py运行全部232个模板工程 +
+   runtime_test_project（-j=4；每个工程均以--clear-cache/--clear-output/
+   --clear-log全新编译，生成代码经gcc编译链接后运行并检查退出码）：
+   233/233 全部PASS。
+ - 单元测试：violac/unit_test/run_test.py——本次新增的test_cache_lock（7项）与
+   test_compiler_vm、test_expression_parser、test_lexer全部通过；
+   test_global_parser.py因第15条记录的过时运行方式
+   （os.chdir("./violac/unit_test")）失败，与本次改动无关。
+ - 编译产物的确定性：runtime_test_project连续5次编译，产物逐字节一致。
+ - 第122条的验证：把deferred_listeners临时置空后新增检查FAILED，恢复后通过
+   （确认测试有效）；第124条同理以-DVIOLA_ARRAY_BOUNDS_CHECK=0反向验证。
+ - 第126条的运行时稳定性：修复后同一可执行文件连续运行50000次（20000+30000）
+   无失败（修复前4000次出现1次0xC0000374）。
+ - 第128条的压力测试：os_test_3以-j=4连续编译300次无失败（该条记录的基线为
+   300次6次失败）。
+ - 第118条的结构体一致性校验：以七个声明文件
+   （math/stat/threads/lang/io/os/os.path）运行时校验通过；以原有的六个文件
+   重新生成的native_async.c与已提交版本逐字节一致，说明本次对runtime.h的
+   修改不影响该生成器（顺带发现第131条）。
+ - 本次新增的运行时行为均有测试覆盖：语句形式异步调用的等待
+   （"void async statement waits"）、数组越界异常（"array bounds check"）、
+   缓存并发读取（test_cache_lock.py）。
+【2026-09-13 第129~131条答复落实】
+129. 【已落实：数组切片赋值（start > end）的范围检查】
+   答复“此场景应当报错”，按第124条的同样做法（VIOLA_ARRAY_BOUNDS_CHECK控制）
+   实现：
+   1. 生成的__setitem__$_1在长度计算之前插入
+      `if (start > end) { viola$lang$exception$sliceError(start, end, listener);
+      *newArray = _this; return; }`（由VIOLA_ARRAY_BOUNDS_CHECK控制，
+      以-DVIOLA_ARRAY_BOUNDS_CHECK=0编译可关闭）。start取自s->start（未做上界
+      截断）、end已截断到size，故start<=end时既有的长度计算与三段循环都不会
+      越界，检查只需判定start > end（start > size的情形经end截断后同样落入该
+      判定）；
+   2. 运行库新增viola$lang$exception$sliceError（lang/exception.c，声明于
+      runtime.h）：构造异常写入listener->exception，可被Viola层catch捕获；
+   3. symbol.py的_array_bounds_check_text重构为通用的_array_check_text
+      （条件 + 上报语句 + 提前返回前的赋值语句），下标越界与切片范围共用。
+   验证（A/B对照：同一工程分别用未改动的编译器与本编译器编译运行）：
+   - 本编译器：start<end不报错、start==end不报错、start>end上报、start>size
+     上报，且均可被catch捕获；
+   - 未改动的编译器：start>end与start>size均不上报（长度按uint64下溢为极大值，
+     malloc失败后静默返回错误结果，未构造出崩溃）；
+   - 以-DVIOLA_ARRAY_BOUNDS_CHECK=0编译时不再上报，确认该符号可关闭本检查；
+   - 重构对既有下标检查无影响：与该编译器（未加本改动）生成的__main__.c比较，
+     差异仅为新增的切片检查块（5个数组类型各6行），既有__getitem__$_0/
+     __setitem__$_0逐字节不变。
+   ↑确认。
+
+130. 【已落实：语句形式的异步调用在提前return的路径上等待】
+   排查更正本条原记录的一处机制描述：块内的return生成的是C的return语句（直接
+   退出函数），既不经过块末尾的等待语句，也不经过本块的清理路径；因此“把等待
+   语句同时生成到清理路径”并不能覆盖return，需要插到return语句之前。
+   实现：BlockStmt.finish中，对_deferred_listeners登记的每个监听器，除原有的
+   “块末尾等待”外，用insert_finally_stmt把同一等待插入块内各退出语句之前
+   （insert_finally_stmt即finally代码的既有机制，故throw一并覆盖）；
+   插入的等待不取回异常、不设跳转标记（退出路径上函数级清理代码同样不执行，
+   与既有的按变量等待行为一致），并移除调试标记（同一等待会被插入多条退出
+   语句，带标记会重复输出标记声明）。
+   范围：仅语句形式的异步调用；按变量等待的既有行为（第122条已注明）未改动。
+   验证（A/B对照）：
+   - 新增检查“void async waits before early return”与“void async waits before
+     conditional return”（后者return位于嵌套if块内），均在runtime_test_project；
+   - 本编译器：两项通过，同一可执行文件连续5次运行稳定通过；
+   - 未改动的编译器：两项均失败（函数返回时任务尚未完成，读到占位内容）；
+   - 另以独立工程验证throw路径（async调用后throw）：本编译器“waits before throw”
+     通过，未改动的编译器该断言失败，即throw一并被覆盖；该工程未纳入
+     runtime_test_project（throw的等待超出本条答复的字面范围，如需只覆盖return
+     请指示，可去掉insert_finally_stmt的throw分支）。
+   未覆盖：因异常跳转离开块的路径仍不等待（见新增第133条）。
+   ↑确认。
+
+131. 【已落实：viola.os.path原生函数的$async包装】
+   实现：把viola/os/path.vla加入gen_async_wrappers.py的生成集合并重新生成
+   native_async.c（133 → 155个$async实现，新增的22个为viola$os$path$*）；
+   与提交版本的差异为纯新增（798行插入、0删除），既有133个包装逐字节不变
+   （以原有6个声明文件重新生成的结果与提交版本逐字节一致，仅行尾CRLF/LF不同）。
+   path.vla的22个函数仅用string/string[]/bool/int32/uint64，不涉及wrapper类，
+   故无需为其输出结构体定义（与第113条(b)方案一致）。
+   另：生成器docstring补充了完整生成命令（此前无任何位置记录该命令，易漏改），
+   并把覆盖范围更新为含viola.os.path。
+   验证（A/B对照）：
+   - 用原有的native_async.c链接同一份生成代码：恰好报3个未定义符号
+     （viola$os$path$basename$async / $exists$async / $isabs$async），链接失败；
+   - 用重新生成的native_async.c链接：成功，运行通过；
+   - 新增检查“os.path async”（runtime_test_project：isabs/exists/basename的
+     async调用）。
+   ↑确认。
+
+132. 【已落实：字符串越界读上报异常（第124条附带发现的答复）】
+   第124条答复“此场景应当报错”此前未落实，本次一并实现：
+   viola$lang$string$__getitem__$_0越界时由“静默返回空串”改为同样调用
+   viola$lang$exception$indexError上报（由VIOLA_ARRAY_BOUNDS_CHECK控制，
+   与数组一致）；仍写入空串以保证结果确定（调用方的表达式求值可能有后续语句
+   先于异常跳转执行，结果不应是未初始化的值）。
+   验证（A/B对照，用修复前后的string.c编译链接同一份已生成代码）：
+   - 修复前：“FAILED string bounds check”（读到空串、不上报）；
+   - 修复后：“ok string bounds check”，异常可被catch捕获。
+   - 回归面：已核对模板工程均未使用字符串下标访问。
+   ↑确认。
+
+【本次整体测试（2026-09-13，工作区基于提交4b513a2）】
+ - 整体测试：violac/whole_test/run_full_test.py。注意：脚本的第一个参数是
+   “跳过的工程数”，缺省96（不带参数运行只测后137个），须以
+   `python run_full_test.py 0` 运行全部工程。全部232个模板工程 +
+   runtime_test_project共233个：233/233 全部PASS。
+ - 单元测试：violac/unit_test/run_test.py——test_cache_lock(7)、
+   test_compiler_vm(73)、test_expression_parser(58)、test_lexer(56) 全部通过；
+   test_global_parser.py因第15条记录的过时运行方式失败，与本次改动无关。
+ - 第129~132条均有A/B对照验证（见各条“验证”），第130条的对照为稳定失败
+   （非偶发）。
+
+【本次新增的待确认项】
+133. 【待确认：因异常跳转而离开块的路径上，语句形式的异步调用仍不等待】
+   第130条覆盖了return与throw，但以下路径仍不等待：块内语句因被调函数抛出异常
+   而使控制流跳到本块的清理标签（各语句末尾的`if ($$exc) goto $$N;`，而$$N位于
+   等待语句之后），随后经$$N_after继续执行外层；此时入队的任务可能尚未完成。
+   例：try { async writeMarker(t); mayThrow(); } catch Exception e { ... }
+   ↑待确认：是否需要覆盖（可把等待同时生成到清理路径，即$$N:之后；需注意正常
+   路径与异常路径的等待互斥，避免对同一监听器重复等待与重复free其调用结构体）。
+   ↑请覆盖这一情况。
+
+134. 【既有缺陷：=>更新表达式中下标/切片赋值的修改被丢弃】
+   UpdateExpr（obj => { [idx] = v }）的front_text输出顺序为：
+   1) 各更新项的front_text（下标/切片赋值即__setitem__调用，其返回的新对象写入
+      临时变量）；2) malloc + memcpy把源对象复制到同一临时变量；3) 属性赋值。
+   即__setitem__写入临时变量的新对象随即被“源对象的浅拷贝”覆盖，修改被丢弃。
+   实测：
+       int[] a = [1, 2, 3, 4];
+       int[] b = a => { [1:3] = [9, 9, 9] };
+   b为a的浅拷贝（长度4、内容1,2,3,4），切片赋值的修改完全无效，且编译与运行
+   均无报错。UpdateExpr的docstring写的是“先malloc+memcpy创建副本，再在副本上
+   应用修改”，与实现顺序相反；且__setitem__调用的接收者是源对象而非副本，
+   故仅调整顺序不足以修复，需要确定语义。
+   与本次改动无关：用未改动的编译器编译同一工程，生成的main.vla.c逐字节一致。
+   模板工程arrays_*使用了该写法但只检查退出码，故此前未暴露；因该缺陷，第129条
+   的“正常切片赋值”正向断言无法编写（只断言了“不上报异常”）。
+   ↑待确认：正确语义与修法。可选：
+   (a) 更新项为下标/切片赋值时不生成malloc+memcpy（__setitem__已返回新对象，
+       直接以该新对象为结果）；并确定“下标/切片赋值与属性赋值混用”是否合法；
+   (b) 先复制、再让__setitem__作用于副本（因数据不可变语义会再分配对象，
+       需把各更新项串联起来）；
+   (c) 暂不修复，在手册中说明=>更新表达式仅支持属性赋值。
+   ↑按(b)修复。
+
+135. 【附带发现（未改动）】
+   (a) 数组切片访问__getitem__$_1以步长计算count：(end - start + step - 1) / step，
+       step为0时除零；a[::0]是否可达未确认（SliceRef的step来自s->step）。
+   (b) 编译器缓存文件仍被跟踪：violac/whole_test/runtime_test_project/
+       __viola_cache__/main.vla.vlaimports在本工作区（4b513a2）仍被版本管理，
+       且.gitignore中没有__viola_cache__条目，与第127条“已移出版本管理、
+       .gitignore新增__viola_cache__”的记录不一致（第127条对应的提交4e1f190
+       不在master历史中）。本次未改动该文件（编译产生的改动已还原，以保持
+       改动集中）。
+   ↑(a)应报错；(b)继续修复。
+
+【本次修复（2026-09-13，工作区基于提交58f0e72，承接第133~135条）】
+ - 改动文件：violac/src/backend/{statement,expression,symbol}.py、
+   viola_libs/viola/runtime.h、viola_libs/viola/lang/exception.c、.gitignore、
+   violac/whole_test/runtime_test_project/main.vla（新增测试用例）；
+   同时把 violac/whole_test/runtime_test_project/__viola_cache__ 移出版本管理。
+ - 各条均有A/B对照（同一份源代码分别用提交58f0e72与本次改动编译运行），
+   见各条“验证”；反向对照见第133条。
+
+133. 【已落实：因异常跳转而离开块的路径上等待语句形式的异步调用】
+   块内语句末尾的`if ($$exc) goto $$N;`与块内的throw都会跳到本块的清理标签
+   $$N，该路径原先绕过块末尾的等待语句，入队的任务无人等待（第130条只覆盖了
+   return/throw的退出路径）。本次把同一等待补在$$N之后、释放语句之前：
+   - 异步调用的调用结构体临时变量改为置空初始化（`FuncCall *x$$_call = NULL;`），
+     清理路径的等待前置`if (x$$_call != NULL)`判断：正常路径在$$N之前已goto
+     走开，throw已由退出语句之前的等待（第130条；该等待文本末尾同样置空）等待
+     并把结构体置空，该判断使各路径互斥，避免重复waitListener与重复free其
+     调用结构体；
+   - 等待取回的异常不顶掉正在传播的异常（仅在$$exc为NULL时采用，与同步调用后
+     刷新异常缓存的写法一致），否则本块的异常会被吞掉、catch不再执行；
+   - 等待位于释放语句（局部对象的__del__）之前：异步任务可能仍在使用这些对象。
+   验证（A/B对照）：
+   - 用例矩阵：被调函数抛出异常（数组越界上报）、throw语句、嵌套块内的throw、
+     外层块发起异步调用而异常来自嵌套块（含两层嵌套）、提前return（第130条
+     回归）、异常被本函数内的catch捕获、异步调用尚未执行即跳转（此时跳过等待，
+     不误等待）。
+   - 修复前：两个“被调函数抛异常”的用例读到占位内容（任务未等待）——MISMATCH；
+     其余用例PASS。
+   - 修复后：全部用例PASS；同一工程连续5次运行输出逐字节一致（无偶发）。
+   - 反向对照：仅去掉throw退出路径上的置空，同一工程在throw语句处
+     rc=0xC0000374（堆破坏）——证明重复等待/重复释放确实会发生，置空是必需的。
+   - 生成的C在-Wall -Wextra下无新增警告。
+   ↑确认。
+
+134. 【已落实：=>更新表达式中下标/切片赋值的修改被丢弃（按(b)方案）】
+   原实现中下标/切片更新项（__setitem__调用）以源对象为接收者、其返回的新对象
+   写入结果临时变量，随后生成的malloc+memcpy副本把该临时变量覆盖，修改被静默
+   丢弃。按(b)方案改为“先复制、再把各更新项串接到副本上”：
+   - front_text的输出顺序改为“属性项接收者（源表达式）的求值 → 副本生成 →
+     逐条更新项（每一项的求值代码与其作用代码相邻）”。逐条相邻是必需的：若把
+     各项的求值代码集中在前，后一项的接收者仍是未串接的旧对象，前一项的修改
+     依旧会丢失；
+   - 下标/切片更新项的接收者改为副本临时变量（新增内部引用节点，以全局变量名
+     引用，使其不参与内联重命名、也不会被插入释放语句）；__setitem__的返回值
+     先写入游标临时变量，再由`结果临时变量 = 游标临时变量`串接回结果
+     （接收者与返回目标不同名，避免别名）；
+   - 属性更新项仍在结果临时变量上原地赋值，保持既有行为；
+   - UpdateExpr.used_variables显式计入源对象使用的变量：下标项不再以源对象为
+     接收者后，否则源变量的“最后一次使用”会被判早，其释放语句可能插到本表达式
+     之前。
+   验证（A/B对照）：
+   - 修复前：单下标、多下标、切片、链式更新、取值依赖源对象、属性与下标混用
+     六项全部MISMATCH（仅属性项时PASS，与此前“模板只检查退出码故未暴露”一致）；
+     修复后六项全部PASS，且源对象均未被修改。
+   - 单下标生成的代码：
+       t = malloc(...); memcpy(t, a, sizeof(...));
+       __setitem__$_0(t, 0, 9, &w, listener); t = w;  b = t;
+     （多下标时第二条调用以t为接收者，w反复作为返回目标，修改不再丢失）
+   - 混用（属性+下标）的合法性：语法允许，修复后语义正确（属性赋值作用于当前
+     对象，下标项串接在其后）。
+   - 模板工程 arrays_*/object_update_* 全部PASS（该类工程此前只检查退出码）；
+     并在runtime_test_project中把“切片范围合法”用例由“不上报异常”加强为断言
+     结果值（长度5、[1,9,9,9,4]），并新增下标更新用例。
+   - 生成的C在-Wall -Wextra下无新增警告。
+   - 备查：副本被后续__setitem__返回的新对象取代后不再被引用；与既有的对象
+     生命周期实现一致（__del__仅在$refCount为0时释放，普通赋值不增减引用
+     计数），不产生悬垂指针。
+   ↑确认。
+
+135. 【已落实：(a)切片步长为0应上报异常；(b)缓存文件移出版本管理】
+   (a) 数组__getitem__$_1以count = (end - start + step - 1) / step计算元素个数，
+       step为0时除以0（x86上实测触发整数除零，rc=0xC0000094），且步长为0时
+       取元素循环永不结束。修复：结果对象先分配，随后按既有模式
+       （VIOLA_ARRAY_BOUNDS_CHECK控制、越界检查同款写法）插入step == 0的检查，
+       上报新增的viola$lang$exception$sliceStepError，并把结果置为确定的空切片
+       （调用方的表达式求值可能有后续语句先于异常跳转执行）。
+       对“a[::0]是否可达”的答复：省略start/end的`a[::0]`写法不被词法接受
+       （报“Unexpected character 0”），故该写法不可达；但`a[0:5:0]`（字面量
+       0步长）与`a[1:3:st]`（变量为0）均可达，且修复前均运行期崩溃
+       （实测rc=0xC0000094）。因step是运行期值（SliceRef._step来自源表达式），
+       检查必须生成在运行库中。
+       验证（A/B对照）：修复前同一工程rc=0xC0000094（无输出）；修复后两种用例
+       均被catch捕获，正常切片（步长2、省略步长、start > end产生空切片）不受
+       影响。
+   (b) violac/whole_test/runtime_test_project/__viola_cache__/main.vla.vlaimports
+       已移出版本管理（git rm --cached，文件保留在工作区，仍可增量编译）；
+       .gitignore按第127条对应提交4e1f190的做法新增 __viola_cache__、
+       __pycache__、*.pyc 三条。已核对仓库中不再跟踪任何__viola_cache__/
+       __pycache__下的文件。
+   ↑确认。
+
+【本次新增的待确认项】
+136. 【待确认：按变量等待的异步调用在异常跳转路径上仍不等待】
+   第133条覆盖了语句形式（deferred_listeners）的异步调用；按变量等待的形式
+   （async T x = f();）其等待语句插在x最后一次使用之后，块内语句因被调函数
+   抛出异常而跳到清理标签$$N时同样会绕过它（第130条的退出路径插入也只覆盖了
+   语句形式）。实测（用本次改动后的编译器，行为与改动前相同）：
+       async string marker = slowWriteMarkerReturn(path, text);
+       int r = numbers[7];      // 越界上报，跳到$$N
+   该任务未被等待（读到占位内容）；监听器与调用结构体由其等待语句释放，
+   这条路径上不会释放（泄漏），任务也可能在函数返回后继续写入返回元组。
+   ↑待确认：是否把第133条的清理路径等待同样覆盖按变量等待的监听器
+   （需确定与“按变量在其最后一次使用处等待”的既有语义如何衔接：清理路径上的
+   等待会早于变量的最后使用，且需按监听器名去重、避免与正常路径重复等待）。
+   ↑修正：应当是在变量被第一次使用前等待。
+
+137. 【既有缺陷（未改动）：=>左侧为需要临时变量的表达式时，副本从NULL复制】
+   UpdateExpr.front_text只在存在属性更新项时才输出源表达式的头代码，且把源
+   表达式作为值使用时其text为NULL（源表达式的返回值未落入临时变量）。实测
+   （修复前后生成的关键行逐字节一致，均崩溃）：
+       int[] b = makeArr(1) => { [0] = 9 };      // 生成memcpy(t, NULL, sizeof(...))
+       Point p = makePoint(1, 2) => { .x = 9 };  // 生成memcpy(t, NULL, sizeof(...))
+   两者均rc=0xC0000005（访问违例）。差别在于：属性形式会求值源表达式一次但结果
+   未被使用，下标形式则完全不求值。
+   ↑待确认：是否修复（需要让源表达式在=>中按返回值物化到临时变量，并避免属性
+   形式重复求值源表达式）；模板工程中=>的左侧均为普通变量，故此前未暴露。
+   ↑请修复。
+
+【本次整体测试（2026-09-13，工作区基于提交58f0e72）】
+ - 整体测试：violac/whole_test/run_full_test.py的同一test_one流程（编译→gcc→
+   运行，按工程并行执行；每个工程输出到各自的test_compiled/<工程>目录）：
+   全部232个模板工程 + runtime_test_project共233个：233/233 全部PASS。
+ - 单元测试：violac/unit_test/run_test.py——test_cache_lock(7)、
+   test_compiler_vm(73)、test_expression_parser(58)、test_lexer(56) 全部通过；
+   test_global_parser.py因第15条记录的过时运行方式失败，与本次改动无关。
+ - 第133~135条均有A/B对照（见各条“验证”）；第133条另有反向对照
+   （去掉throw退出路径上的置空→同一工程在throw语句处rc=0xC0000374堆破坏）。
+
+【本次新增的落实项（2026-09-13，工作区为第133~135条已落实的worktree-fix-133-135
+ 分支（提交3805796）之上的未提交改动）】
+
+136. 【已落实：按变量等待的异步调用在清理路径与退出路径上等待】
+   第133条把等待补在块的清理标签$$N之后，但只覆盖语句形式的异步调用
+   （deferred_listeners）。按变量等待的形式（async T x = f();）的等待语句插在
+   变量首次使用之前，若异常跳转或退出语句先于该处发生，该等待同样被绕过，入队的
+   任务无人等待（监听器与其调用结构体泄漏，任务仍可能写入返回元组）。
+   本次改动（BlockStmt）：
+   - 新增_block_listeners：记录本块创建的全部监听器（按创建顺序去重）。原先只有
+     _listeners保存"尚未等待的"监听器，而监听器一旦在变量的首次使用处被等待即被
+     移除，无法据以在清理路径上补等待；
+   - 所有等待文本在free调用结构体之后补一句置空（`x$$_call = NULL;`），沿用第133条
+     "以调用结构体指针是否非空判断是否已等待"的机制；
+   - 清理路径（$$N之后、释放语句之前）与退出路径（return/throw之前）的等待改为按
+     _block_listeners生成，对按变量等待的监听器一并生效。三条路径的等待文本不同：
+     正常路径直接等待并置空，清理/退出路径带`if (x$$_call != NULL)`判断，互斥故
+     同一监听器只被等待一次。
+   语义确认（针对记录中"最后一次使用/第一次使用"之疑）：等待确实插在变量的首次
+   使用之前（BlockStmt.add_stmt在追加"使用了该变量的语句"之前追加等待语句），
+   手册"int d = a + b + c; // 在a、b计算完成后才会计算d"亦为此语义。因此清理路径
+   上的等待不可能早于"首次使用"——走上该路径意味着首次使用尚未发生。
+   验证（A/B对照；用例为纯计算的斐波那契。注意fn函数体中不参与返回值计算的语句
+   （如viola.os.sleep、无副作用的文件写入）会被依赖排序丢弃（见第62条），
+   故文件标记类观测只能用于sq函数）：
+   - m1（按变量等待+被调函数抛异常，异常使控制流跳到$$N）：
+       修复前：caught + marker=not-awaited（0.086s）；
+       修复后：caught + marker=awaited（0.179~0.194s，任务完成后的返回值经清理
+       路径的等待复制回变量）；
+   - m2（同一用例但无异常，正常路径）：两版均marker=awaited（0.185/0.170s），无回归；
+   - m3（提前return）、m4（throw）、m8（嵌套块内的return）：修复前0.078~0.089s
+     （未等待，进程立即结束并杀死工作线程），修复后0.175~0.238s（等待）。退出语句
+     之后变量不可观测，故以运行时长对照；
+   - m5（语句形式+异步任务自身抛异常）：修复前rc=127（崩溃），修复后rc=0正常结束；
+   - m6（第133条用例：语句形式+被调函数抛异常，文件标记观测）：两版均awaited，无回归；
+   - m7（按变量等待+异步任务自身抛异常）：两版均正常结束，无新的重复等待。
+   ↑附带修复（第133条遗留的双重等待/UAF）：块末尾的正常路径等待在取回任务异常后
+   会使本语句跳到清理标签$$N，而当时调用结构体只被free、未置空，清理路径据其判断
+   "尚未等待"→对已free的监听器再次waitListener并重复free其结构体。m5即此情形
+   （异步任务自身抛出异常）：修复前rc=127崩溃，本次在正常路径的等待文本中补上
+   置空后即不再发生（rc=0，程序正常结束）。
+   ↑附带发现（未改动）：清理路径上取回的异常在"正在传播的异常存在时"被丢弃
+   （`if ($$exc == NULL)`不成立），该异常对象未被释放（内存泄漏）。异常方向的选择
+   （保留正在传播的异常、丢弃任务自身的异常）与第133条一致，故未改动；若要释放，
+   可在该if后补else调用Exception的__del__。
+   ↑回归用例已加入runtime_test_project：triggerAsyncVarCalledThrow（异常路径的等待，
+   以fib(30)的返回值观测：未等待时check失败并使退出码非零）、
+   triggerVoidThrowingAsync（异步任务抛异常不应崩溃）。
+
+137. 【已落实：=>左侧为需要临时变量的表达式时，副本从NULL复制】
+   原实现的front_text只在存在属性更新项时才输出源表达式的求值代码（属性更新项的
+   接收者是源表达式，其front_text顺带求值源表达式，但求值结果未被使用），而memcpy
+   的源取self._src_expr.text——函数调用等表达式作为值使用时其_returns_list为空，
+   text返回"NULL"，故生成memcpy(副本, NULL, sizeof(...))（访问违例）。
+   修复（UpdateExpr）：
+   - 新增源临时变量（_src_temp_name）；与声明语句一致：先以该变量作为源表达式的
+     返回值目标（set_returns），再由其text取源值文本。直接值表达式（ValueRef：
+     变量引用、字符串字面量、数组/元组字面量）的text本身即有效的值表达式，无需
+     物化（其set_returns虽返回True但不影响text，故按类型排除）；
+   - 属性更新项的接收者由源表达式改为"源表达式的值引用"（物化后的临时变量，或
+     源表达式自身），使源表达式只被求值一次；
+   - front_text开头输出源表达式的求值代码；head_text按需声明源临时变量
+     （源表达式本身即可作为memcpy的源时不声明，避免未使用变量）。
+   验证（A/B对照；p137b工程12项断言全PASS，p137c补充3项）：
+   - 修复前：
+       int[] b = makeArr(1) => { [0] = 9 };
+       Point p = makePoint(1, 2) => { .x = 9 };
+     两者均rc=0xC0000005（访问违例，进程崩溃，无输出）；
+   - 修复后：两者均得到预期结果，且源对象（makeArr/makePoint的返回值）未被修改；
+   - 单下标形式生成的代码（源表达式只求值一次，副本从源临时变量复制）：
+       main$makeArr$_0(1, &$$_33, listener);
+       $$_31 = malloc(...); memcpy($$_31, $$_33, sizeof(...));
+       viola$lang$int$$array$__setitem__$_0($$_31, 0, 9, &$$_32, listener);
+       $$_31 = $$_32;  b = $$_31;
+   - 属性形式生成的代码（不再是memcpy(t, NULL, ...)，源表达式只求值一次）：
+       main$makePoint$_0(1, 2, &$$_41, listener);
+       $$_39 = malloc(...); memcpy($$_39, $$_41, sizeof(...));
+       $$_39->x = 9;  p = $$_39;
+   - 回归：变量源的下标/属性/切片更新、多项更新、属性访问作为源、递归函数中的
+     更新表达式、更新表达式作为实参、异步更新表达式（async b = makeNumbers(1) => {...}）
+     全部PASS；模板工程arrays_*（其=>左侧均为普通变量）全部PASS；
+   - 回归用例已加入runtime_test_project：makeNumbers(1) => { [0] = 9 }
+     （"update expr call source"）。
+
+【本次新增的待确认项】
+
+138. 【既有缺陷（未改动）：语句形式异步调用"有返回值的函数"时，工作线程向NULL返回元组写入】
+   语句形式的异步调用不产生赋值目标，生成的调用结构体rets为NULL
+   （CallOp.front_text中_returns_list为空时ret_text取"NULL"，见该属性），而被调函数
+   的$async包装在结束时会把返回值写入returns->$0，故任务在工作线程中写NULL->$0，
+   进程崩溃。实测（本次改动前后、以及未改动的master工作区均如此）：
+       fn addOne(int[] a) -> (int result) { result = a[0] + 1; }
+       sq trigger(int[] numbers) -> () { async addOne(numbers); }
+       sq main() -> () { int[] numbers = [1, 2, 3]; trigger(numbers); print("done\n"); }
+   运行：打印done后rc=139（SIGSEGV）。语句形式调用无返回值的函数（如运行库测试中的
+   writeMarker等sq函数）不受影响。
+   ↑待确认：语句形式的异步调用是否应在编译期拒绝"有返回值的函数"，或改为由调用方
+   分配一个丢弃用的返回元组（并确定其中对象成员如何释放）。
+
+139. 【待确认：语句形式的异步调用，其任务抛出的异常不会传播到调用方的catch】
+   任务内抛出异常时，块的等待会取回该异常并据此跳到清理标签，但该异常在函数退出时
+   未写回listener->exception，故调用方的try/catch捕获不到（异常对象随后被丢弃；
+   异常消息由工作线程内的运行库顶层打印）。实测（m5）：
+       sq throwerVoid(int[] a) -> () { int x = a[7]; }
+       sq trigger(int[] numbers) -> () { async throwerVoid(numbers); }
+       sq main() -> () { int[] numbers = [1, 2, 3];
+           try { trigger(numbers); print("no exception\n"); }
+           catch Exception e { print("caught\n"); } }
+   输出为"array index out of range: 7 (size: 3)"（运行库打印）+"no exception"+"done"，
+   未进入catch。生成的trigger函数末尾持有$$exc，但无`listener->exception = $$exc;`。
+   按变量等待的形式（async T x = f(); 在使用变量时取回异常）可被catch捕获
+   （运行库测试"async exception propagates"即此情形）。
+   ↑待确认：语句形式的异步调用是否也应传播任务异常（如在函数退出前写回
+   listener->exception），或维持现状（丢弃）。
+
+【本次整体测试（2026-09-13，工作区基于提交3805796 + 本次未提交改动）】
+ - 整体测试：violac/whole_test/run_full_test.py的同一test_one流程（编译→gcc→
+   运行，按工程并行执行；每个工程输出到各自的test_compiled/<工程>目录）：
+   全部232个模板工程 + runtime_test_project共233个：233/233 全部PASS
+   （runtime_test_project含本次新增的3项断言）。
+ - 单元测试：violac/unit_test/run_test.py——test_cache_lock(7)、
+   test_compiler_vm(73)、test_expression_parser(58)、test_lexer(56) 全部通过；
+   test_global_parser.py因第15条记录的过时运行方式失败，与本次改动无关。
+ - 第136、137条均有A/B对照（见各条"验证"）；第136条另有反向对照：修复前
+   m5（语句形式异步任务自身抛异常）rc=127崩溃，去掉正常路径等待文本中的置空后
+   同一缺陷复现。
+
+【本次改动位置（待确认）】
+ - 本次改动（violac/src/backend/statement.py、expression.py、
+   violac/whole_test/runtime_test_project/main.vla）位于
+   D:\代码\viola\.claude\worktrees\fix-133-135（分支worktree-fix-133-135），
+   即第133~135条已落实的分支之上，尚未提交、未推送。
+ - 理由：第136条需要第133条的清理路径等待机制，第137条需要第134条重写后的
+   UpdateExpr，而这两条修复均只存在于worktree-fix-133-135分支，master
+   （提交8f98882，其内容与58f0e72相同）尚无。若希望本次改动改基于master，
+   请告知（在master上直接实施会与上述两条修复冲突）。
+
+【本次新增的落实项（2026-09-14，工作区为提交afdc4c4（第136~137条已落实）之上的
+ 改动，已提交为5c574f8）】
+
+138. 【已落实：语句形式异步调用"有返回值的函数"（调用方分配丢弃用的返回元组）】
+   原实现：语句形式的异步调用（async f();）不产生赋值目标，_returns_list为空，
+   生成的调用以`->rets = NULL`入队（CallOp.front_text中_returns_list为空时
+   ret_text取"NULL"），而被调函数的$async包装结束时会
+   (a)先执行`$$_N = returns; ret_name = $$_N->$i;`把返回元组成员读入自己的
+      返回值局部变量，
+   (b)再执行`returns->$i = ret_name;`把返回值写回返回元组，
+   两步都解引用returns，故任务在工作线程中写NULL->$0（实测rc=0xC0000005，
+   与记录中所述rc=139同类）。原生函数的$async包装
+   （viola_libs/viola/native_async.c，由gen_async_wrappers.py生成）同样写
+   returns->$i，实测同样崩溃。
+   处理方式：不拒绝，改为按被调函数的返回值类型建立一组"丢弃变量"作为返回值
+   目标，由调用方分配返回元组，返回值照常经返回元组取回后丢弃。语义与同步的
+   表达式语句一致（f(); 生成惰性返回值临时变量$$_N并把返回值写入后丢弃，
+   见CallOp._ensure_lazy_ret）；而fn函数必须有返回值，若改为编译期拒绝
+   "有返回值的函数"，会使"并行执行一个纯函数、不需要其结果"这一最自然的用法
+   无法表达，故未采用拒绝方案。
+   实现（violac/src/backend/expression.py、statement.py）：
+   - 新增CallOp.set_discard_returns()：仅对"异步且尚无返回值目标"的调用生效；
+     被调函数无返回值时保持rets=NULL（与第121条一致）。返回值类型取
+     _func.type.returns（已解析到函数），或_func_expr的原生函数类型
+     （函数值调用）；
+   - 丢弃变量沿用"赋值目标为_时的丢弃变量"的命名与登记方式（名字前缀
+     $_discard$，不登记符号表），其声明由CallOp.head_text输出。声明处显式
+     给初值（对象为NULL、其余为0）：返回元组的成员先被$async包装读入其
+     返回值局部变量，不给初值会读未初始化的栈值；
+   - set_returns新增unpack参数：丢弃目标无人读取其值，不需要多返回值解包
+     （解包的front_text会经UnpackExpr取回被解包表达式，见第140条）；
+   - 由OpStmt.as_async()在异步转换后调用（语言中只有表达式语句这一种
+     "无赋值目标的调用"形态；二元/一元运算符表达式的as_async在类类型上返回
+     其内部的CallOp，故同样被覆盖）。
+   ↑对象成员的释放（记录中该条问到的第二点）：返回值对象不做额外释放。
+     理由：与同形式的同步语句调用一致（其惰性返回值临时变量同样不被释放），
+     也与第125条的现状一致（$refCount的递减与retain侧尚未落地，单独加入
+     释放会使共享对象被提前释放）。待第125条(a)（全量引用计数）落地后，
+     丢弃目标应与其他编译器临时对象一并纳入引用计数释放路径。
+   验证（A/B对照；A为提交afdc4c4的编译器，为便于反复对照，本次用
+   `git archive HEAD violac/src` 取出未改动的编译器源码副本运行A侧，
+   不改动工作区；工程为.claude/scratch下的临时工程）：
+   - fn addOne(int[] a) -> (int result) / sq trigger(){ async addOne(numbers); }：
+       A：rc=0xC0000005（无输出）；B：rc=0，输出done；
+   - 原生函数：sq trigger(){ async viola.os.getcwd(); }：
+       A：rc=0xC0000005；B：rc=0；
+   - 对象返回值（fn mk(string) -> (string r)）与多返回值
+     （fn two(int) -> (int a, string b)）：B均rc=0；
+   - B生成的代码（调用方侧，单返回值）：
+       viola$lang$int $_discard$$$_13 = 0;
+       viola$collections$Tuple$viola$lang$int *$$_14 = malloc(...); $$_14->$0 = $_discard$$$_13;
+       $$_10$$_call->rets = $$_14;
+     （多返回值时为多个丢弃变量与对应成员，未生成解包临时变量）
+   - 编译产物确定性（第117条）：同一工程连续两次以-j=4编译，
+     生成的5个.c/.h文件逐字节一致（丢弃变量名取符号表计数器，
+     其消费顺序与既有的监听器名/元组临时变量同阶段，不引入新的顺序来源）；
+   - 回归用例已加入runtime_test_project：writeMarkerReturning（sq，写入标记
+     文件后返回文本长度）以语句形式异步调用，断言等待完成后标记文件内容已更新
+     （"void async returning function"）；原生函数用 async viola.os.getcwd();
+     与 async viola.os.path.basename(cwdText);（"void async returning native
+     function"）；多返回值用writeEchoMarker（"void async multi-return
+     statement"）。
+
+   ↑附带修复（本次改动过程中发现的两处实参元组引用错误，均为既有缺陷，
+     与本次改动无关；两者都只在"语句形式的异步调用"上暴露——声明形式
+     （DeclStmt）不输出release_text）：
+   (a) 无实参的语句形式异步调用崩溃：无实参时调用以args=NULL入队
+       （_args_tuple从未分配），但表达式语句会输出实参元组的释放代码，
+       其中`if ($$_N->$refCount == 0)`对NULL解引用。
+       A/B：sq trigger() -> () { async voidFn(); }（voidFn无参且无返回值）
+       在A上rc=0xC0000005；修复后rc=0；
+   (b) 函数值（结构体调用）的语句形式异步调用生成无法编译的C：实参由
+       ClosureCallArgs打包，_args_tuple的声明被head_text跳过
+       （`not self._call_struct`条件），但release_text仍引用其临时变量。
+       A/B：(int) -> (int) f = doubleValue; async f(1);在A上gcc报
+       `error: '$$_11' undeclared (first use in this function)`；修复后rc=0。
+   修复方式：新增CallOp._has_args_tuple（"非结构体调用且实参个数>0"），
+   head_text与release_text据此决定是否声明/释放实参元组。
+   回归用例已加入runtime_test_project：triggerVoidAsyncNoArg（"void async
+   no-arg statement"）、triggerVoidAsyncFuncValue（"void async function value
+   statement"）。
+
+139. 【已落实：语句形式的异步调用，其任务抛出的异常传播到调用方的catch】
+   原实现：任务内抛出异常时，被调函数的$async包装打印该异常并把它记入该任务的
+   listener（供waitListener取回）；调用方在等待时把取回的异常写入本函数的
+   $$exc（函数局部变量），并据此跳到清理标签，但从未写回listener->exception。
+   而跨函数传播只依赖listener->exception——同步被调函数抛出时，由其throw语句
+   同时写入listener->exception与$$exc，调用方在同步调用后以
+   `if ($$exc == NULL) { $$exc = listener->exception; }`刷新（CallOp.front_text）。
+   因此任务异常在本函数未捕获而退出时被丢弃，调用方的catch捕获不到。
+   修复（statement.py的BlockStmt，三条等待路径都把取回的任务异常发布到本函数的
+   listener；listener是调用链共享的同一结构体，任务场景下即该任务自己的
+   listener，此时与$async包装catch中的写法一致）：
+   (1) 按变量等待（变量首次使用处的等待）；
+   (2) 块末尾的正常路径等待；
+   (3) 清理路径与退出路径（return/throw之前）的等待——沿用"正在传播的异常优先、
+       取回的任务异常被丢弃"的既有规则（见第136条的附带发现）：
+       `if ($$exc == NULL && $$waited_exc != NULL) { $$exc = $$waited_exc; listener->exception = $$exc; }`
+   语义：函数内已有的try/catch仍然优先（CatchStmt命中时会清除
+   listener->exception，不外泄）；本函数未捕获而退出时（含提前return的退出
+   路径），异常随共享的listener传播到调用方，与同步被调函数抛出时的传播路径
+   完全一致。发布的与等待取回的是同一个异常对象，不产生重复处理
+   （调用方捕获后同样清除listener->exception）；被丢弃的取回异常（存在正在
+   传播的异常时）仍不发布、仍不释放（与第136条的既有权衡一致）。
+   验证（A/B对照；A为提交afdc4c4；工程为.claude/scratch下的临时工程）：
+   - trigger（语句形式+块末尾的等待）、triggerEarlyReturn（语句形式+提前
+     return）、triggerVar（按变量等待、跨函数）三种情形：
+       A：输出"no exception"/"no exception 2"/"no exception 3"（均未进入catch）；
+       B：输出"caught"/"caught 2"/"caught 3"；
+   - 回归用例已加入runtime_test_project：原先只断言"不崩溃"的
+     triggerVoidThrowingAsync改为断言进入catch（"async task exception
+     propagates"），并新增提前return的triggerVoidThrowingAsyncEarlyReturn
+     （"async task exception crosses exit path"）与按变量等待跨函数的
+     triggerAsyncVarThrowing（"async var task exception propagates"）；
+     既有的"async exception propagates"（同一函数内捕获）与
+     "async var waits on exception path"无回归。
+   ↑注意：这是行为变更——任务异常原先被静默丢弃（只由任务内的运行库顶层打印），
+     现在会传播到调用方。现有测试或工程中若有依赖"任务异常被吞掉"的用法，
+     需要改为捕获。
+
+【本次新增的待确认项】
+
+140. 【待确认：多返回值的异步调用（声明形式）实际按同步执行】
+   实测（本次改动前后一致）：async int a, string b = two(1); 生成的是同步
+   直接调用`main$two$_0(1, &a, &b, listener);`——无监听器、无入队、无等待。
+   原因：声明语句在返回目标多于1个时把调用包进UnpackExpr
+   （DeclStmt.finish），而UnpackExpr.as_async()返回自身
+   （expression.py中为`return self`），不把异步转换传给内层CallOp，
+   内层调用因此保持同步。
+   另：CallOp.front_text中"异步且返回值多于1个"的分支会输出
+   self._unpack_expr.front_text，而UnpackExpr.front_text会先取
+   self._to_unpack.front_text（即同一个CallOp的front_text），二者互相引用
+   构成无限递归；由于上一段所述原因该分支当前不可达（一旦可达即
+   RecursionError）。本次为让"多返回值的丢弃目标"通过（丢弃目标不创建
+   _unpack_expr），仅在该分支上补充了`self._unpack_expr is not None`的判断，
+   未改动其内容。
+   ↑待确认：是否修复多返回值的异步调用，按哪种方式：
+     (a)让UnpackExpr.as_async()把异步转换传递给内层调用，并修正/移除上述
+        不可达分支（解包应在等待之后执行，当前该分支位于front_text中）；
+     (b)维持现状（多返回值不支持异步）并在手册中说明；
+     (c)在多返回值的异步调用上编译期报错，避免"写了async却同步执行"。
+   ↑按(a)修复。
+
+141. 【待确认：语句形式异步调用丢弃的返回值对象不释放】
+   见第138条：丢弃目标持有的返回值对象不做额外释放，与同形式的同步语句调用
+   （f();的惰性返回值临时变量同样不释放）及第125条的现状
+   （"临时对象泄漏但不崩溃"）一致。
+   ↑待确认：第125条(a)（全量引用计数）落地时，是否把丢弃目标一并纳入
+     编译器临时对象的统一释放路径（本次未改动，理由见第138条）。
+   ↑请把丢弃目标一并纳入编译期临时对象的统一释放路径。
+
+142. 【已观察（本次未改动）：async修饰的更新表达式语句无法解析】
+   async makeNumbers(1) => { [0] = 9 }; 报
+   "CompilerException: Unexpected token: ("——语句形式的更新表达式不支持
+   async（声明形式async b = makeNumbers(1) => {...}可用，见第137条）。
+   ↑待确认：是否需要支持，或至少给出更明确的报错。
+   ↑需要支持，因为无法保证`__setitem__`函数不会导致副作用。
+
+143. 【已观察（非本次改动引入）：test_global_parser.py的失败与第15条所述不同】
+   本次在工作区（提交afdc4c4 + 本次改动，本地提交5c574f8）与"同提交的未改动
+   源码副本"（git archive HEAD violac/src）上分别运行violac/unit_test/run_test.py，
+   两者都在
+   test_global_parser.py::TestGlobalParserParseToFile::test_parse_to_file_success
+   报FileNotFoundError：
+     ...\violac\unit_test\test\workspace\__viola_cache__\__external__\
+     3c649718a6aa29fb$file.vla.vlasymt.tmp$<pid>$<tid>
+   （utils/file_marks.py的write_text_atomic无法创建临时文件）。
+   其余套件（test_cache_lock 7、test_compiler_vm 73、test_expression_parser 58、
+   test_lexer 56）在两侧均全部通过。
+   ↑待确认：是否为__external__目录未预先创建（或并行运行时的目录竞争）？
+     该失败在未改动副本上完全相同，与本次改动无关。
+   ↑尚未明确。请检查test_global_parser.py的逻辑。
+
+【本次整体测试（2026-09-14，工作区基于提交afdc4c4 + 本次改动（本地提交5c574f8））】
+ - 整体测试：violac/whole_test/run_full_test.py的同一test_one流程（编译→gcc→
+   运行，按工程并行执行）：全部232个模板工程 + runtime_test_project共233个：
+   233/233 全部PASS（runtime_test_project含本次新增的8项断言：async task
+   exception propagates、async task exception crosses exit path、
+   async var task exception propagates、void async returning function、
+   void async returning native function、void async no-arg statement、
+   void async function value statement、void async multi-return statement）。
+ - 单元测试：violac/unit_test/run_test.py——test_cache_lock(7)、
+   test_compiler_vm(73)、test_expression_parser(58)、test_lexer(56)全部通过；
+   test_global_parser.py的失败见第143条（与未改动副本相同）。
+ - 第138、139条均有A/B对照（A为提交afdc4c4的编译器），见各条"验证"；
+   第138条的附带修复(a)(b)亦有A/B对照，其中(b)的A侧为编译失败（gcc报
+   '$$_11' undeclared），B侧为正常运行。
+
+【本次改动位置（待确认）】
+ - 本次改动（violac/src/backend/expression.py、violac/src/backend/statement.py、
+   violac/whole_test/runtime_test_project/main.vla）位于
+   D:\代码\viola\.claude\worktrees\fix-133-135（分支worktree-fix-133-135，
+   基于提交afdc4c4），已提交为本地提交5c574f8，未推送。
+ - 第138、139条的A/B对照所用的临时工程与"未改动的编译器源码副本"
+   （git archive HEAD violac/src）位于该工作区的.claude/scratch下（.claude已被
+   .gitignore忽略，不进入版本管理）。
+ - 理由：第138、139条修复的正是第133~136条所建立的"语句形式异步调用的等待与
+   返回元组"路径（以及第136条在清理/退出路径上的等待文本），这些修复只存在于
+   worktree-fix-133-135分支；master（提交8f98882）尚无。若希望本次改动改基于
+   master，请告知（在master上直接实施会与上述修复冲突）。
+【本次新增的落实项（2026-09-14，工作区为master提交9d48582之上的改动，尚未提交）】
+
+140. 【已落实：多返回值的异步调用（声明形式与赋值形式）真正异步执行】
+   原实现（实测与本条所述一致）：
+    - 声明形式（async int a, string b = two(1);）：生成的是同步直接调用
+      main$two$_0(1, &a, &b, listener)（无监听器、无入队、无等待）——声明语句在
+      返回值多于1个时把调用包进UnpackExpr（DeclStmt.finish），而UnpackExpr.
+      as_async()返回自身，异步转换未传给内层调用；
+    - 赋值形式（int a; string b; async a, b = two(1);）：以变量为返回值目标时由
+      调用自身创建解包表达式（CallOp.set_returns），其front_text中"异步且返回值
+      多于1个"的分支取UnpackExpr.front_text，而后者又取被解包表达式（同一调用）的
+      front_text，二者互相引用——实测该分支并非不可达，直接
+      RecursionError: maximum recursion depth exceeded。
+   修复（按第140条的答复(a)）：
+    - UnpackExpr.as_async()把异步转换传给被解包表达式；被解包表达式为异步调用时
+      本表达式不再物化解包临时元组，由UnpackExpr.set_returns把各目标变量作为返回
+      元组成员交给内层调用（CallOp.set_returns(unpack=False)）；
+    - 解包改在等待之后执行：新增UnpackExpr.restore_text，按目标在返回元组中的下标
+      生成复制代码（与CallOp.restore_text对单返回值的形式一致），经DeclStmt/
+      AssignStmt的restore_listeners随waitListener一并输出；
+    - 移除CallOp.front_text中互相引用的分支（RecursionError的来源）；CallOp.
+      set_returns不再为异步调用创建_unpack_expr（解包由restore_text完成）；
+    - CallOp.as_async()创建返回元组时以VariableRef包装成员——返回值目标在解析
+      阶段已设置时（如更新表达式），原实现直接放入VariableName，TupleRef取
+      return_type时报AttributeError；
+    - BlockStmt.add_stmt：同一监听器可能对应多个变量（多返回值的异步调用），在
+      其中一个变量的首次使用处等待即全部就绪，故等待时把这些变量一并转为已赋值并
+      从待等待表中移除；否则同一监听器会被waitListener两次（重复等待即对已回收的
+      任务再次等待），且第二次取不到监听器名（KeyError）。
+   验证（A/B对照；A为提交9d48582的编译器源码副本，见"本次改动位置"）：
+    - 声明形式（fn two(int) -> (int, string)；async int a, string b = two(1);）：
+        A：生成0处enqueue、直接同步调用main$two$_0(1, &a, &b, listener)
+           （rc=0，但未异步执行）；B：1处enqueue，且
+           waitListener后 a = $$_rets->$0; b = $$_rets->$1;，rc=0且断言通过；
+    - 赋值形式（int a; string b; async a, b = two(1);）：
+        A：RecursionError（编译失败）；B：rc=0且断言通过；
+    - 3个返回值（async int a, int b, string c = three(1);）：B rc=0，正常路径与
+      清理路径各1处waitListener（同一监听器只等待一次）；
+    - 只使用其中一个返回值（async int a, string b = two(1); 只读a）：B rc=0，
+      等待仍在a的首次使用处发生；
+    - 回归用例已加入runtime_test_project：triggerMultiReturnDeclare
+      （"async multi-return declaration"）与triggerMultiReturnAssign
+      （"async multi-return assignment"）。
+   ↑附带发现（未改动，见第147条）：最后一个目标接收剩余元素的解包形式在类型校验
+     阶段即被拒绝，UnpackExpr的_tail_var路径（同步与异步）均不可达；本次为该路径
+     补写的异步解包代码同样不可达，保留以与同步路径保持一致。
+
+141. 【已落实：丢弃用返回值目标纳入编译器临时对象的释放路径】
+   见第138条：丢弃目标（语句形式异步调用的返回值目标）原先不做任何释放。
+   本次改动（expression.py、statement.py）：
+    - CallOp保留丢弃目标的变量对象（_discard_returns），新增discard_release_text：
+      把返回元组成员取回丢弃目标后按VariableName.free_text释放（仅对象类型；
+      受$refCount保护，与其它编译器临时对象一致，当前不实际释放，见第125条）；
+    - OpStmt.restore_listeners返回该释放代码，由所在块的等待文本在waitListener
+      之后输出——返回值由工作线程写入返回元组，等待完成后才可取回并释放；正常
+      路径、块清理路径（$$N之后）与退出路径（return/throw之前）的等待都带上它
+      （三条路径互斥），与其它异步返回值目标的复制代码同一机制。
+   验证（A/B对照；工程为.claude/scratch下的临时工程）：
+    - 语句形式异步调用"返回对象值的函数"（async writeEchoMarker(path, text);
+      其返回值为(int, string)，string为对象）：
+        A：丢弃目标仅出现在声明与返回元组成员的初值处（生成的代码中6处
+           _discard）；B：等待之后增加 $_discard$N = $$_rets->$k; 与
+           if ($_discard$N) { ...$__del__($_discard$N, listener); $_discard$N = NULL; }
+           （18处_discard；正常路径与清理路径各一份），A、B均rc=0；
+    - 回归用例已加入runtime_test_project：triggerVoidAsyncObjectReturn
+      （"discard object return released"）。
+
+142. 【已落实：语句形式的对象更新表达式（含async修饰）】
+   原实现：`makeNumbers(1) => { [0] = 9 };`报"CompilerException: Unexpected
+   token: ("（与第142条所述一致）——语句分派按"类型-名称段计数"（global_parser.
+   __get_segments_num）判断，更新表达式中的 `=` 与源表达式后的 `(` 使它被误判为
+   声明语句。异步形式另有两处缺失：UpdateExpr.as_async()只把标志置为异步，而各
+   更新项的下标/切片调用在解析阶段（add_item）创建、其中的_is_async判断早于
+   as_async，故实际仍按同步生成；且更新表达式不能使用"按变量等待/块末尾等待"
+   机制（各更新项相互依赖，后一项以前一项返回的新对象为接收者）。
+   修复：
+    - 前端新增__is_update_expr_stmt：括号外出现UPDATE（`=>`）且其之前没有括号外的
+      ASSIGN时判为操作语句（声明/赋值语句的 `=` 必在源表达式之前，故不受影响）；
+    - UpdateExpr.as_async()把异步转换传给源表达式与各更新项（后者仅当其确有
+      $async形式，原因见第146条）；
+    - UpdateExpr.front_text在异步的源表达式/更新项的入队代码之后立即输出等待与
+      返回元组成员的取回（新增CallOp.wait_text与UpdateExpr._async_wait_lines，
+      复用CallOp.restore_text）；head_text补上源表达式自身的临时变量声明（异步
+      源表达式的监听器/调用结构体/元组声明原先无处输出）；release_text把各更新项
+      的元组释放代码一并纳入（等待已在front_text中完成，释放是安全的）。
+   语义说明：更新项必须在入队后立即等待（不能推迟到变量首次使用或块末尾），因为
+   后一项以前一项返回的新对象为接收者；"异步"在此体现为该调用在工作线程上执行
+   （内置数组类型的__setitem__例外，见第146条）。结果对象（副本）仍由语句的
+   release_text按既有方式处理（受引用计数保护，见第125条）。
+   验证（A/B对照；A为提交9d48582）：
+    - 语句形式（int[]源）：A：编译失败（Unexpected token: (）；B：rc=0；
+    - 语句形式（用户定义的、__setitem__带副作用的类；副作用为写标记文件）：
+        A：编译失败；B：同步与异步两种写法均rc=0，且标记文件内容为预期值（说明
+        更新项确实执行）；异步写法的生成代码为
+        入队 → waitListener → free调用结构体 → $$_work = $$_rets->$0 → 串接，
+        调用目标为...$__setitem__$_0$async；
+    - 回归用例已加入runtime_test_project：triggerUpdateStatementSync
+      （"update statement sync side effect"）与triggerUpdateStatementAsync
+      （"update statement async side effect"）。
+
+143. 【已落实：test_global_parser.py的parse_to_file用例失败原因（测试逻辑过时）】
+   现象（本次复现，与该条所述一致）：
+   test_global_parser.py::TestGlobalParserParseToFile::test_parse_to_file_success
+   报FileNotFoundError：
+     .../violac/unit_test/test/workspace/__viola_cache__/__external__/
+     <hash>$file.vla.vlasymt.tmp$<pid>$<tid>
+   原因（检查该用例与相关代码所得）：
+    (a) 该用例的解析器工作区为./test/workspace，而源文件取./test/src/file.vla，
+        即源文件在工作区之外；工作区外的文件由get_cache_path按__external__子目录
+        命名（见第94条），故缓存路径为
+        <工作区>/__viola_cache__/__external__/<hash>$file.vla；
+    (b) 该目录在真实流程中由_set_file_lock创建（file_marks.set_file_lock内的
+        os.makedirs(..., exist_ok=True)），而用例把_set_file_lock与os.makedirs
+        一并mock掉了，目录因此不存在；
+    (c) _dump_symbol_type_list（global_parser）以write_text_atomic（见第128条）
+        写符号类型表，写出前先创建同目录下的临时文件，父目录不存在即抛
+        FileNotFoundError。
+   该用例此前"通过"是因为旧版cache路径对工作区外文件用
+   os.path.join(workspace, CACHE_DIR, relpath)：relpath中的".."使写入落到工作区
+   内已存在的src目录（该目录由测试夹具提供；工作区中现存的file.vla.vlasymt等
+   残留文件即当时所留），第94条改为__external__后不再经过".."，失败才显现。
+   判定：编译器代码无需改动——parse_to_file的调用方（single_controllers）总是先
+   取解析锁，锁的创建同时创建缓存目录；parse_from_file的docstring也要求调用方
+   自行管理锁。属测试逻辑过时。
+   修复：用例按"不实际写文件"的既有做法（已mock ParsingResult.write、
+   TokenStreamIO.read），把frontend.global_parser.write_text_atomic一并mock，
+   并加注释说明上述原因。
+   验证：test_global_parser.py 47个用例全部通过（此前1个ERROR）；整个unit_test
+   （test_cache_lock 7、test_compiler_vm 73、test_expression_parser 58、
+   test_global_parser 47、test_lexer 56）全部通过；运行后git status无新增残留
+   文件（用例不创建缓存目录）。
+
+144. 【已落实（附带修复）：对象类型的返回值槽位在函数清理路径上被按局部对象释放】
+   现象（本次为验证第141条编写用例时发现；A/B两侧均可复现，与本次改动无关）：
+   带对象返回值的函数（如fn makeBoth(string text) -> (int count, string result)）
+   在函数末尾的清理代码中生成
+     if (result) { viola$lang$string$__del__$_0(result, listener); result = NULL; }
+   而result在C层是指针形参（viola$lang$string **）：gcc按类型不符报warning
+   （expected 'viola$lang$string *' but argument is of type 'viola$lang$string **'），
+   运行期把形参指针本身当作字符串对象，读其$refCount（实为返回值指针的低4字节）
+   与$parent（实为相邻栈内容），$refCount恰为0时按$parent递减或free，实测可崩溃
+   （rc=127/139）。返回值对象的所有权随返回值交给调用方，本函数退出时也不应释放它。
+   修复（statement.py的CleanupBlock）：跳过is_return的变量，不为其生成释放语句。
+   验证（A/B对照）：
+    - fn返回(int, string)的函数（同步与异步调用）：A在函数末尾生成上述语句且gcc
+      报类型不符的warning，B不再生成该语句、warning消失；两者在多数栈布局下均
+      rc=0；
+    - 构造出使返回值指针低4字节恰为0的用例（与第145条叠加）：A rc=127，B rc=0；
+    - 全量测试与单元测试均通过（见下）。
+   ↑注意：本条与第145条是叠加关系——第145条先把返回指针的低4字节破坏为0，
+     本条才会进入释放分支，故第145条是主因，本条是放大因素。
+
+【本次新增的待确认项】
+
+145. 【待确认：以窄于返回值类型的变量接收返回值时按目标变量地址传递，越界写入】
+   实测（A/B一致，与本次改动无关）：被调函数返回宽类型时若以窄类型变量接收
+   （如int接收size_t），生成的是
+     viola$lang$string$length$_0(text, count, listener);   // count为int*
+   而运行库的length返回uint64（viola$lang$uint64 *）：被调函数写入8字节，超出
+   4字节的int变量，破坏相邻变量；gcc按类型不符报warning。实测该越界写入把同一条
+   语句里相邻的返回槽位（string *）的低4字节写为0，随后解引用崩溃（rc=139）。
+   最小复现（同步调用即可，-O2下必崩，-O0/-O1不崩）：
+     fn mk(string s) -> (size_t n, string r) { r = "lit"; n = s.length(); }
+     sq main() -> () { size_t n, string r = mk("world"); print(r); print("\n"); }
+   原因：同步调用的返回值按"目标变量的地址"逐个传指针（CallOp.front_text的
+   rets_str），未按被调函数的返回类型检查或转换；声明语句的类型检查
+   （DeclStmt.finish）允许uint64→int的隐式转换，故不报错。
+   ↑待确认：如何修复——
+     (a) 目标类型与被调函数返回类型不一致时，先写入同类型临时变量，再按语言规则
+         做转换赋值（保留隐式转换的语义）；
+     (b) 在编译期拒绝不一致的隐式转换（要求显式转换），使此类写法明确报错；
+     (c) 维持现状（建议用size_t接收长度）。
+   注：现有模板工程与运行库测试均以size_t接收长度，未覆盖该写法，故此前未暴露。
+   ↑按(a)修复。
+
+146. 【待确认：内置数组类型的方法没有$async包装】
+   实测：async int[] b = a.append(4);（任何对内置数组方法的异步调用）在gcc阶段报
+   "viola$lang$int$$array$append$_0$async undeclared"。内置数组类型的方法实现由
+   编译器生成（symbol.ArrayTypeName.array_type_impl_texts，输出到__main__.c），
+   只有同步版本；声明式原生函数的$async包装由gen_async_wrappers.py按运行库.vla
+   声明生成，内置数组类型不在其覆盖范围内。
+   影响：第142条的示例（async makeNumbers(1) => { [0] = 9 };，源为int[]）中更新项
+   是内置数组的__setitem__，无法异步化——本次改动对其保持同步执行（否则链接期
+   失败），仅把源表达式的调用异步化；用户定义类的__setitem__（有$async包装）则
+   按异步执行。
+   ↑待确认：是否需要为内置数组方法生成$async实现（在生成同步实现处按元素类型一并
+     生成），或对"无$async包装的异步调用"在编译期给出明确报错（当前是链接期错误）。
+   ↑请生成$async实现。
+
+147. 【待确认：尾部解包（最后一个目标接收剩余元素）的形式不可达】
+   UnpackExpr.set_returns对"目标数少于返回值数"的形式，按"最后一个元素的类型"
+   校验最后一个目标（取expr_type.types[-1:]，而非剩余元素构成的子元组），故
+   async int a, int[] rest = f(); 之类一律报
+   "Type mismatch: ... cannot be assigned to ..."；UnpackExpr中为尾部目标准备的
+   _tail_var/_tail_type路径（front_text/release_text）因此不可达（同步与异步都是；
+   本次为该路径补写的异步解包代码同样不可达，保留以与同步路径一致）。另：同步调用的
+   调用约定按返回值逐个传指针，即使放行类型检查也无法物化出可供切片的整元组
+   （实测放行校验后立即报AttributeError: 'NoneType' object has no attribute
+   'text'——CallOp的返回元组在同步路径下从未finish）。
+   ↑待确认：尾部解包是否是需要支持的语言特性——若是，需要(a)修正上述校验、
+     (b)为同步调用补一条"先物化整元组再切片"的调用路径；若否，建议删除_tail_var
+     路径并在手册中说明解包要求目标数与返回值数一致。
+   ↑可以先暂不支持，请修改手册相关内容。
+
+【本次整体测试（2026-09-14，工作区为master提交9d48582 + 本次改动（未提交））】
+ - 整体测试：violac/whole_test/run_full_test.py的同一test_one流程（编译→gcc→
+   运行，按工程并行执行）：全部232个模板工程 + runtime_test_project共233个：
+   233/233 全部PASS。runtime_test_project含本次新增的5项断言：async multi-return
+   declaration、async multi-return assignment、discard object return released、
+   update statement sync side effect、update statement async side effect
+   （该工程共53项断言全部通过，直接运行其可执行文件的退出码为0）。
+ - 单元测试：violac/unit_test/run_test.py——test_cache_lock(7)、
+   test_compiler_vm(73)、test_expression_parser(58)、test_global_parser(47)、
+   test_lexer(56) 全部通过（test_global_parser原先1个ERROR，见第143条）。
+ - 编译产物确定性（第117条）：含本次新增路径的工程（多返回值异步调用的声明与
+   赋值形式、语句形式的更新表达式）连续两次以-j=4编译，生成的.c/.h逐字节一致
+   （4个工程 × 7个文件）。
+ - 第140~144条均有A/B对照（A为提交9d48582的编译器源码副本，见各条"验证"）。
+ - gcc警告：同一工程在A/B两侧的警告条数相同（本次改动未新增警告）；含对象返回值
+   的函数原先按类型不符报出的warning（第144条）在B侧消失。
+ - 未改动（本次仅记录）：第145~147条所述问题在A/B两侧表现相同，与本次改动无关。
+
+【本次改动位置（待确认）】
+ - 本次改动（violac/src/backend/expression.py、violac/src/backend/statement.py、
+   violac/src/frontend/global_parser.py、
+   violac/unit_test/src/test_global_parser.py、
+   violac/whole_test/runtime_test_project/main.vla）位于主工作区D:\代码\viola
+   （分支master，基于提交9d48582），尚未提交、未推送。
+ - 第133~139条的改动已随提交9d48582进入master（其内容与worktree-fix-133-135分支
+   的本地提交5c574f8相同），故本次直接在master上实施，不再使用worktree分支。
+ - A/B对照所用的"未改动的编译器源码副本"（git archive HEAD violac/src，即提交
+   9d48582的violac/src）与各临时工程位于 .claude/scratch 下（.claude已被
+   .gitignore忽略，不进入版本管理）。
+
+145. 【已落实：以窄于返回值类型的变量接收返回值时按目标变量地址传递，越界写入】
+   修复（按答复(a)，violac/src/backend/expression.py的CallOp）：
+   同步调用的返回值原先按"目标变量的地址"逐个传递，被调函数按自身声明的返回
+   类型写入：目标变量窄于返回类型时（如以int接收size_t）越界覆盖相邻变量，
+   宽于时仅低字节被写入（高位保留原值）。现以"目标类型与被调函数返回类型的
+   C类型（c_assigning_name）是否一致"决定是否中转：
+    - 不一致：按被调函数返回类型建立中转临时变量（$_ret$<n>，对象初值NULL、
+      其余0；声明随head_text输出，与_ensure_lazy_ret一致），调用时以该变量
+      地址接收，调用后按C隐式转换赋给目标（返回值槽位is_return时以*目标赋值）；
+    - 一致（含size_t与uint64等同C名的别名）：保持原有的目标地址直传，
+      生成代码不变。
+   附带修复（异步调用的同类问题，本次一并处理）：
+    - 实参元组原先按各实参表达式的类型构造，而被调函数的$async包装按其声明的
+      形参类型解包：两侧不一致时按错误类型读取成员。实测async double h =
+      half(1);（形参double、实参整型字面量）得到0.0而非0.5（A侧同样）；
+    - 返回元组原先按各返回值目标的类型构造，包装体按其声明的返回类型写入：
+      以int目标接收size_t返回值时按8字节写入4字节的成员，越界覆盖相邻成员
+      （A侧同样；实测目标值低4字节正确、写越界）；
+    - 修复：CallOp新增_callee_arg_types/_async_arg_types/_async_ret_types，异步
+      调用的实参/返回元组按被调函数声明的形参/返回类型构造（TupleRef.finish新增
+      可选types参数），实参填充与返回值取回均由C隐式转换完成——与同步侧同一
+      语义（先按声明类型接收，再按语言规则转换）。
+      注：方法的类型列表以接收者为首个元素（与C实现以_this为首个形参一致）。
+   验证（A/B对照，A为提交f06a21e的编译器源码副本，见.claude/scratch/baseA）：
+    - 第145条最小复现：A在-O2下rc=139（越界写入把同一语句中相邻的返回槽位
+      string *的低4字节写为0），B rc=0且输出正确；B的生成代码为
+        main$mk$_0($$_11, &$_ret$$$_30, &r, listener);
+        n = $_ret$$$_30;
+    - 用例矩阵（.claude/scratch/f145b，10项断言：窄/宽目标的单返回值与多返回值、
+      返回值槽位自身窄/宽、赋值形式、类型一致、相邻目标）：A在"以size_t接收
+      int返回值"处失败（值未正确写入）、最小复现崩溃；B 10/10通过；
+    - 异步探查（.claude/scratch/f146c，4项断言）：A在"整型字面量传给double
+      形参"处失败；B 4/4通过；
+    - gcc警告：arrays_0与classes_0两个模板工程在A/B两侧的警告条数与内容完全
+      相同（52条/45条）。
+   ↑注：第145条原文的最小复现写作"size_t n, string r = mk("world");"，与所述
+     "以窄类型接收"不符（两侧同为size_t时不越界）；实测须以int为目标变量
+     （int n, string r = mk("world");）才复现，见上。
+
+146. 【已落实：内置数组类型的方法没有$async包装】
+   修复（按答复"请生成$async实现"，violac/src/backend/symbol.py）：
+    - 新增数组方法表SymbolTable._array_method_descs（与ArrayTypeName构造方法中
+      注册的9个方法一致，用C类型文本描述；不构造TypeName——输出阶段构造会注册
+      新类型，影响已生成的类型定义顺序，见第117条）；
+    - 由该表生成$async声明（_array_type_decl_text，与所需元组结构体的typedef
+      一同输出到模块头文件）与$async实现（array_type_impl_texts，输出到
+      __main__.c）；
+    - 包装体与编译器为有函数体的函数生成的$async包装等价：解包实参元组
+      （接收者为$0）→ 调用同步实现 → 把返回值写回返回元组；同步实现上报的
+      异常经Exception$what()/perror报告后交回调用线程；
+    - 元组结构体与$async声明置于数组结构体的include guard之外：string[]、
+      uint8[]等数组类型的结构体由运行库头文件runtime.h定义（同名guard），
+      置于guard内会随整块被跳过，$async声明便不出现在任何编译单元中
+      （实测gcc报"undeclared"）；
+    - $async实现置于全部同步实现之后：数组方法的声明可能因上述guard被跳过，
+      此时靠先行的定义避免隐式声明警告（实测警告条数与A侧相同）；
+    - 第142条的"保持同步"不再需要：UpdateExpr.as_async对其更新项（内置数组的
+      __setitem__）一并异步化；_callee_has_async_form与CallOp._is_array_method
+      随之移除（不再有调用方判定数组方法是否有异步形式）。
+   验证（A/B对照，见.claude/scratch/f146d，10项断言）：
+    - A侧在gcc阶段报各数组方法的$async"undeclared"（如
+      viola$lang$int$$array$append$_0$async），B侧10/10通过：int[]/int64[]/
+      double[]/string[]的append（含字面量实参）、length（目标窄于返回类型）、
+      下标读、切片读、concat、insert、更新表达式的下标赋值（async语句）；
+    - runtime_test_project新增4项断言（async array append、async array length
+      narrow target、async double array append literal、async array setitem）
+      全部通过。
+
+147. 【已落实：尾部解包（最后一个目标接收剩余元素）暂不支持，手册说明并显式报错】
+   按答复"可以先暂不支持，请修改手册相关内容"：
+    - manual_zh.md的"函数调用"一节新增说明与示例：接收多返回值时，目标的个数
+      必须与被调函数的返回值个数相同、按位置一一对应；给出正确写法与两种错误
+      写法（尾部解包、目标数少于返回值数），并说明先声明后赋值的形式同样要求
+      个数一致；
+    - UnpackExpr.set_returns：目标数少于返回值数时显式报"Too few targets for
+      unpacking: ... (tail unpacking is not supported)"。原先不在此处报错，而由
+      "按最后一个返回值的类型校验最后一个目标"间接拒绝——目标类型恰与最后一个
+      返回类型相同时会被放行并进入_tail_var路径（该路径生成不可用的代码）；
+    - _tail_var/_tail_type路径保留（附注释说明不受支持）。
+   验证：
+    - int a, int[] rest = three();（.claude/scratch/f147b）：报
+      "Tuple<int,int> cannot be assigned to int[]"（声明语句的校验，A/B一致）；
+    - 最后一个目标为元组类型（(int, int) rest;，.claude/scratch/f147d）时声明
+      语句的校验会放行，但元组类型的局部变量当前无法声明（A/B一致报
+      InternalCompilerException），故尾部解包实际不可达；本次新增的显式校验
+      是该路径的兜底报错。
+
+【本次新增的待确认项】
+
+148. 【待确认：数组方法表与同步声明/实现文本重复维护】
+   symbol.py中内置数组方法的同步声明（_array_type_decl_text）与同步实现
+   （array_type_impl_texts）为手工编写的文本，本次新增的方法表
+   （_array_method_descs）是第三份描述同一方法集合的文本（用于生成$async包装
+   与所需元组结构体）。三处需在新增/修改数组方法时同步修改，不一致时不会报错
+   （生成不匹配的声明/实现，通常到gcc阶段才报出错误）。
+   ↑待确认：是否把同步声明与同步实现也改为由方法表生成（本次未改动既有文本，
+     以缩小改动面）。
+   ↑可以修改。
+
+149. 【待确认：异步调用的实参/返回元组改为按声明类型构造（第145条的附带修复）】
+   见第145条：异步调用的实参/返回元组原按实参表达式/返回值目标的类型构造，
+   本次改为按被调函数声明的形参/返回类型构造，实参填充与返回值取回由C隐式
+   转换完成。该改动修正了字面量实参（async double h = half(1);）与窄返回值
+   目标（async int a = wide();——包装体按8字节写入4字节成员）的错误读写，
+   但改变了异步调用约定下元组的C类型（生成代码与之前不同）。
+   ↑待确认：该行为是否符合预期（若认为"实参由包装体自行转换"是设计，则需恢复
+     原样并另行处理实参/返回值的类型不匹配）。
+   ↑符合预期。请注意：1.对象类型不允许隐式向子类转换，但允许隐式向父类转换。2.此前我并没有提供`int`类型的定义，如果确实需要此类型，请在`viola.lang`中定义为`int32`的别名。
+
+150. 【待确认：尾部解包相关的运行库/声明语句校验】
+   见第147条：声明语句（statement.py）在目标数少于返回值数时要求最后一个目标
+   的类型为"剩余返回值构成的元组"，即该路径在语言层是"最后一个目标接收元组"
+   而非"接收数组/其余元素"。手册按"暂不支持"说明后，该形式仍无法使用
+   （元组类型的局部变量无法声明，见第147条验证）。
+   ↑待确认：后续若要支持尾部解包，语义是"最后一个目标为剩余元素构成的元组"
+     还是"最后一个目标为剩余元素的数组/切片"（两者在声明语句的校验中写法不同）。
+   ↑暂时不再考虑尾部解包。如果需要实现，应当有显式标记，如：`double x, *auto yz = vector3D.getXYZ();`，其中假设`getXYZ()`方法返回`(double, double)类型`。类似也可以有`*auto xy, double z = ...;`等等。此功能可推迟实现。
+   ↑另：如果需要显式声明解包类型，应当声明为`double x, *(double, double) yz = ...;`，其中`yz`为`(double, double)`类型。`*Type`表示对元组类型进行解包。
+
+【本次整体测试（2026-09-14，工作区为 worktree分支fix-145-147，基于提交f06a21e）】
+ - 整体测试：violac/whole_test/run_full_test.py的同一test_one流程（编译→gcc→
+   运行）：全部232个模板工程 + runtime_test_project共233个：233/233 全部PASS。
+ - 单元测试：python violac/unit_test/run_test.py（须在仓库根目录运行，见下）——
+   test_cache_lock(7)、test_compiler_vm(73)、test_expression_parser(58)、
+   test_global_parser(47)、test_lexer(56) 全部通过（共241项）。
+   注：test_global_parser.py模块级有os.chdir("./violac/unit_test")，在unit_test
+   目录下运行会因路径不存在而失败（原先如此），从仓库根目录运行即通过。
+ - runtime_test_project新增8项断言（narrow/wide return target sync、async arg
+   type conversion、narrow return target async、async array append、
+   async array length narrow target、async double array append literal、
+   async array setitem）全部通过，可执行文件退出码为0。
+ - 编译产物确定性（第117条）：f146d（含数组方法的异步调用）与
+   runtime_test_project各以-j=4连续两次编译，生成的.c/.h逐字节一致
+   （7个与19个文件；仅以输出目录命名的.vlamk.toml不同，属预期）。
+ - gcc警告：模板工程arrays_0、classes_0在A/B两侧的警告条数与警告文本完全
+   相同（分别52条、45条）；第146条的$async实现置于同步实现之后即为避免
+   隐式声明警告（见第146条）。
+ - 第145~147条均有A/B对照（A为提交f06a21e的编译器源码副本，见各条"验证"）。
+
+【本次改动位置】
+ - 改动位于worktree D:\代码\viola\.claude\worktrees\fix-145-147（分支
+   fix-145-147，基于提交f06a21e），未推送；文件为：
+   violac/src/backend/expression.py（第145、147条）、
+   violac/src/backend/symbol.py（第146条）、
+   manual_zh.md（第147条手册说明）、
+   violac/whole_test/runtime_test_project/main.vla（新增8项断言）。
+   ↑说明：本次因后台会话的文件隔离限制未直接改在主工作区，合并命令见提交说明。
+ - A/B对照所用的"未改动的编译器源码副本"（git archive HEAD violac/src，即提交
+   f06a21e的violac/src）与各临时工程位于worktree的.claude/scratch下
+   （.claude已被.gitignore忽略，不进入版本管理）。
+
+【本次落实（2026-09-14，工作区 worktree分支fix-148-150，基于提交e665575，未推送）】
+
+148. 【已落实：数组方法表成为同步声明、同步实现与$async包装的唯一来源】
+   按答复"可以修改"（violac/src/backend/symbol.py）：
+    - ArrayMethodDesc新增body：该方法同步实现的C语句模板（不含函数首行与结尾的
+      "}"）；与元素类型相关的文本写作占位符（@new_result@、@elem_assigning@、
+      @elem_size@，以及@check_index_get@/@check_index_set@/@check_slice_step@/
+      @check_slice_range@四处检查），由新增的_array_method_body_text替换；替换后
+      若仍留有@...@（表中写错名字）即报InternalCompilerException，不再生成无法
+      编译的C代码；
+    - 同步声明不再手写：新增_array_sync_signature_text生成声明与实现共用的形参表
+      （接收者为首个形参；返回值槽位为声明返回类型的指针形式，即c_calling_name加
+      "*"——对基本类型与类类型均即c_assigning_name），声明以";"结尾、实现以" {"
+      结尾；_array_type_decl_text与array_type_impl_texts均改由它生成，方法体不再
+      手写；
+    - 新增_array_param_text拼接类型与形参名：基本类型的c_calling_name带尾随空格
+      （如"viola$lang$int "）、类类型以"*"结尾，故按末字符是否为标识符字符决定
+      是否补空格，避免类型与形参名粘连成同一个标识符；
+    - 方法表与ArrayMethodDesc移到模块级（原分别是SymbolTable的静态方法与私有类）：
+      ArrayTypeName的构造即调用该表，而该构造会发生在模块导入期间（此时SymbolTable
+      尚未定义；如运行库绑定StringTypeName的data属性会构造uint16[]）；
+    - 新增ArrayTypeName._check_method_table：构造数组类型时校验"注册的方法"与
+      "方法表"一致（方法数、C名称、形参名与形参类型的C写法、返回值类型的C写法；
+      返回值名不校验——$async包装体按下标写回元组成员），不一致即报出。此前二者
+      不一致时无任何检查，通常到gcc阶段才以隐式声明或链接错误暴露。元素类型无法
+      给出C类型时（泛型参数如T[]、any等）跳过该校验；
+    - 该守卫本身的验证：分别以"表中少一项""形参名不一致""返回类型不一致"三种表
+      构造数组类型，均报出；正常表不报（脚本test_guard.py见.claude/scratch/scripts）。
+   附带修复（原手写声明文本中的不一致，改由方法表统一后暴露）：
+    数组析构的声明原为{arr}$__del__（无重载序号），而实现（array_type_impl_texts）
+    与调用处（VariableName.free_text）均为{arr}$__del__$_0：该声明为死文本（所声明
+    的函数从未定义、也无人调用），而模块编译单元内调用数组析构时没有原型（C99隐式
+    声明警告）。现声明与实现、调用同名。
+   验证（A/B对照；A为提交e665575的编译器源码（主工作区），B为本次改动；两侧对同一
+   组工程各编译一次为C）：
+    - 233个工程（232个模板工程+runtime_test_project）编译全部成功（233/233）；
+    - 1355个生成的.c/.h逐文件比较（忽略全部空白后逐字符比较；C的空白不影响词法，
+      故等价于词法一致）：794个不同，且全部仅为"$$array$__del__( ->
+      $$array$__del__$_0("这一预期改动，无法用预期改动解释的差异为0处。
+      注：元素的形参写法在原先的手写文本中并不统一（元素形参处基本类型为两个空格、
+      类类型为一个空格，而接收者与数组类型形参处无空格），重构后统一为按末字符补
+      空格，故少数声明行有空白差异（上述比较已忽略空白）；
+    - gcc警告（同一工程内容、同一组gcc参数）：arrays_0 52->51条（隐式声明2->1条，
+      余下1条为main$__global__，与数组无关）、classes_0 45->45条、
+      runtime_test_project 259->255条（隐式声明15->11条）；int[]、double[]等数组
+      方法的隐式声明警告消失，只剩string[]（见本次新增的待确认项154）；
+    - 编译产物确定性（第117条）：B对runtime_test_project以-j=4连续两次编译，生成的
+      19个.c/.h逐字节一致；arrays_0为5个文件逐字节一致。
+
+149. 【已落实（复核）：异步调用的实参/返回元组按被调函数声明的类型构造】
+   答复为"符合预期"，本次据此复核并补测试，未改动该处行为：
+    - 答复1"对象类型不允许隐式向子类转换，但允许隐式向父类转换"与现有实现一致：
+      ClassName.convertible_to沿_parent向上查找，允许子类->父类，父类->子类与无关
+      类一律False（object除外）。异步调用的实参在调用解析阶段即做同一
+      convertible_to检查（同步与异步同一路径：AS_ASYNC指令在解析完成之后才追加），
+      故该方向限制对异步调用同样成立；
+    - 元组按声明的形参类型构造，子类实参由C在元组成员赋值处完成向上转换。新增测试
+      （runtime_test_project/main.vla，新增ShapeBase/ShapeSquare与shapeSide）：
+      以ShapeSquare（子类）实参调用形参为ShapeBase（父类）的模块函数并异步取回，
+      断言通过；生成代码中实参元组为viola$collections$Tuple$main$ShapeBase，成员赋值
+      为->$0 = asyncSquare;，$async包装体main$shapeSide$_0$async按声明的形参类型解包；
+    - 另核对（第145条同类问题的残留）：带默认值参数的函数在调用解析时已把默认实参
+      补入实参列表（CallOp.set_func），故异步调用的实参个数与声明的形参个数一致，
+      元组按声明类型构造的路径不会退化为按实参表达式类型构造。实测
+      （fn halfOf(double x, double y = 1.0) -> ...；async double v = halfOf(1);）：
+      实参元组为viola$collections$Tuple$viola$lang$double（即声明的两个double形参）、
+      运行结果v == 1.0（.claude/scratch/default_param）。_async_arg_types在个数不
+      一致时返回None的分支仅对函数值/闭包调用有效，而该形式走_ensure_closure_args、
+      不使用实参元组；
+    - 答复2提到"此前我并没有提供int类型的定义，如果确实需要此类型，请在viola.lang
+      中定义为int32的别名"。经查int在viola.lang中已经定义：symbol.py中
+      INT: BaseTypeName("int","i")与int8/uint8等一同由_init_builtin_types注册
+      （手册类型表第26行"int - 整型（相当于C int）"；运行库runtime.h中
+      typedef int32_t viola$lang$int）。它与int32是两个不同的类型（C名分别为
+      viola$lang$int与viola$lang$int32，宽度与符号相同）。本次改动未引入int（第145条
+      最小复现用它只是因为它是既有类型），故未改动类型系统——把int绑为int32的同一
+      类型会使C名由viola$lang$int变为viola$lang$int32，改变全部既有工程的生成代码，
+      请见本次新增的待确认项151。
+
+150. 【已落实：尾部解包暂不支持——改为明确报错并给出计划中的显式标记形式】
+   按答复"暂时不再考虑尾部解包"及其给出的形式（double x, *(double, double) yz
+   = ...;，*Type表示对元组类型解包），本次不改动语义，只把该路径的报错改为明确
+   说明（violac/src/backend/statement.py、violac/src/backend/expression.py）：
+    - 原先声明语句与赋值语句在"目标数少于返回值数"（即尾部解包）时，要求最后一个
+      目标的类型为"剩余返回值构成的元组"，而元组类型的局部变量无法声明，故该形式
+      实际报出的是"viola$collections$Tuple$viola$lang$double$viola$lang$double
+      cannot be assigned to viola$lang$double$$array"这类内部类型的间接错误；
+      第147条新增的UnpackExpr兜底检查因语句级检查先行，实际不可达；
+    - 现三处（DeclStmt.finish、AssignStmt.finish、UnpackExpr.set_returns兜底）统一
+      经expression.py新增的too_few_unpack_targets_error报出："Too few targets for
+      unpacking: the function returns N value(s), but only M target(s) given (tail
+      unpacking is not supported; the planned explicit form is a `*`-marked tuple
+      target, e.g. `double x, *(double, double) yz = ...;`)."；
+    - 手册（manual_zh.md）保持"不支持尾部解包、目标个数须与返回值个数相同"的现状
+      说明，未写入计划语法（未实现的形式不写入用户手册；如需预告请见待确认项152）；
+    - 验证：以double a, double[] yz = three();（声明形式）、先声明后赋值的赋值形式、
+      async double a, double[] yz = three();（异步声明形式）分别编译：A（e665575）
+      三种形式均报上述内部元组类型错误，B三种形式均报上述明确错误；另外，计划形式
+      中的`*`标记在解析阶段尚无语法支持（如double a, *(double, double) yz处报
+      Unexpected token），日后实现需在frontend加入该标记（本次未做）。
+
+【本次整体测试（2026-09-14，工作区 worktree分支fix-148-150，基于提交e665575）】
+ - 整体测试：violac/whole_test/run_full_test.py（skips=0，同一test_one流程：编译→
+   gcc→运行）：232个模板工程 + runtime_test_project共233个：233/233 全部PASS。
+ - 单元测试：python violac/unit_test/src/<各模块>.py（须在仓库根目录运行）——
+   test_cache_lock(7)、test_compiler_vm(73)、test_expression_parser(58)、
+   test_global_parser(47)、test_lexer(56) 全部通过（共241项，与本次改动前相同）。
+ - runtime_test_project新增7项断言（9处check：其中越界下标与零步长切片两项异常路径
+   各含try/catch各一处）：异步concat、insert、切片读取（__getitem__$_1）、切片赋值
+   （__setitem__$_1）、越界下标异常回传、零步长切片异常回传、异步实参子类向父类
+   转换；加上原有的8项（第145~146条），可执行文件退出码为0。
+ - 编译产物确定性（第117条）与gcc警告A/B：见第148条验证。
+ - 第148~150条均有A/B对照（A为提交e665575的编译器源码，B为本次改动）：第148条为
+   同一工程集的生成C逐文件比较与同一工程的gcc警告比较；第149条为同一用例的生成
+   代码与运行结果；第150条为同一用例三种形式的报错信息。
+
+【本次改动位置】
+ - 改动位于worktree D:\代码\viola\.claude\worktrees\fix-148-150（分支fix-148-150，
+   基于提交e665575），未推送；文件为：violac/src/backend/symbol.py（第148条）、
+   violac/src/backend/statement.py与violac/src/backend/expression.py（第150条）、
+   violac/whole_test/runtime_test_project/main.vla（第149条新增测试）。
+   ↑说明：本次因后台会话的文件隔离限制未直接改在主工作区，合并命令见提交说明。
+ - A/B对照所用的工程集副本、各次编译产物与比较脚本（capture.py编译、verify_expected.py
+   比较、det_check.py确定性、build_run.py gcc构建运行、test_guard.py守卫校验）位于
+   worktree的.claude/scratch下（.claude已被.gitignore忽略，不进入版本管理）；
+   临时工程（如int_alias、default_param、neg*等）同在该目录下。
+
+【本次新增的待确认项】
+
+151. 【待确认：int是否改为int32的别名】
+   见第149条：int与int32当前是两个不同的类型（C名viola$lang$int与
+   viola$lang$int32，宽度与符号相同，互为可转换的整型）。
+   ↑待确认：是否把int改为int32的同一类型（同一TypeName对象，C名变为
+     viola$lang$int32）？该改动会改变全部使用int的既有工程的生成代码（行为不变，
+     但生成代码将不再引用运行库头文件中的viola$lang$int）。本次未改动。
+   ↑另：如需保留int这个名字而又要它与int32完全等价，也可只把int注册为INT32的
+     第二个查找名（与size_t之于uint64相同的做法），此时C名为viola$lang$int32。
+   ↑可以考虑在库目录（`viola_libs`）根下`viola/lang.vla`中添加`using int = uint32;`，如果一切正常，应该能成功解析。
+
+152. 【待确认：手册是否预告尾部解包的显式标记形式】
+   见第150条：手册现按"暂不支持"说明；错误信息中已给出计划形式
+   （double x, *(double, double) yz = ...;，*Type表示对元组类型解包）。
+   ↑待确认：是否需要在手册中也预告该形式？以及是否要我接着实现尾部解包（实现需在
+     frontend加入`*`标记的解析，并在调用约定上物化出可切片的整元组）。
+   ↑可以在手册中预告，但是此版本可以先不实现。在需要实现的时候，我会在计划中写明。
+
+153. 【待确认：数组方法的注册是否也改为由方法表生成】
+   见第148条：本次已让同步声明、同步实现与$async包装由方法表生成；注册
+   （ArrayTypeName构造方法中的9个add_method）仍单独书写，由_check_method_table在
+   每次构造数组类型时校验二者一致。
+   ↑待确认：是否把注册也改为由方法表生成（把形参/返回值的TypeName对象一并放入表，
+     由一张表构造FunctionTypeName）？可彻底消除重复，但会改动方法注册这一调用解析
+     入口（本次以"校验保证一致"缩小改动面）。
+   ↑可以这么做。
+
+154. 【待确认：string[]等由运行库定义结构体的数组类型仍缺方法声明】
+   见第148条验证：运行库头文件runtime.h已定义string[]、uint8[]的结构体与同名
+   include guard，编译器为这些数组类型生成的整块声明（含各方法的同步声明）因guard
+   已定义而被跳过，故模块编译单元内调用其数组方法（如
+   viola$lang$string$$array$length$_0、$__del__$_0）仍无原型（gcc隐式声明警告；
+   第146条只把$async声明移到了guard之外）。
+   ↑待确认：是否把这些同步声明也移到guard之外（与$async声明同样处理）以消除该
+     警告？本次未改动（属第146条的既有设计，改动面超出本次范围）。
+   ↑可以尝试改动。如果出现难以解决的复杂错误再回退。
+
+================================================================================
+【第151~154条的落实与测试中的附带修复（2026-09-14，worktree fix-151-154）】
+================================================================================
+
+151. 【已落实：int与int32改为同一类型（同一TypeName对象）】
+    - 做法（symbol.py）：INT原先与INT32是两个BaseTypeName（C名分别为
+      viola$lang$int与viola$lang$int32，宽度与符号相同）。现改为
+      INT: BaseTypeName = INT32（同一对象），并按size_t之于uint64的做法把
+      "int"注册为INT32的第二个查找名（_init_builtin_types中
+      self.add(INT, "int", None)），因此源码中的int与int32解析到同一类型。
+    - 生成代码：int一律写作viola$lang$int32。int[]与int32[]不再是两个数组
+      类型：改前同一工程中int[]接收int32[]字面量会生成C层的指针类型强制转换
+      并报gcc警告（-Wincompatible-pointer-types，A/B对照见下），改后不再出现。
+    - runtime.h中的typedef int32_t viola$lang$int;保留（供手写C代码使用），
+      已加注释说明；手册"基本数据类型"一节注明int与int32是同一个类型。
+    - 注意：本次改动后需要--clear-cache（旧缓存中记录的viola$lang$int类型名
+      在新编译器中已无法解析）。
+    - 未采用"在viola_libs/viola/lang.vla中添加using int = int32;"的路线，
+      原因见157（类型别名（using）尚未实现，模块级写法还会使编译器崩溃）。
+
+152. 【已落实：手册预告尾部解包的显式标记形式】
+    - 手册"函数调用"一节在"不支持尾部解包"的说明之后，补充了"计划中
+      （0.1版本尚未实现）"的段落与示例：double x, *(double, double) yz =
+      getTriple();，并说明当前仍按"目标个数少于返回值个数"报错、错误信息中
+      会给出该计划形式（错误文本见too_few_unpack_targets_error）。
+    - 本版本不实现尾部解包（按记录152的答复：可以在手册中预告，此版本先不实现）。
+
+153. 【已落实：数组方法的注册改由方法表生成】
+    - ArrayMethodDesc的args/rets由(C类型文本, 形参名, 元组成员类型名)三元组
+      改为(TypeName对象, 形参名)二元组：C类型文本取自c_calling_name、元组成员
+      类型名取自name，不再各自维护一份字符串（表内只引用已存在的TypeName
+      对象，不构造新类型，故在输出阶段求值也不会影响类型定义顺序，即记录117
+      所关心的问题不受影响）。
+    - ArrayTypeName的构造改为按_array_method_descs的顺序注册方法（重载序号
+      由注册顺序决定），方法表由此成为方法注册、同步声明、同步实现与$async
+      包装的唯一来源。原先两处列表的一致性校验（_check_method_table）不再
+      需要，替换为_check_method_names：校验注册得到的C名与表中suffix一致
+      （即重载序号与表中顺序一致，防止表中同名两项与序号错位）。
+    - 数组类型注册表_ARRAY_TYPE_DEFS的值由元素类型改为数组类型对象（方法表
+      需要数组类型自身作为形参/返回值类型），各处取值相应改为.element_type。
+    - EmptyArrayTypeName（空数组字面量）的element_type属性会报错，新增
+      ArrayTypeName.raw_element_type，使方法表在元素类型尚未推断时也能构建
+      （空数组字面量在推断出元素类型前也要能解析其方法）。
+
+154. 【已落实：数组类型的同步声明移出include guard】
+    - _array_type_decl_text中，同步方法声明由guard内移到guard外（与$async
+      声明同样处理），结构体定义本身仍在guard内。
+    - 效果（A/B对照）：调用string[]、uint8[]同步方法（length、append、
+      __getitem__、__del__等）的模块编译单元不再报gcc隐式声明警告
+      （实测消除11条 -Wimplicit-function-declaration），且未新增其他警告。
+    - 未出现难以解决的复杂错误，无需回退。
+
+155. 【已修复（测试中发现的既有缺陷）：数组字面量的元素类型未按目标类型转换】
+    - 现象：数组字面量的元素类型由各元素表达式推断（[1, 2, 3]为int32[]），
+      赋给元素类型不同的数组时不生成转换代码，而是把同一块内存按目标元素
+      类型重解释。如
+          uint8[] b = [65, 66, 67];   // b->data为int32*，按uint8读取→内容错误
+          int64[] w = [1, 2, 3];      // 3*4字节的缓冲按8字节元素读取→越界读堆内存
+      实测：uint8[]读出的第2、3个元素为0，int64[]读出的第2、3个元素为越界
+      内存中的垃圾值（浮点等更宽的数组越界更多）。属于内存安全问题。
+    - 修复：ArrayRef.set_inferred_element_type由"仅空数组字面量"扩展为
+      "已知目标数组类型时按目标元素类型改写"（元素写入由C语言按目标类型隐式
+      转换）。调用点：变量声明语句（DeclStmt.finish）、赋值语句
+      （AssignStmt.finish）、函数调用的实参（CallOp）——原先只有函数调用的
+      空数组字面量会推断。
+    - 边界：类类型元素的字面量不改写（类元素都是指针，元素宽度相同，按原
+      类型构造读作父类数组是安全的），以免新增C指针类型警告；元素无法转换到
+      目标类型时同样不改写，交由原有的类型检查报错。
+    - 验证：新增用例见下（int64[]/uint8[]/float64[]字面量与字面量实参）；
+      A/B对照中基线的运行结果错误、本次改动正确。
+
+156. 【已修复（测试中发现的既有缺陷）：shared_parent遍历继承链时不前进，编译到内存耗尽】
+    - 现象：ClassName.shared_parent（数组字面量统一元素类型时取公共父类）中
+      两处while循环都追加固定的self.parent/other.parent，而不是继承链的下一项：
+      只要父类不为None（即类有父类，如
+          Sub one = Sub(1); Base[] mix = [Base(7), one];
+      中的Base与Sub），循环就永不结束、列表无限增长，实测以MemoryError结束
+      （编译器崩溃，无任何诊断信息）。
+    - 修复：改为追加self_parents[-1].parent / other_parents[-1].parent；
+      无公共父类时返回None，并由ArrayRef.add_value报出明确的编译错误
+      （None同时是"元素类型未知"的标记，不能直接赋给_element_type）。
+
+【本次改动位置】
+ - 改动位于worktree D:\代码\viola\.claude\worktrees\fix-151-154（分支fix-151-154，
+   基于提交9b36b10），未推送。文件为：
+   violac/src/backend/symbol.py（第151、153、154条，以及156的shared_parent）、
+   violac/src/backend/expression.py（第155条与156的错误上报）、
+   violac/src/backend/statement.py（第155条的调用点）、
+   violac/src/frontend/global_parser.py（第157条：using改为显式报错）、
+   viola_libs/viola/runtime.h（第151条的注释）、
+   manual_zh.md（第151、152条）、
+   violac/whole_test/runtime_test_project/main.vla（本次新增的用例）。
+ - A/B对照与临时工程位于worktree的.claude/scratch下（.claude被.gitignore忽略，
+   不进入版本管理）：ab.py（用基线编译器副本与本次改动的编译器分别编译同一
+   工程，比较gcc警告/运行结果）、compile.sh、build_run.py、runtest.py、
+   mem_iso.py，以及t151、t154、t_arrlit、t_uint8、t_classarr、t_arrconv等临时
+   工程；基线编译器副本为提交9b36b10的一份拷贝（位于作业临时目录）。所用测试
+   工程由whole_test/generate_test.py生成。
+
+【测试（本次改动后）】
+ - 整包测试（violac/whole_test/run_full_test.py，232个模板工程 +
+   runtime_test_project）：见文末"测试结果"（改动后全通过）。
+ - 单元测试（violac/unit_test/run_test.py，须在仓库根目录运行）：241项全通过
+   （7+73+58+47+56）。
+ - A/B对照（同一工程分别用基线编译器与本次改动的编译器编译、gcc构建、运行）：
+   - 第151条：基线为int[]与int32[]互赋时报3条-Wincompatible-pointer-types；
+     本次改动无该警告，运行结果一致。
+   - 第154条：基线调用string[]/uint8[]同步方法报11条隐式声明警告；本次改动
+     无该警告，运行结果一致。
+   - 第155条：基线uint8[]/int64[]字面量用例运行结果错误（越界读）；
+     本次改动结果正确。
+   - 第156条：基线编译混合基类与子类元素的数组字面量时MemoryError；
+     本次改动编译运行通过。
+   - 其余工程：A/B的运行输出与退出码一致，未出现仅本次改动才有的gcc警告
+     （个别工程基线有而本次改动没有的警告均为上述已消除项）。
+
+【新增的用例（violac/whole_test/runtime_test_project/main.vla）】
+ - 第151条：int与int32互为形参/变量/数组类型（含int[]与int32[]互赋）。
+ - 第155条：int64[]/uint8[]/float64[]由int字面量构造、先声明后赋值、
+   以字面量作实参（arraySum64/arraySum）。
+ - 第154条：string[]、uint8[]的同步方法（length/append）在模块编译单元内调用。
+ - 第156条：混合基类对象与子类对象的数组字面量、类对象数组字面量赋给object[]。
+
+【本次新增的待确认项】
+
+157. 【待确认：类型别名（using）未实现——是否实现，以及模块级写法的处理】
+    - 起因：第151条的答复提到"可以考虑在viola_libs/viola/lang.vla中添加
+      using int = int32;"。实测该路线当前不可行：
+      (a) 模块级的using会被当作常量定义解析，写出符号表中无法读回的条目，
+          读回时以IndexError崩溃（编译器内部异常，无诊断信息）；
+      (b) 语句级的using（函数体内）解析出的命令为MAKE STMT TYPEDEF，而后端
+          VM注册的键为TYPE_DEF，取处理器时以KeyError崩溃；
+      (c) 后端的TypeDefStmt会生成`typedef <源类型C名> <目标名>;`，对
+          int = int32这样的别名会生成C层的typedef而非把名字注册到符号表，
+          跨模块使用也需要另行处理（导出/导入与符号表序列化）。
+    - 本次改动：为避免以内部异常的形式崩溃，global_parser的_parse_typedef_stmt
+      改为直接报出"Type alias (using) is not supported yet."（编译错误），
+      原先的解析代码随之删除。
+    - ↑待确认：是否要实现类型别名？若实现，是否需要支持模块级（可被其他模块
+      导入使用）？以及别名的解析是在符号表查找层（与int/int32、size_t/uint64
+      的第二个查找名同样处理）还是作为独立的符号条目？
+    - 另：第151条已按"注册INT32的第二个查找名"落实，int与int32现已完全等价，
+      故别名不是int的需求；实现using时应考虑与现有内置别名的一致性。
+    ↑类型别名应当支持模块级。别名应当作为独立的符号条目，但是也应当能查询到其定义，以便调试。
+
+158. 【待确认：数组变量之间赋值（元素类型不同）仍会把内存按目标元素类型重解释】
+    - 现象（第155条修复字面量后仍存在，属既有行为，本次未改动）：
+          int32[] source = [1, 2, 3];
+          int64[] target = source;   // 编译通过、无gcc警告
+      生成代码为target = source（两个不同的结构体指针直接赋值）。target的
+      size为3，但data指向的是3个int32的缓冲：按int64读取下标0得到
+      8589934593（即两个int32拼成的值），下标1、2为越界读取的堆内存
+      （实测每次运行值都不同）。double[]等更宽的数组越界更多。
+      实测A/B：基线与本次改动的行为相同（均为此错误结果）。
+    - 存在的转换检查：ArrayTypeName.convertible_to按元素类型递归判断"可转换"，
+      但代码生成没有对应的转换代码（元素类型不同的数组变量赋值、函数实参传递
+      都会走这条路径）。
+    - ↑待确认：应如何处置？可选：
+      (a) 元素类型不同的数组赋值/传参报编译错误（要求显式转换），
+          类类型元素可放行（元素都是指针、宽度相同，读作父类数组是安全的）；
+      (b) 生成按元素逐个转换的新数组（复制并转换，需定义数据不可变语义下
+          是否可以共享）；
+      (c) 维持现状（在手册中说明）。
+      本次未改动是因为该选择会改变语言语义（且属于既有行为），请确认后我再执行。
+    - 附：第155条已使"字面量→数组"这一常见路径正确，本条只涉及"数组变量→
+      数组变量"的路径。
+    ↑按(b)处理。
+
+159. 【待确认（既有行为）：类类型向上转型的赋值/实参不生成显式C转换，产生gcc指针类型警告】
+    - 现象（测试中附带发现，本次未改动）：
+          using-class 场景：Base[] bases = [sub1, sub2];  // 字面量元素类型为Sub
+      基线编译器在此生成`Base$$array *`接收`Sub$$array *`的赋值，报
+      -Wincompatible-pointer-types；把该字面量的元素类型改为公共父类后，警告
+      转为元素级（`Base *`接收`Sub *`）。
+      同理，类类型实参传给父类型形参、子类对象赋给父类变量等既有路径也会产生
+      同样的警告（布局相同，运行正确，仅类型检查层面的警告）。
+    - 本次改动的取舍：第155条的改写因此仅限基本数据类型元素（见155的边界说明），
+      以免在类类型上新增警告；A/B对照确认类类型元素数组字面量的警告数与基线
+      一致。
+    - ↑待确认：是否要为类类型的向上转型生成显式的C强制转换（如
+      (Base *)sub）以消除这批警告？这会涉及所有类类型赋值/实参/返回的代码
+      生成，改动面较大，且需要确认对动态类型检查（convertibleTo）与虚表
+      使用无影响。
+    ↑类对象继承自object类的字段应当有确定的类型布局，因此应该对动态类型检查和虚表无影响。尽量修改，如果出现复杂问题就回退。
+
+【测试结果（本次改动后，2026-09-14）】
+ - 整包测试（violac/whole_test/run_full_test.py；由generate_test.py生成模板工程，
+   29个模板各8个，共232个，另加runtime_test_project，合计233项）：
+   TOTAL: 233 PASS: 233 FAIL: []（全通过）。
+   其中runtime_test_project含本次新增的检查（0.1运行库综合测试共84项检查全通过）。
+ - 单元测试（violac/unit_test/run_test.py，须在仓库根目录运行）：241项全通过
+   （test_cache_lock 7、test_compiler_vm 73、test_expression_parser 58、
+   test_global_parser 47、test_lexer 56；均OK）。
+ - A/B对照（基线编译器为提交9b36b10的副本，与本次改动的编译器分别编译同一工程、
+   gcc构建、运行；警告比较时把临时变量编号$$_N归一，避免编号偏移被当作差异）：
+   - 模板工程 sampled：arrays_0（警告51→43）、object_update_0（53→46）：减少的
+     警告均为int$$array与int32$$array之间的-Wincompatible-pointer-types（第151条）
+     及int$$array不再生成后重复的数组方法实现里的unused parameter；
+     strings_0、classes_0、generics_0、comments_0、literals_0、functions_values_0、
+     inheritance_0：警告数完全相同且无内容差异；全部工程运行输出与退出码一致。
+   - 临时工程：见上文第151、154、155、156条各自的A/B结果（t151、t154、t_arrlit、
+     t_uint8、t_classarr、t_upd、t_arrconv、t_objarr等）。
+ - 生成代码检查：test_compiled下的全部生成C代码中不再出现viola$lang$int
+   （int一律为viola$lang$int32）；未出现新增的gcc错误。
+
+【对第158条的补充（测试中发现的相关情形）】
+ - 除"数组变量之间赋值"外，更新表达式的源表达式为元素类型不同的数组时同样不转换，
+   例：
+       int64[] x = [1, 2, 3] => { [0] = 9 };   // 结果数组仍为int32[]
+       int32[] s = [1, 2, 3];
+       int64[] y = s => { [0] = 9 };           // 同上
+   实测：本次改动未处理该形式（曾尝试让元素类型推断向内层字面量传播，但更新项的
+   下标赋值在解析时已按源数组类型解析为__setitem__调用、其返回临时变量的类型也已
+   确定，事后改写元素类型会使该调用与接收者类型不一致：生成的C代码报指针类型警告
+   且结果不可靠，故回退）。该形式与第158条同源（数组元素类型不同时不生成转换）。
+ - 另：int字面量数组赋给object[]等元素为类类型的数组会被类型检查拒绝
+   （viola$lang$int32$$array cannot be assigned to viola$lang$object$$array），
+   无静默重解释问题，无需改动。
+   ↑建议修改报错信息，使之可读性更好。
+
+【本次改动（2026-09-15）】第157~159条与测试阶段发现的缺陷
+
+157. 【已落实：类型别名（using）——模块级、独立符号条目、可查询其定义】
+ - 前端（violac/src/frontend/global_parser.py）：
+   * _parse_def新增USING分支 → _parse_type_alias_def(prefixes)：解析
+     `using 别名 = 类型;`（支持public/protected/private前缀，同名重复定义报错）。
+     别名不生成任何C代码，故不产生定义命令（_parse_def对该分支跳过ADD_DEF）。
+   * 写出的符号条目为：头`TYPE_ALIAS`、正文`<别名>%<被别名的类型> [修饰符]`。
+     别名登记到_symbol_types（种类TYPE_ALIAS），随.vlasymt写出，因而可被其他
+     模块导入；_qualify_imported_type据此为导入的别名加模块限定名。
+   * _load_symbol的白名单加入TYPE_ALIAS（供from...import）；_qualify_symbol_entry
+     新增TYPE_ALIAS分支（别名与被别名的类型都按需加模块限定）。
+   * 语句级（函数体内）的using报"Type alias (using) can only be defined at module
+     level."（原为MAKE STMT TYPEDEF报KeyError，见第163条待确认）。
+ - 后端（violac/src/backend/symbol.py）：
+   * 新增TypeAliasName(TypeName)：别名在符号表中是独立条目（以别名自身的限定名
+     注册，本模块的用裸名、导入的用限定名，与类一致），保存被别名的类型名
+     （target_name）与解析结果（resolved）。指向同一目标的重复条目（同一模块
+     混用import与from...import时出现）忽略，指向不同目标才报冲突。
+   * 查找层面透明：__getitem__改为_resolve_alias(_lookup_symbol(...))，类型名的
+     查找一律解析为被别名的类型（沿别名链解析、结果缓存在别名对象上、循环与
+     超长链报错）；类型名解析器__real_type_getter同样解析。因此别名完全等价于
+     被别名的类型：类型检查、重载解析、方法查找与生成的C代码都按被别名的类型。
+   * SymbolTable.read_from在全部条目读入后解析本模块的别名：别名可以指向本模块
+     之后才定义的类型（前向引用）；指向未知类型、或构成循环的别名在此报出
+     （即便从未使用）。导入的别名不在此校验（其目标未必随导入条目一同加载，
+     与类一样只在真正使用时报"找不到类型"）。
+   * 调试查询：SymbolTable.type_aliases给出"别名 -> 被别名的类型"。
+ - 手册：新增"类型别名（using）"一节（模块级限制、别名指向别名、前向引用、
+   循环报错、跨模块导入、符号表可查询）。
+ - 实测覆盖：基本类型/数组/类/泛型实例化/异常类（throw与catch）/别名指向别名/
+   别名作为泛型实参/别名元素类型的数组（AliasInt[]）/继承被别名指向的类/前向引用/
+   跨模块的import与from...import两种形式；错误路径（函数内using、指向未知类型、
+   循环别名）。
+ - 未实现：函数体内的局部别名（报错），见第163条待确认。
+
+158. 【已落实：元素类型不同的数组赋值/传参按元素逐个转换（按(b)处理）】
+ - 新增表达式节点ArrayConvertExpr（backend/expression.py）：按目标元素类型分配
+   新数组并逐元素写入（基本类型由C隐式转换，类元素补显式C转换）；源表达式的值
+   不落在临时变量中时（函数调用、更新表达式等）先物化到源临时变量，转换后释放；
+   源为异步调用时在转换之前等待并取回（与更新表达式对源的处置同理，见第142条）。
+ - 接入点：
+   * 声明语句与赋值语句（statement.py的DeclStmt.finish、AssignStmt.finish，
+     在类型检查之前改写右值，使转换后的类型参与检查）；
+   * 函数实参（CallOp.set_func按被调函数声明的形参类型包装实参；动态调用的
+     首个实参即接收者，与形参列表对齐）——同步调用与异步实参元组共用该路径。
+ - 不转换的情形：数组字面量（仍按目标元素类型改写构造，见第155条，元素类型
+   已扩展到类类型）、空数组字面量、元素类型相同（含int/int32等同类型异名）。
+ - 元素类型不可转换时保持原表达式，由原有类型检查报错。
+ - 元组解包处（多返回值函数的一次性解包）的元素类型不同：各目标由元组成员直接
+   写入、没有插入转换的位置，显式报"Array element type conversion is not
+   supported when unpacking a tuple"（原先按错误元素类型静默重解释）。
+ - 手册：数组一节新增"元素类型不同的数组"小节。
+
+159. 【已落实：类类型向上转型的显式C转换】
+ - expression.py新增implicit_cast_prefix/implicit_cast_text：类类型（对象）之间的
+   隐式转换补显式C转换（数组与元组不在其列：数组由逐元素转换生成新数组，元组的
+   各成员在构造处按成员类型转换）。子类对象的C结构体以父类的完整布局开头，转换
+   在C层安全；动态类型检查（viola$lang$convertibleTo按$$vtable）与$$vtable的使用
+   不受影响（A/B验证：警告与运行结果一致，见文末测试结果）。
+ - 接入点：变量声明与赋值的右值、函数实参与接收者、异步实参元组与返回元组的
+   成员写入、同步调用的返回值中转变量（CallOp._ret_convert_text）、数组字面量的
+   元素写入、更新表达式的属性写入。
+ - 数组字面量的元素类型推断扩展到类类型（ArrayRef.set_inferred_element_type）：
+   Base[] b = [sub1, sub2]; 原先按Sub[]构造后整数组赋值（数组级指针类型警告），
+   现按Base[]构造并对每个元素补显式C转换。
+
+160. 【待确认：枚举（enum）尚未实现完成——实现还是移除？】
+ - 现状（本次测试发现）：前端能解析enum定义、后端有EnumDef（生成枚举项全局变量），
+   但链路上有多处缺陷：
+   (a) 前端_parse_enum未跳过enum关键字（必然报"Unexpected token"，且消息里打印的
+       是记号对象本身）；枚举体的解析（_parse_enum_body/_parse_enum_item）还有
+       记号消费错位；
+   (b) 符号表条目原先按空格写"<名称> <基于类型>"，读侧按"%"切分：读回时IndexError；
+   (c) _read_enum_decl中EnumName的构造实参顺序有误（src_info与namespace互换），
+       并以字符串（而非(名称,参数)元组）判断基于类型是否已定义：误报/AttributeError；
+   (d) 枚举成员（Color.RED）没有解析路径（AttrOp只支持类类型），成员也从未注册
+       到符号表。
+ - 本次改动：条目格式与读回（_read_enum_decl）按上述说明修正，便于接续实现；
+   _parse_enum改为显式报出"Enum is not supported yet."（原先以内部异常崩溃）。
+   手册与开发计划中都没有枚举一节，测试工程与运行库也未使用枚举。
+ - ↑待确认：0.1是否需要枚举？若需要，成员访问（Color.RED）与成员的符号表注册/
+   跨模块导入需要另行实现（前端表达式解析、AttrOp、符号表注册）。
+   ↑请尽可能实现枚举。
+
+161. 【观察（非本次改动引入）：0.1未实现虚方法分派，手册"多态"一节易引起误解】
+ - 测试现象（原始编译器同样如此）：
+     class Animal { public fn speak() -> (string result) { result = "..."; } }
+     class Dog extends Animal { public fn speak() -> (string result) { result = "woof"; } }
+     Dog dog = Dog(); Animal a = dog; a.speak();   // 得到"..."而不是"woof"
+   父类形参、父类元素数组的元素、返回父类类型处均按静态类型调用
+   （CallOp._get_func_text按解析到的函数名直接调用，无虚表分派）。
+ - 第107条已说明"0.1的vfunc为NULL，未实现虚调用"，故这是已知的版本边界，不是
+   新缺陷；但手册"多态"一节的示例（抽象方法、重写）会让读者期待动态分派。
+ - ↑待确认：是否在手册中注明0.1按静态类型分派（并在后续版本实现虚调用）？
+   本次未改动（属既有语义，且实现虚调用需要虚表布局与调用点分派，改动面大）。
+   ↑确认改动。
+
+162. 【已修复（测试中发现的既有缺陷）：同一模块混用import与from...import导入同一
+     个非原生函数会重复注册符号】
+ - 现象（原始编译器同样失败）：
+     import otlib;
+     from otlib import otherSum;
+   编译报"Function otlib.otherSum already exists."（原生函数因有复用分支不受影响，
+   故viola.os等模块的同类写法可以通过）。
+ - 原因：两条导入语句各产生一份内容相同的符号条目，后端_read_func_decl对非原生
+   函数的重复声明一律报错。
+ - 本次改动：前端_load_symbol/_qualify_symbol_entries在加载导入条目时按"条目头+
+   限定后的正文"去重，同一模块的重复导入只保留首份（类的条目原本即可重复覆盖，
+   数组/函数的重复声明则不然）。条目正文相同才是重复导入，同一模块内的重名定义
+   仍照常报出（已用`fn twice`定义两次的工程验证仍报"Function twice already exists."）。
+ - 实测：修复前报错、修复后编译运行通过；单元测试与整包测试全通过。
+
+163. 【待确认：函数体内的局部类型别名是否要支持】
+ - 现状：`using`只允许模块级，函数体内报"Type alias (using) can only be defined at
+   module level."（第157条）。
+ - 若要支持，需要随作用域生灭的别名条目（后端符号表有add_scope/add_to_root，
+   可行），并确认局部别名对内层闭包、泛型实例化的可见性规则。
+ - ↑待确认：0.1是否需要局部别名？
+ ↑请支持局部别名。
+
+164. 【待确认：from...import的as别名（手册已记载）未实现】
+ - 手册"引入其他文件中的声明"一节写有
+     from 包名 import 全局标识符1 as 别名1, ...;
+   但前端_parse_from_import不处理as：实测报"Unexpected token: as"。
+ - 若要实现，需要在加载条目时改写符号名（后端按名注册），并处理类型表/.vlasymt
+   中该名字的登记（类型别名using的实现已提供可参考的登记路径）。
+ - ↑待确认：是否实现？（本次未改动）
+ ↑请实现。
+
+165. 【待确认：from X import f 时，f签名中未随导入加载的类型无法解析】
+ - 现象（与类的既有行为一致，非本次引入）：模块mylib中
+     fn libValue(LibInt2 v) -> (LibInt result) {...}
+   主模块`from mylib import libValue;`（未导入LibInt2）编译报
+   "Type mylib.LibInt2 not found."。
+ - 原因：from...import只加载被点名的符号条目，函数条目中引用的其他类型不在符号表内。
+   类的情形完全相同（fn makeSigBox(...) -> (SigBox result) 未导入SigBox时报
+   "Type siglib.SigBox not found."），属既有行为。
+ - ↑待确认：是否让from...import顺带加载被导入符号签名中引用到的同模块类型？
+ ↑确认，但是要仔细控制，不要将整棵依赖树全部导入。
+
+166. 【测试中确认的其它既有行为（未改动，供参考）】
+ - `(a + 1).toString()`这类"括号表达式后接方法调用"的写法报"Unexpected token: )"；
+   toString亦不存在于运行库（手册仅在第1316/1321行的示例中出现）。
+ - 值到字符串的转换目前只能借助viola.lang.string的方法，无统一toString；
+   测试工程一律用与字符串/布尔比较的断言，未受影响。
+   ↑请修改此类实现：考虑增加string.toString::<T>(...)的函数（方法签名：static fn toString::<T>(T val) -> (string result);）。
+   ↑不过，这可能意味着需要增加泛型特化的特性。可以考虑先用static fn _doubleToString(double val) -> (string result);（以及类似）这样的签名，未来再进一步补充实现。
+
+167. 【待确认（测试中发现的既有缺陷）：模块级（全局）变量与静态属性无法链接】
+ - 现象：手册"变量的作用域"一节记载了全局变量（"不在任何代码块内声明的变量，
+   在当前文件内有效"），但最简单的用例也无法链接（原始编译器同样如此）：
+     int globalNumber = 5;
+     int[] globalArray = [1, 2, 3];
+     sq main() -> () { if (globalNumber == 5 && globalArray[1] == 2) { ... } }
+   编译通过，链接报"undefined reference to `main$globalNumber'"（每个全局变量一条）。
+ - 原因：模块级变量的定义（DeclStmt的head_text）被写进了模块的__global__函数体内，
+   于是它们成为该函数的局部变量：
+     void main$__global__(Listener *listener) { viola$lang$int32 main$globalNumber; ... }
+   而头文件里生成的是extern声明（extern viola$lang$int32 main$globalNumber;），
+   文件作用域上没有任何定义，故链接失败。类的静态属性（ClassDef.global_init_text
+   中把value.head_text写入__global__）走的是同一条路径，同样无法链接；测试工程与
+   运行库都没有使用带初值的静态属性，故此前未被发现。
+ - 影响：文档记载的全局变量不可用；静态属性初值同样不可用。声明若落在同一函数内，
+   即使补上文件作用域的定义也会因局部声明遮蔽而读到错误的值，故不能只补定义。
+ - 修复方向（未实施）：把模块级变量的声明写在该定义的外层文本（Definition.outer_text，
+   由SourceFile.write写在.c的文件作用域）中，__global__内只保留初始化代码；
+   静态属性同理。需要同时处理数组/元组等对象类型的初值与释放语义（对象在文件
+   作用域声明为NULL、在__global__中赋值）。
+ - ↑待确认：是否实现全局变量/静态属性的文件作用域定义？（本次未改动，属既有缺陷）
+ ↑确认。
+
+【测试结果（本次改动后，2026-09-15）】
+ - 整包测试（violac/whole_test/run_full_test.py 0；generate_test.py生成的29个模板
+   各8个共232个工程 + runtime_test_project，合计233项；每项均编译→gcc链接→运行，
+   检查退出码）：TOTAL: 233 PASS: 233 FAIL: []（全通过）。
+   其中runtime_test_project含本次新增的检查（0.1运行库综合测试的全部check通过），
+   新增检查项：int32[]/int64[]的声明、赋值与传参方向互转，函数返回值与更新表达式
+   结果的转换，子类元素数组转父类元素数组，类型别名（基本类型/数组/类/别名指向
+   别名/别名元素类型的数组）。
+ - 单元测试（violac/unit_test/run_test.py，须在仓库根目录运行）：241项全通过
+   （test_cache_lock 7、test_compiler_vm 73、test_expression_parser 58、
+   test_global_parser 47、test_lexer 56；均OK）。
+ - A/B对照（A为提交4eb28dc的原始源码，B为本次改动；同一工程分别编译、用同样的
+   gcc参数（-Wall -Wextra）构建、运行；警告按临时变量编号与文件路径归一后比较）：
+   * t159（类继承 + 类元素数组字面量 + 实参/返回值/属性/异步的向上转型）：
+     A 115条警告、B 105条；B减少的10条全部是-Wincompatible-pointer-types
+     （整数组赋值1条、元素级赋值3条、实参3条、数组append 2条、属性更新1条），
+     无新增警告；运行输出与退出码一致（A=B，rc=0）。
+   * t158（元素类型不同的数组）：A运行结果错误（int32[]按int64[]读，rc=1），
+     B全部通过（rc=0）；A比B多8条-Wincompatible-pointer-types（声明/赋值5条、
+     实参2条、数组1条），无新增警告。
+   * 模板工程抽样：classes_0（A=45、B=45，逐条相同）、arrays_0（43=43）、
+     object_update_0（46=46）、inheritance_0（42→41：减少的是接收者的向上转型
+     实参警告）；四者的运行输出与退出码均一致。
+   * 导入去重（第162条）：用修复前的编译器编译"import与from...import并用"的工程
+     报"Function otlib.otherSum already exists."，修复后编译运行通过；同一模块内
+     重名定义的工程仍报"Function twice already exists."。
+ - 临时工程（位于worktree的.claude/scratch下，.claude被.gitignore忽略）：
+   t157a（模块级别名）、t157b（跨模块别名，import形式）、t157c（from...import形式）、
+   t157edge（别名元素类型的数组、别名的泛型实参与继承）、t157fwd（前向引用）、
+   t157gen（别名指向泛型实例化）、t157exc（异常类别名，throw与catch）、
+   t157err1/2/3（函数内using、指向未知类型、循环别名——均给出明确报错）、
+   t158/t158b（元素类型不同的数组：声明/赋值/实参/异步/更新表达式）、
+   t159（类向上转型：变量/实参/返回值/属性/异步/数组字面量）、
+   t_integ（别名+泛型容器+类元素数组转换+异步的综合工程）、t_poly（虚分派现状）、
+   t_glob2/t_global（全局变量，见第167条）、t_enum（枚举，见第160条）、
+   t_dupdef（同一模块重名定义仍报错）、t157dup/t157imp（导入去重）。
+ - 生成代码检查：类向上转型处出现显式C转换（如(Base *)sub）；元素类型不同的数组
+   处出现按目标元素类型的逐元素转换循环（新对象、malloc新缓冲）；未出现新增的
+   gcc错误。
+
+【2026-09-15 补充：第160~167条答复落实（枚举/虚方法分派/局部别名/导入别名/依赖类型/toString/全局变量）】
+
+168. 【已落实：#167 模块级（全局）变量与静态属性无法链接】
+ - 根因：模块级变量的声明被写进模块的__global__函数体内，成为该函数的局部变量；
+   而头文件中生成的是extern声明，文件作用域上没有任何定义，链接时对每个全局变量
+   报一条"undefined reference to `main$globalNumber'"。类的静态属性（ClassDef）
+   本身已是"文件作用域定义存储、__global__中初始化"，故不受影响。
+ - 实现：
+   1. ConstDef.global_init_text不再包含变量声明，只保留初值表达式所需的临时变量
+      声明与赋值语句（新增DeclStmt.value_head_text给出"不含各变量自身声明"的文本）；
+   2. ConstDef.outer_text把各变量的声明写入文件作用域
+      （新增VariableName.definition_text，形式与declaration_text一致，
+       单独命名以标明使用位置为文件作用域）；
+   3. EnumDef.outer_text同样给出枚举成员的文件作用域存储定义（见第171条）。
+ - 【配套：构建命令需带-fcommon】无初值的模块级声明（如viola.os的INT32
+   STDIN/STDOUT/STDERR_FILENO与O_*常量、viola.stat的S_*常量）在文件作用域生成的是
+   C的暂定定义，按C的共同符号合并规则与运行库中的定义合并（这正是第69条所述
+   "运行库C提供初值（C共同符号合并）"的做法）。gcc 10起默认-fno-common、暂定定义
+   不再合并，重复定义会报"multiple definition"（本次回归测试中keywords_*工程即因
+   此失败）。已在violac/whole_test/run_full_test.py、violac/whole_test/diag_link.py
+   与viola_libs/build.py的GCC_FLAGS中加入-fcommon。
+   若后续改用MSVC等其他工具链，需注意这组变量依赖该合并语义。
+ - 验证：模块级int/string/int[]变量与类静态int/string属性均正确链接、初始化与读取
+   （scratch工程p167_globals：globalNumber-ok/globalArray-ok/globalText-ok/
+   staticInt-ok/staticString-ok）；无初值的模块级对象变量（在sq函数内首次赋值）同样
+   正确（p167b_globalobj：globalobj-ok/globalobj-after-ok）。
+ - 待确认：
+   (a) 上述-fcommon是否接受？备选方案是"无初值的模块级声明不生成定义"，
+      但那会使"模块级声明+函数内首次赋值"的写法无法链接（只能作声明供外部提供
+      存储时使用）。
+   (b) 模块级变量的存储既然已生成，是否允许它在函数内被赋值后再被其他函数读取？
+      本次按单次赋值语义处理（再次赋值报"already assigned"，与静态属性一致）。
+   ↑(a)如有可能，请考虑使用extern；如果问题复杂，可以使用-fcommon。(b)如果该值已经被初始化，则不再允许赋值（除非该值为unsafe——但unsafe值不应该逃逸出wrapper class作用域），但任何时候都允许读取。
+
+169. 【已修复：第167条附带——模块级对象变量在函数退出时被提前释放（既有缺陷）】
+ - 现象：模块级对象变量（string/int[]/类实例）声明时无初值、在函数内首次赋值时，
+   该变量被登记进所在块的_new_variables，函数退出时生成
+   `if (var) { __del__(var); var = NULL; }`，释放了模块级存储；后续使用读到已释放的
+   内存（实测退出码139，段错误）。此前模块级变量无法链接，故该缺陷未暴露。
+ - 实现：
+   1. BlockStmt.add_stmt不再把模块级变量登记进_new_variables：其存储与生命周期属于
+      模块（文件作用域定义、__global__初始化），不由函数退出路径释放；
+   2. BlockStmt.optimize的foldable排除模块级变量：对全局变量的常量赋值同样不得折叠
+      删除（与第104条同理，折叠掉语句会使全局变量保持未初始化）。
+ - 验证：sq函数内对三个模块级对象赋值、函数返回后连续两次读取均正确
+   （scratch工程p167b_globalobj：globalobj-ok/globalobj-after-ok）。
+ - 注：写全局变量是副作用，须放在sq函数中；fn函数体按"求出所有返回值"做依赖排序，
+   与返回值无关的语句（含全局赋值）会被丢弃。这是fn的既有语义（见第62条），
+   非本次引入；本次测试中曾据此误判，已在手册与测试工程中按sq书写。
+
+170. 【已落实：#161 虚方法分派（多态）】
+ - 改动前：父类形参、父类元素数组、返回父类类型处均按静态类型直接调用，子类重写
+   不生效（手册"多态"一节的示例会让读者期待动态分派）。
+ - 实现：
+   1. 虚方法槽位：ClassName.virtual_slots给出"父类槽位在前、本类新增槽位在后"的
+      槽位表，槽位身份为（方法名，不含接收者的形参类型名元组）；子类重写的方法与
+      父类方法身份相同，因而占用同一槽位，未重写时沿用父类的实现（virtual_slot_impl）。
+   2. 虚函数表：viola$dynamic$TypeInfo的vfunc由void *改为viola$dynamic$VFuncSlot *
+      （同步实现$sync与异步包装$async各一个函数指针，见runtime.h）；ClassDef在文件
+      作用域为每个类生成槽位数组（X$$vfunc），__global__中写入X$$vtable.vfunc。
+   3. 调用点：CallOp新增_callee_text，在接收者的静态类型确含该槽位时改为经对象的
+      $$vtable分派——同步调用按被调方法签名转换槽位中的函数指针后调用；异步调用
+      直接把$async槽位写入FuncCall.func（工作线程本就按统一签名调用void *）。
+   4. 不参与分派（保持按静态类型直接调用）：静态方法（含构造函数）、析构函数
+      （释放代码由编译器按静态类型生成）、原生方法（实现由运行库提供，不进入编译器
+      生成的虚函数表）、泛型方法（C名称需实例化后确定）；接收者的静态类型不是类类型
+      （基本类型、内置数组等）时同样直接调用。
+   5. 【顺带修复】删除抽象类原先额外输出的虚函数表结构体typedef
+      （`typedef struct {...} <类名>$$vfunc;`）：该typedef从未被任何地方引用，
+      而其名称与本次新增的虚方法槽位数组（`<类名>$$vfunc[]`）冲突——接口/抽象类
+      所在的工程（如keywords_*模板）会报"'...$$vfunc' redeclared"。
+   6. 泛型类实例（如viola.util.array的Array::<int>）不参与虚方法分派：其实例化的
+      方法在符号表中可能同时存在实例化前后多个名字（见开发疑问记录102），按名称
+      引用其实现不可靠（实测Array__1的切片版__getitem__其符号表中的名字为
+      `...$_1$_1$_1`，而生成的函数名为`...$_1$_1$_0`）。故这类类的槽位表为空、
+      调用点退回静态调用，与改动前行为一致。
+ - 验证（scratch工程p161_poly）：基类类型引用、基类元素数组、函数形参三处的重写均被
+   调用（poly-base/array/arg-ok）；只重写部分方法时未重写的继承方法仍可用；以完全
+   相同的静态类型调用不受影响。
+ - 待确认：
+   (a) 析构函数未参与虚分派：以基类类型持有派生类对象时，释放代码按基类静态生成
+       （0.1既有行为，本次未改动）。是否需要虚析构（使派生类成员也被释放）？
+   (b) 泛型类实例的方法不参与虚分派（原因见上第6点），Array::<int>等泛型实例的
+       方法调用仍按静态类型直接调用。附带发现：泛型实例中同名重载方法的符号名与
+       生成函数名可能不一致（Array__1的切片版__getitem__），该问题在静态调用下
+       同样会导致链接失败（默认报未定义符号），建议另行核对泛型实例化的方法命名。
+   (c) 接口未纳入父类链（目前不能声明接口类型的变量），故接口方法调用仍为静态；
+       若要接口多态，需要另行实现接口的父链与槽位。
+   ↑(a)请提供虚析构，(b)请修复，(c)请实现相关功能。
+
+171. 【已落实：#160 枚举】
+ - 前端（global_parser）：
+   1. _parse_enum消费enum关键字、读取名称与可选的`extends <基于类型>`（缺省uint32），
+      登记_symbol_types[名称]="ENUM"（使其可被导入与按类型限定），条目格式为
+      `<名称>%<基于类型>`（与读侧的%分隔一致）；
+   2. _parse_enum_body重写：项之间以逗号或分号分隔、允许尾随分隔符；省略取值的项按
+      递增取值生成一个字面量记号（第一项为0，显式取值后从该值加一继续）；前一项的
+      取值不是整数字面量时代码中无法推算，后续项必须显式给出取值（否则报编译错误，
+      并说明该原因）。取值表达式的解析沿用RAW切片机制。
+   3. _qualify_symbol_entry新增ENUM分支（导入时限定基于类型）；_qualify_imported_type
+      把ENUM也按类型处理。
+ - 后端：
+   1. EnumName增加成员表（properties）；EnumDef.add_enum把每个成员登记为枚举的"属性"
+      （C名称为<模块>$<枚举>$<成员>），成员的类型即枚举类型；
+   2. AttrOp支持EnumName：Color.RED渲染为"枚举的C名$RED"、类型为枚举类型；
+      AttrOp.text中的contains_method调用先判断类型确为类或枚举（原先对非类类型会抛
+      "X is not a class"）；AttrOp.validate同样支持；
+   3. compiler_vm.__make_variable_ref支持EnumName（以TypeRef出现）；
+   4. EnumName.convertible_to：枚举之间按名称判定（基于类型相同的不同枚举是不同类型），
+      与基本类型之间沿用基于类型的转换；
+   5. 二元运算符把枚举按基本类型处理（新增expression._is_base_value_type），
+      Color.BLUE == Color.GREEN + 1等直接使用C运算符；
+   6. _read_enum_decl为本模块的枚举补登裸名（与类的处理一致）；
+   7. 枚举成员的文件作用域存储定义见第168条。
+ - 验证（scratch工程p160_enum与新增模板工程enums_*）：声明、成员访问、显式/递增取值、
+   与整数比较、作为整型参与算术、作为形参与返回值均正确。
+ - 待确认：
+   (a) 枚举的默认基于类型为uint32（沿用改动前代码的设定）。是否需要改为int32？
+   (b) 语法采用`enum 名称 [extends 基于类型] { 项名 [= 取值], ... }`
+       （沿用改动前代码的extends写法，与class/interface一致）。手册原先没有枚举一节，
+       本次已补充（见文末"文档改动"），请复核。
+   (c) 枚举没有方法、没有switch/模式匹配，枚举项也不能被赋值；0.1是否需要这些？
+   ↑(a)请修改为int32，(b)通过，(c)当前版本不需要实现相关功能。
+
+172. 【已落实：#163 函数体内的局部类型别名】
+ - 前端_parse_typedef_stmt由"直接报错"改为生成一条TYPE_DEF语句
+   （MAKE STMT TYPE_DEF <别名> + MAKE EXPR TYPE_REF <被别名的类型> + CALL SET_TYPE +
+   CALL POP）；模块级using仍只产生符号条目、不产生C代码（见第157条）。
+ - 后端：TypeDefStmt把被别名的类型注册到当前作用域的符号表（随块结束而清除），因此
+   别名在其所在块及其内层块可见、块外不可见，也不在其他函数中可见。
+ - 同步修复三处既有缺陷（该路径此前不可达，故未被发现）：
+   1. VM中TYPE_DEF的构造实参顺序有误（把语句名传给了var_states）；
+   2. VM新增CALL POP命令（__call_set_type不弹出类型引用——类型转换与该命令共用，
+      故由类型定义语句的前端显式弹出）；
+   3. CALL FINISH接受TypeDefStmt；TypeDefStmt的C文本给typedef名加$alias后缀，
+      避免与头文件中的#定义重名（例如用户以string为别名）。
+ - 验证（scratch工程p163_localusing）：函数体内的别名、指向另一个别名的别名、类别名、
+   数组别名、内层块使用外层别名、fn函数体内的别名均正确；块外使用别名报
+   "Type ... not found"（negative_tests/neg_local_using_scope.vla）。
+
+173. 【已落实：#164 from...import的as别名】
+ - 符号条目仍按原名加载（MAKE DEF FROM_IMPORT的导入名保持原名：导入方头文件据此生成
+   `#define _VIOLA_IMPORT_<模块>$<符号>`，改写名字会使声明从生成代码中消失），别名
+   只登记在导入名映射中：_symbol_types[别名]与_imports[别名]指向同一原符号，
+   _imported_names登记别名（别名不写入本模块的符号类型表）。
+   使用处随之改写为原符号的限定名：类型位置经_qualify_imported_type，表达式位置经
+   _get_import_prefix。
+ - 通配导入带as（`from X import * as y;`）报编译错误。
+ - 验证：函数别名与类别名均可调用/实例化（scratch工程p164_importas：
+   import-as-fn-ok/import-as-cls-ok）；negative_tests/neg_import_wildcard_as.vla。
+
+174. 【已落实：#165 from X import f 时按需加载签名中引用的同模块类型】
+ - _load_symbol在选出被点名的符号后，扫描各条目的"类型位"所引用的类型名
+   （新增_entry_type_names：函数的参数行/返回行、类的父类与属性类型、VAR的类型、
+   类型别名的目标类型、枚举的基于类型），凡属于该模块自身定义的类型（取自.vlasymt，
+   种类为CLASS/TYPE_ALIAS/ENUM）即一并加载，并沿新加载条目的引用迭代到不动点。
+ - 范围控制：只沿"同模块、且被签名引用"的类型加载，不加载其他模块，也不拉入未被
+   引用的同模块符号（实测lib2中只加载了libMake与其返回类型lib2.LibInt，libUse与
+   LibInt2未被加载）。加载后的条目按其在模块中的原始顺序排序输出：类型的声明可能
+   先于引用它的符号，而后端按顺序读回条目，顺序颠倒时类型尚未注册。
+ - 验证：scratch工程p165_deptype（deptype-ok）；新增模板工程module_alias_*（别名导入
+   与签名引用类型的按需加载）。
+
+175. 【已落实：#166 值到字符串的转换与括号表达式后接方法调用】
+ - 解析缺陷（两处，均在expression_parser）：
+   1. _parse_bracket_expr解析完括号内的子表达式后停在本层的右括号上、却未消费它
+      （只有空括号的分支消费），导致括号表达式之后的后缀（如(a + 1).toString()）
+      不被解析且被静默丢弃——无任何错误、语义悄悄出错；
+      已改为子表达式解析后消费右括号。
+   2. _split_by_bin_op在识别到运算符后多前进了一个记号，使运算符右侧操作数的首个
+      记号未被括号计数（如`a + (b + 1).y`中的左括号），进而把内层的+当作顶层运算符，
+      并报"Unexpected token: )"。已改为该分支不再重复前进。
+ - toString：基本类型不是类、没有方法表，按维护者建议在string类上提供静态转换函数
+   （_int32ToString/_int64ToString/_uint32ToString/_uint64ToString/_float64ToString/
+   _boolToString/_stringToString，声明于viola/lang.vla、实现于
+   viola_libs/viola/lang/string.c），编译器把x.toString()按x的静态类型解析到对应
+   函数（symbol.get_to_string_method与_TO_STRING_HELPERS映射；较窄的整型/浮点型按
+   C的隐式转换传给更宽的形参）。字符串的toString返回自身（引用计数加一）。
+   float64的转换与string.fromFloat一致（%.15g并去尾零）；bool为"true"/"false"
+   （与字面量一致）。
+ - 验证（scratch工程p166_tostring与新增模板工程type_features_*）：(a+1).toString()、
+   位于二元运算符右操作数的括号表达式、括号表达式后的属性/方法访问与字符串方法、
+   各类型的toString、作为实参的括号表达式均正确。
+ - 待确认：
+   (a) 括号表达式之后仍不支持直接调用与取索引（(f)(x)、(arr)[0]）：_parse_bracket_expr
+      返回EXPR_ENDING而非CALLABLE_ENDING。是否需要支持？
+   (b) toString的适用范围为上述基本类型；枚举按其基于类型（归入整型）；自定义类不
+      参与（由其自身的方法处理）。是否需要为类提供统一的toString约定？
+   (c) bool的字符串形式取"true"/"false"（与字面量一致）。
+   (d) 【既有局限】原生方法没有$async包装（第106条只为原生“函数”生成；wrapper类的
+      原生方法同样如此）：在异步上下文中调用原生方法（如
+      `async string s = value.toString();` 或 `async string s = "abc".upper();`）
+      会因缺少<C名>$async符号而链接失败。第166条新增的toString转换函数与既有原生
+      方法行为一致（同步调用正常）。是否需要把gen_async_wrappers.py扩展到方法
+      （含wrapper类的原生方法）？
+    ↑(a)(b)请支持，(c)(d)可以按当前方案处理。
+
+176. 【文档改动（manual_zh.md）】
+ - 新增"## 枚举（enum）"一节（语法、基于类型、取值递增规则、成员访问、与整数的转换、
+   跨模块使用与其限制）；
+ - "## 类型别名（using）"的"只能定义在模块级"改为说明模块级与函数体内的两种定义及
+   其作用域规则（第163条）；
+ - "## 字符串"新增"### 值到字符串的转换（toString）"（第166条）；
+ - "## 重载"一节的示例原先使用不存在的`println`与自由函数`toString(value)`
+   （见第166条所述），已改为`print(value.toString() + "\n")`。
+
+177. 【测试结果（本次改动后，2026-09-15）】
+ - 整包测试（violac/whole_test/run_full_test.py 0）：265项全通过
+   （generate_test.py生成的33组模板各8个共264个工程 + runtime_test_project；
+   每项均编译→gcc链接→运行，检查退出码）：TOTAL: 265 PASS: 265 FAIL: []。
+   含本次新增的4组模板（enums/polymorphism/type_features/module_alias）。
+ - 单元测试（violac/unit_test/run_test.py，须在仓库根目录运行）：241项全通过
+   （test_cache_lock 7、test_compiler_vm 73、test_expression_parser 58、
+   test_global_parser 47、test_lexer 56）。
+ - 新增模板工程（generate_test.py一并生成，各8个，共32个工程）：
+   * enums：枚举声明、成员访问、显式/递增取值、与整数比较、作为形参与返回值；
+   * polymorphism：虚方法分派（基类引用/数组元素/函数形参、部分重写、静态调用）；
+   * type_features：函数体内的局部类型别名（含指向别名的别名、类别名、数组别名）与
+     toString（各类型、括号表达式后接方法调用）；
+   * module_alias：from...import的as别名（函数与类）与签名引用类型的按需加载。
+ - 新增反向测试（violac/whole_test/negative_tests，均编译失败并给出明确错误）：
+   * neg_local_using_scope.vla：块外使用函数体内的别名 → "Type InnerAlias not found"；
+   * neg_enum_auto_no_literal.vla：前项取值非字面量时省略取值 → 明确报出原因；
+   * neg_enum_unknown_item.vla：访问不存在的枚举成员 → "Unknown enum item"；
+   * neg_import_wildcard_as.vla：通配导入带as → "Unexpected token: as"。
+ - 手工验证工程（worktree的.claude/scratch/proj下，.claude被.gitignore忽略）：
+   p160_enum、p161_poly、p163_localusing、p164_importas、p165_deptype、p166_tostring、
+   p166b_manual（手册示例）、p167_globals、p167b_globalobj。
+
+【2026-09-15 补充：versions_dev_plan_zh.md"漏洞修复"的两个新增项，以及第168~175条答复落实（原子引用计数/移除re与第三方库/全局变量的extern与语义/虚析构/泛型重载序号/接口多态/枚举基于类型/括号表达式/类的toString）】
+
+178. 【已落实：versions_dev_plan_zh.md"漏洞修复"新增项1——原子引用计数改用系统原子变量】
+ - 原状：对象的引用计数$refCount为普通uint32，各处以`$refCount--`、`x->$refCount == 0`、
+   `value->$refCount++`直接读写。viola.thread可让多个线程并发持有同一对象，非原子的
+   计数会发生丢失更新（两个线程各自读-改-写），进而提前释放或重复释放。
+ - 实现：
+   1. runtime.h新增"原子引用计数"一节，定义viola$lang$atomic_uint32与
+      viola$lang$refcount_inc/dec/get/set。用的都是系统提供的原子设施：
+      C11及以上的C用<atomic.h>的_Atomic与atomic_fetch_*_explicit；C++11及以上用
+      std::atomic；GCC/Clang在更早的标准模式下用__atomic内建函数（GCC 5以上均提供
+      _Atomic与<stdatomic.h>扩展，故C99模式下也走_Atomic这一支）；MSVC用<intrin.h>
+      的_Interlocked*内建函数；都没有时退化为普通读写（此时不保证原子性）。
+      四种情形下该类型的大小与对齐都与uint32相同，故结构体布局不变（native_async.c
+      的结构体布局校验也因此不受影响，见开发疑问记录118）。
+   2. "递减并判断是否归零"合并为一次原子操作（viola$lang$refcount_dec返回递减后的值）：
+      原先分两步时，两个线程可能各自递减后都读到0，从而重复释放
+      （definition.py的DestructorDef._member_free_text）。
+   3. 所有结构体的$refCount字段改为原子类型：runtime.h、io/file.c、math.c、
+      lang/string.h、lang/global_resource_manager.h、native_async.c（由生成器重写），
+      以及编译器侧生成的类结构体（definition.py的REFCOUNT_T，见下方第(4)点）、
+      数组与元组结构体（symbol.py的四处typedef模板）。
+   4. 编译器生成的类结构体的$refCount按字段名$refCount替换为原子类型
+      （definition.py的REFCOUNT_FIELD_NAME/REFCOUNT_T）：属性表仍登记为uint32，
+      只在输出结构体成员时换名，故不牵动类型检查。
+   5. global_resource_manager.c的两处计数改为一对原子操作，
+      lang/string.c的$refCount++改为viola$lang$refcount_inc；语义与原先一致
+      （第126条记录的"先取后递减"顺序保留）。
+ - 说明：本次只改了"计数的原子性"，没有引入引用计数的retain侧（即赋值不增加计数），
+   故各析构以`if ($refCount == 0)`为释放条件的判断仍恒不成立、对象仍不释放
+   （见第125条）。这是0.1的既有边界，不是本次引入。
+ - 待确认：$refCount的读写一律使用seq_cst内存序（最保守）。将来若确认无跨线程
+   发布/获取需求，可换为relaxed以获得更好的性能，但需要逐处论证。
+   ↑暂时按照保守做法实现。
+
+179. 【已落实：新增项2——移除re模块与第三方库调用】
+ - 原状：编译器与构建工具共3个文件使用Python的re模块（symbol.py三处、
+   statement.py两处、gen_async_wrappers.py十一处），单元测试运行器使用第三方库psutil；
+   另外compiler_params.py导入了tomllib（标准库，但TOML解析不是C语言原生的功能）。
+ - 实现：
+   1. 新增violac/src/utils/text_utils.py，以手写实现替换原先的正则：
+      sanitize_c_identifier（等价于re.sub(r"[^A-Za-z0-9_$]", "$", ...)）、
+      strip_trailing_overload_suffix（等价于re.sub(r"(\$_\d+)+$", "", ...)，
+      末尾序号可能连续出现多个，故循环剥离）、find_placeholder（等价于
+      re.findall(r"@[a-zA-Z_]+@", ...)的首个匹配）、renumber_marks（等价于
+      re.sub(r"\$\$_MARK_\d+_\d+", ...)，按首次出现顺序编号）。
+   2. symbol.py的三处、statement.py的两处改用上述工具（statement.py的renumber_marks
+      只是转发，保留原函数名以免改动调用方）。
+   3. gen_async_wrappers.py的十一处全部手写化：原生函数声明行解析
+      （parse_decl_text）、默认值剥离（strip_default_value）、C名安全化
+      （c_safe_type_name）、命名空间切分（re.split(r"[\\/]")改为replace+split）、
+      wrapper类起始行/属性行/类结束行的识别、注释剥离（strip_c_comments，等价于
+      flags=re.S的块注释删除）、结构体与字段的解析（parse_runtime_structs/
+      parse_struct_field）。
+      **验证方式**：重跑生成器并比较新生成的native_async.c与改动前的版本，差异恰好
+      只有35行$refCount类型（第178条），其余内容逐字节相同，说明手写实现与原正则等价。
+      注意：命令行的newline="\n"使生成文件为LF，而仓库中经core.autocrlf签出为CRLF，
+      二者用git diff比较时不会误报。
+   4. psutil：violac/unit_test/run_test.py改为标准库实现——Windows下用ctypes调用
+      process status API（优先kernel32的K32GetProcessMemoryInfo，回退psapi的
+      GetProcessMemoryInfo）读取WorkingSetSize，并用GetExitCodeProcess判断进程
+      是否仍在运行（等价于psutil.pid_exists与NoSuchProcess）；其他平台读
+      /proc/<pid>/statm。实测：子进程存活时返回其常驻内存、被kill后返回None。
+   5. compiler_params.py去掉tomllib与参数文件读取（该路径本就不可达：唯一实例化点
+      用的是默认空路径），改为只提供内置默认值。
+ - 结果：全仓库（violac/、viola_libs/、build_tools/，含测试工具）已无任何re模块与
+   第三方库调用；README_zh.md"请不要使用第三方库，以及C语言没有原生实现的标准库功能"
+   的要求得到满足。
+ - 待确认：手册（manual_zh.md）在描述字面量写法时仍以正则表达式说明
+   （如"可以用正则表达式^[+-]?\d+$匹配"）。这只是文档的描述方式，与编译器实现无关；
+   是否需要一并改写为自然语言？
+   ↑不需要。
+
+180. 【已落实：#168(a) 模块级变量改用extern，去掉-fcommon】
+ - 原状：模块级变量的声明一律在文件作用域生成C的暂定定义，靠C的共同符号合并与运行库
+   （os.c/stat.c/path.c）中的同名定义合并，故构建命令必须带-fcommon（gcc 10起默认
+   -fno-common）。见第168条的-fcommon说明。
+ - 实现（按"本模块是否真的要提供存储"区分）：
+   1. 无初值、且本编译单元既未给它赋值、也未读取它的模块级变量，视为对**别处提供的
+      存储**的声明，文件作用域生成`extern <类型> <名称>;`，不生成定义。
+   2. 其余（有初值，或被本模块赋值，或被本模块读取）由本模块提供存储，生成不带extern
+      的定义（零初始化），与改动前的可观察行为一致。
+   3. 判断"被赋值"在AssignStmt中登记（SymbolTable.mark_global_assigned），
+      "被读取"在VariableRef构造时登记（SymbolTable.mark_global_read）；
+      键为变量的限定C名称（含模块前缀），故跨模块也不会混淆。
+      **为何要算上"被读取"**：只按"未赋值"判定会把`int32 x;`（无初值、只在函数里读）
+      也判成extern，而没有任何翻译单元提供它的存储，链接时报未定义符号——这是
+      手册"不在任何代码块内声明的变量在当前文件内有效"所不允许的。
+   4. viola.os的STDIN/STDOUT/STDERR_FILENO与O_*常量、viola.stat的S_*常量、
+      viola.os.path的pathsep在其.vla中只有声明（函数体也全是声明），故现在生成的
+      是extern声明，与os.c等处的定义不再冲突。
+   5. viola_libs/build.py、violac/whole_test/run_full_test.py、diag_link.py的
+      GCC_FLAGS去掉-fcommon（保留-std=gnu99 -Wall -Wextra -O2）。
+ - 验证：模块级int/string/int[]变量（有初值、函数内赋值、仅读取三种）均正确链接、
+   初始化与读取；viola.os/viola.stat/viola.os.path的常量经跨模块读取正确
+   （scratch工程tos：os-stdout/os-std/os-flags/stat/pathsep全部通过）；
+   整包测试不再依赖-fcommon。
+ - 待确认：无初值且从未被使用的模块级变量现在生成extern（没有存储）。若将来需要
+   "声明一个仅供别处提供存储的变量"的显式写法，可考虑引入extern关键字；当前按上述
+   自动规则处理。
+   ↑目前认为将来不太可能引入此特性。
+
+181. 【已落实：#168(b) 全局变量的初始化与读取语义】
+ - 按答复确认的语义实现并核对：
+   1. 全局变量在声明处给初值，或在函数内赋值一次来初始化；已初始化后再次赋值报
+      "Variable X is already assigned."（与静态属性、局部变量一致）。
+   2. 赋值之前可以读取，读到零值（数值0、布尔false、对象NULL）——文件作用域的静态
+      存储零初始化。
+   3. 手册"变量的作用域"一节补充了上述说明（含"既无初值也从未使用时按别处提供的
+      存储处理"）。
+ - 验证：scratch工程tglob（g-init/g-zero/g-obj）通过。
+
+182. 【已落实：#170(a) 虚析构】
+ - 原状：以基类类型持有派生类对象时，释放代码按变量的静态类型直接调用
+   `<基类>$__del__$_0`；而类的析构体只释放本类**自身**声明的属性
+   （cls.properties不含继承来的），故派生类新增的成员不会被释放。
+ - 实现：
+   1. viola$dynamic$TypeInfo新增`void *$del`（虚析构入口，签名与析构函数一致）。
+      编译器在__global__中为每个非泛型类写入`<类>$$vtable.$del = &<类>$__del__$_0;`。
+   2. 编译器生成的析构函数开头多一段**转发前缀**：比较对象的$$vtable与自身的TypeInfo，
+      不同则经$del调用对象实际类型的析构函数并return。实际类型的析构函数（$$vtable
+      即本类）不会再次转发，故每个对象只执行最派生类的析构函数一次。
+      $$vtable为NULL的对象（运行库原生类等未参与虚分派者）沿用本类析构。
+   3. DestructorDef改为释放**整条继承链**上的对象属性
+      （ordered_properties而非properties）：既然只有最派生类的析构会执行，
+      在此一次性释放全部成员不会重复释放。
+      方法成员（成员对象的静态类型可能是其实际类型的基类）无需额外处理：
+      成员释放调用静态类型的析构函数，由其转发到实际类型。
+   4. 举例（scratch工程tdel，生成的C）：Base$__del__ 先比较$$vtable再转发；
+      Derived$__del__ 同时释放继承来的kind与自身的extra。
+ - 说明：由于引用计数的retain侧尚未实现（见第125条），析构体中的
+   `if ($refCount == 0)`分支目前恒不进入，故虚析构在运行期暂无非破坏性表现，
+   其正确性由生成代码的检查确认。待retain侧实现后即生效。
+ - 补充：异常类的TypeInfo（lang/exception.c）同样填入$del，并为其析构函数加了前置声明。
+ - 待确认：析构是否要允许用户重写（当前每个类的__del__都由编译器生成，
+   wrapper类的__del__由用户实现）。
+   ↑除wrapper和unsafe类之外的__del__应当暂时禁止用户重写，否则可能导致对象不能正确释放。
+
+183. 【已落实：#170(b) 泛型实例方法的重载序号不一致（附带的链接缺陷）】
+ - 根因：SqDef.instantiation为实例化后的方法取名时，set_cls的序号**恒传0**
+   （definition.py），而调用点用的是实例化类方法表中的真实序号（由ClassName.add_method
+   按同名方法的出现顺序递增）。于是同名重载中序号非0的那些方法，其生成函数名与调用点
+   不一致，链接时报未定义符号——该问题与是否虚分派无关，静态调用同样会失败。
+   记录中的例子：Array::<T>的切片版__getitem__，调用点为`...$_1$_1$_1`而定义点为
+   `...$_1$_1$_0`（实测原始编译器确实如此）。
+ - 实现：新增SqDef._overload_index_in_template，按模板类方法表的插入顺序统计目标方法
+   之前的同名方法个数（同名以MethodName.bare_name判定），以此作为set_cls的序号。
+   该顺序与ClassName.instantiation_full构造实例方法表时的顺序一致，故两侧同名。
+ - 验证：
+   * scratch工程tgen（viola.util.array的Array::<int>）：切片、下标、append、length
+     全部通过；对照原始编译器，其array.vla.c定义为`...$_1$_1$_0`、main.vla.c调用
+     `...$_1$_1$_1`（必然链接失败）。
+   * 新增模板工程generic_overload（泛型类中两对同名重载方法，序号0与1）各8个工程
+     全部通过。
+ - 待确认：泛型类实例仍**不参与虚方法分派**。原先的理由（方法名不可靠）已随本条修复
+   消失，但直接放开virtual_slots的泛型实例分支会使Array::<int>在运行期崩溃
+   （实例的$$vtable尚未就绪，实测访问越界），故保持现状并在代码中注明；
+   若需要让泛型实例参与虚分派，需先让泛型实例的TypeInfo/虚函数表一并生成。
+   ↑请生成TypeInfo。
+
+184. 【已落实：#170(c) 接口多态】
+ - 原状：接口记录在ClassName._interfaces中，不进父类链，故
+   `Shape2D s = circle;`报"Circle cannot be assigned to Shape2D"——接口类型的变量、
+   形参、返回值都无法使用。
+ - 实现（接口的槽位表与类的槽位表分开，从而绕开下标对齐问题）：
+   1. 编译期：ClassName.all_interfaces求"本类（含祖先类）实现的全部接口 + 这些接口
+      自身继承的接口"的并集（带访问集合防止接口循环继承）；
+      convertible_to据此允许类/接口到接口的赋值；新增method_implementation按虚方法
+      身份取实现（接口的槽位顺序由接口自身决定，与实现类的槽位表无关）。
+   2. 运行期：viola$dynamic$TypeInfo新增`const InterfaceEntry *$interfaces`
+      （以$interface为NULL的条目结尾），条目为{接口的TypeInfo, 该类对应该接口的槽位
+      数组}。convertibleTo与新增的interfaceVfunc都沿该表（以及接口自身的$parent链）
+      查找，因而接口继承是传递的。**为什么不复用类的vfunc**：类的槽位表以父类槽位为
+      前缀，同一个方法在基类与派生类中的下标不同，而接口是独立于继承链的，
+      若把接口槽位并进类的表，接口类型的接收者就无从知道实现类的下标偏移。
+   3. 调用点：接收者的静态类型是接口时，经
+      `interfaceVfunc(obj->$$vtable, &接口$$vtable)[下标]`取槽位（下标为接口自身
+      方法表中的位置），同步取$sync、异步取$async。
+   4. 每个类为其实现的每个接口生成一个槽位数组与一张接口条目表（definition.py的
+      _interface_table_text），并在__global__中写入$$vtable.$interfaces。
+ - 验证：
+   * scratch工程tiface（接口变量、接口形参、多接口实现、接口间赋值）
+     与tiface2（接口继承接口、派生接口赋给基接口、基类实现接口而子类重写经接口分派、
+     传递性）、tiface3（接口数组、异步调用经接口分派、接口类型变量的释放）全部通过。
+   * 新增模板工程interfaces各8个工程全部通过。
+   * 新增反向测试：neg_iface_not_implemented.vla（未实现接口的类赋给接口类型）、
+     neg_iface_missing_method.vla（类未实现接口的全部抽象方法），均给出明确错误。
+ - 待确认：
+   (a) 接口类型是否可以作数组元素、作为泛型实参等——本实现下可以（见tiface3），
+       是否需要限制？
+   (b) 接口的多继承（interface A extends B, C）中，B与C若声明了同签名的抽象方法，
+       本实现按同名同签名合并为一个槽位，是否需要报冲突？
+   ↑(a)不需要限制。(b)不需要报冲突。如果你认为这可能导致意外操作，可以加一个编译参数，用于决定启用/抑制编译时警告。
+
+185. 【已落实：#171(a) 枚举默认基于类型改为int32】
+ - global_parser._parse_enum的based_type缺省值由uint32改为int32；手册"枚举（enum）"
+  一节同步改为"基于类型默认为int32"并调整示例为`enum Flags extends uint32`。
+ - 验证：模板工程enums各8个工程通过（其显式取值在1~20之间，与基于类型无关）。
+
+186. 【已落实：#175(a) 括号表达式后接调用与取索引；附带修复整数字面量后接成员访问】
+ - (a) expression_parser._parse_bracket_expr原先以EXPR_ENDING收尾，故`(f)(x)`、`(arr)[0]`
+   不被解析（后缀被静默丢弃）。改为以CALLABLE_ENDING收尾：CALLABLE_ENDING是
+   INDEXABLE_ENDING的子状态、后者又是EXPR_ENDING的子状态，故原先以EXPR_ENDING收尾的
+   用法（二元运算符、元组类型等）不受影响。
+   验证：scratch工程ta（(arr)[1]、(add)(2,3)、普通括号、括号参与二元运算）通过。
+ - **附带修复（测试中发现的既有缺陷）**：`1.toString()`报
+   "Method not found: viola.lang.string.__eq__(viola$lang$double)"。
+   根因在词法器：数字状态机在读到`.`时无条件转入浮点状态
+   （int_state.add_transfer(".", double_float_state)），故`1.toString()`被读作
+   浮点字面量`1.`后接标识符。已修改：当浮点状态因无法继续而收尾、且缓冲文本以
+   "<数字>."结尾、当前字符是标识符首字符时，把`1`与`.`拆成INT32与DOT两个记号。
+   独立的`1.`（如`float64 f = 1.;`）与`2.5e2`等不受影响。
+   验证：scratch工程tlit（1.toString/1.5.toString/1./2.5e2/0.toString）全部通过；
+   原始编译器对`1.toString()`同样报错，故为既有缺陷。
+   ↑`1.toString()`不是合法表达式，因为`1`不是对象。
+
+187. 【已落实：#175(b) 类的统一toString约定】
+ - 约定：类可以定义`fn toString() -> (string result);`，x.toString()按x的静态类型解析
+   到该方法（含从父类继承的实现）；未定义（且未继承到）的类使用默认转换，返回类名。
+ - 实现：
+   1. viola$dynamic$TypeInfo新增`const char *$name`，编译器在__global__中写入类的
+      限定名（如main.Plain）；exception.c的TypeInfo同样填入。
+   2. string类上新增原生静态方法_objectToString（实现于lang/string.c），
+      经viola$lang$objectTypeName读取对象的$$vtable.$name并构造字符串。
+   3. get_to_string_method：类类型若（含继承）定义了toString则返回None（走常规方法
+      查找），否则返回_objectToString。基本类型的映射不变。
+ - 验证：scratch工程tstr（int/string/bool的toString、无toString的类返回main.Plain、
+   自定义toString的类、子类继承默认转换返回main.SubPlain）全部通过；
+   新增模板工程class_tostring各8个工程通过。
+ - 待确认：
+   (a) 默认转换只返回类名，不含地址或字段值。是否需要更详细的默认形式
+       （如"类名@地址"）？
+   (b) 类的toString暂不参与虚分派（按其静态类型解析；子类重写后经基类类型调用仍走
+       基类实现）。是否需要像析构那样按实际类型分派？
+   ↑(a)可以按“类名@地址”的写法实现。(b)请实现多态化的toString方法。
+
+188. 【文档改动（manual_zh.md）】
+ - "## 变量的作用域"补充全局变量的初始化/读取规则与"视为别处提供的存储"的说明（第180、181条）；
+ - "## 多态"补充"重写按对象的实际类型解析"的说明（含不参与分派的情形）与虚析构说明（第182条）；
+ - "### 值到字符串的转换（toString）"新增"#### 类的toString约定"（第187条）；
+ - "## 接口（interface）"补充"接口是类型"一节：接口类型的变量/形参/返回值/数组元素、
+   接口继承的传递性、经接口类型调用按实际类型分派（第184条）；
+ - "## 枚举（enum）"的基于类型缺省值改为int32（第185条）。
+ - 整包测试（violac/whole_test/run_full_test.py 0）：289项全通过
+   （generate_test.py生成的36组模板各8个共288个工程 + runtime_test_project；
+   每项均编译→gcc链接→运行，检查退出码）：TOTAL: 289 PASS: 289 FAIL: []。
+   本次新增3组模板（interfaces/class_tostring/generic_overload，共24个工程）。
+ - 单元测试（violac/unit_test/run_test.py，须在仓库根目录运行）：241项全通过
+   （test_cache_lock 7、test_compiler_vm 73、test_expression_parser 58、
+   test_global_parser 47、test_lexer 56）。
+ - 反向测试（violac/whole_test/negative_tests，逐项单独编译，均须失败）：11项全部
+   按预期报错并给出明确消息。本次新增2项：neg_iface_not_implemented.vla
+   （"Plain cannot be assigned to Named."）、neg_iface_missing_method.vla
+   （"Class OnlyName does not implement the abstract method Named.label()."）。
+ - 新增模板工程（generate_test.py一并生成，各8个）：
+   * interfaces：接口声明与实现、接口类型的变量/形参/返回值、接口继承接口、
+     派生接口赋给基接口、基类实现接口而子类重写经接口分派、继承自基类的实现；
+   * class_tostring：未定义toString的类返回类名、自定义toString、子类继承自定义
+     toString、子类自身用默认转换（返回子类名）、内置类型的toString、
+     整数字面量/浮点字面量/括号表达式之后直接接成员访问；
+   * generic_overload：泛型类中两对同名重载方法（序号0与1）的实例化命名，
+     含返回泛型元素数组（T[]）的重载与切片调用。
+ - 运行库综合测试（runtime_test_project）新增检查：
+   * 接口：接口类型变量/形参/返回值/数组元素、派生接口方法、派生接口赋给基接口、
+     基类实现接口而子类重写的分派、异步调用经接口分派；
+   * toString：默认转换返回类名、类自定义toString；
+   * 字面量后接成员访问：1.toString()/0.toString()/2.5.toString()/(3+4).toString()；
+   * 泛型重载：viola.util.array的Array::<int>的length、下标版__getitem__、
+     切片版__getitem__（本条的回归点）、append、concat。
+ - 生成代码检查：接口调用点为
+   `viola$lang$interfaceVfunc((obj)->$$vtable, (void *)&接口$$vtable)[下标].$sync`
+   （下标为接口自身方法表中的位置，同一接口在所有实现类中一致）；每个实现类生成
+   按接口分列的槽位数组与接口条目表；析构函数开头有$$vtable比较与$del转发前缀。
+ - 警告检查：以-Wall -Wextra编译接口/虚析构/toString等新代码路径的工程，警告类别
+   与改动前一致（未使用形参、未使用的$$cleanup标签、__global__重定义等既有类别）；
+   本次新增的$name/$interfaces字段在初始化列表中漏写曾产生一条
+   "missing initializer"警告，已修复（exception.c补NULL）。
+ - A/B对照（生成器）：重跑gen_async_wrappers.py生成的native_async.c与改动前版本
+   相比，差异恰好只有35行$refCount类型（第178条），其余逐字节相同，说明第179条
+   中把正则改写为手写实现是行为等价的。
+ - 临时工程（位于worktree的.claude/scratch下，.claude被.gitignore忽略）：
+   ta（括号表达式后接调用/取索引）、tlit（字面量后接成员访问与浮点字面量边界）、
+   tstr/tstr2/tstr3（toString：基本类型、类默认/自定义/继承）、
+   tiface/tiface2/tiface3（接口：基本分派、接口继承与传递、数组与异步）、
+   tgen（Array::<int>的切片等）、tov（泛型重载）、tdel（虚析构与多态）、
+   tglob（全局变量的初值/赋值/读取）、tos（运行库常量与全局变量）、
+   tneg（反向测试运行器）。
+189. 【测试结果（本次改动后，2026-09-15）】
+
+
+190. 【本次未落实/待确认的遗留项（汇总）】
+ - 泛型类实例仍不参与虚方法分派（第183条）：方法名不一致的问题已修复，
+   但实例的$$vtable在运行期尚未就绪，直接放开会崩溃。需要先让泛型实例的
+   TypeInfo与虚函数表一并生成。
+ - 引用计数的retain侧仍未实现（第125条）：赋值不增加计数，故各析构的
+   `if ($refCount == 0)`判断恒不成立、对象仍不释放。本次只把计数的读改写改为
+   原子操作（第178条），未改变该边界。虚析构（第182条）与toString（第187条）
+   的分派结构已就绪，待retain侧落地后即生效。
+ - toString的默认形式为"类名"，且类方法的toString不参与虚分派（第187条待确认）。
+ - 接口不支持"接口类型作为泛型实参"等组合的限制未做，是否需要限制待确认（第184条）。
+ - 手册仍以正则表达式描述字面量写法（第179条待确认）。
+ - 手册的"多态"一节已注明不参与分派的情形，但"抽象类/接口"的示例未逐一复核是否
+   符合新的分派范围。
+   ↑请实现引用计数的retain侧
+
+191. 【已落实：#190 引用计数的retain侧与释放路径（第125条选项(a)）】
+ - 背景：第125条待确认项的答复为"↑按(a)实现"（全量引用计数），第190条末尾再次
+   要求"↑请实现引用计数的retain侧"。
+ - 模型（0.1）：每个持有对象指针的槽位——局部变量、临时变量、类成员、返回值槽位、
+   容器元素——都算一次持有；分配处计数为1（由接收它的槽位持有）；把既有对象存入
+   槽位时retain（计数递增）；槽位不再持有时release（递减，归零才析构/回收）。
+ - retain侧：
+   1. symbol.py新增REFCOUNT_INC_FUNC/REFCOUNT_DEC_FUNC、retain_text（retain的C文本）、
+      release_text（"递减、归零才执行释放语句"的C文本）与destructor_name（按类型取
+      析构函数C名，含泛型实例化的重载序号）。
+   2. statement.py新增store_retain_text：赋值语句与变量声明在写出目标后对目标retain，
+      覆盖普通赋值、成员赋值（this.x = ...）与返回值槽位（*r = ...）。值表达式为
+      "所有权直接移交"的三类（数组字面量ArrayRef、元组字面量TupleRef、元素类型转换
+      ArrayConvertExpr）时不retain：它们的临时变量不在used_variables中，语句块不会
+      释放它，接收它的槽位即唯一持有者（否则只增不减而泄漏）。该判据以
+      Expression.transfers_ownership表示，三类各覆写为True。
+   3. 数组元素由数组持有：ArrayRef字面量、__getitem__$_0的返回值槽位、
+      __getitem__$_1切片、concat/append/insert/__setitem__$_0/$_1的复制与写入处
+      逐个retain（模板占位符@elem_retain@）。
+ - 释放侧：
+   1. VariableName.free_text改为"递减计数，归零才调用析构"（原先只有if (var)与
+      析构调用，计数从不递减，判断恒不成立）。
+   2. BlockStmt.finish："最后一次使用"处的内联释放与异常路径的延迟释放，其守卫由
+      if (var)改为if (var && viola$lang$refcount_dec(&var->$refCount) == 0)，与类成员
+      释放（definition.py的_member_free_text）同一形式；递减与判断写在同一个条件里，
+      避免两个线程各自递减后都读到0而重复析构（见第178条）。
+   3. expression.py的9处临时对象释放模板（UnpackExpr、VariableRef的函数包装与对象
+      两个分支、StringLiteral、SliceRef、ArrayRef、TupleRef、ClosureCallArgs、
+      ConditionalOp、UpdateExpr）与definition.py的Closure.release_text统一改走
+      release_text助手：原先都是复制粘贴的if (x->$refCount == 0){...free...}，
+      没有递减故从不触发；且都没有NULL判断（声明为NULL的临时变量会解引用空指针）。
+      StringLiteral的释放改为调用string的析构函数——原先直接free结构体，漏掉
+      data缓冲区。
+   4. 数组析构（symbol.py的__del__$_0模板）在free(data)/free(_this)之前逐个释放元素
+      （占位符@elem_release_loop@）。
+   5. 运行库：exception.c的Exception.message按"构造retain、析构递减"成对（原先构造不
+      计数而析构直接调string析构，计数永不归零）；what()写返回值槽位前retain（该槽位
+      随后会被释放，否则把异常仍在使用的message释放掉）；__new__super同样retain；
+      indexError/sliceError/sliceStepError把message交给异常后释放局部槽位。
+      math.c的dist同理。string.c的lstrip$_0/rstrip$_0/strip$_0把直接free(def)改为按
+      计数释放（原先绕过计数又漏掉data缓冲区）。global_resource_manager.c的处理器表
+      对存入的函数值retain（表长期持有且从不释放，计数随进程存续）。
+   6. runtime.h/runtime.c新增viola$lang$object$__del__$_0：编译器为object注册了
+      __del__（symbol.py的Object.add_method）但运行库从未实现它，object[]的元素释放
+      会以"undefined reference to viola$lang$object$__del__$_0"链接失败。
+ - 不完整类型：数组方法的实现生成在__main__.c中，彼时元素类通常只有前向声明，按
+   (e)->$refCount访问会报"invalid use of incomplete typedef"。故runtime.h的
+   VIOLA_ELEM_RETAIN与数组析构的元素释放都按"$refCount位于对象首字段（偏移0）"
+   直接取址，与runtime.c的元组析构同一做法（该布局由"对象基类"一节保证）。
+ - 顺带修复的编译正确性问题（均为既有缺陷，由本轮新增的测试暴露；三处都在
+   ConditionalOp上）：
+   1. head_text用type_name_pair_calling拼临时变量声明：不含结尾分号（与紧随其后的
+      下一条声明连成`T *x T2 y;`而无法编译），且对象类型缺少`= NULL`初值（异常路径
+      的清理会按if (var)把栈上的垃圾值当作有效对象而崩溃）。改用declaration_text。
+   2. 两个分支把各自的临时变量声明在if/else块内，而语句块为"最后一次使用"生成的
+      释放语句位于块外——块外引用块内的局部变量，生成的C无法编译。分支与运算符的
+      临时变量声明一律提到语句层（head_text）。
+   3. 常量条件折叠：finish（生成释放语句）先于optimize（折叠），折叠掉的分支其临时
+      变量失去声明而释放语句仍在，引用到未声明的变量。改为ConditionalOp不返回被选中
+      的分支，而是记下它（_folded）并由本运算符代为输出front_text/text，head_text仍
+      输出临时变量声明（该临时变量未再被赋值，保持NULL，释放是空操作）。
+ - 验证：
+   * 新增模板工程refcount（generate_test.py一并生成，共8个）：别名持有、成员存储、
+     返回值槽位、返回新建对象、数组字面量/下标/修改/切片/拼接、以及多轮分配释放；
+     每项由工程内的check断言自行判定，失配即exit(1)。
+   * 整包测试：297项全通过（296个模板工程 + runtime_test_project）。
+   * 单元测试（violac/unit_test/run_test.py）：241项全通过。
+   * 引用计数确实生效的直接证据：临时工程leak连续打开2500个文件对象而不显式关闭
+     ——CRT的句柄上限为512，只有引用计数把对象释放掉（其__del__关闭句柄）才可能
+     全部成功；实测打开全部成功且退出码为0（改动前该程序在500余次后即失败）。
+ - 新增疑问（本次未落实）：
+   1. "声明后再未被使用"的临时变量仍不释放：语句块的释放分析按"最后一次使用"放置
+      释放语句（变量须出现在某条语句的used_variables中），故（a）声明后再未被使用
+      的对象变量、（b）调用中转的返回值临时变量（CallOp的_ret_temps，其
+      used_variables只含实参与被调表达式，不含中转变量）都不会进入任何释放点，
+      只分配不释放。实测：2500轮"每轮分配约160KB"的循环峰值工作集约650MB。
+      ↑待确认：是否改为"函数退出时统一释放本函数声明的全部临时变量"（清理块已有
+      if (var)守卫，与最后一次使用处的释放相抵为空操作）？该改动涉及嵌套块中声明的
+      变量在C层的作用域（块内声明的变量不能在函数级清理处引用），需逐类核对。
+      ↑是，但是被返回的值应当例外。
+   2. 元组不持有其元素：所有元组共用同一个类型无关的析构
+      （viola$collections$Tuple$__del__只知道$refCount/$parent/size前缀，无法按元素
+      类型释放），故元组元素仍按"借用"处理；与之相对，数组已改为持有元素。
+      ↑待确认：是否需要为元组按元素类型生成专属析构（与数组同样处理）？
+      ↑是。元组可能需要单态化。
+   3. os/path.c有26处直接调用string的析构函数而没有递减，这些临时字符串只增不减地
+      泄漏；本次未改（不影响正确性，只影响内存）。
+      ↑请修改这些部分。
+   4. 普通变量的重新赋值在0.1中不合法（手册第7/229行：数据不可变；第1300行：
+      只有unsafe成员允许被重新赋值），故"赋值时释放被覆盖的旧值"这一侧不需要实现。
+      unsafe成员被赋值时本轮的retain会生效，其计数只增不减（内存由用户手工管理）。
+      ↑待确认：unsafe成员是否应豁免retain/release？
+      ↑是，应当豁免。
+
+192. 【已落实：#191的四条答复；附带发现引用计数的递减侧从未生效】
+
+ - 关键发现（对第178条的重要更正）：引用计数的递减侧此前在GCC下从未生效。
+   runtime.h的"原子引用计数"有四个平台分支，其中只有GCC/C11的_Atomic分支返回
+   "操作前的值"（atomic_fetch_add/sub的返回值），而C++的fetch_add、MSVC的
+   _InterlockedExchangeAdd、退化分支的复合赋值都返回"操作后的值"；而
+   refcount_inc/dec的约定是返回操作后的值（dec返回0即本次递减丢弃了最后一个引用）。
+   于是各处的`if (refcount_dec(...) == 0)`在本项目实际使用的GCC分支下判断的是
+   "递减前是否为0"，对计数为1的活对象恒不成立——对象从不释放。这解释了第190条
+   观测到的"引用计数判断恒不成立"：原因不只是retain侧缺失，递减侧本身也没生效，
+   第178条引入的类成员释放路径（definition.py的_member_free_text）同样如此。
+   已改为在_Atomic分支补齐差值，四个分支语义一致。
+   实测（临时工程rc，打印每次增减的地址与结果）：对象的计数按预期逐次+1、-1，
+   最终落到0并调用析构，字符串的data与结构体被释放。
+
+ - 递减侧生效后暴露并修复的两处既有缺陷：
+   1. wrapper类的__del__前缀（既有缺陷，递减侧生效后才可达）：解析器把名为
+      __del__的方法一律当作DESTRUCTOR（global_parser.py的"func_type = DESTRUCTOR"），
+      故wrapper类用户实现的__del__也被加上了"虚析构转发+释放成员+回收对象"的前缀；
+      其后的del(super)经__del__super又执行一次回收，对已free的_this解引用
+      （实测：keywords模板全部8个工程崩溃于0xC0000005）。改为wrapper类不生成该
+      前缀——对象回收由del(super)经__del__super完成，与手册"用户__del__中调用
+      del(super)以确保普通成员也被释放"一致。
+   2. 异步实参的生命周期：异步调用把实参打包进实参元组后入队，而该元组的释放代码
+      生成在等待（waitListener）之前，任务此时可能仍在读取元组及其成员
+      （提前释放）。实测：runtime_test_project的"io.read async"（把file对象传给
+      异步调用）失败。实参元组改为持有对象实参（存入时retain），且异步调用的实参
+      元组不在调用点释放——当前版本对异步调用的实参元组及其对象实参不做释放
+      （元组随进程存续），以保证任务期间实参始终有效。
+
+ - 按第191条答复实现的三项（另两项见第191条末尾的答复，已在提交5f3ec16中落实）：
+   1. 第191条第1条"↑是，但是被返回的值应当例外"：函数退出时统一释放本函数声明的
+      变量。CleanupBlock的变量表在new_variables_ordered之外，并入本函数体各语句
+      直接声明的对象变量、以及它们经head_text声明的临时变量（新增
+      Expression.declared_temporaries与Statement.value_expression：CallOp在无返回值
+      目标时按需建立的临时变量即属此类，实测memLoop中这类中间结果原先只分配不释放）。
+      范围只取本块"直接声明"的变量——复合语句的declared_variables会递归并入嵌套块
+      （如catch的异常变量）内声明的变量，那些变量的C声明在嵌套C块内，在函数级清理
+      处引用会超出作用域（实测会生成引用未声明变量的C代码）。返回值槽位与unsafe
+      变量照旧排除。清理块已有if (var)守卫，与"最后一次使用"处的释放相抵为空操作。
+
+ - 验证：整包测试296/297通过（297项＝296个模板工程 + runtime_test_project）；
+   单元测试241项、反向测试11项通过。
+
+ - 新增疑问（本次未落实）：
+   1. runtime_test_project在"无实参的语句形式异步调用"（triggerVoidAsyncNoArg，
+      主程序第701行）处挂起：60秒超时未结束，主线程停在waitListener内。该位置此前
+      被更早的一处崩溃遮蔽（第190条时程序在"void async waits before early return"
+      即崩溃），从未被执行到；同一调用在独立工程中可正常完成，故怀疑与前面若干
+      异步测试累积的状态（含本次改为不释放的实参元组）有关。↑待确认：是否需要
+      为异步调用的实参元组建立"等待之后释放"的路径（把释放代码从调用点移到等待
+      语句之后）？这样做可以恢复异步实参的回收，但需要改动BlockStmt的等待文本。
+   2. 异步调用的实参元组及其对象实参当前不做释放，这部分内存随进程存续。
+   3. 元组不持有其元素（第191条第2条的答复为"↑是。元组可能需要单态化。"）：
+      本次只为异步实参元组做了持有（见上），元组字面量本身仍未按元素类型生成
+      专属析构。单态化工作量较大，未在本次实施。
+   4. "函数退出时统一释放"只覆盖本块直接声明的变量与语句级临时变量；嵌套块内
+      声明的变量仍由嵌套块自身的"最后一次使用"释放（其声明在嵌套C块内），
+      声明后再未被使用的嵌套块变量仍不释放。
+↑1、3：可以这么做。2：如果会造成内存泄漏，请在一个合适的时机释放它。4：请尽早释放分配但未使用的变量。
+
+193. 【已落实：#192末尾四条答复（异步元组在等待后释放、元组单态化、未使用变量的尽早释放）】
+
+ - 背景：#192末尾的答复为"↑1、3：可以这么做。2：如果会造成内存泄漏，请在一个
+   合适的时机释放它。4：请尽早释放分配但未使用的变量。"本次落实第1、2、3、4条，
+   并修复实现过程中暴露的两处编译正确性缺陷。
+
+ - 第1、2条：异步调用的实参元组/返回元组改在等待（waitListener）之后释放。
+   1. CallOp.deferred_release_text：异步调用的三个编译器临时对象（实参元组、
+      闭包实参元组、返回元组）的释放代码，从调用点（release_text，位于入队之后、
+      等待之前）移到等待之后；调用点的release_text对异步调用不再输出它们。
+   2. 该代码随等待语句输出：DeclStmt/AssignStmt/OpStmt的restore_listeners把它
+      追加到restores末尾（块的等待路径、清理路径与退出路径共用这一份文本），
+      而async_wait_lines（更新表达式/数组元素转换的"入队后立即等待并取回"路径）
+      把它放在取回之后。
+   3. 顺带发现并修复：释放曾一度被写在CallOp.wait_text内，而wait_text是
+      async_wait_lines序列（等待→取回）的第一段，使"释放返回元组"发生在
+      "把返回元组成员复制到目标变量"之前——实测更新表达式的异步__setitem__
+      在此处读已释放的返回元组（main.vla.c的`$$_417 = $$_422->$0;`）而崩溃
+      （退出码0xC0000005）。现已改为：等待→取回→释放。
+   4. 实参元组持有对象实参、返回元组持有被返回的对象，故上述释放不会使任务
+      期间或取回后的对象失效（元组持有的那次递减发生在元组析构中）。
+
+ - 第3条：元组按元素类型单态化（此前所有元组共享运行库的一个类型无关析构，
+   只回收结构体、不释放对象成员）。
+   1. 每个已注册的元组类型生成自己的析构函数（SymbolTable.tuple_type_impl_texts，
+      实现生成在唯一编译单元__main__.c中），逐个释放其持有的对象成员后回收
+      结构体；结构体typedef一并声明该析构函数（tuple_del_decl_text）。
+   2. 元组结构体新增$del成员（位于size之后、元素成员之前）：由分配处写入本类型
+      的析构函数。释放元组的代码一律调用固定名字viola$collections$Tuple$__del__
+      （运行库转发到$del指向的析构函数）。
+   3. 采用"固定名字+$del"而非直接调用具体析构函数名的原因：恢复等待之后代码的
+      文本（restores与等待语句文本）在语句加入块时就已渲染，而泛型函数体彼时的
+      类型仍是占位符——实测functools.vla的mapAsyncInner的返回元组类型为
+      Tuple$U，直接调用会生成对viola$collections$Tuple$U$__del__$_0的引用，
+      链接报未定义符号。改为固定名字后，释放代码的文本不含元素类型名，与类型
+      是否已实例化无关。（同一原因使元组的释放路径可在泛型体中安全地提前渲染。）
+   4. 元组析构函数的首形参改为void *，与结构体的$del成员类型一致，分配处写入时
+      无需强制转换（避免-Wextra的cast-function-type警告）。
+   5. native_async.c由build_tools/lib_tools/gen_async_wrappers.py重新生成
+      （元组typedef增加$del）；其运行时校验（校验.vla的wrapper类声明与runtime.h
+      的结构体一致）此前无法解析函数指针字段，已补充解析。A/B对照：重新生成的
+      native_async.c与改动前逐字节相同，仅新增16行$del字段。
+   6. manual_zh.md的"对象的回收"一节的"元组的元素是借用的"改为"元组持有其元素"，
+      并说明异步实参元组对对象实参的持有语义（原描述与本次改动不符）。
+
+ - 第4条：声明后从未被读取的变量在其声明处之后立即释放。
+   1. BlockStmt.finish新增：本块内被读取的全部变量（all_used_variables）之外的
+      直接声明变量（仅取DeclStmt——复合语句的declared_variables会递归并入嵌套
+      块内声明的变量，其C声明在嵌套C块内，在外层生成释放语句会引用到作用域外的
+      变量而无法编译），在其声明语句之后立即生成"递减计数、归零则析构"的释放
+      语句，并同时在块的异常清理路径登记同一释放（守卫使两处互抵为空操作）。
+   2. 异步声明的变量（DeclStmt.new_listeners非空）例外：其值由等待写入，故其
+      释放语句改在块的等待之后输出（BlockStmt.finish在块末尾的等待语句之后、
+      清理标签之前追加）。
+   3. 顺带把原先内联在finish中的释放语句构造提取为BlockStmt._release_variable，
+      正常路径与清理路径两处共用（文本与语句顺序与改动前逐字一致）。
+
+ - 验证：
+   * 新增临时工程（位于.claude/scratch，.claude被.gitignore忽略）：
+     - lifetime：异步实参元组持有对象实参（50轮，调用方局部变量在等待前释放）、
+       异步返回元组持有返回对象、嵌套块内未使用对象按析构计数（wrapper类的
+       __del__向日志追加字符，实测50轮写入50+个字符）；
+     - tasync：异步声明且从未使用的变量在等待之后释放（30轮）；
+     - tunused/tunused2：未使用变量的尽早释放（含2000轮文件对象）；
+     - tcmp/tdiag/math1：用于定位过程中排除测试自身的算术错误。
+   * A/B对照：把statement.py临时还原为改动前版本后重跑，lifetime的
+     "unused nested objects released early"失败（析构计数为0）；套件中
+     tunused工程的Box析构调用数由7增至11（3处构造对应4处未使用声明）。
+   * refcount模板新增第10、11节（异步实参/返回元组保活、未使用对象尽早释放），
+     由template_runner一并生成（refcount_0实测通过）。
+   * 整包测试：296个模板工程 + runtime_test_project（297项）全通过；
+     单元测试241项、反向测试11项通过。
+   * runtime_test_project的gcc警告372条，类别与改动前一致（未使用形参、
+     未使用的$$cleanup标签、__global__重定义、类的__del__隐式声明等既有类别），
+     未新增类别；元组的$del字段与固定名字转发未产生新警告。
+
+ - 新增疑问（本次未落实）：
+   1. 被依赖排序丢弃的声明语句：函数体中"其结果无人使用"的声明语句会被
+      FnBlockStmt._sort_stmt整体丢弃（实测：嵌套块内声明后未使用的file对象，
+      其open()调用不生成）。此时"尽早释放"生成的释放语句作用在恒为NULL的变量上
+      （空操作），不构成泄漏，但意味着**带副作用的初始化表达式（如open()）
+      在结果未被使用时被静默丢弃**。↑待确认：声明语句的丢弃是否应只针对
+      无副作用的初始化表达式（例如仅限字面量/构造函数调用），还是保持现状。
+   2. 当块内存在提前退出（return/throw）时，异步声明且未使用的变量在该路径上
+      不会执行块末尾的释放（退出路径只执行等待与返回值复制）。该路径上的对象
+      仍会泄漏。↑待确认：是否需要把这类释放也插入退出路径的等待语句之后。
+   3. 元组的"尾部解包"（async f()的解包中最后一个目标接收剩余元素）在
+      UnpackExpr.restore_text/ front_text中直接拼写子元组的C类型名
+      （c_calling_name/c_alloc_name），泛型函数体中该名字仍是占位符
+      （如Tuple$U）——与本次修复的析构函数名属同一类问题，当前测试未触及。
+      ↑待确认：是否一并改为按实例化后的类型渲染（需要把该段文本改为延迟渲染）。
+   4. 数组的释放文本同样直接拼写按元素类型生成的析构函数名
+      （destructor_name(ArrayTypeName)），在泛型函数体的提前渲染下同样会残留
+      占位类型名。当前测试未触及。↑待确认：是否按元组的同一思路处理。
+      ↑1.保持现状。2.是。3.暂时禁用尾部解包，未来版本再支持。4.是。
+
+ - 顺带修复的编译正确性缺陷（既有缺陷，由本次新增测试暴露）：
+   1. 括号中的条件表达式作为表达式的首个记号时，其后接的运算被静默丢弃。
+      实测：`int ok = (cond ? 2 : 3) + 4;` 只得到条件表达式的值（2），
+      且不报任何错误——语句中余下的记号不产生任何命令。
+      根因：_parse_expr_ends_with（扫描条件表达式的条件部分、寻找顶层`?`）
+      的循环体是"先_next再检查括号"，因而看不到起始记号本身；表达式以`(`
+      开头时该括号从未被计数，扫描在括号内的`?`处提前结束，括号之后的部分
+      既不解析也不报错。修复：进入循环前先按起始记号初始化括号计数
+      （左圆括号/方括号/花括号三种）。
+      覆盖：`(cond ? a : b) + x`、`(cond ? a : b) + (cond2 ? c : d)`、
+      `(cond ? a : b) * x`、`(cond ? a : b) + arr[0]`（括号+下标）等多种组合，
+      以及 `4 + (cond ? a : b)`（右操作数位置，原本正常）。
+   2. 该缺陷的回归用例已加入refcount模板第12节（括号中的条件表达式后接
+      二元运算，逐项断言结果）。
+
+ - 追加修复的两处编译正确性缺陷（均由本次为异步元组释放所写的生存期测试暴露）：
+   3. 异步包装体对实参/返回元组成员"计数却不释放"，每次异步调用泄漏一份引用。
+      包装体（编译器为每个函数生成的<C名>$async）把实参元组的成员取出到局部变量
+      时retain，但包装体自身不生成任何释放语句（其函数体由文本拼装、不经过语句块
+      的释放分析），于是每调用一次对象的计数就多一份且永不归还。
+      实测：以"析构时向文件追加一个字符"的wrapper类为对象，120次构造只有60次析构
+      （传实参的那60次从未析构）；本项修复后120次构造对应120次析构。
+      修复：异步包装体的实参/返回解包表达式标记为"只借用成员"（UnpackExpr的
+      set_borrow_members，原先已实现但从未接线），取用时不计数、退出时也不释放；
+      对象的生存期由调用方的元组保证（元组在等待之后才释放）。
+      同一问题在数组方法的$async包装（symbol.py）与原生函数的$async包装
+      （native_async.c）中不存在：它们解包实参时本就不计数。
+   4. 构造函数中赋常量值的成员被常量折叠删除了赋值语句。
+      实测：`class C { public int v; public sq __new__() -> (this) { this.v = 7; } }`
+      构造出的对象 `c.v` 读得0；`this.constantPart = 42;` 同样被删除，
+      而 `this.paramPart = n;`（非常量）正常。该缺陷不报错，只是静默读错值。
+      根因：成员赋值目标（`this.X`，C侧表示为名为`_thisObj->X`的局部变量）
+      被登记为本块内变量，因而进入AssignStmt.optimize的"允许折叠"集合；
+      折叠后赋值语句被替换为空语句列表，只有本块内对该成员的读取会被常量表替代，
+      而对象在本块之外（调用方、成员、数组）的读取读到未初始化值。
+      修复：成员赋值目标带标记（VariableName.is_member），不参与常量折叠。
+   5. 顺带修复的编译正确性缺陷（既有缺陷，由本次新增测试暴露）：
+      括号中的条件表达式作为表达式的首个记号时，其后接的运算被静默丢弃——
+      见上文"顺带修复的编译正确性缺陷"第1条（本处原编号顺延）。
+
+ - 新增测试（refcount模板，由template_runner生成8个工程）：第10~14节
+   —— 异步实参/返回元组保活、未使用对象的尽早释放（析构计数）、
+   括号条件表达式的后续运算、构造函数常量成员赋值、异步元组持有的对象释放。
+
+ - 验证汇总（本次改动后，2026-09-16）：
+   * 整包测试：297项全通过（296个模板工程 + runtime_test_project），
+     其中refcount模板的8个工程含本次新增的第10~14节用例；
+   * 单元测试241项（5个测试模块）全通过；反向测试11项全通过；
+   * -j=4连续两次编译的产物逐字节一致（runtime_test_project的19个文件、
+     临时工程7个文件），未引入与线程调度相关的输出差异；
+   * runtime_test_project的gcc警告372条，类别与改动前一致。
+   * 过程中由新增测试暴露并已修复的编译正确性问题（既有缺陷）：
+     异步包装体的实参/返回成员计数却不释放（每次异步调用泄漏一份引用）、
+     构造函数中的常量成员赋值被常量折叠删除、括号条件表达式作为首个记号时
+     后续运算被静默丢弃。
+   * 未使用的"丢弃变量"（赋值目标`_`）曾被当作未使用变量生成释放语句，
+     引用到未声明的`_`（keywords模板8个工程编译失败）；已按丢弃变量标记排除，
+     释放语句的C文本一律改用变量的C名。
+   * 为便于复核，临时工程位于本次工作树（.claude/worktrees下的worktree
+     scratch，.claude整体被.gitignore忽略）：lifetime（异步实参/返回元组保活、
+     未使用对象尽早释放的析构计数）、tasync（异步未使用声明在等待之后释放）、
+     tunused/tunused2（未使用变量尽早释放）、tarr（多返回值解包的对象进入数组）、
+     tmember（构造函数常量成员赋值）、ttickasync（异步元组持有的对象释放计数）、
+     tasyncfile（异步调用的文件对象句柄回收）、texpr/texpr2/tsum（括号条件表达式
+     与二元运算的组合）、tcmp/tdiag（定位过程中排除测试自身的算术错误）。
+
+194. 【已落实：#193末尾四条答复（保持现状、退出路径释放、禁用尾部解包、数组释放文本）】
+
+ - 背景：#193末尾的答复为"↑1.保持现状。2.是。3.暂时禁用尾部解包，未来版本再支持。
+   4.是。"本次落实第2、3条，核查第4条（未发现需按元组同一思路改造的路径，改为
+   加显式校验），并在测试中暴露并修复五处编译正确性缺陷（其中两处为静默的内存
+   破坏，一处为编译中断）。
+
+ - 第3条（暂时禁用尾部解包）：删除UnpackExpr中已不可达的尾部解包代码
+   （_tail_var/_tail_type字段及其在front_text/head_text/restore_text/set_returns
+   中的分支与临时变量声明）。该路径自第147、150条起已由声明语句/赋值语句的
+   类型检查与set_returns的兜底校验拒绝，但代码仍会拼写按元素类型生成的名字
+   （c_alloc_name/c_calling_name）——泛型函数体中会残留占位类型名，且其子元组
+   的构造与析构名与实际元组类型不符。删除后错误信息改为"tail unpacking is
+   disabled in this version"，并新增反向测试neg_tail_unpacking.vla。
+
+ - 第4条（数组的释放文本）：核查结论为"未发现残留占位类型名的路径"，故不改为
+   元组的$del方案，而是加显式校验（见下）；核查依据：
+   1. 数组的释放语句（BlockStmt._release_variable）以AttrOp按类型解析析构方法，
+      文本在输出时（_source）才渲染，彼时泛型实例化后的类型已是具体类型；
+   2. 直接拼写destructor_name(ArrayTypeName)的只有VariableName.free_text，其
+      使用处为函数级清理（CleanupBlock，在_source中构造）、尾递归调用的形参
+      释放（front_text，同为输出期）与泛型实例的成员释放（rebuild_for_class
+      按实例化后的类重建，见第111条）；
+   3. 实测：把泛型函数体内的数组局部变量、数组返回值、泛型类的数组方法成员、
+      闭包捕获的数组、尾递归的数组形参等逐一编译，产物中未出现T$$array形式的
+      占位类型名。
+   另在destructor_name的数组分支加校验：元素类型未完全实例化（_type_is_fully_
+   concrete为假）时报内部错误，使将来新增的提前渲染路径直接报错，而不是生成
+   引用不存在函数名的C代码。整包测试与全部临时工程均未触发该校验。
+   注：同期发现同一类"提前渲染"缺陷确有两处真实存在（泛型函数体内异步调用的
+   临时变量、闭包捕获结构体），本次一并修复，见下。
+
+ - 第2条（退出路径释放"异步声明且从未被读取"的变量）：
+   1. BlockStmt.finish在把退出路径的等待插入各return/throw之后，为这类变量生成
+      一套独立的释放语句并同样插入退出路径（按与等待相同的顺序，位于等待之后）：
+      其值由退出路径的等待写入，早于等待则变量仍为NULL（守卫为空操作）。
+   2. _release_variable新增register_cleanup参数：退出路径上的释放不重复登记到块的
+      异常清理路径（同一变量在退出路径与清理路径各有一套语句，避免同一语句对象
+      在块内出现两次而互相影响其调试标记/跳转标记）。
+   3. 变量声明由块提升到C块开头（见_inner_text），故声明位置晚于退出语句时也能
+      引用（彼时为NULL，守卫为空操作）。
+
+ - 顺带修复的编译正确性缺陷（既有缺陷，由本次测试暴露）：
+   1. throw的退出路径与其后的清理路径重复执行同一份取回代码，解引用已置空的
+      返回元组（实测0xC0000005，主线程在catch之前崩溃）。根因：等待语句的取回
+      代码（成员复制+返回元组释放）会随等待输出到退出路径与清理路径两处，而
+      throw先执行退出路径的等待与取回、再跳到块的清理标签执行同一份代码；取回
+      在第一次执行中把返回元组释放并置空，第二次执行便对空指针取成员。修复：
+      取回代码以返回元组指针为守卫（if (元组) { ... }），第二次执行为空操作。
+      A/B对照：改动前aexit工程在throw处崩溃（退出码0xC0000005），改动后通过。
+   2. 泛型函数体内的异步调用：返回元组的成员取回后对象被提前释放（实测堆破坏，
+      约19/20次运行报0xC0000374）。根因：取回代码按目标变量的类型决定是否
+      retain（store_retain_text），而这段文本在泛型函数体中于实例化之前生成
+      （彼时类型还是泛型参数U，"是否对象"无法判定，一律按非对象处理）；于是
+      实例化为对象类型时（如functools.map::<int, string>的异步路径）取回不计数，
+      而返回元组的析构会递减其成员——对象在取回之后即被释放，随后的读取与
+      数组append的retain作用在已释放内存上（runtime_test_project只用例int元素，
+      故不触发）。修复：取回改为"取走"语义——把成员取到目标变量后把元组成员
+      置0，目标槽位接手元组持有的那次引用，这段文本从此不依赖变量的类型（对象
+      与基本类型都成立，且与改动前对象情形下的计数等价；重复执行亦为空操作）。
+   3. 泛型函数体内异步调用的实参元组未随实例化重建（CallOp.instantiation原先
+      遗漏_args_tuple）：其C类型名残留占位类型（实测产物中出现
+      viola$collections$Tuple$T$$array$viola$lang$uint64，gcc报未知类型名）。
+      修复：实参元组与返回元组、闭包实参一同实例化。
+   4. 异步多返回值取回到函数返回值槽位生成的C代码不能编译。返回值槽位在C层是
+      指向返回变量的指针形参，取回须解引用，而restore_text原先直接写
+      `p = 元组->$0;`（p为string**，成员为string*），gcc报"p is a pointer to
+      pointer; did you mean to dereference it"。修复：取回按var.is_return补`*`
+      （与同步解包front_text同一做法）；A/B对照：改动前编译失败，改动后通过。
+   5. 经auto声明的闭包变量调用点编译中断。AutoTypeName的推断结果原先只记录在
+      AutoTypeName内部（set_real_type），变量类型仍是AutoTypeName：按函数类型
+      解析调用点时读取FunctionTypeName的args/returns属性抛AttributeError（实测
+      `auto bump = sq(int v) -> (int r) {...}; bump(1);`编译中断），按类型判断
+      是否为对象的路径同样失配（AutoTypeName.is_object原先误写为转发is_generic）。
+      修复：新增VariableName.resolve_auto_type，推断出真实类型后整体替换变量的
+      类型对象（声明语句与丢弃变量推断两处调用），并把AutoTypeName.is_object改为
+      转发真实类型的is_object。
+   6. 泛型函数体内的闭包一律无法实例化（报"Function is not generic."），其捕获
+      结构体的定义与成员转换文本也在解析期按占位类型生成（实测捕获泛型类型的
+      形参时生成的C代码含未知类型名T$$array）。修复：Closure.instantiation按
+      外层实参实例化非泛型的嵌套闭包（SqDef.instantiation_with_outer_args，C名
+      由闭包名加外层类型名构成，使外层各实例各有独立实现），并在实例化时按具体
+      类型重建捕获结构体文本（BlockStmt.rebuild_for_instantiation：重建结构体
+      定义、成员转换文本与闭包体内外层分配捕获结构体的文本，并为每个实例单独
+      生成初始化语句——CStmt.instantiation返回自身，共享会使后一实例的文本覆盖
+      前一实例）。A/B对照：改动前ggen工程的泛型+闭包用例编译中断，改动后通过。
+
+ - 新增测试：
+   * refcount模板新增第15~18节（由template_runner生成8个工程）：
+     第15节 提前退出（return/throw）路径上释放未使用的异步变量（析构计数）；
+     第16节 泛型函数体内异步调用返回对象与数组（原实现堆破坏/占位类型名）；
+     第17节 异步多返回值取回到函数返回值槽位；
+     第18节 经auto声明的闭包变量调用、泛型函数体内的闭包捕获泛型类型的形参。
+   * 反向测试新增neg_tail_unpacking.vla（尾部解包须报"Too few targets for
+     unpacking: ... tail unpacking is disabled in this version ..."）。
+   * A/B对照（以HEAD的编译器源码编译同一工程）：
+     - aexit（退出路径释放）：改动前在throw路径崩溃（0xC0000005）；
+     - gheap3（泛型异步返回对象）：改动前约19/20次运行报堆破坏；
+     - gret（异步多返回值取回到返回值槽位）：改动前gcc报指针类型错误；
+     - gclosure2（auto闭包调用）：改动前编译器抛AttributeError；
+     - gcap3（泛型函数体内的闭包捕获形参）：改动前编译中断；
+     - ggen（泛型与数组/元组/闭包/异步组合）：改动前报"Function is not generic."。
+   * 临时工程（位于.claude/scratch，.claude整体被.gitignore忽略）：
+     aexit（退出路径释放）、gheap1~4（泛型异步返回对象/数组及其非泛型对照）、
+     ggen（泛型与数组/元组/闭包/异步组合）、gclosure/gclosure2（auto闭包）、
+     gcap/gcap2/gcap3（闭包捕获泛型形参/局部变量）、gret（异步多返回值目标为
+     局部变量与返回值槽位）、gfunctools2（functools.map异步int/string）、
+     rcnew（新refcount模板工程）、garray/garray2（泛型数组）。
+
+ - 验证汇总（本次改动后，2026-09-16）：
+   * 整包测试：297项全通过（296个模板工程 + runtime_test_project）；
+   * 单元测试241项（5个测试模块）全通过；反向测试12项全通过（新增1项）；
+   * -j=4连续两次编译的产物逐字节一致（runtime_test_project的19个文件、
+     新refcount模板工程的7个文件）；
+   * runtime_test_project的gcc警告372条（与改动前逐项相同：未使用形参152、
+     未使用标签135、未初始化13+2、可能有未初始化13、隐式声明12、未使用变量13、
+     未使用赋值变量3、符号比较2、其他40）；
+   * 未触发destructor_name新增的"数组元素类型未完全实例化"校验（整包测试与
+     全部临时工程）。
+
+ - 新增疑问（本次未落实）：
+   1. 泛型函数体内的异步调用，其返回值若为对象类型，对象在取回后由目标变量
+      持有，而目标变量的释放代码同样在实例化之前生成（变量类型为泛型参数时
+      var.is_object为假，不生成释放）：该对象因此不会被释放（泄漏）。本次修复
+      的是"取回后被提前释放"（堆破坏），未解决配对的释放缺失——泛型类型参数的
+      "是否对象"判定整体上都要延迟到实例化之后（retain/release两侧成对），而
+      释放语句的文本还含`->$refCount`与析构函数名（前者对基本类型非法）。
+      ↑待确认：是否把"是否对象"的判定与释放文本一并延迟到输出期（按实例化后的
+      类型生成）？工作量较大，且需与内联复制（as_inline重命名）、异步包装体复制
+      （as_async）、函数级清理（CleanupBlock）等路径一一核对。
+      ↑请修复。
+   2. 闭包捕获函数体内的局部变量：被捕获的局部变量的声明语句被依赖排序丢弃
+      （FnBlockStmt._sort_stmt按"结果无人使用"丢弃声明语句，而闭包体对捕获变量的
+      读取不体现在外层语句的used_variables中），生成引用未声明变量的C代码
+      （实测`int local = 5; auto grab = sq() -> (int r) { r = local; };`的产物中
+      `local`未声明，gcc报'local' undeclared）。捕获形参不受影响（形参不参与
+      依赖排序）。修复需三处配套：把捕获变量计入声明语句的读取集合、把对象捕获
+      到结构体时retain、闭包结构体释放时释放其捕获的成员（当前闭包的释放代码
+      只free Function结构体，捕获结构体本身与其中的对象成员都不释放）。
+      ↑待确认：是否本次一并处理（涉及闭包的生存期模型）？
+      ↑请一并处理这些问题。
+   3. 泛型函数体内以模块别名调用泛型函数（如`functools.map::<int, string>(...)`
+      写在泛型函数体内）报内部错误"int is not a variable name or a class name"
+      （限定名+泛型实参的解析路径未处理），与本次改动无关（改动前的编译器同样
+      如此），测试中已绕开。↑待确认：是否修复？
+      ↑请修复。
+
+195. 【已落实：#194末尾三条答复（泛型异步的释放、闭包捕获局部变量、模块别名+泛型实参）】
+
+ - 背景：#194末尾的答复为"↑请修复。""↑请一并处理这些问题。""↑请修复。"本次
+   落实三条，并修复测试中暴露的两处编译正确性缺陷（其中一处使泛型函数体内的
+   toString调用直接编译中断）。
+
+ - 第1条（泛型类型参数的"是否对象"判定与释放文本延迟到输出期）：
+   1. 根因：泛型函数体在解析期生成，其变量类型可能是泛型参数。变量的释放语句
+      由BlockStmt.finish按var.is_object决定是否生成，而泛型参数类型的is_object
+      为假，于是"从未生成释放语句"——实例化后目标变量已持有对象，对象却永不
+      释放（实测：泛型函数体内`async T got = sameAs::<T>(x);`返回的对象在
+      T=wrapper类时从不析构）。
+   2. 修复：新增DeferredReleaseStmt（statement.py）。类型未完全实例化时，
+      BlockStmt._release_variable不再生成"守卫+递减+析构+置空"四条语句，而是
+      生成一条延迟语句：其文本在输出期由VariableName.free_text按变量的当前
+      类型渲染（非对象类型为空串，故不会拼出对基本类型非法的`->$refCount`与
+      析构函数名）；instantiation把变量替换为实例化后的副本（类型随之成为具体
+      类型），因此泛型函数的每个实例各自按实参类型渲染。
+      仍未实例化的伪实例（类型仍是泛型参数，其代码不输出）由
+      DeferredReleaseStmt._inner_text直接返回空串，不触发拼写。
+      释放决定处（"最后一次使用"与"声明后从未被读取"）相应地改为
+      "is_object 或 类型未完全实例化"。
+   3. 新增判定入口symbol.type_is_fully_concrete（原_type_is_fully_concrete的
+      公开包装）：语句生成处据它判断"是否必须推迟"。
+
+ - 第2条（闭包捕获函数体内的局部变量）：
+   1. 根因与#194的记录不同：被捕获的局部变量其声明语句并非被依赖排序丢弃
+      （依赖排序只用于fn函数体；`sq`函数体不做排序），而是被**常量折叠**删除
+      ——DeclStmt.optimize对常量初值的声明一律替换为空语句列表，且它接受的
+      foldable集合此前未由BlockStmt.optimize传入（DeclStmt与AssignStmt是两个
+      独立的类，BlockStmt.optimize只对AssignStmt传了foldable）。闭包体是独立
+      语句块，其读取不经由外层块的常量表，于是`int local = 5;`被删除、闭包体
+      引用未声明的local（gcc报'local' undeclared）。
+      修复：(a) DeclStmt.optimize接受foldable参数，BlockStmt.optimize对
+      DeclStmt一并传入；(b) foldable排除"被闭包捕获的变量"，
+      BlockStmt.set_as_closure登记捕获变量（SymbolTable.mark_captured，按名称
+      记录，见该方法的说明）；(c) SqDef.used_variables并入闭包捕获的外层变量
+      （原为_input_variables，已减去外层已赋值者，因而漏掉了捕获变量），使
+      外层语句的读取集合（进而依赖排序、释放时机）包含捕获变量。
+   2. 捕获对象成员时retain：_rebuild_closure_texts在生成
+      `<闭包>$$capture-><成员> = <捕获变量>;`之后补一次计数（泛型函数体内的
+      捕获变量类型可能是泛型参数，实例化时随捕获结构体一同重建，故retain的
+      有无也在此后重新判定）。原先不计数：闭包比被捕获的局部变量活得久时
+      访问的是已释放对象（实测闭包在对象析构后读其成员）。
+   3. 闭包释放时释放捕获环境：Function结构体新增`$captureDel`成员（runtime.h），
+      指向编译器为每个闭包生成的捕获结构体析构函数（
+      BlockStmt._closure_capture_del_text）：释放其中的对象成员（递减计数、
+      归零则调用其析构函数）并free捕获结构体自身。名字含各捕获变量的类型名，
+      使泛型函数体的各实例（捕获类型不同）各有独立实现。
+      运行库新增viola$lang$function$__del__（runtime.c）：释放捕获环境、
+      argNames与其形参名字符串、以及结构体自身。
+   4. 函数值按对象管理生存期：FunctionTypeName.is_object与
+      VariableName.is_object（类型为函数类型时）改为真，destructor_name对函数
+      类型返回运行库的固定入口。于是持有闭包/函数值的局部变量在最后一次使用处
+      被释放（原先一律不释放，闭包与其捕获环境都泄漏）。释放语句不用按
+      __del__方法解析的路径（函数类型没有方法表，按方法解析会报"Variable to
+      get attribute is not a class type"），改由_release_variable直接生成对
+      viola$lang$function$__del__的调用。函数类型仍**不是**按值传递的对象：
+      形参不在函数体内声明，故不被释放（实参由调用方持有）。
+      闭包表达式（Closure）标记transfers_ownership（其临时变量是唯一持有者，
+      赋值处不再retain，否则只增不减而泄漏；release_text相应返回None）。
+
+ - 第3条（模块别名+泛型实参）：根因是**命名空间被重复拼接**，不是解析路径缺失。
+   实测`functools.map::<int, int>(nums, inc, false)`写在泛型函数体内时，调用点
+   生成的C名为 viola$util$functools$viola$util$functools$map$_0$_0，而定义处为
+   viola$util$functools$map$_0$_0：链接报未定义符号（在#194的测试中该形式还
+   表现为内部错误）。原因：FunctionName.instantiation的new_name参数按"自身名"
+   解释（命名空间由符号自身的_namespace补全），而VariableRef.instantiation
+   传入的是.name（完整C名），泛型函数体内对符号重新实例化时命名空间被拼了两次。
+   修复：FunctionName._unqualified_name在实例化前把已带本符号命名空间前缀的
+   名称还原为自身名，使"传入完整名"与"传入自身名"等价（同一缺陷也存在于
+   "泛型函数体内调用本模块的非泛型函数"，实测生成main$main$inc$_0）。
+
+ - 顺带修复的编译正确性缺陷（既有缺陷，由本次测试暴露）：
+   1. 泛型函数体内的x.toString()编译中断。toString在CallOp.set_func中按"无实参
+      且调用者类型有转换函数"解析到string类上的静态转换函数（见第166条），而
+      泛型实例化后重新绑定方法的路径（CallOp._bind_method）没有走同一分支，
+      按常规方法查找对int等无方法表的类型报"Variable to get attribute is not
+      a class type"（实测泛型函数体内`int count = 9; result = count.toString();`
+      编译中断）。修复：_bind_method先尝试_find_to_string_method；
+      该函数判断"无实参"时须扣除动态调用的接收者（_call_dynamic时_arg_list的
+      首个元素是接收者自身，不属于形参），否则实例化后重新绑定时会因"看起来
+      有一个实参"而错过转换函数。
+
+ - 新增测试：
+   * refcount模板新增第19~20节（由template_runner生成8个工程）：
+     第19节 闭包捕获函数体内的int局部变量（捕获变量不得被常量折叠删除）、
+     捕获对象（捕获时retain、闭包释放时释放捕获对象，按析构计数验证）；
+     第20节 泛型函数体内异步取回对象（目标变量类型为泛型参数，按析构计数验证
+     释放）。
+   * module_alias模板新增"泛型函数体内以模块别名调用泛型函数"用例
+     （模块中新增泛型函数，主模块以`import 模块 as 别名`导入后
+     在泛型函数体内以`别名.泛型函数::<具体类型>(...)`调用）。
+   * 反向测试未变。
+
+ - 验证汇总（本次改动后，2026-09-16）：
+   * 整包测试：297项（296个模板工程 + runtime_test_project）中296项通过。
+     唯一失败项 object_update_7 为**运行期偶发**失败（退出码0xC0000374，堆破坏），
+     经A/B对照确认与本次改动无关：以HEAD的编译器源码（git archive提取）编译同一
+     工程，产物与本次改动后**逐字节相同**（.claude/scratch/ab/object_update_7与
+     测试产物目录整体diff只差vlamk.toml中的输出路径），且两次编译的产物各自重复
+     运行200次都偶发失败（HEAD 4/200、本次改动后 8/200，同一退出码）。
+     该工程不含任何异步调用，属既有缺陷（见新增疑问5）。
+   * 单元测试241项（5个测试模块）全通过。
+   * 临时工程（位于.claude/scratch/q194，.claude整体被.gitignore忽略）：
+     q1/q8（作为实参的调用结果临时变量是否释放——本次未修复，见新增疑问1）、
+     q2（闭包捕获局部变量）、q3/q3b~q3i（模块别名/限定名与泛型实参的各种组合）、
+     q4/q4b（泛型体内与普通函数体内的toString）、q5（捕获对象保活）、
+     q6（闭包释放时释放捕获对象）、q7（泛型体内异步取回对象的释放）。
+   * A/B对照脚本与HEAD源码树：.claude/scratch/ab.py、.claude/scratch/headsrc。
+
+ - 新增疑问（本次未落实）：
+   1. 作为实参的调用结果，其临时变量持有的对象引用从不释放（泄漏，与泛型无关，
+      普通函数同样如此）。实测：
+      `fn makeTicker() -> (Ticker result) {...}`、
+      `int marker = sink(makeTicker());`（20轮）——产物中临时变量
+      `main$Ticker *$$_253 = NULL;`只有分配与使用，没有任何释放语句，对象的
+      析构一次也不发生。机制上本应由CallOp._lazy_ret_temp经
+      SqDef._cleanup_variables（第191条第1条的函数级统一释放）收集，但
+      _cleanup_variables只遍历self._body.body_statements（本块**直接**的语句），
+      而该函数体块的直接语句是[BlockStmt, CStmt, CStmt]——用户语句全在一个
+      嵌套BlockStmt里，于是既收集不到变量、也触发不到
+      Expression.declared_temporaries（实测declared_temporaries在整个编译中
+      从未被调用）。BlockStmt不产生C花括号（语句平铺输出），故展开这层嵌套
+      在C层是安全的，但会改变所有函数的函数级释放集合。
+      ↑待确认：是否展开body_statements中的嵌套BlockStmt（只展开编译期产生的、
+      不引入C作用域的块）？这会一并修复"函数级统一释放从不生效"的问题。
+   2. 泛型函数的类型实参不能省略（隐式推断未实现）：`functools.map(nums, inc,
+      false)`在模块级报内部错误"Array type U$$array is not fully instantiated"
+      （第194条新增的校验拦下的），写在泛型函数体内则抛KeyError（
+      GenericArgument.instantiation）而不是编译错误。
+      ↑待确认：报出明确的编译错误（"泛型函数的类型实参不能省略"），还是实现
+      按实参类型推断泛型实参？
+   3. 以点号书写的完整模块路径不支持：`viola.util.functools.map::<int, int>(...)`
+      报"Type viola not found"（`viola`被当作变量名逐级取属性）。手册的模块
+      使用方式均为`import ... as ...`或`from ... import ...`。
+      ↑待确认：是否支持以完整点分路径引用模块成员？若不支持，是否报出更明确
+      的错误（如"模块只能用导入的别名引用"）？
+   4. 【本条在本次复核中被推翻，保留以供回溯】原先记载"size_t类型没有toString
+      转换"（`size_t n = 5; n.toString()`报"Variable to get attribute is not a
+      class type"）。本次复核**复现不出**：SIZE_T在symbol.py中就是UINT64这个
+      同一个TypeName对象（不是另建的别名条目），_TO_STRING_HELPERS以
+      UINT64.name为键，故查表命中；变量声明、形参、返回值、数组元素、类成员
+      五种形态的`size_t.toString()`均编译通过，生成的C为
+      `viola$lang$string$_uint64ToString$_0(...)`。故本条不成立，记录在此仅为
+      避免重复提出；原先的测试方式（在何种上下文中报出）已无从考证。
+   5. object_update_7的偶发堆破坏（0xC0000374）：该工程只有对象更新运算符
+      （类与数组的`=>`），没有任何异步调用，却以约2%~4%的概率在运行期堆破坏。
+      A/B对照确认与第195条的改动无关（见"验证汇总"），属既有缺陷。定位线索：
+      失败的运行没有产生任何输出（程序在完成前崩溃），且与机器负载有关
+      （四项整包测试并行时更容易触发）。
+      ↑待确认：是否本次一并排查（需要先用gdb/页堆或ASan定位破坏点）？
+   6. 函数类型的变量声明（`(int) -> (int) f = addOne;`）在某些位置解析失败，
+      报"Unexpected token: ("（指向第二个左括号）。既有缺陷（A/B对照：以HEAD的
+      编译器源码编译同一工程同样报错），与本次改动无关。最小复现：
+      - 该声明作为函数体的**第一条**语句时通过，此后同类声明也通过
+        （`.claude/scratch/q194/q10_functype_position`：
+        `main(){ (int)->(int) first = addOne; print(...); print(...);
+                 (int)->(int) second = addOne; ... }` 编译并运行正确）；
+      - 若在它之前已有其它语句（无论`print(...)`还是`int q = 1;`），则解析失败
+        （`.claude/scratch/q194/q11b`：`int q = 1;`后失败；
+        `.claude/scratch/q194/q11d`：`print("x\n"); int q = 1;`后同样失败）。
+      模板functions_values能通过是因为它的函数类型声明恰好是函数体的第一条语句。
+      ↑待确认：是否修复（需要在语句分派处正确区分"函数类型声明"与"以括号开头的
+      表达式语句"）？手册中的函数值示例均写为函数体首条语句，故未暴露。

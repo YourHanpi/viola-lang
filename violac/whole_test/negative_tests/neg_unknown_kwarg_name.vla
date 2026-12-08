@@ -1,4 +1,4 @@
-// 关键字实参的形参名必须存在（见开发疑问记录197一.6）：
+// 关键字实参的形参名必须存在（见.ai_changes/0.1/197一.6）：
 // 原先形参名不匹配的关键字实参被静默丢弃，调用按少一个实参进行。
 // 期望报错：Function ... has no argument named bogus.
 from viola.io import *;

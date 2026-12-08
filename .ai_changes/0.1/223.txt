@@ -1,0 +1,429 @@
+Viola 0.1 当前仍存在的开发疑问（第223条汇总）
+
+来源：222.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-29（本轮自2026-09-29傍晚起）。
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录223"（即本文件）。
+本轮由多路会话并行工作（主会话；语句会话 agStmt223；前端会话 agFe223；
+标准库会话 agStd223；异步/锁会话 agAsync223；探索会话 agHunt223）。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接222.txt与本轮新记录）
+
+1. 【222.txt一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2，本轮未动）。
+2. 【222.txt一.2】线程相关、0.1已接受的语义：(a)**本轮已修**（主线程在无可领取任务的
+   工作线程时代做队列任务，见三.7）；(b)`retireIdleTopOne`刻意不释放退役线程对象（未动）；
+   (c)`reportPendingExceptions`的等待仍无上限——**本轮新增停滞诊断**（30秒起、每60秒
+   至多一条，见三.7），但"等到什么时候放弃"仍无定义。
+3. 【222.txt一.3的残留】tuple/数组的其它类型检查缺口（开发疑问记录158）未动；
+   **本轮把赋值检查扩到返回槽与构造前成员**（见三.8）之后，**普通局部变量仍是宽松口径**：
+   `int32 x; string s = "a"; x = s;`（先声明、后首次赋值）仍漏到 C 编译器
+   （`incompatible pointer to integer conversion`，探针`scratch_M223/agStmt223/rc4b_local_uninit`）。
+   注意"声明带初值后再赋"的写法本来就被"变量只赋值一次"拦住，故真实洞口只有这一形状。
+4. 【222.txt一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发，未动。
+5. 【222.txt一.5】zig缓存命中时不回放C诊断、`zig cc`手工调用路径写法不一致报
+   `CacheCheckFailed`：环境备忘，未动。`CACHE_VERSION`已递增到
+   `viola-0.1-alpha2-cache-25`（见文末改动清单）。
+6. 【222.txt一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+7. 【222.txt一.7】跨模块类登记表的**只增不减**：本轮未动。
+8. 【222.txt一.8】"使用未赋值的变量"检查的**判据边界**（路径不敏感等）：219.txt二.8答复"可以不做"。
+9. 【222.txt一.9】**编译器的嵌套深度上限仍未消除**（写产物阶段的C栈预算，每层约2.9kB）：
+   用户答复"不启用`_prop()`、也不降上限"，本轮未动。**本轮补充（新）**：语句条数本身的
+   编译代价是超线性的——主会话实测同一模块里N个"常量声明+断言"语句：N=20/60/120 →
+   5.7s/9.2s/25.8s（探针`scratch_M223/main/p02_scaling`），200条语义矩阵（761行）可编过、
+   1804条（9031行）900秒编不完；agHunt223另测（只到C阶段）：顶层函数个数100/250/500/
+   1000/2000 → 3s/5s/17s/72s/>241s，数组字面量元素2000/5000/10000 → 6s/39s/>241s，
+   嵌套数组类型100/200/400 → 16s/59s/203s，调用链200/400/800 → 16s/43s/148s。
+   **函数个数与数组元素个数这两个正常维度没有在手册里声明**，2000个小函数就编不完，
+   属"正常程序规模"级别的可用性问题，建议单独排一轮定位。
+   另：生成产物的字节受`PYTHONHASHSEED`影响（同一棵树同一工程，不固定该变量时偶发
+   不同md5，agStmt223实测4次2种；固定后稳定）——比对生成C的用例应固定该变量。
+10.【222.txt一.10】**数组字面量/数组类型的体积限制**：未做代码处理（手册已写明）。
+11.【222.txt一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+12.【222.txt一.12】`unsafe`类的**局部变量**永不被析构（216.txt二.1答复"认可"）。
+13.【222.txt一.13】"函数类型外套一层括号"：`((int) -> (int))[]`仍是"一元组的数组"。
+14.【222.txt一.14】`viola.io.file`等标准库的API面小于CPython：属0.2的补全范围。
+15.【222.txt一.15】`_heapwalk`统计CRT活堆字节**不可用**：测量备忘。
+16.【222.txt一.16】**本轮已修A部分**（接收者本身是类型参数的成员访问/方法调用，见三.1）；
+   B部分按用户答复"只在推迟机制的占位类型上规避"处理（`type_is_fully_concrete(None)`
+   仍返回True，说明写在`symbol.type_is_fully_concrete`的文档里）。
+17.【222.txt一.17】**尾递归的析构体**：仍按216口径（`suppress_body_jump_marks`）。
+18.【222.txt一.18】**析构体里"重抛的正是进入时那条异常"**时多持有一份引用：未动。
+19.【222.txt一.19】标准库API面清单：0.2范围。
+20.【222.txt一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+21.【222.txt一.21】**构造函数的隐式成员槽位清理范围**：未逐一构造用例。
+22.【222.txt一.22】**整数幂折叠的"括号挡折叠"**：**本轮已消失**——常量登记前剥掉括号
+   （见三.3），`(2**3)`一类括号写法现在与不加括号同口径折叠（括号本身仍留在表达式树里，
+   生成的C照常带括号）。
+23.【222.txt一.23】**`INT64_MIN`相关表达式的残留**：整型`+ - *`、一元`-`（221）与
+   移位、`MIN / -1`（本轮，见三.2）均已改为回绕；**仅剩**"以函数调用结果为除数、
+   该结果恰为-1且被除数为最小值"这一形状仍是C的UB（见三.2的"已知残留"）。
+24.【222.txt一.24】**异步等待期间读目标变量**的语义未定义：未动。
+25.【222.txt一.25】**泛型模板体内的元组类型没有`toString()`**：未动。
+26.【222.txt一.26】**接口元素的元组`toString`不做虚分派**：未动。
+27.【222.txt一.27】**`ptr`/函数值元素的元组没有`toString()`**：明确报错（不静默）。
+28.【222.txt一.28】4条负向用例的**空跨度诊断**：**本轮已修**（见三.5）。
+29.【222.txt一.29】**`$$_MARK_*`空源码行**：**本轮已修**（调试构建补源行，见三.6）。
+30.【222.txt一.30】`ValueRef.as_inline`的自递归死代码：按用户答复"等真正启动内联机制时再动"。
+31.【222.txt一.31】类一元运算符魔术重载的结果值：**本轮定案**"所有魔术重载都只允许
+   显式接收"并补了用例（见三.4）。
+32.【222.txt一.32】**陈旧/被占用解析锁**：上限保持3600秒（用户答复"上限合适"），
+   **本轮加了周期性warning**（见三.11）。
+33.【222.txt一.33】未捕获异步异常退出路径的入口帧分配：**本轮已清理**（见三.10）。
+34.【222.txt一.34】**标准库与CPython的"未披露偏差"26条**：本轮处理了abspath、ismount/
+   isabs、exists设备名、int/float解析四类（见三.12~三.14）；**新的残留**：
+   (a)`string.fromInt(base)`仍限2~16且越界按10处理，与`int(base)`的0/2~36不对称；
+   (b)`viola.os.stat("CON")`/`stat("\\.\C:")`对CPython仍是假否定（`_wstat64`给ENOENT/
+   EINVAL），`getsize`/`getmtime`一类取值族可能有同类问题（本轮只改`exists`）；
+   (c)`ismount("A:/b")`（驱动器不存在）CPython抛`FileNotFoundError`、本库按谓词族给false。
+35.【222.txt一.35】`fn main()`静默零输出：**本轮已修**（入口必须是`sq`，见三.15）。
+36.【222.txt一.36】类成员的`cpart`修饰符：**本轮已实现**（见三.16）。
+37.【222.txt一.37】非类型记号被当类型名：**本轮已改为前端报错**（见三.16）。
+38.【222.txt一.38】诊断里的内部名残留（`…global_resource_manager$Request`）：**已修**（见三.17）。
+39.【222.txt一.39】`UnreachableWarning`的内部路径与源码行：**已改为走logger**（见三.18）。
+40.【本轮新记录·已修】泛型体内闭包的捕获结构体重名（主会话发现，见三.1）；括号包着的
+   常量不按声明类型回绕（主会话发现，见三.3）。
+41.【本轮新记录·未修】类方法`cpart`与模块级`cpart sq`的前缀面不对称（agFe223观察）：
+   模块级`public cpart sq`仍被`len(prefixes) > 1`拒，类方法现在允许public/static。
+42.【本轮新记录·未修】`cpart sq`方法的"无体"报错不点明原因（agFe223观察）：
+   `public cpart sq f() -> (T);`报`Unexpected token: ;`。
+43.【本轮新记录·未修】前缀类错误会级联第二条诊断（agFe223观察）：`_raise`后前端从同一
+   记号继续解析函数体，于是同一个错误报两条（既有模式，模块级`Unexpected prefix for
+   C part sq`同样如此）。
+44.【本轮新记录·已改】手册"尾部解包"一段已过时（agFe223核对）：本轮按现状改写为
+   "该写法不合法、报`Unexpected token: *: this is not a type name...`"。
+45.【本轮新记录·已修】`one_tuple`模板把变体号位数写死（agStmt223发现）：
+   `nLen != 4`假设变体号是一位数，五位数的id会运行期FAIL；现按`3 + ${PID_LEN}`断言。
+46.【本轮新记录·未修】`ismount`"持有者存活但锁记录无取得时刻"这类锁不会被按持锁超时
+   接管（agAsync223观察）：warning里明说"no takeover bound applies"。
+47.【本轮新记录·已修】锁等待警告有5秒宽限（agAsync223实现细节）：正常并发编译里两进程
+   短暂争用是常态，逐次报会淹没日志；宽限只影响"何时开始报"，不影响"报不报"。
+48.【本轮新记录·未修·高】异步调用"捕获闭包"→ heap-use-after-free（agHunt223发现，
+   ASan实证，见五H1）：同一捕获闭包连续多次`async`调用时，闭包只按"最后一次使用"
+   释放、**没有为在飞任务retain**，任务读取已释放的捕获结构体。
+49.【本轮新记录·未修·中】多返回值函数在**子表达式位置**只取一个返回值 → 生成非法C
+   （agHunt223发现，见五H3）；`fn`方法体里`this.成员 = 值;`被静默丢弃且不报"语句被丢弃"
+   （见五H4）；`类名 => { .静态成员 = 值; }`生成非法C，而这正是别处报错**推荐**的改写
+   （见五H7）。
+50.【本轮新记录·未修·低】闭包变量命名为`free`时遮蔽C库函数、生成代码编译失败
+   （agHunt223发现，见五H8）；数组下标位置不检查类型，浮点下标在`--O0`下C层硬崩、
+   `-O2`下静默给出别的元素（见五末尾的附带发现）。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+1. 【主会话】普通局部变量的赋值检查（一.3的残留）：`int32 x; string s = "a"; x = s;`
+   仍是宽松口径并把类型错漏给C编译器。**要不要按与返回槽/成员槽同一口径纳入检查**？
+   （本轮已按用户答复把后两类纳入，见三.8；这一类当时未被问到。）
+   ↑可以。
+2. 【主会话】异步捕获闭包的UAF（五H1）：**下一轮优先修**的方式选哪个？
+   (a) 调用点retain闭包、等待点释放（需要让等待点算作闭包变量的"使用处"以延长其生命期）；
+   (b) 运行库的`FuncCall`增加一个字段持有被调方`Function`、任务完成时由等待侧释放
+   （需要改`threads.h`与生成代码的分配/释放点，但闭包变量本身已不可达时也安全）；
+   (c) 其它。本条是**内存安全**问题，建议单独一轮做完并配ASan验证。
+   ↑按(a)执行。
+3. 【主会话】多返回值函数在子表达式位置（五H3）：**要不要把"目标个数少于返回值个数"
+   的检查覆盖到子表达式位置**（子表达式里只取一个返回值应当报编译错误）？
+   ↑可以。
+4. 【主会话】`fn`方法体里`this.成员 = 值;`被静默丢弃（五H4）：**期望语义是什么**——
+   与`sq`同口径报错（"成员赋值只允许在构造函数里"），还是执行赋值，还是至少进
+   "fn体语句被丢弃"的汇总？
+   ↑与`sq`同口径报错。
+5. 【主会话】`类名 => { .静态成员 = 值; }`（五H7）：静态成员目前**没有任何可用的更新
+   途径**（`this.total = 9;`在static方法里是编译错误、`Counter.total = 9;`被拒且报错
+   推荐的写法本身生成非法C）。**静态成员要不要可写**（以及怎么写）？
+   ↑暂不考虑允许静态成员可写。如有需要，请考虑unsafe。
+6. 【标准库】`string.fromInt(base)`与`int(base)`的口径不对称（一.34(a)）：
+   前者仍限2~16、越界按10处理；后者本轮改为支持0或2~36、非法base抛异常。
+   **要不要把`fromInt(base)`也改成0或2~36并抛异常**（会改变既有接受的写法）？
+   ↑可以。
+7. 【标准库】`viola.os`取值族对Windows设备名/`\\.\`命名空间路径的假否定（一.34(b)）：
+   `stat("CON")`、`stat("\\.\C:")`等对CPython仍是错。**要不要连同`getsize`/`getmtime`
+   一类一起改**（需按`CreateFileW`探测补齐）？
+   ↑可以。
+8. 【标准库】`ismount("A:/b")`（驱动器不存在）要不要与CPython一致**抛异常**
+   （本库现按谓词族口径给false，与posixpath一致）？
+   ↑可以。
+9. 【主会话】编译期代价随语句条数/函数个数/数组元素个数超线性（一.9补充）：
+   **要不要专门排一轮定位**（与"嵌套上限"是两条独立问题）？
+   ↑可以。
+10.【前端】类方法`cpart`的两点收尾（一.41/一.42）：(a) 模块级`public cpart sq`
+   要不要放开（与类方法对称）？(b) "cpart方法必须写C体"要不要给定向文案？
+   ↑可以。
+11.【异步】"持有者存活但锁记录里没有取得时刻"的锁（一.46）：要不要补"按mtime兜底接管"
+   的规则（当前只报warning、不接管）？
+   ↑可以。
+12.【主会话】生成产物受`PYTHONHASHSEED`影响（一.9补充）：是否要在**编译器内部**消除
+   这类不确定性（不要求用户固定环境变量），还是只在测试跑板上固定？
+   ↑可以只在测试跑板上固定。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定（含222.txt答复的落实）
+
+1. **接收者本身是类型参数的成员访问/方法调用推迟到实例化**（222.txt二.1的答复"可以"）：
+   新增"待定类型"占位`DeferredTypeName`（`convertible_to`恒真、不算完全实例化、
+   `instantiation`恒返回自身），`CallOp`新增`_deferred_generic_receiver`：模板上接收者
+   类型是类型参数（或上一步的待定占位）时不解析方法、按动态调用把接收者入列，
+   `_resolve_deferred_callee`在实例化副本上摘掉模板入列的接收者后重跑`set_func`。
+   覆盖`x.toString()`、`this.v.toString()`、`a[0].toString()`、链式`x.bump(1).fmt()`、
+   作实参/返回值、`async`调用与泛型体内的闭包。**真错误仍在Viola层报出**：`r = x.toString()`
+   赋给int32报`string cannot be assigned to int32.`、`x.foo("s")`报`Method not found: K.foo(string)`。
+   实测`scratch_M223/main/p01*`五个探针（含链式与异步6形状）全PASS，三个负向探针报出正确
+   语义错误。**顺带修好**：泛型体内**闭包捕获T型变量**时，两个实例的捕获结构体原先同名
+   不同成员类型（`definition.py`的`Closure.instantiation`只对析构函数加了类型后缀），
+   现在整组C名按实例重新取号（探针`p01f_closure_control`由C编译失败变PASS）。
+   二.7按答复"只在推迟机制的占位类型上规避"处理：`type_is_fully_concrete(None)`仍返回True。
+2. **移位与`MIN/-1`按无符号回绕**（222.txt二.2的答复"按(a)改动"）：
+   折叠侧`_fold_shift`改为移位量`% 位宽`（负数按其补码低位）、`_fold_int_op`删除
+   "常量除法超范围"报错（`MIN/-1`折叠为`MIN`）；运行期新增`BinaryMathOp._wrapped_shift_text`
+   （`<<`在无符号域完成并按目标类型回绕、`>>`保留算术右移，两者的移位量都按提升后位宽取模）
+   与`_wrapped_div_text`（除数为`-1`时`/`给回绕结果、`%`给0，且只在除数"重复求值无副作用"
+   时改写——字面量/变量/成员，含它们的一元运算）。`ModOp`覆写了`text`，其改写在该类内单独套用。
+   实测：`scratch_M223/main/p02_wrap`（18条）与`p02_matrix`（200例，常量/变量/模型三方
+   差分，覆盖8种整型×移位/除法/取模×越界与负数移位量）**0条不符**；`--O0`（zig的安全检查，
+   即UBSan档）不再panic。**已知残留**见一.23。
+3. **括号包着的常量按声明类型回绕**（主会话发现的既有缺陷）：声明语句登记常量时只对
+   **字面量**做"按声明类型归一"，而括号（`BracketsOp`）包着的常量以表达式自身的类型
+   被登记，于是`int8 b = (300);`读`b`得300、无括号给44。修法：`_const_var_value`登记前
+   剥掉括号（`BracketsOp.inner_expression`）。**括号必须留在表达式树里**——生成的C文本
+   由表达式树拼出，少一层括号会改变C的结合方式（实测回归：`(st.st_mode & 0o111) == 0`
+   被写成`st->st_mode & 0111 == 0`，C读作`st->st_mode & (0111 == 0)`，
+   `template_projects/stat_test_1/6/7`因此失败；已改回并复跑）。实测
+   `scratch_M223/main/p02f`六种形状全部与无括号一致、`stat_test_1/6` PASS、200例语义
+   矩阵0条不符；`int8 v = (a / b);`（a=-128, b=-1）由128变-128。
+4. **类魔术运算符的结果只写入显式接收它的变量**（222.txt二.6的答复）：一元与二元重载
+   统一为"结果只进接收变量（或作实参/返回值），接收者不被改写"。这是既有行为，
+   本轮补了用例（`template/classes/classes.vla`的`MagInt`）与所有权探针
+   （`scratch_M223/main/p06_leak`：每100轮 new=800/del=800、净增0，含作实参的形状）。
+5. **空跨度诊断补插入符**（222.txt二.5(a)的答复"可以修"）：`SourceInfo.traceback`/
+   `traceback_no_location`改为`caret_count = max(end_col - start_col, 1)`（另有行尾余量
+   与起始列的负值保护）。4条负向用例（`neg_cpart_in_fn`等）的诊断现在有插入符行；
+   `$$_MARK_*`的文本同样如此（生成C因此有字节变化，见三.6的说明）。
+6. **`$$_MARK_*`在调试构建时补源行**（222.txt二.5(b)的答复）：`backend/statement.py`新增
+   模块级开关`set_debug_marks()`/`is_debug_marks()`与`_mark_src_text()`（开启时在
+   `src_info.copy()`上按`encoding`读回该行，不改传入对象），由`MainController`按
+   `--debug-marks`置位（`main_controller.py`的补丁由主会话落实，帮助文本同步）。
+   默认关闭时产物与改前**逐字节相同**（agStmt223用20个工程207个产物md5对照）。
+7. **主线程在没有可领取任务的工作线程时代做队列任务**（222.txt二.9的答复"考虑主线程
+   代做任务"）：`threads.c`新增`anyWorkerCanSteal()`，`stealOneTask()`在主线程且
+   没有可领取任务的工作线程时走与工作线程同一套领取/执行逻辑（判定放在取队列锁之前，
+   锁序不变），`waitListener`把`stealOneTask()`从else分支提出来。**默认线程数下语义
+   不变**（有工作线程可领任务时主线程仍不代做，并发模板的"执行者是工作线程"判据不变）。
+   另加"停滞诊断"：一次等待自旋满30秒且判定"没有任何线程能推进"时向stderr报一条
+   `viola: waited <N>s for an async task that no thread can complete: ...`、之后每60秒至多一条
+   （`VIOLA_THREADS_WAIT_STALL_MS`/`VIOLA_THREADS_WAIT_STALL_REPEAT_MS`）。实测：
+   `setThreadsNum(1)`形状由15s/40s两次超时（输出停在enqueued）变为0.02s完成、
+   8个形状全PASS、WSL+ASan 0条报告；既有异步探针9/9与并发模板2/2全过。
+8. **赋值检查扩到返回槽与构造前成员**（222.txt二.10的答复"可以"）：
+   `statement.py`新增`_is_checked_assign_target(var)`（函数类型槽位、返回槽`is_return`、
+   构造期成员`_is_member`），`AssignStmt.finish`/`_recheck_assignable_types`用它替换
+   原先的"只看FunctionTypeName"判据；`_check_assignable_type`本体未动（文案/位置与
+   声明处逐字一致）。实测：`r = x;`、`this.n = v;`由C编译错误变为Viola报
+   `string cannot be assigned to int32.`（泛型实例上同样）；正向对照（返回槽/成员/
+   泛型返回槽/收窄/标准库`Array::<T>`）全PASS；20个工程207个产物的md5与改前逐字节相同。
+9. **诊断质量三项**（222.txt二.5(a)已在三.5）：内部名残留
+   （`RequestTypeClsName`）改为按`wrapper class`声明处登记的源码写法显示（新增
+   `ClassName.set_display_alias`/`display_alias`，`display_type_name`优先采用）；
+   `UnreachableWarning`改走logger（`compiler_exceptions._report_unreachable_warning`，
+   打到控制台与日志文件，不再出现`UserWarning:`头与内部路径，可见渠道由stderr变stdout）；
+   锁等待的周期性warning见三.11。
+10.**未捕获异步异常退出路径归还入口argv分配**（222.txt二.11的答复"如果你认为有必要，
+   可以清理"）：`backend/project.py`在生成的`main`末尾、`return $$exitCode;`之前按引用
+   计数归还argv数组（listener传NULL——该数组的析构只把它转发给string元素的析构入口）。
+   WSL+ASan(detect_leaks=1)实测：正常退出40B/1条→0条、未捕获异步异常退出4条/164B→0条，
+   无UAF/双重释放。
+11.**解析锁被占用时给周期性warning**（222.txt二.8的答复"上限合适。可以加周期性警告"）：
+   `cache_io.acquire_file_lock`在"没能接管"时按`LOCK_WAIT_WARN_AFTER_S=5.0`（首次宽限）
+   /`LOCK_WAIT_WARN_REPEAT_S=60.0`（此后每分钟至多一条）走logger报一次，正文含
+   "已等待多久/最长还要多久"（`file_marks.describe_pending_file_lock`）；取到锁后清零。
+   正常无锁路径的日志**逐字节不变**（12741字符/109行对照）。
+12.**`abspath`先规范化再绝对化、内嵌NUL抛异常**（222.txt二.12的答复"可以修改。内嵌NUL
+   应当抛异常"）：`viola_libs/viola/os/path.c`改为`normpath`→`GetFullPathNameW`（先问
+   长度再分配，长路径不再受固定缓冲区限制），失败时按CPython的except分支口径回退；
+   内嵌NUL与`realpath`/`ismount`同一异常。CPython 3.14.7差分：路径族35条差异→4条
+   （4条均为有意保留，见agStd223报告）。
+13.**`isabs`/`ismount`与`ntpath`逐字一致、`exists`认设备名**（222.txt二.13的答复"前者
+   应当统一。后者可以识别为存在"）：`isabs`改为"`/`→`\`后以`:\\`或`\\\\`开头"
+   （`isabs("/")`由true变false）；`ismount`改为`ntpath.ismount`的四步算法
+   （`abspath`→`splitroot`→`GetVolumePathNameW`；POSIX侧改为`posixpath.ismount`的
+   `lstat`+`path/..`口径），文档承认的两处偏离与另外11种形状的偏离一并消除；
+   `exists`新增`devicePathExists`（`CreateFileW`双掩码探测）识别`nul`/`CON`/
+   `conin$`/`conout$`与`\\.\`、`\\?\`命名空间路径。WSL侧同样核对。
+14.**`int`/`float`按CPython语法解析、int64溢出抛异常**（222.txt二.14的答复"可以改为抛
+   异常。考虑补加示例"）：`lang/string.c`重写为自写扫描器（整串必须是合法数字字面量，
+   支持`1_000`一类的下划线、`int(base)`的base=0或2~36并在非法时抛异常、Unicode数字
+   区段与库既有口径一致），溢出抛`viola.lang.exception.OverflowError`（不再饱和）。
+   参考表121行：改前52条差异→改后6条（全部是"CPython任意精度 vs int64溢出抛异常"
+   这一本质差异）。手册已补逐条示例（见"字符串"一节）。
+15.**程序入口必须是`sq main() -> ()`**（222.txt二.15的答复）：判定放在**后端**
+   （`Project._check_entry_function`，只查入口模块的定义；前端不做"全模块近似"，
+   否则库里恰好叫`main`的辅助函数会被误伤）。`fn main`报
+   `The function main must be a "sq" function, not "fn": ...`，入口带形参/返回槽报
+   `The entry point main must take no parameters and have no return values ...`。
+   实测：入口`fn main`报错（改前rc=0、零输出）、库里的`fn main`不受影响（PASS）、
+   `sq main(int32)`报错、被导入的`sq main`可当普通函数调用。
+16.**类方法`cpart sq`落地、非类型记号前端报错**（222.txt二.16的答复）：
+   `global_parser`新增`_parse_c_part_method`（声明照常解析、体整段C文本，接受
+   `cpart`+可见性+`static`，其余前缀报错并给改写指引），`_parse_method`按前缀分派；
+   `_parse_type`新增首记号校验（非IDENTIFIER/`(`时报"不是类型名"，`*`/`&`另有定向提示）。
+   实测类方法`cpart sq`（含参数、返回槽、`_this`、泛型类、跨模块、`__new__`、
+   unsafe类的`__del__`）全PASS；`*x = 1;`一类由后端`Unexpected character *`变前端
+   `Unexpected token: *: this is not a type name ...`（负向用例143/143）。
+17.**内部名残留改为源码名**（222.txt二.17的答复"确认"）：见三.9。
+18.**`UnreachableWarning`改走logger**（222.txt二.18的答复"考虑走logger"）：见三.9。
+19.**三个崩溃/回溯修掉**（五H2/H5/H6）：畸形整数字面量报`Invalid integer literal`、
+   赋值号左边没有目标报`Assignment requires a variable name on the left of "=".`、
+   成员访问里混入冒号的畸形表达式由`AttributeError`改为正常报错（一元与二元两处都加了
+   操作数类型为None时的分支）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录223"）
+
+**已修**
+
+1. **【主会话发现，已修】泛型体内闭包的捕获结构体重名**：`fn g::<T>(T x)` 里的闭包捕获
+   T型变量、按两个不同类型实例化时，两份捕获结构体同名（`$$_3$Capture`）而成员类型
+   不同——C编译器报`redefinition`。修法：`Closure.instantiation`按实例重新取号。
+   **严重度：编译失败（合法代码）。**
+2. **【主会话发现，已修】括号包着的常量不按声明类型回绕**：`int8 b = (300);`给300、
+   `(128)`给128，无括号写法给44/-128。修法：`_const_var_value`登记前剥掉括号
+   （括号仍留在表达式树里——它负责给生成的C补括号）。**严重度：静默错值。**
+3. **【agHunt223发现，已修】畸形整数字面量抛Python回溯**（`08`/`0x`/`0o8`）：
+   `ValueError: invalid literal for int() with base 8`，无`[ERROR]`行、无位置。
+   修法：`_parse_int_literal_value`返回None、调用方报`Invalid integer literal: ...`。
+   **严重度：崩溃（诊断逃逸）。**
+4. **【agHunt223发现，已修】赋值号左边没有目标抛IndexError**（`= x;`）：
+   `DeclStmt.finish`读`self._var[0]`。修法：目标为空时报明确错误。
+   **严重度：崩溃（诊断逃逸）。**
+5. **【agHunt223发现，已修】成员访问里混入冒号抛AttributeError**（`-x.fo:o()`、
+   `1 + x.fo:o()`）：`display_type_name(None)`与`None.name`。修法：一元/二元运算符在
+   操作数类型为None时先校验操作数、由它给出真正的报错。
+   **严重度：崩溃（诊断逃逸）。**
+6. **【agStmt223发现，已修】`one_tuple`模板把变体号位数写死**（`nLen != 4`）：
+   非一位数变体号运行期FAIL。修法：改为`3 + ${PID_LEN}`（runner同步替换）。
+   **严重度：测试基建（低）。**
+
+**未修（按严重度排序）**
+
+7. **【agHunt223发现，未修·最高】异步"捕获闭包"的heap-use-after-free**：
+   同一捕获闭包连续多次`async`调用（探针`p41_cloj16`/`p36_clojmin`）时，闭包只按
+   "最后一次使用"释放、**没有为在飞任务retain**，worker读取已释放的捕获结构体——
+   ASan报`heap-use-after-free ... main$$$_3 ... $$_2$capture$del`；小规模也复现
+   （4次调用第4次给垃圾值，概率1/6~2/3），`--O0`/`-O2`都错、Windows与WSL都错。
+   **严重度：运行时内存安全 + 偶发静默错值。** 见二.2。
+8. **【agHunt223发现，未修·中】多返回值函数在子表达式位置只取一个返回值**：
+   `print("x" + two(1).toString())`（two返回两个值）Viola阶段放行、C阶段报
+   `too few arguments to function call`（只传了一个返回槽）。直接初始化/实参位置会报
+   `Too few targets for unpacking: ...`，嵌套在运算符/调用里的多返回值调用无人检查。
+   **严重度：编译失败（漏到C编译器）。** 见二.3。
+9. **【agHunt223发现，未修·中】`fn`方法体里`this.成员 = 值;`被静默丢弃**：
+   `bumpFn`里`this.v = 42;`整条不在产物里、**没有任何warning**（同一条语句写在`sq`
+   方法里是编译错误）。**严重度：静默错值。** 见二.4。
+10.**【agHunt223发现，未修·中】`类名 => { .静态成员 = 值; }`生成非法C**：
+   把类型名当表达式（`$$_91->$$vtable = main$Counter->$$vtable;`），且这正是
+   `Counter.total = 9;`被拒时报错**推荐**的改写；静态成员目前没有任何可用的更新途径。
+   **严重度：编译失败 + 诊断误导。** 见二.5。
+11.**【agHunt223发现，未修·低】闭包变量命名为`free`**：生成的清理代码
+   `free($$_N$$_call);`被用户的同名变量遮蔽 → C报"called object type ... is not a
+   function"。语言只对C关键字做`$c`改名，C库函数名不在保护范围。
+   **严重度：编译失败（罕见命名）。**
+12.**【agHunt223发现，未修·低】数组下标位置不检查类型**：`a[-1.0]`在`--O0`下C层硬崩
+   （`panic: -1e0 is outside the range of representable values`，不可捕获）、`-O2`下
+   静默给出`a[1]`；正数浮点下标静默截断。**严重度：崩溃/静默错值（边角输入）。**
+13.**【agHunt223发现，未修·观察】编译期代价随语句条数/函数个数/数组元素个数超线性**：
+   见一.9的实测数据。**严重度：可用性（正常规模即编不完）。**
+14.**【agStmt223观察，未修·低】生成产物的字节受`PYTHONHASHSEED`影响**：见一.9。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果（明细见文末"附：测试结果明细"）
+
+1. 整体测试（viola → C → C编译器 → 运行）：`cd violac/whole_test && python generate_test.py`
+   （**66个模板族×8＝528个模板工程** + `runtime_test_project`＝**529**），
+   再按 `python scratch_runner.py --suite --shard=i/4 --O0`（4分片并行、运行库对象缓存
+   预热）：**529/529 PASS、0 FAIL**（干净复跑，分片 **123/140/129/137**；日志
+   `scratch_M223/main/shardC{0,1,2,3}.log`）。
+   **过程中的两次假失败（已定位，非产品缺陷）**：`stdlib_edge_*`/`stdlib_hunt_*` 一度
+   失败，是模板与其Python侧参考模型（`template_runner/stdlib_edge.py` 的 `_strtoll`/
+   `_strtod`）仍在旧口径、以及一处断言写反（两个分隔符的 `ismount`）——修正后两族各
+   8/8 PASS；`types_deep_6` 的 `OSError: [Errno 28] No space left on device` 是**磁盘满**
+   （整轮套件约5GB），清理后单跑 PASS。
+2. 负向测试：`python run_negative_test.py` → **143/143 PASS**（上轮140→本轮143：新增
+   `neg_fn_main`、`neg_star_stmt_type`、`neg_cpart_method_prefix`）。日志：
+   `scratch_M223/main/neg223b.log`（最终代码上的复跑）。
+3. 编译器单元测试：`python violac/unit_test/run_test.py` → **7/7 PASS**。
+4. 主会话探针：`scratch_M223/main/`（15个工程）全PASS；语义矩阵`p02_matrix`（200例
+   常量/变量/模型三方差分）0条不符；`p06_leak`每100轮 new=800/del=800。
+5. 各会话探针：agStmt223（语句赋值检查14个正向+4个缺陷+222守卫16个）、agFe223
+   （28个工程+3条负向）、agStd223（路径族213行/4条差异、数值族121行/6条差异）、
+   agAsync223（异步9+8形状、锁5项、ASan/LSan前后对照）、agHunt223（覆盖表见其报告；
+   本次发现的缺陷见"五"）。
+6. WSL（POSIX/glibc）端到端：`VIOLA_CC=gcc VIOLA_RT_CACHE_TAG=wsl223c` 下
+   hello_world/functions_values/operators/generics/cpart_hunt/io/os_test/exceptions/
+   destructors/runtime_check/stdlib_check/tco_release/arg_owner/stat_test_1/strings_hunt_0
+   **15/16 PASS**（唯一失败 `stdlib_edge_0` 是当时该族工程目录为空——重生成后 Windows 侧
+   8/8 PASS；见四.1 的说明）。**WSL + AddressSanitizer**：主会话对
+   `p01c_gen_recv_edge`/`p06_leak`/`p02_wrap` 三个探针重编重跑（`-fsanitize=address`，
+   detect_leaks=0/1 两档）**0条内存错误、0条泄漏**；各专项会话另对自己的探针做过
+   ASan/LSan（agAsync223 的入口argv释放、agStd223 的路径/数值探针、agStmt223 的所有权
+   无关）。
+7. 增量编译回归：`python run_incremental_test.py` → **PASS**（"incremental test finished"）。
+8. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py` →
+   **237 条声明、0 error**（另有2条既有的"有实现但.vla中无声明"提示）。
+9. 编译期诊断与生成的C：`--debug-marks`关闭时产物与改前逐字节相同（agStmt223 用 20 个
+   工程 207 个产物 md5 对照）；`BracketsOp` 的括号修复经 `stat_test_1/6/7` 回归验证。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/expression.py：`BracketsOp.inner_expression`（常量登记前剥括号，见三.3）；`DeferredTypeName`的接入（`AttrOp.return_type`/`validate`/
+  `_recheck_deferred_member`、`CallOp._deferred_generic_receiver`与推迟分支、
+  `_resolve_deferred_callee`的接收者摘除与`__call__`分支条件）；`_wrapped_shift_text`与
+  `_wrapped_div_text`（含`_is_reusable_operand`、`_fold_shift`的取模、`_fold_int_op`的
+  `MIN/-1`回绕、`ModOp.text`的接入）；一元/二元运算符在
+  操作数类型为None时先校验操作数；`TupleRef.finish`二次调用的守卫。
+- backend/symbol.py：`DeferredTypeName`（新类）与`_type_is_fully_concrete`的判据；
+  `ClassName.set_display_alias`/`display_alias`与`display_type_name`的采用、
+  `_read_class_decl`对以C名为名的内置类登记源码名。
+- backend/definition.py：`Closure.instantiation`按实例重新取号（捕获结构体不再重名）。
+- backend/statement.py：`_is_checked_assign_target`（返回槽/构造前成员纳入赋值检查）；
+  `_const_var_value`登记前剥括号（见三.3）；
+  `_Mark`的`_mark_src_text`/`set_debug_marks`（调试构建补源行）；赋值号左边没有目标时报错。
+- backend/project.py：`Project._check_entry_function`（入口必须是`sq main() -> ()`）；
+  生成的`main`在退出前归还argv分配。
+- frontend/expression_parser.py：畸形整数字面量报`Invalid integer literal`。
+- frontend/global_parser.py：类方法`cpart sq`（`_parse_c_part_method`）；`_parse_type`
+  的首记号校验（不是类型名给定向提示）；`fn main`的前端检查移除（改由后端按入口模块判定）。
+- controller/main_controller.py、utils_controller.py：`--debug-marks`接线与帮助文本。
+- utils/source_info.py：空跨度至少给一个插入符（`_location_mark`）。
+- utils/compiler_exceptions.py：`UnreachableWarning`改走logger。
+- utils/cache_io.py、utils/file_marks.py：锁等待的周期性warning（`describe_pending_file_lock`）；
+  `CACHE_VERSION` → `viola-0.1-alpha2-cache-25`。
+
+标准库（viola_libs）
+- viola/os/path.c、os/path.vla：`abspath`先normpath再GetFullPathNameW（长路径、NUL抛异常）；
+  `isabs`/`ismount`与`ntpath`一致（POSIX侧与`posixpath`一致）；`exists`识别设备名与
+  `\.\`/`\?\`命名空间。
+- viola/lang/string.c、lang.vla：`int`/`float`按CPython语法解析（整串校验、下划线、
+  base=0/2~36、Unicode数字区段），int64溢出抛`OverflowError`。
+- viola/threads.c、threads.h、threads.vla：主线程在无可领取任务的工作线程时代做队列任务；
+  等待停滞诊断（`VIOLA_THREADS_WAIT_STALL_MS`/`..._REPEAT_MS`）。
+
+测试与手册
+- negative_tests：新增`neg_fn_main.vla`、`neg_star_stmt_type.vla`、`neg_cpart_method_prefix.vla`。
+- template/generics/generics.vla：接收者为类型参数的成员访问/方法调用、泛型体内闭包捕获T
+  的断言；template/operators/operators.vla：移位与`MIN/-1`回绕的常量/运行期双路断言；
+  template/classes/classes.vla：类魔术运算符"只允许显式接收"的断言；
+  template/stdlib_matrix/stdlib_matrix.vla、stdlib_hunt/stdlib_hunt.vla：按新口径改写
+  `int`/`float`/`isabs`/`ismount`的断言；template/one_tuple/one_tuple.vla 与
+  template_runner/one_tuple.py：变体号位数不再写死。
+- manual_zh.md：新增"第223轮的口径变更"一节；更新字符串的int/float、os.path的
+  abspath/isabs/ismount/exists、异步的主线程代做与停滞诊断、入口必须为sq、类方法cpart、
+  `--debug-marks`、运算符的回绕与魔术重载等条目。
+
+────────────────────────────────────────────────────────────────────────────
+附：测试结果明细
+
+（提交前补齐：分片日志、WSL日志、增量日志的路径与数字。）

@@ -1,4 +1,4 @@
-// 闭包写外层**已赋值**的局部量：同样按"捕获量只读"拒绝（56.txt二.7的答复
+// 闭包写外层**已赋值**的局部量：同样按"捕获量只读"拒绝（251-196.txt二.7的答复
 // "可以"）。改前这里落到外层作用域的"重复赋值"检查，报
 // `Variable x is already assigned`，与闭包语义对不上（探针agExpl251B/k16）。
 // 期望报错：is captured by a closure and cannot be assigned inside it

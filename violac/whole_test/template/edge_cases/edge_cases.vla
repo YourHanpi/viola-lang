@@ -7,7 +7,7 @@ import viola.util.array;
 import viola.util.control_flow;
 import viola.util.functools;
 import viola.math;
-// Viola 0.1 边界用例模板（开发疑问记录200）
+// Viola 0.1 边界用例模板（.ai_changes/0.1/200）
 // 覆盖：多级继承 + 抽象类 + 接口的虚分派、泛型类与泛型函数、枚举、类型别名、
 //       静态成员、闭包（嵌套块捕获、作为返回值、作为实参）、数组的数组、
 //       元组的多返回值、异常子类链与多catch、嵌套try/finally、wrapper类的
@@ -28,7 +28,7 @@ fn doubleIt${PID}(int value) -> (int result) {
     result = value * 2;
 }
 
-// ===== catch体内"非throw方式上报"的异常挂上下文（见开发疑问记录234） =====
+// ===== catch体内"非throw方式上报"的异常挂上下文（见.ai_changes/0.1/234） =====
 // 体内局部量的析构、运行库失败上报原先整条丢掉正在处理的异常（挂链逻辑只为
 // throw语句实现）。现在离开catch体时补一次挂接，且**被处理异常自带的链整体
 // 保留**（走attachContext、不截断：嵌套catch里内层异常自己还挂着更外层那条）。
@@ -64,7 +64,7 @@ sq ecCatchLibFailure() -> (string r) {
         try {
             throw Exception("ec-orig2");
         } catch (Exception e4) {
-            viola.os.remove("ec_no_such_234.txt");
+            viola.os.remove("ec_no_such_2229.txt");
         }
         r = "none";
     } catch (Exception e5) {
@@ -72,7 +72,7 @@ sq ecCatchLibFailure() -> (string r) {
     }
 }
 
-// ===== 字符串零值（null）按空串口径参与运算（见开发疑问记录234） =====
+// ===== 字符串零值（null）按空串口径参与运算（见.ai_changes/0.1/234） =====
 // 局部量/成员/返回槽未赋值时是零值（对象为null），手册把null列为string的合法值、
 // 口径是空串（"`string`/数组/元组的空值（null）是合法值"）。运行库入口把NULL归一为
 // 一个静态空串对象（永不释放），字符串运算与os路径函数因此不空指针解引用——
@@ -128,7 +128,7 @@ sq ecNullStringChecks() -> () {
         removeText = e.what();
     }
     check(removeText.startsWith("remove failed"), "null path: remove raises a catchable error");
-    // 失败报文里NULL来源显示为<NULL>、显式空串仍显示''（见开发疑问记录235二.6）
+    // 失败报文里NULL来源显示为<NULL>、显式空串仍显示''（见.ai_changes/0.1/235二.6）
     check(removeText.find("<NULL>") != 0xFFFFFFFF, "null path: failure text shows <NULL>");
     string removeEmptyText;
     try {
@@ -141,7 +141,7 @@ sq ecNullStringChecks() -> () {
     check(removeEmptyText.find("<NULL>") == 0xFFFFFFFF, "empty path: the text has no <NULL>");
 
     // viola.lang.string内嵌字符串内容的失败报文同样区分NULL与显式空串
-    // （见开发疑问记录236，40.txt二.3的答复"同样改成<NULL>"）
+    // （见.ai_changes/0.1/236，235.txt二.3的答复"同样改成<NULL>"）
     string intNullText;
     try {
         int64 v = s.int();
@@ -169,7 +169,7 @@ sq ecNullStringChecks() -> () {
           "null string: float() failure text shows <NULL>");
 }
 
-// ===== 语句位置的"数组元素接收者"方法调用（见开发疑问记录236）=====
+// ===== 语句位置的"数组元素接收者"方法调用（见.ai_changes/0.1/236）=====
 // `ss[1].length();`这类语句原先在`(`处报"Unexpected token: ("：语句分类的
 // "类型-名称段计数"没有把方括号当括号，`[`、`0`、`]`各计一段而误判为声明语句。
 // 现在方括号内不计段，与`b.show();`（变量接收者）及表达式位置的同一写法一致。
@@ -190,7 +190,7 @@ sq ecElementReceiverStmt() -> () {
     check(patched[0] == "ALPHA" && ss[0] == "alpha", "element receiver: update form still works");
 }
 
-// ===== 释放点析构异常"本条语句末尾取出"（见开发疑问记录235与39.txt二.1）=====
+// ===== 释放点析构异常"本条语句末尾取出"（见.ai_changes/0.1/235与234.txt二.1）=====
 // 局部量的析构在"最后使用"之后的释放点运行；析构抛出的异常现在紧跟释放点被取出
 // （跳到本块的清理路径），紧随其后的语句不再执行——用"后抛优先"验证：紧随的
 // throw若执行，它就会成为主异常。
@@ -238,7 +238,7 @@ sq ecRpTail(int n) -> (int r) {
     r = 0;
 }
 
-// ===== 局部量被"第二次写入"时旧值必须归还（见开发疑问记录235五.2）=====
+// ===== 局部量被"第二次写入"时旧值必须归还（见.ai_changes/0.1/235五.2）=====
 // 变量的"已赋值"检查对try/catch/finally分支是路径不敏感的：catch体写一次、
 // finally体再写一次是合法的。第二次写入覆盖槽位时，旧值原先无人归还（ASan/LSan
 // 实测每次48B的字符串/对象）；现在对象槽位（含局部量）的旧值在写入成功后归还
@@ -279,7 +279,7 @@ sq ecReassignOldValueAfter() -> () {
     check(released == 2, "reassign: the new value is released when the scope ends");
 }
 
-// ===== 裸析构调用路径的"本条语句末尾取出"（见开发疑问记录235五.1）=====
+// ===== 裸析构调用路径的"本条语句末尾取出"（见.ai_changes/0.1/235五.1）=====
 // 泛型参数局部量（延迟释放）、元组局部量与函数值局部量的释放走**直接调用**，
 // 不带调用点异常同步：守卫原先读到陈旧的$$exc、后续语句照常执行（正是235要修的
 // 行为在三条路径上的退化）；现在释放与守卫之间补一次同步。观察点：释放点之后
@@ -396,7 +396,7 @@ sq ecReleasePointChecks() -> () {
     check(s3.startsWith("ec-rp-dtor"), "release point: tco cleanup dtor surfaces");
     check(s3.find("suppressed") == 0xFFFFFFFF, "release point: tco reports it exactly once");
 
-    // (4) async 用在非调用表达式上按"无操作"接受（见开发疑问记录235二.5）
+    // (4) async 用在非调用表达式上按"无操作"接受（见.ai_changes/0.1/235二.5）
     async int32 ecAsyncLiteral = ${N};
     check(ecAsyncLiteral == ${N}, "async on a non-call expression acts synchronously");
     (int32, int32) ecAsyncPair = (7, ${N});
@@ -578,7 +578,7 @@ sq classify${PID}(int kind) -> (string result) {
 }
 
 // 嵌套try/finally：内层未捕获的异常经内层finally交给外层catch
-// （见开发疑问记录199二.2：finally原先未随所属try传播跳转标记，
+// （见.ai_changes/0.1/199二.2：finally原先未随所属try传播跳转标记，
 //  内层未匹配的异常会越过外层catch直接从函数退出）
 sq nestedFinally${PID}(int kind) -> (string result) {
     try {
@@ -613,7 +613,7 @@ wrapper class Ticker${PID} {
     }
 }
 
-// 216轮口径（见开发疑问记录216二.11）：析构里不再书写del(super)——非unsafe成员
+// 216轮口径（见.ai_changes/0.1/216二.11）：析构里不再书写del(super)——非unsafe成员
 // （含对象成员）的释放与对象回收由编译器在用户__del__体之后自动完成。
 // 外层对象的用户体写"x"，其对象成员的析构写"y"：日志恰好是"xy"才说明"用户体跑完 +
 // 编译器尾部释放了成员"（顺序同样断言：体在前、成员释放在其后）。
@@ -752,7 +752,7 @@ sq main() -> () {
 
     // 异常
     // 第216轮起what()在文本末尾追加抛出位置（"\n\tat 文件 line 行号"，
-    // 见开发疑问记录216二.6），因此这里由"比较整串"改为"比较前缀"：
+    // 见.ai_changes/0.1/216二.6），因此这里由"比较整串"改为"比较前缀"：
     // 期望文本即前缀，位置信息在其后。
     check(classify${PID}(0).startsWith("base:base"), "catch matches superclass of thrown subclass");
     check(classify${PID}(1).startsWith("sub:sub"), "first matching catch clause wins");
@@ -804,7 +804,7 @@ sq main() -> () {
     string text = "viola";
     check(text.length() == 5, "string length");
     check(text.find("ol") == 2, "string find");
-    // count为0表示一处也不替换（CPython口径，见开发疑问记录12.txt二.1）
+    // count为0表示一处也不替换（CPython口径，见.ai_changes/0.1/207.txt二.1）
     check(text.replace("v", "V", 0) == "viola", "string replace with count 0");
     check("42".int() == 42, "string to integer");
     check(string.fromInt(255, 16) == "ff", "integer to string with base");
@@ -812,7 +812,7 @@ sq main() -> () {
     check(" abc ".strip() == "abc", "string strip");
 
     // 析构尾部自动释放非unsafe成员（含对象成员）、回收对象，源头不再写del(super)
-    // （见开发疑问记录216二.11）；日志"xy"＝用户体先写x、编译器尾部再释放内层对象
+    // （见.ai_changes/0.1/216二.11）；日志"xy"＝用户体先写x、编译器尾部再释放内层对象
     file dtorTruncate = open("edge_cases_dtor_${PID}.log", "w", "utf-8");
     write(dtorTruncate, "");
     {

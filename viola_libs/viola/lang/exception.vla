@@ -16,7 +16,7 @@ wrapper class Exception {
     public sq __del__() -> ();
 }
 
-// 运行期检查失败的异常（见开发疑问记录203一.7）：
+// 运行期检查失败的异常（见.ai_changes/0.1/203一.7）：
 // 转换失败（(as T)的向下转换未通过运行期检查、数组转换的元素类型不符等）
 // 抛出本类型。继承自Exception，故catch (viola.lang.exception.Exception e)
 // 仍能捕获它（catch按$parent链判断子类型）。
@@ -27,7 +27,7 @@ class RuntimeException extends Exception {
     }
 }
 
-// 整数族算术溢出的异常（见开发疑问记录218二.5、24.txt三.10/二.10的答复）：
+// 整数族算术溢出的异常（见.ai_changes/0.1/218二.5、219.txt三.10/二.10的答复）：
 // viola.math的整数族（factorial/perm/comb/gcd/lcm）在"真值超出返回类型
 // uint64/int64"时抛出本类型——原先抛通用的Exception基类，与os/io等的运行期
 // 失败无从区分；本类型使这类溢出可被精确捕获：
@@ -35,7 +35,7 @@ class RuntimeException extends Exception {
 //     catch (viola.lang.exception.OverflowError e) { ... }   // 精确捕获
 //     catch (viola.lang.exception.Exception e) { ... }       // 仍然捕获（父类）
 // 继承自Exception而**不是**RuntimeException：RuntimeException是"运行期检查
-// 失败"（转换失败、对空对象调用方法，见开发疑问记录215二.9），而整数溢出是
+// 失败"（转换失败、对空对象调用方法，见.ai_changes/0.1/215二.9），而整数溢出是
 // 算术范围条件；把它挂在RuntimeException下，会让"只期望类型检查失败"的
 // catch (RuntimeException e) 意外接住溢出。CPython的分族也是这个形状——
 // OverflowError属于ArithmeticError（在Exception之下），不在RuntimeError之下。
@@ -48,11 +48,11 @@ class OverflowError extends Exception {
     }
 }
 
-// ================= 异常分族（见开发疑问记录227二.1） =================
+// ================= 异常分族（见.ai_changes/0.1/227二.1） =================
 //
 // 0.1起基础库按CPython的分族抛出异常：原先无论哪种失败都抛Exception基类，
 // 移植代码里的`catch (ValueError)`/`catch (OSError)`因而接不到（文本早已与
-// CPython逐条对齐，见开发疑问记录226）。本族的每个类都是wrapper类：
+// CPython逐条对齐，见.ai_changes/0.1/226）。本族的每个类都是wrapper类：
 // C结构体与Exception逐字段相同（见runtime.h的
 // VIOLA_EXCEPTION_SUBCLASS_STRUCT）、$$vtable、构造函数与析构函数都在运行库
 // （viola_libs/viola/lang/exception.c）。名字与CPython一致（命名空间为
@@ -68,7 +68,7 @@ class OverflowError extends Exception {
 
 // 实参的值本身不合法（CPython的ValueError）：math.gamma等数学函数的域错误、
 // io.open的mode不合法、路径含内嵌NUL、切片步长为0、切片赋值个数不符、
-// 浮点->整型转换遇到NaN（见开发疑问记录232三）等。
+// 浮点->整型转换遇到NaN（见.ai_changes/0.1/232三）等。
 // 注意：**浮点函数的域/范围错误不抛**——sqrt(-1.0)给nan、exp(1000.0)给inf，
 // 与手册"浮点异常"一节一致（math.gamma与整数族是例外，见math.vla）。
 // 子类不增加字段，只换一个虚表，故构造与析构都只是"换一个本类虚表"。
@@ -81,7 +81,7 @@ wrapper class ValueError extends Exception {
 // 映射不出的errno即为本类。CPython里io.UnsupportedOperation也是OSError的子类，
 // 故本库把它挂在OSError之下（CPython的UnsupportedOperation同时继承ValueError，
 // 本语言只支持单继承，故只挂OSError一侧——catch (ValueError)接不到句柄方向错误，
-// 见开发疑问记录227）。
+// 见.ai_changes/0.1/227）。
 wrapper class OSError extends Exception {
     public sq __new__(string message) -> (this);
     public sq __del__() -> ();
@@ -124,7 +124,7 @@ wrapper class UnsupportedOperation extends OSError {
     public sq __del__() -> ();
 }
 
-// 查找失败（CPython的LookupError，见开发疑问记录228二.1的答复）：
+// 查找失败（CPython的LookupError，见.ai_changes/0.1/228二.1的答复）：
 // IndexError的父类。CPython里LookupError之下是IndexError与KeyError；本库
 // 0.1没有KeyError（没有字典类型），LookupError因而只是IndexError的父类，
 // 但catch (LookupError e)可以一次接住所有下标类错误，与CPython的移植代码口径一致。
@@ -134,21 +134,21 @@ wrapper class LookupError extends Exception {
 }
 
 // 下标越界（CPython的IndexError）：数组/字符串/切片的越界访问。
-// 自开发疑问记录228起挂在LookupError之下（与CPython的继承链一致：
+// 自.ai_changes/0.1/228起挂在LookupError之下（与CPython的继承链一致：
 // IndexError -> LookupError -> Exception），故catch (LookupError e)也接得住。
 wrapper class IndexError extends LookupError {
     public sq __new__(string message) -> (this);
     public sq __del__() -> ();
 }
 
-// Unicode错误（CPython的UnicodeError，见开发疑问记录269二.9的答复"考虑引入
+// Unicode错误（CPython的UnicodeError，见.ai_changes/0.1/269二.9的答复"考虑引入
 // UnicodeError"）：继承链与CPython 3.14一致——UnicodeError extends ValueError，
 // UnicodeEncodeError/UnicodeDecodeError extends UnicodeError。catch按$parent链
 // 匹配，故catch (ValueError e)接得住本族全部三个类，catch (UnicodeError e)
 // 接得住两个子类。
 // string.encode/decode的非法输入与io.file的编码转换失败已换为本族上报（269轮
 // 换族落地：读路径/decode→UnicodeDecodeError、写路径/encode→UnicodeEncodeError，
-// 报文文本不变；未知编码名仍LookupError，见开发疑问记录269三.15）。
+// 报文文本不变；未知编码名仍LookupError，见.ai_changes/0.1/269三.15）。
 wrapper class UnicodeError extends ValueError {
     public sq __new__(string message) -> (this);
     public sq __del__() -> ();
@@ -168,7 +168,7 @@ wrapper class UnicodeDecodeError extends UnicodeError {
     public sq __del__() -> ();
 }
 
-// 类型错误（CPython的TypeError，见开发疑问记录228二.1的答复）：
+// 类型错误（CPython的TypeError，见.ai_changes/0.1/228二.1的答复）：
 // 函数值调用（运行期才知道形参表）的两类实参错误——实参的静态类型与形参
 // 类型不符（argumentTypeError）、关键字名不在形参表中（keywordNameError）。
 // 改前两者抛Exception基类，移植代码里的`catch (TypeError e)`接不到；
@@ -179,7 +179,7 @@ wrapper class TypeError extends Exception {
     public sq __del__() -> ();
 }
 
-// 整数除零的异常（见开发疑问记录226二.2）：
+// 整数除零的异常（见.ai_changes/0.1/226二.2）：
 // 整数`/`、`%`的除数为0时，生成的C调用运行库助手（见runtime.h的
 // viola$lang$intDiv 与 intMod），助手构造并上报本类型——改前C的整数除零是UB：
 // x86上SIGFPE（rc=136/0xC0000094）、stderr为空、try/catch接不住，整个进程死掉。

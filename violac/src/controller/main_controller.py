@@ -20,7 +20,7 @@ def _clear_dir(path: str) -> None:
     Windows上刚结束的进程（如上一次测试运行的可执行文件）可能仍短暂持有
     目录句柄，导致rmtree抛出PermissionError；此处重试若干次，
     仍失败时忽略（后续写入会覆盖文件），避免编译偶发失败
-    （见开发疑问记录71、94关于偶发失败的分析）。
+    （见.ai_changes/0.1/71、94关于偶发失败的分析）。
     """
     for _ in range(10):
         try:
@@ -43,7 +43,7 @@ import time
 class MainController:
     """主控制器类，负责编译流程的整体调度。"""
 
-    # 等待完成信号的最长时间（秒，见ThreadWithResult.finish_signal与开发疑问记录
+    # 等待完成信号的最长时间（秒，见ThreadWithResult.finish_signal与.ai_changes/0.1/
     # 225二.9）：正常路径上工作线程一结束就发通知、等待方即时被唤醒，这个超时
     # 只是兜底（线程异常退出、通知没发出时让等待方重新检查状态，不永久挂住）。
     _WAIT_TIMEOUT: float = 0.5
@@ -75,14 +75,14 @@ class MainController:
             _clear_dir(output_path)
         if "clear-log" in kwargs and kwargs["clear-log"] == "true":
             _clear_dir(os.path.join(workspace, LOG_DIR))
-        # 调试构建开关（见开发疑问记录223二.5(b)）：为真的编译在每个调试标记
+        # 调试构建开关（见.ai_changes/0.1/223二.5(b)）：为真的编译在每个调试标记
         # （$$_MARK_*）的文本里补上该语句的源码行。默认关闭——开启会改变全部
         # 产物的字节。无条件按kwargs置位：同一进程内可能多次构造（测试跑板、
         # 两趟编译），只有显式给出--debug-marks的那一次才是调试构建。
         statement.set_debug_marks("debug-marks" in kwargs and kwargs["debug-marks"] == "true")
 
     def _check_cache_version(self, cache_dir: str) -> None:
-        """按缓存格式版本校验工作区缓存，版本不符时清空（见开发疑问记录196二.5(c)）。
+        """按缓存格式版本校验工作区缓存，版本不符时清空（见.ai_changes/0.1/196二.5(c)）。
 
         缓存只在"源文件比缓存新"时才重建，而旧版本编译器写下的记号/符号表与
         新版本的解析语义可能不符：不校验版本时它们会被当作最新而一直复用。
@@ -106,7 +106,7 @@ class MainController:
             pass
 
     def run(self) -> None:
-        """运行编译流程（两趟编译，见开发疑问记录200一.2）。
+        """运行编译流程（两趟编译，见.ai_changes/0.1/200一.2）。
 
         泛型实例的C名序号原先按"谁先请求谁先编号"分配，请求顺序取决于模块与
         线程的调度，于是同一实例在不同次编译中得到不同的C名。改为两趟：第一趟
@@ -118,7 +118,7 @@ class MainController:
         # 丢弃语句的登记表是模块级状态，同一进程内可能反复编译（见run_test.py）
         reset_fn_dropped_statements()
         # 跨模块类登记表同样是进程内状态（一次运行 = 一个工程的一次编译，见
-        # symbol.reset_class_facts与开发疑问记录212二.1）：两趟共用一份，不清
+        # symbol.reset_class_facts与.ai_changes/0.1/212二.1）：两趟共用一份，不清
         symbol.reset_class_facts()
         self._logger.info(f"The compiler will run with {self._thread_num} thread{'s' if self._thread_num > 1 else ''}.")
         try:
@@ -154,8 +154,8 @@ class MainController:
         except CompilerException as e:
             # 收尾阶段（泛型实例合并、生成产物写出）抛出的编译错误：这部分工作不在
             # VM任务里，错误不经过任务循环的"Critical error"报告。此处按同样方式
-            # 报告（编译器拒绝该输入的判定与错误文本都由它给出，见开发疑问记录200一.2）
-            # 报告前同样按需补上报错位置的源码行（见开发疑问记录222二.6）：这是
+            # 报告（编译器拒绝该输入的判定与错误文本都由它给出，见.ai_changes/0.1/200一.2）
+            # 报告前同样按需补上报错位置的源码行（见.ai_changes/0.1/222二.6）：这是
             # 后端诊断的第二个报告点（VM任务之外的那一个），负向用例
             # neg_call_too_many_args 走的就是这里
             CompilerVM._fill_src_text(e)
@@ -165,7 +165,7 @@ class MainController:
             # 空消息的CommandException是任务循环在报告完编译错误后用来中止编译的
             # （见_post_task）：错误正文已由报错的任务记入日志与stderr，此处再写
             # 一行无内容的"CommandException: "只会给每次编译错误添一行噪声
-            # （见开发疑问记录210二.1）
+            # （见.ai_changes/0.1/210二.1）
             if e.message != "":
                 sys.stderr.write(str(e))
             exit(1)
@@ -175,7 +175,7 @@ class MainController:
             LOGGER_CONTROLLER.close()
 
     def _report_fn_dropped_statements(self) -> None:
-        """在编译成功结束时汇总被丢弃的fn体语句（见开发疑问记录203二.2）。
+        """在编译成功结束时汇总被丢弃的fn体语句（见.ai_changes/0.1/203二.2）。
 
         fn体的语句被丢弃时，后端只对每条语句发一条Python警告（打在stderr上，
         见utils.compiler_exceptions.unreachable_warning），用户往往漏看；此处
@@ -201,7 +201,7 @@ class MainController:
 
     def _post_task(self) -> bool:
         """处理任务队列中的下一个任务，返回所有任务是否已完成。"""
-        # 完成信号快照（见开发疑问记录225二.9）：先取快照再处理。下面的处理里
+        # 完成信号快照（见.ai_changes/0.1/225二.9）：先取快照再处理。下面的处理里
         # 一次任务都没派发出去时，要等"自此刻起的任何一次完成"；快照必须先取，
         # 否则会把之前已发生的完成计进新快照，等下去只能等到超时
         snapshot: int = ThreadWithResult.finish_signal.count()
@@ -234,7 +234,7 @@ class MainController:
                 self._task_stack.finish_task()
         if not progressed and not self._task_stack.is_finished:
             # 任务栈为空但仍有任务在执行时，等任一工作线程完成再重试（原先在此
-            # time.sleep(0.05)忙等：一样是干等，却最多白拖50ms，见开发疑问记录225二.9）。
+            # time.sleep(0.05)忙等：一样是干等，却最多白拖50ms，见.ai_changes/0.1/225二.9）。
             # 不上"空闲控制器"判断：此时空闲的多半是没活可派的空控制器，拿它当
             # 条件会立刻返回、变成忙等
             ThreadWithResult.finish_signal.wait_for_change(snapshot, self._WAIT_TIMEOUT)
@@ -256,7 +256,7 @@ class MainController:
     def _wait(self) -> list[int]:
         """等待至少一个控制器空闲，返回所有空闲控制器的索引。
 
-        原先每0.1秒轮询一遍所有控制器（见开发疑问记录225二.9）：小工程一次编译
+        原先每0.1秒轮询一遍所有控制器（见.ai_changes/0.1/225二.9）：小工程一次编译
         有几十个任务，每个任务从完成到被主控发现平均要白等半个轮询周期
         （-j=1实测：8.5s墙钟里6.6s是这种轮询等待，真正的编译只有1.8s）。改为在
         工作线程结束时的完成信号上等待：判断函数在信号的锁内求值，通知也在同一

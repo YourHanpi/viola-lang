@@ -1,7 +1,7 @@
-// 类声明处的泛型实参必须是新的类型参数名（57.txt二.5的答复"可以补充判据"）：
+// 类声明处的泛型实参必须是新的类型参数名（252.txt二.5的答复"可以补充判据"）：
 // 被导入的**枚举**同样是类型名，`class G::<Color>`与`class G::<int32>`一致要
 // 拒绝。判据此前只认后端符号表里按裸名查到的TypeName，枚举名经导入改写后
-// 解析不到（开发疑问记录253二.5）。
+// 解析不到（.ai_changes/0.1/253二.5）。
 // 期望报错：cannot declare the concrete type argument NegColor
 from viola.io import *;
 from helper_mods.neg_types import *;

@@ -1,0 +1,474 @@
+Viola 0.1 当前仍存在的开发疑问（第255条汇总）
+
+来源：254.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实——
+  二.1(a)(b) 实例字段C名的外部C契约：手册写明编译器生成布局的类（含用户
+             `wrapper`类与泛型实例）的实例字段C名为`<源码名>$f`（撞C关键字时
+             `名$c$f`）；`cpart`块内仍按源码名写`_this->Foo`，由块内宏衔接
+             （三.1）；0.2再考虑给外部C提供字段名宏；
+  二.2       cpart字段映射的按名文本替换口径：确认，维持（三.1按新证据收窄了
+             映射的发出范围并加了歧义诊断）；
+  二.3       返回槽位的路径敏感检查：按答复0.2引入可选严格检查，本轮不改；
+  二.4       前向调用数据流的对象成员/数组/导入回调形状：按答复0.2再考虑；
+  二.5       ClassTypeInfo纳入check_runtime_decls.py：新增"检查内容5"，
+             runtime.h字段表、exception.c的12处位置初始化与definition.py的
+             每类初始化模板三者比对；新增单元测试（三.7）；
+  二.6       动态克隆对wrapper/unsafe类的语义：确认，无代码改动；
+  二.7       枚举预扫描的连带效果：确认，无代码改动；
+  二.8       内置string参与async串行化的声明处上报：确认，无代码改动；
+  二.9       ClassName.instantiation提前登记：确认，无代码改动；
+  二.10      cpart代码原样嵌入：按"cpart文本不改写、仅以预处理宏衔接"理解，
+             维持既有局部量/形参/字段映射（三.1）；
+  二.11      对象更新项分隔符：手册写明原设计为逗号、分号等价可混用、最后一项
+             可不写、单独换行不是分隔符；本轮补写前导/连续分隔符也被接受
+             （三.6），并新增缺失分隔符负向用例。
+汇总日期：2026-11-20（本地master提交：87d468d；仅本地，未推送远程）。
+本轮改动清单见文末"附：本轮改动清单"；带语义决定的改动见"三"；
+本轮探索与覆盖测试发现的缺陷清单见"五"，代码注释中指向该清单的引用写作
+"开发疑问记录254五·255.N"。
+（255.txt与本轮探针目录均不入库：`开发疑问记录/`与`violac/whole_test/scratch_*/`
+都在.gitignore里。）
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接254.txt一与本轮新记录）
+
+254.txt一的条目中，本轮**状态有变化**的是：
+  - 254.txt二.1(a)(b) 字段C名的外部C契约：已写入手册并用模板
+    cpart_scope（外部C按`Foo$f`读、写，字段名`free`/`NULL`/`double`）覆盖；
+    0.2的字段名宏仍保留为待办。
+  - 254.txt二.5 ClassTypeInfo初始化器同步：已纳入check_runtime_decls.py与
+    单元测试（255.7），新问见二·5。
+  - 254.txt二.11 对象更新项分隔符：已写明（三.6）。
+  - 254.txt二.3/二.4：按答复推迟到0.2，原条目保留。
+
+其余条目原样保留（细节见254.txt一，以及58/57/56/55/249.txt一）：
+  - 38一.1 `viola.io.open`的`encoding`未生效（0.2）。
+  - 38一.2 线程退役对象不释放；等待有代做、停滞诊断与有界阻塞。
+  - 38一.5/38一.26 异步变量必须被取用，否则进程退出时挂起（不加诊断）。
+    本轮修return/finally等待顺序时确认该口径仍适用（见三.4）。
+  - 38一.6 跨模块类登记表只增不减。
+  - 38一.7 "使用未赋值变量"检查路径不敏感（219.txt二.8"可以不做"）。
+  - 38一.8 编译器嵌套深度上限（写产物阶段C栈预算）。
+  - 38一.9 数组字面量/数组类型体积限制（手册已写明）。
+  - 38一.10 析构异常文本带句柄创建位置：搁置。
+  - 38一.11 `unsafe`类局部变量永不析构（216.txt二.1"认可"）。
+  - 38一.12 函数类型外套括号的两种写法不支持（不兼容改动）。
+  - 38一.13 `_heapwalk`统计CRT活堆字节不可用：测量备忘。
+  - 38一.15 `type_is_fully_concrete(None)`返回True（文档已说明）。
+  - 38一.16 尾递归析构体按216口径（`suppress_body_jump_marks`）。
+  - 38一.17 析构体重抛进入时那条异常时多持有一份引用。
+  - 38一.18 标准库API面清单：0.2。
+  - 38一.19 `viola.stat`在Windows上组/其他权限位等于用户位。
+  - 38一.20 构造函数的隐式成员槽位清理范围未逐一构造用例。
+  - 38一.21 接口元素/`ptr`元素的元组`toString`：维持明确报错。
+  - 38一.24 锁"持有者存活但无取得时刻"的mtime兜底。
+  - 38一.25 异步捕获闭包UAF已修；"具名函数直接调用改按结构体传递需加持有"备忘仍在。
+  - 38一.29 路径字符串仍按WTF-8（`toCharString`），`print`/`perror`已按surrogateescape。
+  - 38一.30 `math.min`/`max`相等（含±0）时返回第二个。
+  - 38一.32 `viola_libs/`曾在227.txt时段整目录消失（原因未定位；近几轮未再发生）。
+  - 38一.33/34/35 Windows reparse三条与`cpart sq`提前return缺口。
+  - 38一.36 默认形参值在模块初始化期急切物化（232.txt二.2"暂不需要"改）。
+  - 38一.38 折叠期不可判定的浮点常量转换保持运行期助手。
+  - 38一.40 `cpart`手写C转换不受检查。
+  - 38一.43 NUL路径文本按Windows CPython的`embedded null character`。
+  - 38一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41一.44 `fn`函数体内的子句体仍是按需执行的块。
+  - 41一.45 `a[i] == v;`等运算符表达式语句被接受（238.txt二.4"不需要"警告）。
+  - 41一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41二 NULL数组的失败口径与NULL分隔符同空串口径：维持。
+  - 42一 主线程卡在不经过收敛点的长`cpart`调用时，工作线程资源请求仍等待。
+  - 新·243 具名元组的复合元素类型仍不可写（46二.7(b)"暂时不需要"）。
+  - 47一.30 函数值/方法值调用不补默认值（到0.2）。
+  - 47一.42 差分电池缺口：真符号链接、POSIX系统级逐项CPython对照、
+    `os.scandir`/`walk`/`environ`/`cpu_count`等0.2面。
+  - 47一.43 函数值`$managed`覆盖不到"按关键字传的接口/具体类静态类型实参"。
+  - 47一.44 深度嵌套类型的编译代价超线性（深度200约38s、400约197s，247口径）；
+    2MB字符串字面量、约1e4项拼接、98KB单个类未重测。
+  - 47二.8 `viola_libs/viola/runtime.h`的`ClassTypeInfo.$flags`新增常量须同步置位。
+  - 新·246 `isUnsafeManagedObject`/`function$isManaged`移入runtime.h后
+    `check_runtime_decls.py`不再提示这两个名字。
+  - 新·246 实参物化范围：纯变量读也物化（51二.1"接受现状"）。
+  - 新·246 函数值/闭包调用实参物化按值自身类型声明临时量（51二.2"暂时不需要"）。
+  - 新·246 `_struct_arg_temps`按表达式身份（`id()`）作键（51二.4"未来再改"）。
+  - 新·246 `fn`体间接写unsafe成员仍允许（手册已写明）。
+  - 新·247 增量编译保守化（52三.17，未改）。
+  - 新·247 生成C的闭包清理块`if ($$exc) goto $$cleanup;`可能跳过局部量初始化
+    （52二.10"可以按后者处理"，仍未修）。
+  - 新·249 三个及以上通配来源的歧义报文只点名两个（用户答复"暂时不需要"）。
+  - 新·249 同一类不能实现同一泛型接口的两个"仅返回类型不同"的实例（重载规则）。
+  - 新·249 `__get_parent_class`对未解析的**点分**父类名报`Unexpected character .`
+    （预存在）；`__get_interface`已归一为`$`后按类型解析；两者口径可统一。
+  - 新·249 运行库`viola$threads$currentThreadId`不在`.vla`声明面（检查提示类）。
+  - 新·249 `-DVIOLA_FLOAT_INT_CONVERT_CHECK=0`时成员转换的写回守卫仍生成
+    （助手退化为纯C转换、守卫恒真，只增加代码体积）。
+  - 新·249 模块级**单条**长左结合表达式链的编译代价超线性（24项>90s、32项>120s；
+    与async无关）；250未重测，留给0.2。
+  - 新·250 traceback计数器优化未实施（二.9"确认"）。
+  - 新·252 泛型参数遮蔽导入名时，作值使用的报错文本显示内部限定名
+    （`Type name 'helper.Foo' ...`）而不是用户写的`Foo`（预存在，见252.txt五·195）。
+  - 新·252 闭包写外层局部量的报错位置：部分形状指向闭包定义处而不是赋值处
+    （252.txt五·190的次要记录）。
+  - 新·252 模块级前向调用的静态判据会拒绝永不执行的分支里的调用
+    （`if (false) { late(); }`，252.txt五·196的保守性记录）。
+  - 新·254·A（59二.4）前向调用数据流仍未覆盖：函数值存入对象成员/数组后
+    经`obj.f(...)`/`fs[i](...)`调用、经导入模块/方法回调（0.2）；本轮又发现
+    5个相邻漏报形状，见新·255·B。
+  - 新·254·B cpart字段映射与用户原始C声明的交互：本轮以"只对成员形式发出的
+    字段宏+歧义诊断"收窄（三.1）；仍有"成员与裸名同名时只能二选一"的边界，
+    见二·1。
+  - 新·254·C 返回槽位的"路径敏感"填充检查未做（0.2）。
+  - 新·254·D `$clone`加入ClassTypeInfo后的ABI/初始化器同步：已纳入检查
+    （三.7），条目关闭。
+
+**本轮新记录（细节见五）**：
+  - 新·255·A 异步整元组单目标的失败取回与等待点（C-2/C-3，未修，见二·2）。
+  - 新·255·B 前向调用数据流的5个漏报形状（D7-D11，未修，见二·3）。
+  - 新·255·C `async string s = f();`（f只返回string、无string接收者/实参）
+    不在声明处同步执行/上报（A-D12，口径待确认，见二·4）。
+  - 新·255·D 跨模块泛型类用导入方模块定义的类型（如枚举）作类型实参时，
+    定义方模块编不过（A-D13，设计边界待确认，见二·5）。
+  - 新·255·E cpart类的零值/未写返回槽读到非确定指针（A-D14，预存在，见二·6）。
+  - 新·255·F 对象更新块缺`}`且其后还有语句时仍报裸的`Unexpected EOF:
+    expected ';'`（D2的余留形状；文件末尾形状已修，见三.6）。
+  - 新·255·G `functools.reduce`小reduceSize的时间复杂度（B-D5，未修，见二·7）。
+  - 新·255·H 标准库API面缺口（B报告：`os.replace`/`fsync`/`getpid`/
+    `os.path.relpath`/`splitdrive`/常量族等，见二·8）。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1.【中·口径】cpart字段名映射的"成员与裸名同名"边界：本轮改为
+    (a) 只对cpart文本中**以成员形式出现**（`->Foo`/`.Foo`）的字段发宏；
+    (b) 若同名标识符也以裸名出现（同名局部量/形参、导入类型名、`free`这类
+        库函数、`NULL`这类标准宏），宏无法两全，编译期报：
+        `The cpart block uses 'X' both as a member name ... The member's C name
+        is 'X$f': write the member access as 'X$f' ...`
+    (c) 宏的发出/撤销改用`#pragma push_macro`/`pop_macro`（先`#undef`再
+        `#define`），不再永久`#undef`标准宏。
+    实测：字段名`NULL`/`free`不再破坏其它cpart与整份生成C；无歧义时
+    `_this->Foo`照源码名可用。是否确认该口径（歧义时编译错误+提示写C名，
+    不做cpart文本改写）？若希望"歧义时自动改写成员访问文本"，请确认可以
+    改写cpart原文（与59二.10的"原样嵌入"相抵）。
+    ↑确认。
+
+ 2.【中·记录】异步整元组单目标的两个未修形状（代理C实测，HEAD既有）：
+    (a) 显式元组类型的声明且任务返回元组需要**逐成员转换**时
+        （`async (int32,int32) d = pairFirst(double,double)`），转换在声明处
+        立即等待，任务异常在包围首次使用的try之外抛出；`async auto u`与
+        类型完全相同的显式元组不受影响。修复需要把转换推迟到首次使用，
+        改动等待/取回协议；
+    (b) 整元组单目标预先有值、任务失败时，任务已写入的成员被旧元组覆盖
+        （期望保留部分写入，与多目标/auto形状一致）。
+    两者0.2修还是本轮外另行安排？
+    ↑尽快修。
+
+ 3.【低·记录】前向调用数据流新发现的5个漏报（D7-D11）：函数值调用的**关键字
+    实参**绑定、函数返回值再调用、类静态属性里的函数值、方法形参、形参别名
+    到局部函数值变量。程序运行结果正确，只是未按"模块级前向调用"拒绝
+    （59二.4已把相邻形状推迟到0.2）。是否一并归入0.2？
+    ↑可以。
+
+ 4.【低·口径】`async string s = f();`（`f`只返回string，接收者/实参都不含
+    string）仍在首次使用处等待，异常不在声明处上报；而string方法/比较/拼接/
+    string实参调用都已在声明处同步。59二.8的示例只列后者。是否要求"返回类型
+    为string的async声明一律同步"（范围更广，会串行化任何返回string的调用）？
+    现状为不要求。
+    ↑暂时不需要要求。
+
+ 5.【低·设计】跨模块泛型类`helper.GB::<Mood>`，其中`Mood`定义在**导入方**
+    模块：实例化在`helper`模块生成，实例化时把类型实参改写为限定名
+    `main.Mood`，而`helper`里看不到该名，报`main.Mood is not defined.`
+    （HEAD既有，254提前登记后更容易触发）。是否：
+    (a) 0.2支持（需要把导入方类型定义/声明按需带入定义方翻译单元）；
+    (b) 编译期给定向诊断"跨模块泛型类的类型实参必须对定义方模块可见"。
+    ↑按(a)处理。
+
+ 6.【低·记录】cpart类的零值/未写返回槽是未初始化的C指针：`Cp c = maybeCp(false);`
+    后做更新式会读到非确定值（代理A探针c12，HEAD既有）。cpart的结构体由C侧
+    管理、零值口径没有统一定义。是否按"cpart与C同口径（未初始化即未定义）"
+    记录，或0.2给cpart类局部量/返回槽补NULL初始化？
+    ↑请修复。
+
+ 7.【低·性能】`functools.reduce`的`reduceChunk`每块`acc.append(partial)`
+    按值复制整个累积数组，20万元素、`reduceSize=2`超过3.5分钟未完成
+    （sync map/filter与其CPython逐字一致）。是0.2改为原地累积/分块合并，
+    还是保持现状并记录？
+    ↑0.2改为分块合并。
+
+ 8.【低·记录】标准库API面（代理B源码对照，均未见0.2清单）：`os.replace`/
+    `fsync`/`getpid`/`getppid`/`umask`/`getenv`/`startfile`/`get_terminal_size`/
+    `fsencode`/`fsdecode`/`fspath`/`device_encoding`/`abort`/`exec*`/`spawn*`/
+    `waitpid`/`readinto`/`getlogin`/`putenv`/`unsetenv`/`listdrives`等；
+    `os`常量`SEEK_*`/`F_OK`/`R_OK`/`W_OK`/`X_OK`/`sep`/`altsep`/`curdir`/
+    `pardir`/`devnull`/`linesep`/`name`，Windows `O_NOINHERIT`等；
+    `os.path.relpath`/`splitdrive`/`splitroot`/`samestat`/`isreserved`/
+    `isdevdrive`/`sep`/`altsep`/`curdir`/`pardir`/`devnull`。哪些纳入0.2？
+    ↑请尽可能全部纳入0.2。
+
+ 9.【低·文档】对象更新项的**前导/连续**分隔符（`{ , .x = 1 }`、
+    `{ .x = 1,, .y = 2 }`）实现接受、手册已补写；若希望严格化（拒绝前导/
+    连续分隔符），请确认（不改变"逗号原设计、分号等价"）。
+    ↑考虑严格化为只允许分号形式。
+
+10.【低·记录】`ClassTypeInfo`的检查目前比对"位置初始化项数==字段数"
+    （runtime.h字段表 vs exception.c的12处 vs definition.py模板）。是否
+    0.2改为C指定初始化器（designated initializers），彻底消除位置约定？
+    ↑可以。
+
+11.【补充】`unsafe`的前提下，哪里需要串行化？示例如下：
+
+```viola
+wrapper class Cls {
+    unsafe int32[] member;
+
+    // 此方法内部应当串行化
+    sq __del__() -> () {
+        del(member);
+    }
+
+    // 此方法内部应当串行化
+    sq __new__() -> (this) {
+        this.member = [0];
+    }
+
+    // 此方法内部应当串行化
+    sq method() -> () {
+        this.member = this.member + [this.member[-1] + 1];
+        async outerCall();  // 此调用的async符号应当被忽略
+    }
+}
+
+sq main(string[] argv) -> () {
+    Cls obj();
+    // 此处可以并行运行：unsafe的串行只向内传播，不向外传播
+    async obj.method();
+    async obj.method();
+}
+```
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **cpart字段名映射收窄 + 宏状态恢复 + 歧义诊断**（59二.1(a)/二.2/二.10）：
+    - `SymbolTable.c_part_field_mapping`仍给出"字段源码名 -> C名"全表，但
+      `CStmt.c_part_name_mapping`只对cpart文本里**以成员形式**（`->Name`/
+      `.Name`，允许空白与注释）出现的字段发出宏；与某类无关的cpart块不再
+      被字段名改写。
+    - 宏的发出改为`#pragma push_macro("N")`、`#undef N`、`#define N C`，
+      块末`#pragma pop_macro("N")`：恢复标准宏（`NULL`）与用户宏的原状态，
+      不再让字段名`NULL`的`#undef NULL`波及其后整份生成C。
+    - 同名标识符既作成员又作裸名（局部量/形参、导入类型名、库函数、标准宏）
+      时，`#define`无法两全：编译期报定向错误，提示把成员访问写成C名
+      `Foo$f`（此后不再需要宏，裸名保持原写法）。不做cpart原文改写。
+    - 新测试：模板cpart_scope增加字段`NULL`/`free`/`double`的外部C读写、
+      无关cpart里`NULL`字面量与libc `free`的回归断言、嵌套`free`/`register$c`
+      书写名映射；负向用例neg_cpart_member_bare_ambiguous/
+      neg_cpart_field_type_ambiguous。探针f04/f04b/f17/f03与既有
+      field_cpart/cpart_sq_field通过。
+
+ 2. **空更新经接口/cpart源的克隆回退**（59二.1(a)的相邻缺陷）：
+    `obj => {}`在克隆入口返回NULL时（cpart类、运行库异常族、string等）
+    不再按静态类型分配/复制，改为"沿用源对象+另持一次计数"。修复了接口
+    静态类型持有cpart对象时空更新按接口大小复制、丢掉字段并越界读
+    （探针c13；255.5）。非空更新仍保持"克隆成功用克隆、失败按静态类型
+    复制"的既有无损路径。
+
+ 3. **后置枚举成员的静态初始化**（255.6）：
+    枚举成员初值为整数字面量、或引用另一个可静态初始化的成员时，存储定义
+    直接带C初值（`type name = <literal>;`），不再在__global__里赋值。
+    C静态初始化在任何模块初始化代码之前完成，故模块级初值/类静态属性/
+    默认形参/其它枚举成员初值即使写在枚举声明之前也读到正确值。
+    `EnumName`新增成员初值表达式与文本缓存；`AttrOp.enum_item_reference`
+    提供跨枚举引用解析（按`seen`防环）；`EnumDef.optimize`清除缓存。
+    不可静态初始化的成员（函数调用、引用普通变量等）仍按源码顺序赋值。
+    新测试：模板enums增加`enumEarlyVar`/`EnumEarlyBox.FAV`/`enumEarlyFn`
+    默认形参/依赖枚举的4条断言；探针ty_enum_modinit/en_*全部通过。
+
+ 4. **return位于try-finally内时的退出路径等待**（255.7）：
+    ReturnStmt渲染时若存在finally返回路径（`_return_path_stmt_list`非空），
+    剔除插在return之前的`_is_exit_wait`语句——等待应由finally体内的首次
+    使用处执行。改前退出路径的等待抢先取回任务异常、把异步变量写成零值，
+    finally首用处的等待随后成为空操作，任务异常与finally后续语句的先后
+    关系颠倒。与ThrowStmt对`_is_exit_wait`的既有剔除同一口径（247五·2）。
+    未在finally使用的异步变量仍按38一.5/26的"未取用即挂起"口径。
+    新测试：模板async_wait_point新增sec38（try内提前return+finally首用，
+    任务失败时finally后续语句不执行、异常向外传播）；探针a06b/a06c/
+    a06d/a06e/a06f全部通过。
+
+ 5. **Windows路径错误的CPython对齐**（255.13/255.14）：
+    - `os/path.c`的stat回退在`_wstat64`失败时，若GetLastError为
+      ERROR_INVALID_NAME(123)，按EINVAL上报（原先用CRT的errno=ENOENT，
+      `os.path.getsize("C:\\zz<>b")`被当成FileNotFoundError）；与
+      os.c的statFromHandle同一改法。
+    - `refinePathError`删除"祖先分量是文件 -> ENOTDIR"的逐级检查：
+      CPython 3.14.7 对非尾随形状`stat("file/sub")`及其更深形状给
+      FileNotFoundError(winerror 3)，只有**尾随分隔符**`file/`才给
+      NotADirectoryError；尾随分支保留，`targetMustBeDir`（listdir/
+      chdir/rmdir等）保留。
+    - `upperUnit`在Windows上改用系统`CharUpperW`，非ASCII盘符的
+      `join(["Ä:/dir","ä:"])`按ntpath的Unicode小写口径保留前段
+      （原先只转A-Z，非ASCII盘符被当跨盘）。
+    - 模板os_test/os_path_test按平台更新断言（Windows非尾随形状
+      FileNotFound/ENOENT，POSIX仍ENOTDIR；尾随形状两平台都
+      NotADirectoryError）。手册"路径处理"与异常映射两处同步更正。
+
+ 6. **诊断与词法的小修**：
+    - 对象更新块在**文件末尾**未闭合时，语句收集报
+      `Unexpected end of expression: the object update block starting at
+      line L col C has no matching '}'`并指回左花括号（255.11）；其后仍有
+      语句的形状仍是裸EOF（新·255·F）。
+    - 浮点指数形式接受`l`/`L`后缀（`1e3l`，255.9）；`FloatLiteral`剥后缀
+      改为大小写不敏感（`1.5F`/`1e3L`，255.12）。
+    - 源文件开头的UTF-8 BOM（U+FEFF）在词法前剥掉（列号按用户可见文本
+      从1起算，255.10）。
+    - 畸形整数后缀`1i128`/`1u128`报
+      `Invalid integer suffix: 'i128' (the bit width must be 8, 16, 32 or 64).`
+      （255.12）。
+    - 对象更新项分隔符文档补写前导/连续分隔符（255.8的文档部分）。
+
+ 7. **ClassTypeInfo布局检查**（59二.5）：
+    `build_tools/lib_tools/check_runtime_decls.py`新增"检查内容5"：解析
+    runtime.h的`viola$dynamic$ClassTypeInfo`字段表，比对运行库.c里所有
+    位置初始化器（目前exception.c的12处）与definition.py的每类初始化模板
+    的顶层项数；行号保留被注释占据的换行。新增单元测试
+    `violac/unit_test/src/test_class_type_info_layout.py`（正向、合成7项反向、
+    嵌套逗号切分、编译器模板定位）。仓库当前13处初始化器、8字段一致。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+1. 单元：`python violac/unit_test/run_test.py` → **8/8 PASS**（新增
+   test_class_type_info_layout 的5条用例）。
+2. 运行库声明：`python build_tools/lib_tools/check_runtime_decls.py` →
+   **282条声明、0 error**；native_async.c与生成器输出逐字节一致；
+   ClassTypeInfo布局检查通过：13处位置初始化器与runtime.h的8个字段一致。
+3. 增量：`python run_incremental_test.py` → **PASS**（模块初始化跳过、
+   跨模块泛型函数、跨模块泛型类、元组类型、异步包装元组五组均 ok）。
+4. 定向模板（修复后复跑）：
+   - cpart_scope 0..7（新增NULL/free/double字段、外部C读写、无关cpart的
+     NULL/free、嵌套书写名、cpart接口空更新）：Windows **8/8**，WSL **8/8**；
+   - enums 0..7（后置枚举静态初始化4条断言）：**8/8**；
+   - async_wait_point 0..7（新增sec38）：**8/8**；
+   - os_test/os_path_test 0..7（平台化异常族断言）：Windows **16/16**。
+5. 探针：ty_enum_modinit/en_after/en_modprint_before/en_default_before/
+   en_static_before/en_enum_dep_before/en_body_before、f04/f04b/f17/f03、
+   c13/c03/c11/c07/h04、a06b/a06c/a06d/a06e/a06f、field_cpart/
+   cpart_sq_field/chain_bare/exc_update 等按预期PASS；A-D3/A-D4的探针
+   （f06b/f14）在修复后按预期被**定向诊断**拒绝。
+6. 负向：`python run_negative_test.py` → **253/253 PASS**（249既有 +
+   本轮4条新增：neg_update_missing_separator、neg_update_missing_brace_eof、
+   neg_cpart_member_bare_ambiguous、neg_cpart_field_type_ambiguous；
+   日志 scratch_M255/negative_final3.log）。
+7. WSL/POSIX端到端（scratch_M255/_evidence/wsl_e2e255.sh，gcc 15.2，
+   tag M255wsl）：**34个正例PASS + 4个负向PASS**（cpart_scope 0..7、
+   enums 0/1、os_test_0/os_path_test_0、async_wait_point_0、object_update_0、
+   module_alias_0、refcount_0、ty_enum_modinit/en_modprint_before/
+   en_default_before/en_static_before/en_enum_dep_before、f04/f04b/f17/f03、
+   c13/c03/c07、a06b/a06d、M254 field_cpart/cpart_sq_field/chain_bare/
+   exc_update；负向为neg_update_missing_separator/brace_eof与两条cpart歧义）。
+   模板工程先复制到scratch_M255/_wsl_iso/再跑，避免与Windows整体套件共享
+   __viola_cache__（见248轮记录）。
+8. WSL+ASan/LSan（gcc -fsanitize=address，detect_leaks=1，tag wsl255asan）：
+   **10/10 CLEAN**（enums_0、async_wait_point_0、f04_nullfield、f03_libfield、
+   c03_null_source、c07_exception_clone、a06b、a06d、field_cpart、exc_update；
+   cpart_scope因cpart对象由用户C管理、模板未手动free，未纳入LSan电池）。
+9. 整体套件：`python scratch_runner.py --suite --shard=i/8 --O0`
+   （73个模板族×8 = 584工程 + runtime_test_project = 585；tag M255suite，
+   运行前以同参数预热运行库缓存）。8分片TOTAL：
+   72/75/67/79/61/79/79/73（合计585），**583 PASS / 2 FAIL**：
+   `concurrency_hunt_3`（分片4）与`concurrency_hunt_5`（分片6）在全负载下
+   报`viola: grm handler boom`逃逸到顶层——245/249/250/251/252/253/254轮
+   记录的同族负载噪声。该族单独复跑（scratch_M255/concurrency_hunt_rerun.log，
+   tag M255probe）**8/8 PASS**，最终口径为**585/585 通过**（2个已知负载噪声）。
+   分片日志 scratch_M255/suite/shard0..7.log。
+10. 本轮修复的定向回归：cpart_scope/enums/async_wait_point/os_test/
+   os_path_test 在Windows与WSL均通过；负向4条在Windows与WSL均PASS；
+   ASan/LSan 10/10 CLEAN（见7/8）。探针目录scratch_M255/保留源码与日志
+   （部分生成C输出在收尾时删除）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索与覆盖测试发现的缺陷清单（编号"255.x"）
+
+**已修**
+ 255.1【验证·严重·C编译失败】字段名`NULL`触发cpart的`#undef NULL`，其后
+   整份生成C编不过（代理A f04/f04b/f17）→三.1。
+ 255.2【验证·高·C编译失败】字段名`free`让同模块无关cpart里的库函数
+   `free(p)`被改写为`free$f`（f03）→三.1。
+ 255.3【验证·中·C编译失败】字段宏改写cpart里的导入类型名（f06b）→
+   三.1改为定向编译错误+写C名的指引。
+ 255.4【验证·中·C编译失败】局部量/形参与字段同名时字段宏被抑制，
+   `_this->Foo`按源码名编不过（f14）→三.1同一条。
+ 255.5【验证·中·误编译/堆越界读】cpart类实现接口后经接口空更新按接口
+   大小复制、丢字段并越界读（c13）→三.2。
+ 255.6【验证·高·静默错值】后置枚举成员在模块级初值/静态属性/默认形参/
+   枚举项初值中读0（D1与代理A e04）→三.3。
+ 255.7【验证·中高·误编译/等待点】return的退出路径等待抢在finally首用等待
+   之前（C-1/a06b/a06d）→三.4。
+ 255.8【验证·低·文档】对象更新项前导/连续分隔符实现接受但手册未写→三.6。
+ 255.9【验证·低·误拒绝】`1e3l`被拆成`1e3`+标识符`l`（D3）→三.6。
+ 255.10【验证·低·误拒绝】UTF-8 BOM开头的源文件被拒（D4）→三.6。
+ 255.11【验证·低-中·诊断】对象更新块文件末尾未闭合报裸`Unexpected EOF:
+   expected ';'`（D2的EOF形状）→三.6；其后有语句的形状未修。
+ 255.12【验证·低·诊断/词法】`1i128`报`Invalid bits number: 128`；
+   `1.5F`在常量折叠处抛Python异常（`could not convert string to float`）
+   →三.6。
+ 255.13【验证·中·异常族】`os.path.getsize/getmtime/getatime/getctime`对
+   非法字符路径给FileNotFoundError（CPython为OSError/EINVAL）（B-D1）；
+   `join`对非ASCII盘符大小写比较只做ASCII（B-D3）→三.5。
+ 255.14【验证·高·异常族·面广】非尾随`file/sub`在15类os入口给
+   NotADirectoryError（CPython 3.14.7为FileNotFoundError；仅尾随`file/`
+   为NotADirectoryError）（B-D2）→三.5（模板os_test/os_path_test断言更新）。
+
+**未修（预存在，已在二/一记录并保留探针）**
+ 255.15 异步整元组单目标：显式元组转换在声明处等待（C-3）→二·2(a)。
+ 255.16 异步整元组单目标预先有值时失败任务的部分写入被旧值覆盖（C-2）
+   →二·2(b)。
+ 255.17 前向调用数据流5个漏报形状（A-D7..D11）→二·3。
+ 255.18 `async string s = f()`（f只返回string）不在声明处串行化（A-D12）
+   →二·4。
+ 255.19 跨模块泛型类用导入方类型实参在定义方编不过（A-D13）→二·5。
+ 255.20 cpart类零值/未写返回槽为非确定指针（A-D14）→二·6。
+ 255.21 对象更新块缺`}`且其后有语句时仍报裸EOF（D2余留）→一·新255·F。
+ 255.22 `functools.reduce`小reduceSize的二次代价（B-D5）→二·7。
+ 255.23 标准库API面缺口（B报告）→二·8。
+ 255.24 os.popen文本/二进制引号差异（B-D4）：CPython自身shell引用怪癖，
+   记录为设计差异，不复刻。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/statement.py：CStmt字段映射按成员形式收窄、`#pragma push_macro`/
+  `pop_macro`、歧义CompileException、`_c_identifier_usage`；ReturnStmt
+  在finally返回路径存在时剔除`_is_exit_wait`。
+- backend/expression.py：空更新克隆NULL回退为"沿用源+retain"；
+  AttrOp.enum_item_reference；FloatLiteral后缀大小写不敏感；整数后缀错误文案。
+- backend/definition.py：EnumDef静态初始化文本（`_resolve_enum_constant`/
+  `_enum_constant_text_of`）、outer_text/global_init_text/optimize；
+  导入IntegerLiteral。
+- backend/symbol.py：EnumName成员初值表达式与文本缓存。
+- frontend/lexer.py：`1e3l`的L后缀；BOM剥离。
+- frontend/global_parser.py：`_collect_until`未闭合括号报告（含对象更新块
+  专用文案）。
+- utils/file_marks.py：CACHE_VERSION → viola-0.1-alpha2-cache-58。
+
+运行库（viola_libs）
+- viola/os.c、viola/os/path.c：`file/sub`非尾随形状保持ENOENT、
+  尾随形状ENOTDIR；非法字符ERR_INVALID_NAME→EINVAL；upperUnit改用
+  CharUpperW（Windows）。
+
+检查与测试
+- build_tools/lib_tools/check_runtime_decls.py：检查内容5（ClassTypeInfo），
+  `strip_comments_keep_lines`。
+- violac/unit_test/src/test_class_type_info_layout.py（新增，5条用例）。
+- 模板：enums（后置枚举静态初始化4条断言）、cpart_scope（NULL/free/double
+  字段、外部C读写、无关cpart的NULL/free、嵌套书写名、cpart接口空更新）、
+  async_wait_point（sec38）、os_test/os_path_test（平台化异常族断言）。
+- 负向用例4条：neg_update_missing_separator、neg_update_missing_brace_eof、
+  neg_cpart_member_bare_ambiguous、neg_cpart_field_type_ambiguous；辅助模块
+  helper_mods/ambiguous_foo.vla。
+- manual_zh.md：字段宏的成员形式/歧义指引、枚举静态初始化、更新项前导/
+  连续分隔符、Windows路径异常族更正。
+
+探针（不入库）
+- violac/whole_test/scratch_M255/（四路代理探针、修复复跑、日志、_evidence
+  下的WSL/ASan脚本）。

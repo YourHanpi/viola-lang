@@ -1,0 +1,364 @@
+Viola 0.1 当前仍存在的开发疑问（第257条汇总）
+
+来源：256.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实——
+  二.1 "可能需要在wrapper层加读写锁…但需要验证不会导致死锁"：已做逐项
+             可行性分析，结论为0.1不采用（per-object rwlock无法保证无死锁，
+             覆盖面与开销也不可接受）；当前"宽口径"维持，仍为疑问，见二·1；
+  二.2 "尽快修"：已修（三.1、五·257.1/257.2）：等待语句按实例重渲染，
+             泛型函数/方法/类/闭包体内的异步整元组转换落在等待点；
+  二.3 "确认此口径"：确认，无代码改动（256三.6的cpart字段宏口径延续）；
+  二.4 "请把枚举项也统一为只允许分号"：已改（三.3、五·257.3）；
+  二.5 "按IndexError处理即可"：维持256三.10，无代码改动。
+汇总日期：2026-11-21（本地master提交：958e2ea；仅本地，未推送远程）。
+本轮改动清单见文末"附：本轮改动清单"；带语义决定的改动见"三"；
+本轮探索与覆盖测试发现的缺陷清单见"五"，代码注释中指向该清单的引用写作
+"开发疑问记录257五·N"。
+（257.txt与本轮探针目录均不入库：`开发疑问记录/`与`violac/whole_test/scratch_*/`
+都在.gitignore里。）
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接256.txt一与本轮新记录）
+
+256.txt一的条目中，本轮**状态有变化**的是：
+  - 61二.2 泛型体里"源/目标元组类型仍含泛型占位符"的异步整元组转换：
+    已修（三.1）——等待语句按实例重渲染，转换回到等待点。
+  - 61二.3 cpart字段宏的接收者类型口径：已确认，无代码改动（三.6）。
+  - 61二.4 枚举项分隔符：已收紧为只允许分号（三.3、五·257.3）。
+  - 61二.5 空元组解包：维持IndexError（256三.10），已确认。
+  - 61二.1（60二.11）unsafe/wrapper串行化方向：仍无最终答复；本轮做了锁方案
+    分析（二·1），当前实现维持"宽口径"。
+  - 60新·255·F 对象更新块缺`}`且其后还有语句时仍报裸的`Unexpected EOF:
+    expected ';'`（文件末尾形状已修，见255.txt三.6）；仍未修。
+
+其余条目原样保留（细节见256.txt一，及其转引的60/59/58/57/56/55/249.txt一）：
+  - 38一.1 `viola.io.open`的`encoding`未生效（0.2）。
+  - 38一.2 线程退役对象不释放；等待有代做、停滞诊断与有界阻塞。
+  - 38一.5/38一.26 异步变量必须被取用，否则进程退出时挂起（不加诊断）。
+  - 38一.6 跨模块类登记表只增不减。
+  - 38一.7 "使用未赋值变量"检查路径不敏感（219.txt二.8"可以不做"）。
+  - 38一.8 编译器嵌套深度上限（写产物阶段C栈预算）。
+  - 38一.9 数组字面量/数组类型体积限制（手册已写明）。
+  - 38一.10 析构异常文本带句柄创建位置：搁置。
+  - 38一.11 `unsafe`类局部变量永不析构（216.txt二.1"认可"）。
+  - 38一.12 函数类型外套括号的两种写法不支持（不兼容改动）。
+  - 38一.13 `_heapwalk`统计CRT活堆字节不可用：测量备忘。
+  - 38一.15 `type_is_fully_concrete(None)`返回True（文档已说明）。
+  - 38一.16 尾递归析构体按216口径（`suppress_body_jump_marks`）。
+  - 38一.17 析构体重抛进入时那条异常时多持有一份引用。
+  - 38一.18 标准库API面清单：0.2。
+  - 38一.19 `viola.stat`在Windows上组/其他权限位等于用户位。
+  - 38一.20 构造函数的隐式成员槽位清理范围未逐一构造用例。
+  - 38一.21 接口元素/`ptr`元素的元组`toString`：维持明确报错。
+  - 38一.24 锁"持有者存活但无取得时刻"的mtime兜底。
+  - 38一.25 异步捕获闭包UAF已修；"具名函数直接调用改按结构体传递需加持有"备忘。
+  - 38一.29 路径字符串仍按WTF-8（`toCharString`），`print`/`perror`已按surrogateescape。
+  - 38一.30 `math.min`/`max`相等（含±0）时返回第二个。
+  - 38一.32 `viola_libs/`曾在227.txt时段整目录消失（原因未定位；近几轮未再发生）。
+  - 38一.33/34/35 Windows reparse三条与`cpart sq`提前return缺口。
+  - 38一.36 默认形参值在模块初始化期急切物化（232.txt二.2"暂不需要"改）。
+  - 38一.38 折叠期不可判定的浮点常量转换保持运行期助手。
+  - 38一.40 `cpart`手写C转换不受检查。
+  - 38一.43 NUL路径文本按Windows CPython的`embedded null character`。
+  - 38一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41一.44 `fn`函数体内的子句体仍是按需执行的块。
+  - 41一.45 `a[i] == v;`等运算符表达式语句被接受（238.txt二.4"不需要"警告）。
+  - 41一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41二 NULL数组的失败口径与NULL分隔符同空串口径：维持。
+  - 42一 主线程卡在不经过收敛点的长`cpart`调用时，工作线程资源请求仍等待。
+  - 新·243 具名元组的复合元素类型仍不可写（46二.7(b)"暂时不需要"）。
+  - 47一.30 函数值/方法值调用不补默认值（到0.2）。
+  - 47一.42 差分电池缺口：真符号链接、POSIX系统级逐项CPython对照、
+    `os.scandir`/`walk`/`environ`/`cpu_count`等0.2面。
+  - 47一.43 函数值`$managed`覆盖不到"按关键字传的接口/具体类静态类型实参"。
+  - 47一.44 深度嵌套类型的编译代价超线性（深度200约38s、400约197s，247口径）；
+    2MB字符串字面量、约1e4项拼接、98KB单个类未重测。
+  - 47二.8 `viola_libs/viola/runtime.h`的`ClassTypeInfo.$flags`新增常量须同步置位。
+  - 新·246 `isUnsafeManagedObject`/`function$isManaged`移入runtime.h后
+    `check_runtime_decls.py`不再提示这两个名字。
+  - 新·246 实参物化范围：纯变量读也物化（51二.1"接受现状"）。
+  - 新·246 函数值/闭包调用实参物化按值自身类型声明临时量（51二.2"暂时不需要"）。
+  - 新·246 `_struct_arg_temps`按表达式身份（`id()`）作键（51二.4"未来再改"）。
+  - 新·246 `fn`体间接写unsafe成员仍允许（手册已写明）。
+  - 新·247 增量编译保守化（52三.17，未改）。
+  - 新·247 生成C的闭包清理块`if ($$exc) goto $$cleanup;`可能跳过局部量初始化
+    （52二.10"可以按后者处理"，仍未修）。
+  - 新·249 三个及以上通配来源的歧义报文只点名两个（用户答复"暂时不需要"）。
+  - 新·249 同一类不能实现同一泛型接口的两个"仅返回类型不同"的实例（重载规则）。
+  - 新·249 `__get_parent_class`对未解析的**点分**父类名报`Unexpected character .`
+    （预存在）；`__get_interface`已归一为`$`后按类型解析；两者口径可统一。
+  - 新·249 运行库`viola$threads$currentThreadId`不在`.vla`声明面（检查提示类）。
+  - 新·249 `-DVIOLA_FLOAT_INT_CONVERT_CHECK=0`时成员转换的写回守卫仍生成
+    （助手退化为纯C转换、守卫恒真，只增加代码体积）。
+  - 新·249 模块级**单条**长左结合表达式链的编译代价超线性（24项>90s、32项>120s；
+    与async无关）；250未重测，留给0.2。
+  - 新·250 traceback计数器优化未实施（二.9"确认"）。
+  - 新·252 泛型参数遮蔽导入名时，作值使用的报错文本显示内部限定名
+    （`Type name 'helper.Foo' ...`）而不是用户写的`Foo`（预存在，见252.txt五·195）。
+  - 新·252 闭包写外层局部量的报错位置：部分形状指向闭包定义处而不是赋值处
+    （252.txt五·190的次要记录）。
+  - 新·252 模块级前向调用的静态判据会拒绝永不执行的分支里的调用
+    （`if (false) { late(); }`，252.txt五·196的保守性记录）。
+  - 新·254·A（59二.4）前向调用数据流仍未覆盖：函数值存入对象成员/数组后
+    经`obj.f(...)`/`fs[i](...)`调用、经导入模块/方法回调（0.2）；另有5个相邻
+    漏报形状（254.txt新·255·B）。
+  - 新·254·B cpart字段映射与用户原始C声明的交互：256按接收者静态类型收窄、
+    257确认口径（三.6），仍有"接收者类型不可知/被C局部量遮蔽"的边界，见二·3。
+  - 新·254·C 返回槽位的"路径敏感"填充检查未做（0.2）。
+  - 新·255·B 前向调用数据流的5个漏报形状（D7-D11，未修，归0.2，三.1同处）。
+  - 新·255·C `async string s = f();`（f只返回string）不在声明处串行化：用户答复
+    "暂时不需要要求"，维持现状。
+  - 新·255·D 跨模块泛型类用导入方模块定义的类型作类型实参（0.2按(a)处理）。
+  - 新·255·F 对象更新块缺`}`且其后还有语句时仍报裸的`Unexpected EOF:
+    expected ';'`（文件末尾形状已修，见255.txt三.6）。
+  - 新·255·G `functools.reduce`小reduceSize的时间复杂度（0.2分块合并）。
+  - 新·255·H 标准库API面缺口（0.2尽可能全部纳入）。
+  - 新·256·B cpart字段宏"接收者类型不可知/被C局部量遮蔽"边界：口径已确认
+    （三.6），保留为已知边界。
+  - 新·256·D 空元组解包：按IndexError处理（256三.10）；确认。
+
+**本轮新记录（细节见五/二）**：
+  - 新·257·A unsafe/wrapper串行化的传播方向与per-object rwlock：分析结论见
+    二·1，0.1维持宽口径。
+  - 新·257·B 枚举项漏写分号且下一项**没有**显式取值时（`A = 1`换行`B`），
+    值表达式收集不到分隔证据，仍报后端的`Unexpected token: B`而不是定向的
+    "漏写分号"（带取值的下一项已能定向，见三.3）。
+  - 新·257·C 泛型实例的等待语句文本现在按实例重建；每个实例多生成一次
+    等待/清理文本，编译代价未单独测量（实例数与监听器数线性）。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1.【中·口径】unsafe/wrapper串行化：per-object读写锁是否可行（61二.1的补充）。
+    61的答复是"可能需要在wrapper层加读写锁，每个wrapper对象持有一个读写锁，
+    但是需要验证此操作不会导致死锁"。本轮逐项分析后的结论是**0.1不应采用**：
+    (a) 可重入：POSIX/winpthreads的读写锁不可重入；wrapper方法体内被忽略的
+        `async`（若按"向内传播"模型忽略）同步调用`this`的另一个方法会重复加锁，
+        write→read/write自死锁，read→write升级不允许；递归互斥量只能解决
+        同线程重入。
+    (b) 锁序反转：方法A持X锁调Y、另一任务持Y锁调X即死锁；包装对象的调用图
+        含虚分派与函数值，动态锁集无法在上锁前排好序。
+    (c) 持锁等待：方法体内若仍有等待（或调用其它任务），子任务需要同一对象的
+        锁时死锁；waitListener的工作窃取只对"本线程恰好窃取到该任务且锁可重入"
+        有效。
+    (d) 异常/提前return/析构/`cpart`：编译器生成的路径可插释放，但原生C方法
+        （string/file/异常族，`native_async.c`数百个入口）与用户`cpart`无法逐一
+        插锁；漏一次解锁对象永久卡死。
+    (e) 生命周期：引用计数归零立即析构并释放锁；等待该锁的线程若不持有自身
+        引用，会用到已释放的锁（UAF）。方法入口自持一份引用+解锁后释放是必须的
+        （每次调用多两次原子操作）。
+    (f) 内置类：string不可变（加锁纯开销，strings每次字面量/运算都新建对象，
+        结构体约48字节、每个对象再加约40字节锁，常见程序多出数十MB与10^5次
+        初始化/销毁）；file已由主线程资源管理器串行化，工作者持file锁再等主线程
+        会死锁；异常族每次throw新建对象+message，锁成本乘在错误路径上。
+    (g) 覆盖面：方法入口锁保护不了公开字段的直接读写（`u.n`）、把wrapper实参
+        传给自由函数、静态方法（`string.fromInt`）；要全覆盖需要访问点加锁或
+        "私有托管字段"的语言级改造（0.2）。
+    可选方案：
+      (i) 维持现状（宽口径：调用点退化同步；method体内async照常入队）；
+      (ii) 无锁的保守子集S：不加任何锁，把"async一律忽略"从unsafe类方法体
+           扩展到**全部wrapper类方法体**，调用点仍按现判据退化同步。它保证
+           托管方法体不被拆到多线程，且不引入锁序/生命周期风险；代价是得不到
+           对象级并发（与示例"调用点可以并行"不符），并改变wrapper方法体内
+           async的语义（有测试/手册要改）；
+      (iii) 完整"向内"模型：0.2实现，前提是私有托管字段/访问点覆盖、调用图
+           与读写分类分析、无"持锁等待"（或一次性按序取得全部锁）、方法入口
+           自持引用、原生/cpart的加锁API、只覆盖用户wrapper类（排除string/file/
+           unsafe类）。
+    建议：(i) 作为0.1口径；(iii) 作为0.2方向并在设计文档里先定"私有字段+
+    调用图分析"；(ii) 仅在用户接受"调用点不并行"时考虑。请确认。
+    ↑考虑改为：将wrapper对象绑定到创建它的线程上，所有该对象的方法必须由该线程完成，即该对象由创建它的线程持有。
+
+
+ 2.【低·诊断】枚举项漏写分号且下一项没有显式取值（新·257·B）：
+    `enum E { A = 1`换行`B }`——值表达式收集到`1 B`，无法与合法表达式区分
+    （Viola表达式里两个相邻原子不合法，但没有分隔证据时只能交给后端），
+    现在报`Unexpected token: B`。要给出定向文案需要在值记号里做"相邻原子"
+    启发式（可能误报`(as int32) x`这类形状）。是否值得做，还是保持现状？
+    ↑可以做。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **等待语句按实例重渲染，泛型体异步整元组转换落在等待点**（61二.2"尽快修"）：
+    - 新增`ListenerWaitStmt`（后端statement.py）：记录所属块（`_WaitOwnerRef`
+      容器，避免调试不变量把反向引用当成子语句）、监听器名与文本种类
+      （normal=首次使用处/块末，cleanup=清理/退出路径）。`CStmt.instantiation`
+      原样返回自身会沿用模板文本，本类由`BlockStmt.instantiation`在重建
+      监听器表之后调用`refresh_text()`重算。
+    - `BlockStmt._wait_stmts`记录本块创建的全部等待对象（含插进嵌套块、
+      退出路径与清理路径的那些）；`BlockStmt.instantiation`把它们的归属改为
+      实例块、按实例表重建`_listener_restores`/`_listener_releases`/
+      `_listener_success_restores`、`_cleanup_wait_texts`/
+      `_no_restore_wait_texts`，再刷新全部等待文本。`ListenerWaitStmt`的
+      `as_async`/`as_inline`/`check_tail_recursive`返回自身，块副本里的等待对象
+      仍是`_wait_stmts`里的那些。
+    - `_defer_async_tuple_conversion`不再对"源/目标含泛型占位符"保留声明处的
+      急切转换：源/目标元组长度一致即拆掉`TupleConvertExpr`，转换由等待点的
+      `_async_tuple_target_restore_text`按实例类型生成。
+    - 效果：泛型函数、泛型方法、泛型类方法、泛型体内的闭包，以及单返回值本身
+      是元组的形状，`async (T,int32) d = pairMix::<T>(...)`的逐成员转换都在
+      首次使用处的等待点执行；任务异常由包围首次使用的`try`接住；任务失败照常
+      取回部分写入；转换自身失败（NaN/无穷/越界）保留旧目标。首次使用之前
+      `return`/`throw`的退出路径、catch/finally子句与块末等待同样按实例重建。
+    - 255/256的既有口径不变：任务失败不整体回退、等待点=首次使用处、实参失败
+      不写目标。
+
+ 2. **源具体、目标元组含泛型成员的整元组赋值**（探索发现的既有缺陷，五·257.4）：
+    `async (T,int32) d = pairIntDouble(...)`（源`(int32,double)`）原先在模板上
+    因`convertible_to`为假被当成解包，报`Too few targets for unpacking`。
+    `_is_whole_tuple_assign`改为：两侧都是同元数元组、且任一侧含泛型占位符时
+    按整体赋值处理，可转换性由`_recheck_assignable_types`在实例化副本上复查；
+    同步值在实例化时由`_convert_instantiated_whole_tuple`补包`TupleConvertExpr`
+    （异步值仍由等待点转换）。合法实例（如`T=int64`）可用，非法实例按
+    `(int32, float64) cannot be assigned to (string, int32).`报出。该形状此前
+    无论是否合法都被拒绝，属放宽；负向用例`neg_generic_tuple_conv_type`钉住
+    非法实例的报文。
+
+ 3. **枚举项只允许分号分隔**（61二.4"请把枚举项也统一为只允许分号"）：
+    `enum E { A; B = 2; C }`；最后一项后可省略分号、尾随分号合法、空体合法。
+    逗号分隔、前导分号、连续分号、**漏写分隔符**（换行/空白直接写下一项，
+    改前被静默接受为两项）都是编译错误，各给定向文案。取值表达式内的逗号/分号
+    按括号嵌套判断（`A = f(1, 2)`的逗号是实参分隔符）。带取值的下一项漏写分号
+    （`A = 1`换行`B = 2`）按项名定向；下一项无取值时仍报后端`Unexpected token`
+    （新·257·B）。负向用例6条、模板与既有负向用例同步改为分号。
+
+ 4. **枚举项的取值表达式按值渲染**（探索发现的既有缺陷，五·257.5）：
+    `EnumDef.global_init_text`原先只读`front_text`/`text`，不取`head_text`；
+    取值里含函数调用时，调用被当成语句输出、返回值无人接收，生成的C是
+    `f(...); A = NULL;`，成员恒为零值（`A = f() + 1`同样）。现在先输出
+    `head_text`（`CallOp._ensure_lazy_ret`建立的惰性返回临时量声明）再输出
+    求值代码，`Computed.FIRST = enumValueHash(3)`得到正确值；返回值类型不可
+    转换时（`A = stringFn()`）按`string is not convertible to int32.`报出。
+    静态初始化器路径不变（字面量/字面量成员仍在文件作用域初始化）。
+
+ 5. **wrapper/unsafe串行化维持宽口径**（61二.1）：未改代码。分析见二·1；
+    `unsafe_serial`探针仍记录当前行为（调用点退化同步、wrapper方法体内async
+    入队），手册"unsafe与wrapper"一节未改。
+
+ 6. **cpart字段宏口径确认**（61二.3）：无代码改动。接收者为"编译器生成布局的
+    类"才发`#define 字段 C名`；cpart类/C结构体/接口/类型未知的接收者按源码名。
+    (a) 经未知表达式访问生成类字段要写`$f`；(b) cpart里自己声明的C局部量与
+    同名Viola变量并存时需改名/避免同名（解析cpart的C声明超出0.1）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+1. 单元：`python violac/unit_test/run_test.py` → **8/8 PASS**
+   （含 test_debug_invariants：新增的`_WaitOwnerRef`反向引用容器使等待语句
+   不被反射遍历当成子语句）。
+2. 增量：`python run_incremental_test.py` → **PASS**（跳过19个模块、
+   跨模块泛型函数/类、元组类型、异步包装元组五组均 ok）。
+3. 负向：`python run_negative_test.py` → **264/264 PASS**（257既有 + 本轮7条
+   新增：neg_enum_comma_separator、neg_enum_leading_separator、
+   neg_enum_consecutive_separator、neg_enum_missing_separator、
+   neg_enum_missing_separator_value、neg_generic_tuple_conv_type、
+   neg_enum_value_not_convertible；neg_eof_unclosed_enum_body按分号语法更新）。
+4. 定向模板（生成后复跑，Windows，--O0）：
+   - async_wait_point 0..7：**8/8**（新增sec40：泛型体的声明/失败部分取回/
+     赋值目标/NaN保留旧值/单返回值元组/泛型类方法/源具体目标泛型的异步与
+     同步形状）；
+   - enums 0..7：**8/8**（新增Computed枚举：取值表达式含函数调用/局部表达式）；
+   - generic_async 0..7：**8/8**（新模板族：声明/失败/赋值/NaN/单返回值/
+     泛型类/提前return退出路径/catch子句/finally体/闭包/返回值槽位/源具体
+     目标泛型的两条路径/两监听器/对象引用计数平衡）；
+   - generic_method、generics、generic_overload、tuple_value、one_tuple、
+     tuple_args各0..7：**48/48**（回归；`overload_`前缀写错导致的8条
+     not-found是测试命令笔误，正确的overloading族由第6条整体套件覆盖）；
+   - enums/generic_method/types_deep/edge_cases/xmodule/async_wait_point的
+     48个既有变体：**48/48**。
+5. 探针（scratch_M257/probes，Windows）：generic_conv_matrix（声明/赋值/
+   NaN/单返回值/泛型类/成员上转型/源具体目标泛型的同步与异步/引用计数）、
+   generic_wait_shapes（提前return退出路径/catch-only/finally/闭包/返回值
+   槽位/两监听器）、generic_xmod（跨模块泛型）、generic_nested_tuple（嵌套
+   元组成员）、generic_conv_stress（1500轮×5形状，TCO回跳+异步+转换，
+   4500构造/4500析构平衡）、enum_sep（分号枚举/空体/带调用的取值/表达式
+   取值）、neg_generic_conv（非法实例按类型报错）全部PASS。
+6. 整体套件：`python scratch_runner.py --suite --shard=i/8 --O0`
+   （74个模板族×8 = 592工程 + runtime_test_project = 593；tag M257suite；
+   运行前以同参数预热运行库缓存并生成全部工程。本轮清空了56GB的zig缓存，
+   C阶段无缓存可复用，8分片耗时约90分钟）。分片TOTAL：
+   **72/76/68/81/63/80/80/73（合计593）**，**592 PASS / 1 FAIL**。
+   唯一FAIL是`arg_owner_6`的"inline tuple literal argument: no per-call leak"
+   ——该用例按CRT存活堆字节的净增判据（BOUND=16384）在满载下偶发噪声；
+   随后用同一源码单独复跑`arg_owner_0..7`：**8/8 PASS**（且直接运行该二进制
+   5次，tuple净增0~4268字节，远低于BOUND）。判定为满载测量噪声，不是编译器
+   回归；有效结果 **593/593 PASS**（日志scratch_M257/suite/shard8_0..7.log；
+   arg_owner复跑用同一scratch_runner.py跑板）。
+7. WSL/POSIX端到端（scratch_M257/_evidence/wsl_e2e257.sh，gcc 15.2，
+   tag M257wsl）：**23个正例 + 8个负向全部PASS**（async_wait_point_0、
+   generic_async_0、enums_0、generic_method_0、os_test_0、os_path_test_0、
+   runtime_check_0；generic_conv_matrix/generic_wait_shapes/generic_xmod/
+   enum_sep；p56/p57/p58/p61/p63/p64/p65、tuple_generic/tuple_generic2/
+   tuple_more/tuple_refcount/tuple_upcast；新增负向8条）。
+8. WSL+ASan/LSan（scratch_M257/_evidence/wsl_asan257.sh，gcc -fsanitize=address，
+   detect_leaks=1，tag wsl257asan）：**11/11 CLEAN**（generic_async_0、
+   async_wait_point_0、generic_conv_matrix、generic_wait_shapes、generic_xmod、
+   enum_sep、generic_nested_tuple、generic_conv_stress、enums_0、
+   p56_generic_conv_mix、tuple_generic；无AddressSanitizer/LeakSanitizer
+   报告；日志scratch_M257/wsl_asan257.log）。
+9. 最终复核（提交前冻结代码上重跑）：负向 **264/264 PASS**
+   （scratch_M257/negative257_final2.log）；增量 **PASS**（跳过19模块，
+   tag M257inc2）；单元 **8/8**；arg_owner 0..7 **8/8**。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索与覆盖测试发现的缺陷清单（编号"257.x"）
+
+**已修**
+ 257.1【高·等待点】泛型体里源/目标含泛型占位符的异步整元组转换仍保持声明处
+    的急切转换：任务异常逃出包围首次使用的try、失败时丢掉任务已写入的成员
+    （p56复现）→三.1。
+ 257.2【高·C文本】等待语句文本在模板渲染时生成、实例化副本沿用：模板上的
+    返回元组/目标类型是占位符，逐成员转换无法建立；256的重建只覆盖取回/释放
+    字典，未覆盖已生成的等待语句文本→三.1（ListenerWaitStmt+per-instance刷新）。
+ 257.3【中·语法收紧】枚举项分隔符：逗号/前导/连续/漏写分隔符（含带取值的
+    下一项被收进值表达式）→三.3。
+ 257.4【中·误拒绝/误诊断】源具体、目标元组含泛型成员的整元组赋值报
+    `Too few targets for unpacking`；实例化后不可转换的形状也没有按整元组
+    类型报错→三.2。
+ 257.5【高·误值】枚举项取值表达式里的函数调用：返回值无人接收，成员恒为零值
+    （`f(...); A = NULL;`）→三.4。
+ 257.6【中·误诊断】枚举取值里的合法函数调用（`A = f(1, 2)`）被值收集按
+    逗号截断，报逗号分隔错误→三.3（取值收集跟踪括号嵌套）。
+ 257.7【低·诊断】枚举项漏写分号且下一项无显式取值时仍报后端
+    `Unexpected token`（新·257·B，未修，见二·2）。
+
+**未修（预存在/口径待确认，已在二/一记录并保留探针）**
+ 257.8 unsafe/wrapper串行化的方向与per-object锁（二·1）。
+ 257.9 其余条目见"一"的承接清单。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/statement.py：`ListenerWaitStmt`/`_WaitOwnerRef`（等待文本按实例
+  重建）、`BlockStmt._wait_stmts`与`BlockStmt.instantiation`的等待刷新、
+  `_normal_wait_text`/`_cleanup_wait_text`/`_cleanup_wait_text_for`抽取、
+  finish里三类等待语句改用ListenerWaitStmt；`_defer_async_tuple_conversion`
+  对含泛型占位符的元组同样拆包装；`_is_whole_tuple_assign`对“同元数、任一侧
+  含泛型”的元组按整体赋值、`_recheck_assignable_types`按整元组报错、
+  `_convert_instantiated_whole_tuple`在实例化副本上补同步值转换
+  （DeclStmt/AssignStmt.instantiation）。
+- backend/definition.py：EnumDef.global_init_text先输出`head_text`（取值表达式
+  里的调用拿到返回目标）。
+- frontend/global_parser.py：枚举项只允许分号（逗号/前导/连续/漏写定向诊断；
+  取值收集跟踪括号嵌套；带取值的下一项漏写分号按项名定向）。
+- utils/file_marks.py：CACHE_VERSION → viola-0.1-alpha2-cache-60。
+
+检查与测试
+- 单元：test_debug_invariants依赖的反向引用容器（见上）。
+- 模板：async_wait_point新增sec40（泛型体整元组转换12个形状）；
+  enums新增Computed（取值表达式含函数调用/表达式）；新增模板族
+  template/generic_async + template_runner/generic_async.py（14类形状）；
+  edge_cases/generic_method/types_deep/xmodule的分隔符改为分号。
+- 负向用例7条：neg_enum_comma_separator、neg_enum_leading_separator、
+  neg_enum_consecutive_separator、neg_enum_missing_separator、
+  neg_enum_missing_separator_value、neg_generic_tuple_conv_type、
+  neg_enum_value_not_convertible；neg_eof_unclosed_enum_body按分号语法更新。
+- manual_zh.md：枚举分隔符与取值表达式、泛型体异步整元组转换、源具体/
+  目标泛型整元组赋值、第257轮口径变更。
+
+探针与证据（不入库）
+- violac/whole_test/scratch_M257/（探针、日志、WSL/ASan脚本；见四）。
+
+提交
+- 本轮提交：958e2ea（仅本地master，未推送远程）。

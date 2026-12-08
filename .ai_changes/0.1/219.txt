@@ -1,0 +1,461 @@
+Viola 0.1 当前仍存在的开发疑问（第219条汇总）
+
+来源：218.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实，或在下注明）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-28（本轮自2026-09-27晚起）。
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录219"（即本文件）。
+本轮由多路会话并行工作（主会话；模块级顺序检查会话；原生类方法$async包装会话；
+数学整数溢出会话；一元组会话（含两个后续缺陷修复）；编译器语义探索会话；
+标准库差分会话；所有权/异步/异常探索会话；复合类型命名修复会话；
+返回值槽位释放会话（试做后回退））。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接218.txt与本轮新记录）
+
+1. 【218.txt一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2，本轮未动）。
+2. 【218.txt一.2】线程相关、0.1已接受的语义（本轮未动）：(a)删到只剩主线程时队列里
+   未被领取的异步任务无人执行；(b)`retireIdleTopOne`刻意不释放退役线程对象；
+   (c)`reportPendingExceptions`的等待无上限。
+3. 【218.txt一.3】`tuple`/数组的其它类型检查缺口（开发疑问记录158的既有缺口）未动。
+4. 【218.txt一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发，未动。
+5. 【218.txt一.5】zig缓存命中时不回放C诊断、`zig cc`手工调用路径写法不一致报
+   `CacheCheckFailed`：环境备忘，未动。**本轮补充**：`CACHE_VERSION`已递增到
+   `viola-0.1-alpha2-cache-20`（元组C名与模块头内容都变了）。
+6. 【218.txt一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+7. 【218.txt一.7】跨模块类登记表的**只增不减**（删掉重写子类后仍保守不优化，直到工作区
+   缓存被清空）：本轮未动。
+8. 【218.txt一.8】"使用未赋值的变量"检查的**判据边界**：本轮未动。模块级变量
+   "先用后声明"本轮单独做了检查（见三.3），但那条检查**不覆盖**形参默认值、枚举成员
+   初值、同类静态属性之间的先后（见一.22与二.8）。
+9. 【218.txt一.9】**编译器的嵌套深度上限仍未消除**（写产物阶段的C栈预算，每层约2.9kB）：
+   用户答复"不启用`_prop()`、也不降上限"，本轮未动。
+10.【218.txt一.10】**数组字面量/数组类型的体积限制**（数百层嵌套数组撞clang的
+   `ran out of source locations`）：未做代码处理（手册已写明）。
+11.【218.txt一.11】"析构异常的异常文本带上句柄创建位置"仍搁置（本轮未动）。
+12.【218.txt一.13】`unsafe`类的**局部变量**永不被析构（216.txt二.1答复"认可"；手册已
+   写明"要回收就作为wrapper成员持有"）。
+13.【218.txt一.14】"函数类型外套一层括号"：`((int) -> (int))[]`仍是"一元组的数组"
+   （语法不拒绝）；本轮起一元组有了正式的写法`(T,)`，该消歧表未变（见三.1）。
+14.【218.txt一.20】**`viola.io.file`等标准库的API面小于CPython**（差分会话本轮逐项
+   列了清单，见一.26）：属0.2的补全范围，本轮未动。
+15.【218.txt一.21】`_heapwalk`统计CRT活堆字节**不可用**：测量备忘（本轮改用
+   `$refCount`逐点读数、按`($$vtable,length)`扫对象计数与`GetProcessMemoryInfo`）。
+16.【本轮新记录，未修】**数组的元组元素不随数组释放**（K2）：把对象放进元组再放进
+   数组（或数组的元素类型本身是元组）时，数组销毁后元素对象的引用计数不归零
+   （`scratch_M219/x1_t12_arr_rel`：只打印`len=2`与`after`，没有元素的`__del__`）；
+   1元/2元元组的数组都如此。**与三.5已修的"数组字面量的构造型元素多计一次持有"
+   是两处不同的洞**。既有缺陷，修法需要动"数组释放时释放元组元素"的代码生成。
+   与此相邻的还有：**同步`*`解包不释放解包用的临时元组**——`int x = *one();`
+   / `int a, int b = *two(1,2);`（1元与2元**都**）实测每轮泄漏成员对象
+   （`scratch_M219/e2_base_sync`：`news=1 dels=0`）；异步路径本轮已按"取走+释放
+   临时元组"实现，故只有同步路径泄漏（见三.11）。
+17.【本轮新记录，未修】**元组没有`toString()`**（K3）：`(int, int) t = (1, 2);
+   print(t.toString());`报
+   `Argument 1 (value) of _objectToString: (int32, int32) cannot be converted to ptr.`
+   （`_objectToString`的形参是`ptr`，任何元组与函数值都不能用；一元组还会被显示成
+   `(int32)`，看不出真正原因）。手册未承诺元组可`toString()`，属缺口而非错误。
+18.【本轮新记录，未修】**返回值槽位的旧值不释放**（X3-4，本轮试做的F2方案因引入
+   崩溃而回退）——详见本节末"X3-4"整段（主会话按会话报告原文收录）。
+19.【本轮新记录，未修】**构造函数失败的清理**（成员槽位与半成品对象）：构造中途抛
+   异常时已赋值的**成员**（字符串/对象）都不释放，**半成品对象本身也无人回收**
+   （探针`x3c_ctor`：C1 每轮泄漏1个字符串、C2 成员对象`news=201/dels=0`；同形不抛的
+   对照C3不泄漏）。与一.18同一类根因（"槽位被写后无人释放"），但槽位是**成员**，
+   需要单独设计"构造失败的清理路径"。
+20.【本轮新记录，未修】**"先用后声明"检查的覆盖面**：以下位置仍不查，读到声明在后的
+   模块级变量仍是静默零值——(a)形参默认值；(b)枚举成员初值；(c)同类两个静态属性之间
+   的先后（`C.a = C.b + 1;`且`C.b`在后时`C.a`给`1`）。见二.8。
+21.【本轮新记录，未修】**`async (T,) x = *f();`与同步写法报错不一致**：整元组目标
+   多写一个`*`时，异步报`Type mismatch: int32 can not convert to (int32).`、
+   同步同写法PASS（`scratch_M219/e2_star_wholehape`，差异在`UnpackExpr.set_returns`
+   里早于整元组分支的成员校验；正确写法是`async (T,) x = f();`，已验证可用）。
+22.【本轮新记录，未修】**未捕获的原生异步异常的报告形态**：本轮已改掉"被catch的也
+   写stderr"与"未捕获时双报"（见三.7），但**未捕获**时程序入口写出的那条仍沿用
+   `perror`的既有行为：无换行、无`viola: `前缀，多条消息会挤成一行。见二.7。
+23.【本轮新记录，未修】**泛型伪实例省略默认实参仍报错**（M1）：在泛型模板体内以
+   泛型实参调用（`inner::<T>(x)`，解析到不生成代码的伪实例）时不能省略默认实参，
+   报`Missing argument <名> for function ...$pseudo`。泛型函数实例本身已支持默认实参
+   （见三.9）。保守选择（宁可报错也不生成引用不存在变量的C），需新特性才能支持。
+24.【本轮新记录，未修】**尾递归的析构体**退回216轮的`suppress_body_jump_marks`口径：
+   此时"体自身的调用抛出后截断体"不成立（见三.10）。未构造出尾递归析构体的实例，
+   该分支未测试覆盖。
+25.【本轮新记录，未修】**析构体里"重抛的正是进入时那条异常"**（同一对象）时会多持有
+   一份引用（泄漏一个Exception+message，不是双重释放）：序言取走的那份在此支不归还
+   （与运行库`raise`的`previous == exc`分支同口径）。未构造出可复现用例（需析构体
+   手里持有在飞那条异常的引用）。
+26.【差分会话，未修】**标准库API面清单**（`viola.util`/`viola.os`/`string`/`math`）：
+   见差分会话报告（`string`无`partition/rpartition`、`splitlines`、`format`、
+   `encode/decode`、`casefold`、`removeprefix/removesuffix`、`translate/maketrans`、
+   `expandtabs`、`capitalize/title`、范围参数形式的`find`、元组参数的
+   `startswith/endswith`；`math`无`isqrt`/`copysign`/`nextafter`/`expm1`/`cbrt`/
+   `fsum`/`prod`/`ulp`/`fma`；`os`无`walk`/`scandir`/`urandom`/`cpu_count`/
+   `environ`、`st_*_ns`纳秒字段；`os.path`无`strict=True`的`realpath`）。属0.2范围。
+27.【差分会话，已补文档未改实现】`viola.stat`在Windows上组/其他权限位的**常量值**
+   等于用户位（`S_IRGRP=256`，CPython为32），于是`filemode(0o100644)`给
+   `"-rw-rw-rw-"`（CPython给`"-rw-r--r--"`）。手册本轮已写明该偏离与"`-rwxr-xr-x`
+   那种形状在Windows上不可达"（见二.6：是否改常量待答复）。
+
+————————————————————————————————————————————————————————————————————————————
+X3-4：返回值槽位旧值不释放（本轮不修；已试的F2方案因引入崩溃而回退，建议按F3做）
+
+**根因**：写入**返回值槽位**的对象从不释放槽位已有的值——编译器假设"一个返回槽每次
+调用只被写一次"，而try/catch、try/finally等分支破坏了该假设；异常路径上这个值既不会
+被调用方取走，也不会被槽位自身释放。泄漏物已用堆内容定位：48字节块=该字符串对象
+（`$refCount/$parent/$$vtable/length/data`），20字节块=其堆数据缓冲（实测内容正是
+try体写进返回槽的`no throw:1`）。
+
+**计数**（各200轮；按`($$vtable,length)`扫字符串对象，lenN列=长度为N的对象数）：
+A1 `try{r=<字面量>;throw}catch{r=<字面量>;}` len11 **1→201**；A2 catch写`e.what()`
+进槽 len13 **1→201**；A3 catch先算`e.what()+"!"`再写 len14 **1→201**；G1 被调方写槽
+后抛、本函数无catch（调用方把自己的返回槽**转发**给它，生成的C是`g(true, r, listener)`）
+len11 **1→201**；G2 被调方内catch再写槽 len13 **1→201**；L2 try体写返回槽后抛
+len13 **0→200**；P形状（析构里抛）堆字节250轮 **+17968**、再250轮 **+17000**
+（≈68B/轮=1×48B+1×20B）。对照不泄漏：L1（try体内**块内局部**）0→0、
+Q（异常发生在写槽之前）0→0。
+
+**F2（catch入口归还返回槽）不可用**：它把槽位置空，而catch体常要**读**先前写入的值
+（`x1b_rethrow_plain`：内层catch写`r="inner:"+e.what()`后抛，外层catch读`r`再拼
+`"|outer:"`）→ 读到已释放/置空的对象，实测`FAIL(run rc=3221225501)`
+（0xC000001D非法指令）、`template_projects/feature_matrix_0`的rethrowCase0同样崩。
+只有"catch只写不读"时F2才安全，故不予采用（已回退）。
+
+**F3（每次写返回槽前先释放旧值）落点清单**：
+1. `statement.py::AssignStmt.text`（约2020-2026行）普通赋值分支：
+   `front_text += f"{deref}{name} = …"` + `store_retain_text(…)`处补"先释放旧值"
+   （`deref=="*"`即返回槽；同一分支也覆盖`this.x=`成员槽位的写法）。
+2. 调用写槽形态（`r = e.what()`、`r = g()`）：`AssignStmt.text`的`set_returns`分支
+   （约2014-2015行）——被调方**直接写`*r`**，须由调用方在**调用前**释放目标槽旧值
+   （被调方无法判断槽位是否已有值：它同时服务"新槽位"与"转发槽"两种调用）。
+3. 文本可复用`release_text(f"*{name}", f"{destructor_name(type)}(*{name}, listener);")`
+   + `*{name} = NULL;`（与`_except_release_text`、数组元素释放同形）；类型分支由
+   `destructor_name`覆盖（字符串/类/元组/数组/函数值，已实测数组槽与元组槽各
+   404/404、804/804平衡）。
+风险/待定：触及赋值核心路径（每个返回槽写入多一段代码）；`value.transfers_ownership`
+为真时（字面量把所有权直接交给槽位）槽位本是空的，可在该判据为真时跳过释放。
+
+**F3才能覆盖的其它形状**：try/finally二次写——`try { r = A; } finally { r = B; }`
+（无catch）每轮泄漏A（探针`x3c_doublewrite`：len11 **3→203**/200轮；对照只写一次0增长）；
+finally入口不能无条件释放（不写槽时A是合法结果），故必须靠"写槽前释放"。
+（顺带：直行两次赋值不可达，编译器报`Variable r is already assigned`，双写只出现在
+if/else、try/catch、try/finally里。）
+
+**未验证**：闭包内的catch（判据"本try体写过的is_return变量"只做了推理；
+`functions_values_0`通过但不是针对该形状的断言）；WSL/gcc端到端未跑。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+1. 【主会话/会话X3】返回值槽位旧值不释放（一.18）：按F3实施吗？F3的落点、代价与风险
+   见上节。我倾向**下一轮做**（本轮的F2教训是"catch入口统一释放"会改变可观察语义）。
+   ↑可以。
+2. 【主会话/会话X3】构造函数失败的清理（一.19）：成员槽位与半成品对象都要有释放路径。
+   要不要下一轮做？（需要设计"构造失败的清理路径"，与F3同一根因。）
+   ↑可以。
+3. 【主会话/会话E】同步`*`解包不释放解包临时元组（一.16末）：要不要按异步路径同一
+   实现补上？（每轮泄漏成员对象，1元/2元元组都命中。）
+   ↑可以。
+4. 【主会话】数组的元组元素不释放（一.16）：修法见该条。要不要下一轮做？
+   ↑可以。
+5. 【主会话】元组的`toString()`（一.17）：要不要补？还是维持现状（手册未承诺）？
+   ↑可以补充为(元素1, 元素2, ...)。因此类型的写法需要考虑回退为<类型@指针>。
+6. 【差分会话】`viola.stat`的`S_IRGRP`等六个常量在Windows上等于用户位（一.27）：
+   保持现状（手册已写"组/其他与用户位取相同值"及其后果），还是改成POSIX值
+   （改后真实Windows mode的`filemode`反而与CPython不一致）？我倾向**保持现状**。
+   ↑保持现状即可。
+7. 【主会话】未捕获的原生异步异常的报告形态（一.22）：要不要统一成"程序入口报告一次、
+   带`viola: `前缀与换行"？（`perror`本身无换行，属既有设计。）
+   ↑可以。
+8. 【主会话】"先用后声明"检查的覆盖（一.20）：要不要把(a)形参默认值、(b)枚举成员初值
+   也纳入（判据仍是"按求值顺序、只查模块级变量"）？(c)同类静态属性之间的先后需要
+   额外的"同类静态属性按声明顺序求值"实现，收益小，我倾向**不做**。
+   ↑可以不做。
+9. 【主会话/会话E】`(T) 名字 = 值;`的判定放宽（见三.1）：接受吗？我倾向接受
+   （带`=`时本来就能按声明解析，继续拦下等于"用报错文本改变判定"）。
+   ↑可以。
+10.【主会话/差分会话】`viola.math`整数溢出的异常类型（见三.10）：保持基类`Exception`
+   （与os/io/string同一约定），还是引入更具体的类型（如`OverflowError`一类）？
+   ↑考虑引入更具体的类型。
+11.【主会话/会话A】泛型伪实例省略默认实参（一.23）：要不要作为新特性支持（给伪实例
+   安排一份存储或沿用模板的存储）？
+   ↑可以。
+12.【主会话/会话X1】尾递归析构体的口径（一.24）：维持"退回216口径"（自身抛出也跑完）
+   吗？（需要先构造出尾递归析构体的用例。）
+   ↑可以。
+13.【主会话/会话E】`async (T,) x = *f();`（整元组目标多写`*`）的报错与同步不一致
+   （一.21）：要对齐吗？
+   ↑可以。
+14.【主会话/会话N1，已直接改文档】局部变量的释放时机：实现是"**最后一次使用**之后
+   立即释放"，手册"对象的回收（引用计数）"一节原写"最后一个持有者**离开作用域**时
+   才被回收"（与实现不符，会让用户误判析构时机）。**已按"显然与预期不符"直接改手册**
+   （实测：`Obs o(1); int v = o.id;`之后再打印，析构在打印**之前**发生，
+   探针`scratch_M219/y7_release`）。
+   ↑确认。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定（含218.txt答复的落实）
+
+1. **一元组的写法`(val,)` / `(T,)`**（218.txt二.6与一.19的答复"一元组写为(val,)（类似
+   CPython）"）：表达式位置的`(x,)`是一元组字面量（`x`是任意表达式）、类型位置的
+   `(T,)`是一元组类型，`(T)`与`(T,)`是同一种类型（`(T)`的既有解析未变）。一元组的
+   声明（含裸声明`(T,) n;`）、整体赋值、下标读取、实参、返回值、数组、嵌套、泛型实参、
+   `*`解包、异步路径与元素所有权都已跑通；越界下标仍是编译期错误。**唯一的判定放宽**：
+   `(T) 名字 = 值;`现在按声明解析（见二.9）；`(T) 名字;`（无初始化器）与C风格转换
+   语句同形，仍按C风格转换报错。改动在`frontend/expression_parser.py`、
+   `frontend/global_parser.py`、`backend/statement.py`。
+2. **原生绑定类不能作为父类**（218.txt二.2与一.16的答复"可以按照你的建议执行"）：
+   `class X extends file/string/slice/Function/_Request`现在在**类声明处**报
+   `Class X can not extend the native class <显示名>: only viola.lang.exception.Exception supports being extended.`
+   判据是"该类是否含`$$vtable`"（运行库共用的C结构体没有该字段）或"是否登记为原生
+   绑定类"，`cpart class`与`Exception`除外。改动在`backend/symbol.py`的
+   `_read_class_decl`与`is_native_bound_class`（wrapper声明绑定内置类时把声明名、C名、
+   self_name三个名字都登记为原生类，使`_Request`这类"以内置类C名为self_name"的类型
+   也能判出）。
+3. **模块级变量"先用后声明"改为编译期报错**（218.txt二.1的答复"可以按(a)实施"）：
+   报`Module-level variable <名> is used before its declaration.`，位置指向使用处。
+   判定按**求值事件顺序**（=源码顺序，与行号无关）。`int a = a;`也报；模块级的
+   **非声明**语句与`if`/`try`里的表达式同样在范围内；**泛型类**的静态属性初值同样
+   在范围内（与"是否被实例化"无关，见一.20）。**不查**：函数体/闭包体/函数值体、
+   泛型函数与泛型类的方法体、形参默认值、枚举成员初值、同类静态属性之间的先后。
+   改动在`backend/symbol.py`、`backend/expression.py`、`backend/compiler_vm.py`。
+4. **泛型实例的初始化文本改为插在模板声明处（源码顺序）**：类实例的`$$vtable`与
+   静态属性初始化原先追加在模块初始化函数**末尾**，于是模块级语句构造泛型实例并
+   调用其方法时按全NULL的虚函数表分派而崩溃（实测`applying zero offset to null
+   pointer`）；泛型类静态属性在模块级读取也恒为零值。现在实例的初始化文本插回
+   **模板声明处**（普通类的初始化文本本来就在那里），`__global__`已生成之后
+   （跨模块实例）才发现的实例仍走"插入函数体开头"的补充路径。泛型**函数**实例
+   （默认值参数初始化）仍在末尾。改动在`backend/definition.py`与`backend/project.py`。
+5. **泛型类静态属性的引用名改取属性自身的C名**：`G::<int>.s`原先按"接收者写法$属性名"
+   拼成`G__0$s`，而静态属性按"全局唯一"只有一份存储、定义处的名字属于模板
+   （`main$G$s`），引用因此指向未声明的符号（C阶段`use of undeclared identifier`）。
+   改动在`backend/expression.py`的`AttrOp.text`。
+6. **复合类型名的拼接改为可逆**（X3-1的修复）：元组类型的C名由
+   `"viola$collections$Tuple$" + "$".join(分量C名)`改为每个分量带**长度前缀**
+   （`<长度>$<分量C名>`），使`Tuple<X>[]`与`Tuple<X[]>`不再同名（前者是"一元组的
+   数组"、后者是"以数组为唯一成员的元组"）。**修复前**：两者同时出现即
+   `typedef redefinition`，且`(string,)[]`单独也编不过（`string[]`是运行库内建注册的
+   数组类型，其方法的`$async`实参元组必然存在）。数组名**未动**（运行库手写的
+   `runtime.h`/`string.c`/`math.c`里出现数组名）。改动在`backend/symbol.py`的
+   `TupleTypeName.c_name_of_names`（三处命名点统一委托它）与
+   `build_tools/lib_tools/gen_async_wrappers.py`的`tuple_c_name`，
+   `native_async.c`随之重新生成（单射性暴力验证：旧规则652个类型表达式里4对撞名、
+   新规则0对）。
+7. **原生类方法的`$async`包装补齐**（218.txt二.4的答复"可以补充"）：
+   `gen_async_wrappers.py`原先只解析行首为`sq`/`fn`的模块级声明，`wrapper class`
+   类体内的方法声明被跳过，于是`async bool r = a < b;`（`string`的比较运算符）、
+   `async string s = a.lower();`、`async file f = file(...)`、`Stat`的方法调用等生成
+   未声明的符号。现在类体内的方法也生成`$async`实现（C名与编译器一致），
+   `native_async.c`从159条增到237条（含把`viola/lang/exception.vla`加入清单：`Exception`
+   的`__new__`/`what`/`__del__`与`_objectToString`）。**同时**：编译器的"内置类原生
+   方法的`$async`**声明**"现在写进**每个**模块头（`symbol.py`的
+   `builtin_native_async_decl_texts`，快照在导入时固定），于是`async`调用`string`的
+   方法**不再需要**`import viola.lang;`。
+   **异步包装的异常路径也改口径**（原218.txt一.12）：`$$_async_err`分支不再`perror`，
+   只`retain`+重发布（原先已被`catch`的异常也污染stderr——实测300轮抛出+捕获=300条，
+   未捕获时还会与入口的报错重复，见五.6）；同处"标签自跳"的`$$_async_cleanup`
+   （潜在死循环）删除。
+8. **跨模块/跨编译单元的成员登记**（N1的核实结论）：元组/数组名只作注册表键与C标识符，
+   模块注册记录用源形式（`T|((viola$lang$int32)[])`），长度前缀不破坏
+   `replay_module_record`/`_registered_composite_type`；`runtime.h`/`runtime.c`只用固定名
+   `viola$collections$Tuple`（与0元组名不同），无需改动。
+9. **泛型函数的默认实参**（X1-4的修复）：`fn g::<T>(T x, int extra = 5)`的实例
+   此前报`Missing argument extra for function g1.gfun, and it has no default value.`
+   （根因：`FunctionName.instantiation`新建实例时不复制`_default_params`）。现在按实例
+   重建默认形参（C名`<模块>$<实例名>$default$<形参名>`，不改名故跨模块唯一），跨模块、
+   异步、多实例、默认形参类型写作`T`都已支持；伪实例（模板体内以泛型实参调用）仍不
+   支持（见一.23）。改动在`backend/symbol.py`。
+10.**数学整数函数溢出改为抛可捕获异常**（218.txt二.5的答复"可以"）：`factorial`
+   （`n>20`）、`perm`/`comb`（真值超出`uint64`）、`gcd`（2^63形状）、`lcm`（真值超出
+   `int64`）现在抛`math.<函数名>: <调用写法>(<实参>) overflows <uint64|int64>`
+   （可`catch`；运行库上报点不带位置行）。非溢出的边界仍给精确值。原先按位宽静默回绕。
+   改动在`viola_libs/viola/math.c`、`math.vla`、`template/stdlib_hunt`及其runner。
+11.**异步`*`解包的布局错**（探索会话X1的缺陷1）：`async int a, int b = *two(1, 2);`
+   原先按**目标变量类型**构造返回元组（生成的C把一个元组指针写进两个4字节槽位），
+   实测`ab=846968336,313`（静默内存错值）；一元形状`async int u = *one(43);`直接
+   C阶段编译失败。现在整元组解包在异步路径同样"先建解包临时变量、按**声明返回类型**
+   构造"，等待后"取走+释放临时元组"，实测`ab=1,2`、`u=43`且无泄漏。改动在
+   `backend/expression.py`的`UnpackExpr.set_returns`/`head_text`/`restore_text`。
+12.**元组值直接赋给单个非元组目标是编译期错误**（探索会话X1的缺陷2）：
+   `int x = (5,);`与`int x; x = (5,);`原先被接受、在C阶段报
+   `incompatible pointer to integer conversion`；现在报
+   `Unpacking one value of tuple type (int32) requires the explicit unpack marker '*': write '= *<tuple value>' (...)`
+   （与既有的"多目标缺`*`"提示同一文案）。改动在`backend/expression.py`
+   （`explicit_unpack_required_error`）与`backend/statement.py`（`DeclStmt.finish`/
+   `AssignStmt.finish`）。
+13.**析构体里"自身调用抛出"后的行为**（探索会话X1的缺陷5）：进入体时**已有在飞
+   异常**（栈展开路径）时析构体仍完整执行（216轮的既定口径不变，实测展开路径体的
+   计数仍对齐）；而体**自身**的调用抛出时与普通函数一样在调用点同步、跳过后续语句
+   （原先后续语句继续执行、并用失败调用的零值当结果，实测打印`dtor-end=0`）。
+   实现：链函数序言把槽位里正在传播的那条**取出来**存到局部变量并清空槽位，体因此
+   运行在"无在飞异常"状态（语句尾跳转只在体自己抛出时触发），跑完再把进入时那条
+   合并回来（"转交父类链"与"异常合并"两段挪到函数级清理之后，三条退出路径各恰好
+   一次）。改动在`backend/definition.py`。**残留**：尾递归析构体退回216口径（见一.24）。
+14.**数组字面量的"构造型元素"多计一次持有**（探索会话X3的X3-3）：元素表达式自身是
+   构造者（元组字面量/嵌套数组字面量）时，`ArrayRef.front_text`只`retain`了数组持有的
+   那一份、没有归还构造者那份，于是每出现一个这样的元素泄漏一个对象
+   （`(P,)[] a = [(p,), (p,)];`元素计数为2、从不回收；`int32[][] a = [[1,2],[3]]`内层
+   数组每份泄漏——**旧写法同样命中**）。已按`TupleRef.front_text`的既有写法补
+   `_constructed_member_release_text`。改动在`backend/expression.py`。
+15.**诊断质量**（探索会话X1的三项与E的顺带项）：`(int,) t = (5, 6);`报
+   `Too few targets for unpacking: the value has 2 member(s), but only 1 target(s) given (...)`
+   （原先说"the function returns 2 value(s)"——值是字面量却当函数返回值）；
+   `(int, int) t = (5,);`报`(int32) cannot be assigned to (int32, int32).`（原先报
+   `int32 (param 0) cannot be assigned to ...`）；返回值列表位置写`-> (int,)`时补提示
+   "... put the comma inside the parentheses and give the item a name, e.g. '-> ((int,) r)'"。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果（明细见文末"附：测试结果明细"）
+
+1. 整体测试（viola → C → C编译器 → 运行）：`cd violac/whole_test && python generate_test.py`
+   （**64个模板族×8＝512个模板工程** + `runtime_test_project`＝**513**；新增
+   `template/one_tuple`族），再按`python scratch_runner.py --suite --shard=i/4`
+   （4分片并行、运行库对象缓存预热、`--O0`）：
+   **513/513 PASS、0 FAIL**（分片 **121/125/134/133**）。日志：
+   `violac/whole_test/scratch_M219/shard{0,1,2,3}.log`。
+2. 负向测试：`python run_negative_test.py` → **114/114 PASS**（上轮106→本轮114：
+   新增8条 `neg_extend_native_class`、`neg_extend_native_basic_class`、
+   `neg_module_var_use_before_decl`、`neg_module_var_self_ref`、
+   `neg_module_var_static_prop`、`neg_one_tuple_index`、`neg_one_tuple_arity`、
+   `neg_tuple_value_without_unpack`）。
+3. 编译器单元测试：`python violac/unit_test/run_test.py` → **7/7 PASS**。
+4. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py` → 通过
+   （**237条声明、0 error**；上轮159→本轮237，含类体内方法与`Exception`）。
+5. 平台口径一致性：`python build_tools/lib_tools/check_platform_conformance.py` → PASS。
+6. 增量编译回归：`python run_incremental_test.py` → PASS。
+7. 静态零告警：运行库12个C文件在Windows（`zig cc -std=gnu99 -Wall -Wextra -O2`，带
+   缓存击穿宏）与WSL（`gcc 15 -std=gnu99 -Wall -Wextra -O2`）下各编译一次，
+   均 **12/12 零告警**。
+8. WSL（POSIX/glibc）端到端：`hello_world_0`/`functions_values_0`/`io_0`/
+   `runtime_check_0`/`os_test_0`/`destructors_0`/`operators_0`/`stdlib_matrix_0`/
+   `stdlib_check_0`/`functions_0`/`exceptions_0`/`one_tuple_0`/`one_tuple_5`
+   在`VIOLA_CC=gcc`下 **13/13 PASS**（含新增的一元组族）。
+9. 异步包装一致性：`gen_async_wrappers.py`按规范命令（7个声明文件 +
+   `viola/lang/exception.vla`）重新生成的`native_async.c`与仓库中文件**逐字节一致**
+   （237条`$async`实现）。
+10. 逐缺陷探针：`scratch_M219/**`（各会话的探针工程，见"附：本轮改动清单"与各会话报告；
+    探针源码保留，构建产物已清理）。
+11. 磁盘：本轮开始前清理了并行会话的构建产物（约6GB）；跑完全量套件后`C:`剩余约22GB。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录219"）
+
+1. **【探索会话X1，已修】异步`*`解包生成错版返回元组**（=三.11）：`async int a, int b =
+   *two(1, 2);`给`ab=846968336,313`（期望`1,2`）；一元形状`async int u = *one(43);`
+   C阶段`incompatible integer to pointer conversion`。根因：`CallOp._async_ret_types`
+   在"声明返回1个/目标2个"时返回None、返回元组退化为按目标类型构造，`as_async`又用
+   目标`VariableRef`填"声明返回"槽位。**严重度：静默内存错值＋编译失败。**
+2. **【探索会话X1，已修】`int x = (5,);`漏到C阶段**（=三.12）：
+   单目标时值不会被包成`UnpackExpr`，"必须写`*`"的检查只存在于`UnpackExpr.set_returns`
+   里。**严重度：编译失败（本应给出语言级诊断）。**
+3. **【探索会话X1，已修】析构体里"自身调用抛出"后语句仍继续执行**（=三.13）：
+   `__del__`里`math.factorial(21)`抛之后仍打印`dtor-end=0`（用失败调用的结果）。
+   根因：216二.12的"展开路径体必须跑完"是**摘掉体内所有语句尾的条件跳转**实现的，
+   副作用就是体自身的异常也不截断体。**严重度：静默错值（罕见路径）。**
+4. **【探索会话X1，已修】泛型函数的默认实参丢失**（=三.9）：合法写法不可用。
+5. **【探索会话X1，已修】泛型类静态属性初值读到零值且不报**（=三.3）：本轮把实例
+   初始化文本改为按源码顺序插回后，泛型类静态属性初值读"声明在后"的模块级变量同样
+   静默给零值；已纳入检查。**严重度：静默错值。**
+6. **【探索会话X3，已修】异步原生异常的报告污染stderr**（=三.7）：被`catch`的异常也
+   被`perror`（300轮=300条）、未捕获时双报；顺带修掉`$$_async_cleanup`的自跳死循环。
+   **严重度：静默行为错误（对以stderr做断言的测试/工具是假阳性来源）。**
+7. **【探索会话X3，已修】数组字面量的构造型元素多计一次持有**（=三.14）：
+   元组字面量与嵌套数组字面量作数组元素时每份泄漏一个对象。
+   **严重度：内存泄漏（含旧写法）。**
+8. **【探索会话X3，已定位未修】返回值槽位旧值不释放**（=一.18）：try/catch、
+   try/finally的二次写、被调方写槽后抛等形状每轮泄漏一个值对象。试做的F2方案
+   （catch入口统一归还）引入崩溃（`x1b_rethrow_plain`读到已释放对象，0xC000001D），
+   **已回退**；建议按F3（写槽前释放）做。
+9. **【探究会话N1／X1／X3，已修】复合类型C名撞名**（=三.6）：`(T,)[]`与`(T[])`、
+   `(int, int[])`与`(int, int)[]`拼出同一个C名（`typedef redefinition`），
+   `(string,)[]`单独也编不过。**严重度：编译失败（新语法与常见写法互斥）。**
+10.**【会话X3，只测未修】构造函数失败的清理**（=一.19）：成员槽位与半成品对象泄漏。
+11.**【会话E，只测未修】同步`*`解包不释放解包临时元组**（=一.16末）：1元/2元都泄漏
+    成员对象（异步路径本轮已不泄漏）。
+12.**【会话E，只测未修】`async (T,) x = *f();`与同步报错不一致**（=一.21）。
+13.**【会话N1，已改文档】其它形状**：`fn`函数体丢弃副作用语句（手册已写明并有警告）；
+    局部变量在**最后一次使用**处释放（手册"对象的回收"一节原写"最后一个持有者离开
+    作用域时"，与实现不符）——本轮已按"显然与预期不符"直接改手册为"最后一次使用之后
+    立刻释放"，见二.14。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：`is_native_bound_class`与`_read_class_decl`的"原生绑定类不可继承"
+  （三.2）；`_native_class_names`登记三个名字；模块级"先用后声明"的事件簿记与
+  `check_module_global_order`（三.3）；`FunctionName.instantiation(_full)`重建默认形参
+  （三.9）；`TupleTypeName.c_name_of_names`与三处命名点统一（三.6）；
+  `builtin_native_async_decl_texts`（内置类原生方法的`$async`声明随每个模块头输出，
+  三.7）。
+- backend/expression.py：`VariableRef`登记模块初始化期读取（三.3）；`AttrOp.text`静态
+  属性名（三.5）；`UnpackExpr.set_returns`/`head_text`/`restore_text`的异步整元组解包
+  （三.11）；`explicit_unpack_required_error`（三.12）；`ArrayRef.front_text`的构造型
+  元素归还（三.14）；`too_few_unpack_targets_error`文案（三.15）。
+- backend/statement.py：`DeclStmt.finish`/`AssignStmt.finish`的单目标元组值检查
+  （三.12）；`_tuple_assign_error`（三.15）；`DeclStmt.optimize`的单目标解包退化判据
+  （三.1）。
+- backend/definition.py：`ClassDef.vtable_init_text`/`statics_init_text`拆分与
+  `add_front_body_text`（三.4）；析构体的"取走在飞异常+合并"（三.13）。
+- backend/project.py：`_initialize_all_symbols`按模板位置插回实例初始化文本、
+  `refresh_generic_instances`分派（三.4）。
+- backend/compiler_vm.py：模块初始化期的判定与声明登记、命令流执行后的顺序检查
+  （三.3）。
+- frontend/expression_parser.py、frontend/global_parser.py：一元组的字面量/类型解析、
+  声明识别、C风格转换提示与返回值列表提示（三.1、三.15）。
+- utils/file_marks.py：`CACHE_VERSION` → `viola-0.1-alpha2-cache-20`。
+
+运行库与工具（viola_libs）
+- math.c、math.vla：整数族溢出抛异常（三.10）。
+- lang.vla：新增`_objectToString`声明（三.7）。
+- native_async.c：重新生成（159→237条`$async`，含元组长度前缀与异常路径新口径）。
+- build_tools/lib_tools/gen_async_wrappers.py：类体内方法解析、`this`/`slice`/裸类名/
+  `ptr`类型规则、数组`data`指针规则、异常路径与清理段、`tuple_c_name`长度前缀。
+- build_tools/lib_tools/check_runtime_decls.py：`DECL_FILES`加`viola/lang/exception.vla`。
+- build_tools/lib_tools/check_platform_conformance.py：按`FuncDecl.is_method`排除类体内
+  方法名（否则`os.__del__`被当模块级名字）。
+
+测试与手册
+- template/one_tuple/**（新增模板族，8个变体）与template_runner/one_tuple.py：一元组的
+  书写/下标/实参/返回值/数组/嵌套/泛型实参/`*`解包/异步/元素所有权（构造=析构计数）、
+  泛型类静态属性引用、模块级构造泛型实例并调用其方法、原生类方法的异步调用。
+- template/stdlib_hunt与template_runner/stdlib_hunt.py：整数族溢出断言由"回绕值"
+  改为"抛异常+异常文本"（5处）。
+- negative_tests：新增`neg_extend_native_class.vla`、`neg_extend_native_basic_class.vla`、
+  `neg_module_var_use_before_decl.vla`、`neg_module_var_self_ref.vla`、
+  `neg_module_var_static_prop.vla`、`neg_one_tuple_index.vla`、`neg_one_tuple_arity.vla`、
+  `neg_tuple_value_without_unpack.vla`（共8条，负向用例总数106→113+1）。
+- manual_zh.md：一元组（集合数据类型/元组的访问/泛型消歧表）、原生绑定类不可继承、
+  模块级顺序检查（含泛型类与"不查"的例外）、数学整数溢出抛异常与异步口径、
+  原生类方法的异步调用、泛型函数默认实参、`stat.filemode`的Windows口径、
+  `commonpath([])`、口径变更新增"十"（219）。
+
+附：测试结果明细
+
+1. **整体测试**：`python generate_test.py`（64族×8＝512个模板工程 + `runtime_test_project`
+   ＝513）+ 4个分片（`VIOLA_RT_CACHE_TAG=main`、`--O0`、运行库对象缓存预热）：分片
+   **121/125/134/133**，合计 **513/513 PASS、0 FAIL**。日志：
+   `violac/whole_test/scratch_M219/shard{0,1,2,3}.log`。
+   **注意**（沿用上轮的经验）：4个分片同时启动时，各自的"运行库对象编译"阶段会竞争
+   同一个缓存目录，故先用一个小工程（与分片相同的`--O0`）把缓存建好再启动分片。
+2. **负向测试**：114/114 PASS（单跑，无并发会话）。
+3. **编译器单元测试**：7/7 PASS。
+4. **运行库声明一致性**：237条声明、0 error。
+5. **平台口径一致性**：PASS。
+6. **增量编译**：PASS（输出末尾为`incremental test finished`，含"tuple type"与
+   "async wrapper tuple"两条与本轮改动直接相关的用例）。
+7. **静态零告警**：12/12（Windows zig cc）、12/12（WSL gcc 15）。
+8. **WSL 端到端**：13个族 PASS（清单见四.8）。
+9. **生成器幂等**：`native_async.c`重新生成两次逐字节一致，且与仓库文件一致（237条）。
+10.**本轮各会话的探针**（源码在`scratch_M219/**`；运行命令一律
+   `VIOLA_CC="zig cc" VIOLA_RT_CACHE_TAG=<会话tag> python scratch_runner.py <工程> --O0`）：
+   - 主会话：`t1_tupleround`、`t2_native_extend`、`n1..n6`/`c1..c7`（原生类继承的
+     正反用例）、`x_g1`/`x_g2`（泛型实例虚表与静态属性）、`y1..y7`、
+     `t4_math_overflow`；
+   - 一元组会话（agE/agE2）：`e_*`（19个正向 + 16个负向）、`e2_*`；
+   - 模块级顺序会话（agA/agA2）：`a_ubd*`（7个报错形状 + 13个不报形状）、`a2_*`；
+   - 原生方法`$async`会话（agC/agC2/agC3）：`c_*`、`t3_str_async`、`t3b_str_methods`；
+   - 数学溢出会话（agD）：`d_*`；
+   - 编译器语义探索会话（agX1/agX1b）：`x1_*`、`x1b_*`；
+   - 所有权/异步探索会话（agX3/agX3b/agX3c/agX3d）：`x3_*`、`x3b_*`、`x3c_*`；
+   - 标准库差分会话（agX2）：`x2_*`（11个族、约2900个对照点，与`C:\Python314`对拍）；
+   - 复合类型命名会话（agN1）：`n1_*`。

@@ -1,6 +1,6 @@
 // 函数类型外面多套一层括号是"只有一项的元组类型"，不是函数类型：
 // 调用它应给出可行写法，而不是内部的
-// `Method not found: ((int32) -> (int32)).__call__(int32)`（见开发疑问记录217二.5）。
+// `Method not found: ((int32) -> (int32)).__call__(int32)`（见.ai_changes/0.1/217二.5）。
 // 期望报错：is not callable: the outer parentheses make it a one-element tuple type
 from viola.io import *;
 

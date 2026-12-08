@@ -5,7 +5,7 @@ Usage:
 
 Generates: template_projects/runtime_check_<project_id>/runtime_check.vla
 
-见开发疑问记录214二.5：模板覆盖"对空对象调用方法"的运行期检查（同步/异步/接口/
+见.ai_changes/0.1/214二.5：模板覆盖"对空对象调用方法"的运行期检查（同步/异步/接口/
 继承/闭包/toString），名字与取值按project_id随机化，使各变体的类名与方法名不同
 （报错文本里含类名与方法名，随机化可避免变体之间只差一个常量的假绿）。
 """

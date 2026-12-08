@@ -28,7 +28,7 @@ class CommandException(Exception):
 
         调用方据此判断消息是否为空：任务循环在报告完编译错误后抛出空消息的
         CommandException来中止编译（见main_controller._post_task），此时不应
-        再往控制台写一行无内容的"CommandException: "（见开发疑问记录210二.1）。
+        再往控制台写一行无内容的"CommandException: "（见.ai_changes/0.1/210二.1）。
         """
         return self._message
 
@@ -65,7 +65,7 @@ class CompilerException(Exception):
         """获取异常正文（不含类名前缀与源码位置）。
 
         调用方据此判别"这是不是同一条报错"（如symbol._resolve_alias按正文里的
-        循环标记区分"循环定义"与"未知类型"，见开发疑问记录230五.16），
+        循环标记区分"循环定义"与"未知类型"，见.ai_changes/0.1/230五.16），
         与CommandException.message同一口径。
         """
         return self._message
@@ -127,12 +127,12 @@ def unreachable_warning(message: str, src_info: SourceInfo):
     """
     无法执行警告。
     同时登记该语句，供编译结束时汇总打印（见fn_dropped_statement_summary与
-    开发疑问记录203二.2）：fn体中语句被丢弃时只给出一条警告，警告与生成的代码
+    .ai_changes/0.1/203二.2）：fn体中语句被丢弃时只给出一条警告，警告与生成的代码
     之间夹着大量编译信息，用户很容易漏看。
     :param message: 警告信息。
     :param src_info: 源代码信息。
     """
-    # 渲染前按需补上报错位置的源码行（见开发疑问记录222二.6）：本警告在**记录时**
+    # 渲染前按需补上报错位置的源码行（见.ai_changes/0.1/222二.6）：本警告在**记录时**
     # 就把src_info.traceback拼成了文本，而语句的SourceInfo经命令流SET_INFO传过来时
     # 不带源文本（见compiler_vm._set_info），原先插入符上方是空行。口径与前端
     # global_parser._fill_src_text、后端compiler_vm._fill_src_text完全一致；本文件
@@ -146,7 +146,7 @@ def unreachable_warning(message: str, src_info: SourceInfo):
 
 
 def _report_unreachable_warning(text: str) -> None:
-    """把一条"无法执行"警告写到用户的控制台与日志文件（见开发疑问记录223二.18）。
+    """把一条"无法执行"警告写到用户的控制台与日志文件（见.ai_changes/0.1/223二.18）。
 
     原先走warnings.warn：Python会在正文前后各加一行与用户程序无关的内部信息——
     首行是编译器自己的源码路径与`UserWarning:`（形如
@@ -166,7 +166,7 @@ def _report_unreachable_warning(text: str) -> None:
     Logger("Compiler").warning(text)
 
 
-# fn函数体中被丢弃语句的登记表（见开发疑问记录203二.2）。
+# fn函数体中被丢弃语句的登记表（见.ai_changes/0.1/203二.2）。
 # 键为（源文件路径, 起始行, 起始列, 结束行, 结束列），值为该语句的源码文本
 # （源码不可读时为None）：同一语句可能因两趟编译、泛型实例化被多次丢弃，
 # 按位置去重后的条数即源码中实际被丢弃的语句数。
@@ -180,7 +180,7 @@ _FN_DROPPED_LOCK: Lock = Lock()
 
 def reset_fn_dropped_statements() -> None:
     """
-    清空被丢弃语句的登记表（见开发疑问记录203二.2）。
+    清空被丢弃语句的登记表（见.ai_changes/0.1/203二.2）。
 
     由MainController在每次编译开始时调用：登记表是模块级状态，编译器对象与
     各测试框架可能在同一进程内反复编译，不清空会累积上一次编译的记录。
@@ -236,7 +236,7 @@ def _statement_source_text(src_info: SourceInfo) -> Optional[str]:
 
 def _record_fn_dropped_statement(src_info: SourceInfo) -> None:
     """
-    登记一条被丢弃的fn体语句（按位置去重，见开发疑问记录203二.2）。
+    登记一条被丢弃的fn体语句（按位置去重，见.ai_changes/0.1/203二.2）。
     :param src_info: 源代码信息。
     """
     key: tuple[str, int, int, int, int] = (src_info.path, *src_info.location_tuple)
@@ -252,7 +252,7 @@ def fn_dropped_statement_summary() -> str:
     """
     获取fn体被丢弃语句的汇总文本（没有被丢弃的语句时返回空串）。
     逐条给出"文件:行: 代码内容"并给出本模块的条数：fn的函数体只保留计算返回值
-    所需的语句，写副作用语句是常见错误（见开发疑问记录203二.2），在编译结束时
+    所需的语句，写副作用语句是常见错误（见.ai_changes/0.1/203二.2），在编译结束时
     汇总一次比每条语句一条警告更容易被看到。
     :return: 汇总文本；没有丢弃语句时为空串。
     """

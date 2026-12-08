@@ -1,4 +1,4 @@
-// 枚举体：不允许前导分号（第257轮起，见开发疑问记录257二.4的答复）。
+// 枚举体：不允许前导分号（第257轮起，见.ai_changes/0.1/257二.4的答复）。
 // 期望报错：Enum items can not start with ';'
 enum NegEnumLeading {
     ; A = 1

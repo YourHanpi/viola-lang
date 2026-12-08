@@ -1,4 +1,4 @@
-// 模块级变量不能用auto（见开发疑问记录44.txt二.4的答复"需要修"）：
+// 模块级变量不能用auto（见.ai_changes/0.1/239.txt二.4的答复"需要修"）：
 // 改前报`Type auto not found`且位置丢失（line 0 col 0）；现在带真实位置给出
 // 与其它位置一致的定向文案。
 // 期望报错：'auto' is only allowed for local variables with an initializer.

@@ -1,0 +1,158 @@
+Viola 0.1 开发疑问记录（第279条续记）
+
+承接：开发疑问记录/278.txt（原文件保留）。
+记录日期：2026-12-05。本地 master；未提交、未推送远程。
+本文件记录第279轮修复、剩余未决项与测试结果；278.txt及更早记录保持原文。
+本轮目标（用户指示原文）：先是"此前使用了其他的大模型进行开发，如有需要，可以
+先审计代码"，审计进行中用户追加："`void`实际上应该是`unit`类型，因为`()`是
+一个实例。请尽早修复。"
+
+────────────────────────────────────────────────────────────────────────────
+一、本轮修复与语义决定
+
+1.【void → unit 类型名改正（用户指示）】空元组类型`()`的名字由`void`改为
+   `unit`（`()`是该类型唯一的实例；`unit`只是类型名，不是关键字）：
+   - 编译器落点：前端返回表特判（global_parser._parse_type_name_list的
+     `type_decl == "unit"`、`unit_count/raise_unit_mix`与文案"unit must be
+     the only item of a return type list (write '-> (unit)' or '-> ()' for
+     no return values)."）、别名名限制（("unit","auto")，`using unit = int32;`
+     拒绝、`using V = unit;`合法）、后端类型名解析
+     （_TypeNameParser.parse与_parse_type_name的"unit"特判、written_void→
+     written_unit标记）。
+   - **`void`成为普通标识符**：不再是类型名（无别名时类型位置写`void`报
+     `Type void not found`；`fn f() -> (void)`因匿名返回项缺名字报
+     `Unexpected token: )`），可作别名名（`using void = int32;`）与变量名。
+     运行库.vla零处使用`void`，无迁移成本；C代码里的`void`（`void *`、函数
+     返回类型）不变。
+   - 用户可见文案："(void)"（无返回值调用）→"(unit)"；
+     "void is the empty tuple type '()'"→"unit is..."。
+   - C关键字名不再发`#define`映射（definition.rename_define_text）：`void`
+     作为普通标识符后，导出符号的`#define void main$void`会把C关键字本身
+     改写、破坏头文件里其后的`void f(...)`声明（实测`unknown type name
+     'main$void'`）。C关键字源名不发映射，cpart里引用该符号直接写C名。
+   - 缓存版本76→77（类型位置文本与符号类型表含旧名，统一清空）。
+   - 测试/文档：regress268模板与runner整体更名为unit语义并新增"void作别名名/
+     变量名"断言；regress267/generics/cpart_scope模板的类型位置同步；
+     负向neg_alias_name_unit/neg_unit_return_mixed/neg_unit_stmt/
+     neg_unit_param_bare（原void版删除）+新增neg_void_removed（`void x;`报
+     `Type void not found`）；unit_test的B5/B7用例改名；grammar B5/B28/
+     2.6/附录A、manual基本数据类型"unit"条目与变更说明、
+     versions_dev_plan 0.1"添加unit类型"同步。
+   - 语义保持：unit与`()`在全部位置同义；不带名字的独立`-> (unit)`仍是
+     "没有返回值"标记，必须唯一；`fn f(unit)`按缺少形参名拒绝；
+     `Pointer::<unit>`/`Box::<unit>`与`()'实参等价；`using V = unit;`合法。
+
+2.【审计——大模型交接代码的对抗性核查】按用户提示，对近轮由不同模型落地的
+   机制（275字面量/276闭包auto返回/277短lambda/278特化与自动哈希）的交叉
+   组合做探针审计，发现并修复两项、确认两项：
+   (a)【确认可用】异步×特化：泛型体内`async uint64 r = work(v)`（work为
+       按名重载、实参含T）——模板期按表达式类型建异步元组、实例化副本刷新
+       并按具体类型绑定重载；探针audit279_async输出21（int64→2、string→1）。
+   (b)【修复】默认形参值为重载名（83二.7的收口）：`fn f(int32 x,
+       (int32) -> (uint64) g = h)`原先在值位置按"重载名不能当值用"报错。
+       修法三处：compiler_vm新增__is_default_value_position（向前看到
+       CALL SET_DEFAULT_PARAM）→该位置的重载名先建DeferredOverloadRef占位；
+       SqDef.set_default_param在**任何取用默认值之前**按形参声明类型解析
+       （_resolve_deferred_value_overloads；泛型声明类型解不出时占位保持、
+       跳过其used_variables检查）；SqDef._instantiate_default_value_expressions
+       在实例化副本上按**实例化后**的形参声明类型再解一次（泛型函数的默认值
+       因此按T=实际类型选重载）。探针audit279_defparam输出7779
+       （concrete默认/显式实参/泛型int32/泛型string四个实例各自正确）。
+   (c)【修复】auto返回槽×推迟重载调用：`auto f = (T x) -> (h(x));`与
+       `sq(T x) -> (auto r) { r = h(x); }`原先在模板期把槽位推断为
+       DeferredTypeName，异步包装体解包声明按它生成时报`unknown is not
+       defined.`。修法两处：CallOp.return_type的推迟分支新增
+       _deferred_overload_common_return_type——**全部同名候选的返回表一致**
+       时直接给出该类型（hashOf这类"按键重载、返回统一"的派发函数因此可推断，
+       auto槽/auto变量模板期照常）；返回表不一致时保持DeferredTypeName，
+       SqDef.finish回填遇DeferredTypeName报定向文案（提示写显式返回类型的
+       闭包形式）。探针audit279_shortlambda/audit279_autoclosure均输出21；
+       不一致形状的负向neg_auto_return_overload_mismatch固化新文案。
+   (d)【确认可用】唯一声明函数被推迟时实参里的重载名占位：
+       `consume(v, inc)`（consume唯一、v:T、inc两重载）——谓词读未解占位
+       抛错时按"不含模板占位"回退，set_func的占位解析按consume的声明形参
+       类型解出inc；探针audit279_ovarg输出6。
+
+3.【回归与模板】generic_dispatch模板新增默认形参值重载名三断言
+   （withDefault/withDefaultPick显式/withDefaultGen::<string>）；负向新增
+   neg_auto_return_overload_mismatch；本轮修过rename_define_text的C关键字
+   分支由regress268的"void作变量名"断言覆盖（该断言在修复前会在C阶段报
+   unknown type name 'main$void'）。
+
+────────────────────────────────────────────────────────────────────────────
+二、仍未解决/需谨慎观察
+
+1.【auto返回槽×返回类型不一致的推迟调用】只能报定向错（提示写显式返回类型的
+   闭包形式；短lambda没有显式返回语法，需改用`auto f = sq(...) -> (T r) {...}`
+   长形式）。若要支持，需要在实例化副本上**重跑auto推断**（槽位类型目前
+   实例化稳定），涉及AssignStmt实例化与SqDef异步包装重建的时序，留待有
+   实际用例时再做。
+   ↑确认，属预期。
+
+2.【默认参数的模块级读取检查】模板期解不出（泛型类型）的默认值占位跳过
+   used_variables/模块级先用后声明检查；该函数名的调用点不引入模块级变量
+   读取（占位只是函数名），实例化后的默认值仍走渲染路径。若未来允许
+   "默认值=含重载名的复合表达式"（如`= wrapper(h)`），需要把检查下移到
+   实例化后。
+   ↑保持现状。
+
+3.【unit改名后的存量边界】`fn f() -> (void)`现报"缺少返回项名"的通用语法
+   错（匿名返回项必须有名字，与`-> (int32)`同形）；要报"Type void not found"
+   需写成变量声明等类型位置。负向neg_void_removed用`void x;`固定该文案。
+   ↑确认。`void`未来可能会作为一个类型（标识符，而非关键字）加入，表示类型论中的加法单位元。
+
+4.【历史文档】manual的变更记录区保留第265-268轮"void"的历史原文（那些轮次
+   当时确实叫void）；当前语义段落与B5/B28已改为unit。grammar附录C的行号快照
+   未逐条重排（既有口径）。
+   ↑保持。
+
+5.【满载超时预算】83二.6不变；本轮WSL跑板见三的实测。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮测试结果与状态
+
+- scratch探针：generic_overload=21、closure_probe=11711、auto_hashmap=
+  "1{b: 2, a: 1}seven{3, 4}2"、brace_literal="{b: 2, a: 1}2seven{y, x}00nine"、
+  brace_custom=421、hashmap_regress=512、protected_access按预期报错、
+  unit_probe全ok、audit279_async=21、audit279_defparam=7779、
+  audit279_shortlambda=21、audit279_autoclosure=21、audit279_ovarg=6；
+  audit279_common_ret按预期报定向文案。
+- 负向测试：TOTAL 360，PASS 360，FAIL []（含unit改名的4项更名、新增
+  neg_void_removed与neg_auto_return_overload_mismatch）。
+- WSL/POSIX CPython 3.14单元测试：19/19脚本全部通过（test_global_parser的
+  B5/B7用例改为unit，127项全过）。
+- Windows CPython 3.14（.venv）单元测试：19/19脚本全部通过；负向：360/360通过。
+- 严格增量编译重放：通过（incremental test finished）。
+- 运行库声明检查：check_runtime_decls.py通过（native_async.c新鲜度、
+  ClassTypeInfo布局一致）；check_platform_conformance.py通过。
+- WSL/GCC模板套件：按WSL宿主重新生成（768工程，含新generic_dispatch与
+  改名的regress266）→ **768/768全部通过**（3路并行分片26片；首轮
+  shard510报regress266_0..7失败——该模板用`(void,int32)`/`void[]`，是
+  unit改名的**遗漏面**（早前的void扫描被cpart C代码噪声截断未查全）：
+  模板与runner改为unit后单跑8/8、shard510复验30/30；shard240因4小时工具
+  上限未跑完，单跑复验30/30）。runtime_test_project单独--runtime-only通过。
+- Windows/zig 0.17.1模板套件：按Windows宿主重新生成（97组×8=776目录，
+  os_walk_deep_0..7按277.txt口径移出备份后删除→768）→ **768/768全部通过**
+  （2路并行分片26片；首轮22片全过、其余shard a240..a360与b750因4小时工具
+  上限未跑完，补跑6片全部exit=0、日志合计PASS=768 FAIL全空；
+  regress266修复后的模板在列）。runtime_test_project单独--runtime-only
+  通过（zig共享缓存VIOLA_ZIG_SHARED_CACHE=1）。
+- 运行事故与复验（记录以备）：早前一条写错的"单验证分片"命令（PowerShell
+  `N=`缺`$`）并未立即退出，而在后台跑了一大段range并与分片跑板并发（同一
+  test_compiled/zig共享缓存竞争），其失败列表全部来自环境；随后清理在它仍在
+  写共享缓存时删除目录，导致缓存损坏、抽样复验一度全报
+  `sub-compilation of mingw-w64 libmingw32.lib failed`。彻底清空
+  viola-zig-shared后12项抽样（stdlib_edge_3/stdlib_hunt_0/stdlib_matrix_0/
+  strings_0/strings_new_0/tail_recursion_0/tco_xmod_0/thread_owner_0/
+  tuple_args_0/type_features_0/variables_0/xmodule_0）**全部通过**；
+  26片分片日志的PASS合计=768、FAIL全空，为套件权威结果。
+- 本轮修改Python文件py_compile通过；本轮文件git diff --check通过
+  （test_global_parser.py在早前轮次被CRLF化，本轮一并规范回LF，diff从
+  1610行噪声降为26行真实改动）。
+- 清理：WSL /tmp的分片/探针日志、两端test_compiled与__log__、
+  __viola_cache__、zig共享缓存、os_walk_deep_win_backup、一次性补跑脚本
+  run_shards_win_rest.ps1（可复用的run_shards_win.ps1/run_shards_wsl.sh
+  保留在build_tools/test_tools）；无残留编译锁；测试源文件保留。
+- template_projects当前为Windows宿主生成（win32标记，768目录，
+  os_walk_deep已移出）：WSL下轮跑板前按既有流程重新执行generate_test.py。
+- 273.txt至278.txt未修改；仅本地修改，未提交、未推送。

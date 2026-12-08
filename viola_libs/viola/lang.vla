@@ -8,7 +8,7 @@
 import cpart "lang/string.h";
 
 // 内置释放函数。del不是关键字，而是本模块的内置函数。
-// **自开发疑问记录216起源码中不可达**：del(super);（wrapper类__del__中释放普通
+// **自.ai_changes/0.1/216起源码中不可达**：del(super);（wrapper类__del__中释放普通
 // 成员）已从语言中移除（现在由编译器自动生成"释放非unsafe成员+回收对象"的尾部），
 // 而解析器只接受del(super)这一特殊形式（`del(其他)`报Unexpected token），故本声明
 // 保留为原生空操作、仅用于兼容既有产物（实现于viola_libs/viola/runtime.c的
@@ -89,26 +89,26 @@ wrapper class string {
     // 与rfind一致（未找到返回UINT32_MAX）
     public fn rindex(string sub) -> (uint32 result);
     // 解析为浮点数（支持inf/nan、科学计数法与数字间的下划线；整串必须合法，
-    // 否则抛Exception——原先按strtod口径允许前缀解析/失败给0.0，见开发疑问记录223二.14）。
+    // 否则抛Exception——原先按strtod口径允许前缀解析/失败给0.0，见.ai_changes/0.1/223二.14）。
     // 1e999给inf、1e-999给0.0（与CPython一致）
     public fn float() -> (float64 result);
     // 解析为十进制整数（整串必须合法，否则抛Exception；真值超出int64抛
-    // viola.lang.exception.OverflowError——原先按LLONG_MAX/MIN饱和，见开发疑问记录223二.14）
+    // viola.lang.exception.OverflowError——原先按LLONG_MAX/MIN饱和，见.ai_changes/0.1/223二.14）
     public fn int() -> (int64 result);
     // 按base解析为整数：2~36为显式基数（与基数匹配的0x/0o/0b前缀可写），
     // 0为按前缀自动定基数（无前缀则十进制）；base非法抛Exception
-    // （原先只支持2~16、其余静默给0，见开发疑问记录223二.14）
+    // （原先只支持2~16、其余静默给0，见.ai_changes/0.1/223二.14）
     public fn int(uint8 base) -> (int64 result);
     // 十进制整数转换为字符串
     public static fn fromInt(int64 value) -> (string result);
     // 按base将整数转换为字符串：0或2~36（0与int(base=0)的默认位置对应，表示十进制；
     // 10~35用小写a~z）；base非法抛Exception
-    // （原先限2~16、越界静默按10处理，见开发疑问记录224二.6）
+    // （原先限2~16、越界静默按10处理，见.ai_changes/0.1/224二.6）
     public static fn fromInt(int64 value, uint8 base) -> (string result);
     // 浮点数转换为字符串
     public static fn fromFloat(float64 value) -> (string result);
     // 值到字符串的转换：x.toString()按x的静态类型解析到下列函数
-    // （基本类型不是类、没有方法表，见开发疑问记录166）。
+    // （基本类型不是类、没有方法表，见.ai_changes/0.1/166）。
     // bool的字符串形式与字面量一致（true/false）。
     public static fn _int32ToString(int32 value) -> (string result);
     public static fn _int64ToString(int64 value) -> (string result);
@@ -159,7 +159,7 @@ wrapper class string {
     public fn zfill(uint32 length) -> (string result);
     // 替换子串（count是最多替换的处数，与CPython一致：count为0时一处也不替换）
     public fn replace(string oldSub, string newSub, uint32 count) -> (string result);
-    // 未定义toString的类的默认转换（返回"<类名>"，见开发疑问记录175(b)/196）。
+    // 未定义toString的类的默认转换（返回"<类名>"，见.ai_changes/0.1/175(b)/196）。
     // 本方法此前只在编译器内置注册里（symbol.py的_add_native_method）、不在本文件
     // 声明：$async包装因而漏生成（用户写`async string s = obj.toString();`时，
     // 编译器把toString解析到本方法、调用点引用...$_objectToString$_0$async，
@@ -173,7 +173,7 @@ wrapper class string {
     // 编码为字节数组（与CPython的str.encode一致，默认UTF-8）
     public fn encode() -> (uint8[] result);
     // 按encoding编码为字节数组：编码名与io.open的encoding参数共用同一份解析器
-    // 与编解码层（开发疑问记录269三）——全平台utf-8/ascii/latin-1/utf-16家族，
+    // 与编解码层（.ai_changes/0.1/269三）——全平台utf-8/ascii/latin-1/utf-16家族，
     // Windows另有系统代码页、POSIX另有iconv认识的编码（见io.vla的open说明；
     // 大小写不敏感，'_'/'.'/空格按'-'处理）。一次性严格转换（utf-8的孤立代理
     // 也报错，与open的surrogateescape口径不同）。未知编码抛LookupError，
@@ -184,8 +184,8 @@ wrapper class string {
     // 把字节数组按encoding解码为字符串：编码名同encode（与open同一解析器）；
     // 未知编码抛LookupError，非法字节序列抛UnicodeDecodeError
     public static fn decode(uint8[] data, string encoding) -> (string result);
-    // ================= 第269轮新增（72.txt二.6第三批、73.txt二.7的答复
-    // "可以把前置条件成熟的都补上"；CPython对齐，见开发疑问记录269） =================
+    // ================= 第269轮新增（267.txt二.6第三批、268.txt二.7的答复
+    // "可以把前置条件成熟的都补上"；CPython对齐，见.ai_changes/0.1/269） =================
     // 首字符大写、其余小写（CPython str.capitalize口径；**仅ASCII字母**——与
     // upper/lower/swapcase的既有口径一致，非ASCII码点原样保留：
     // "ßx".capitalize()得"ßx"而CPython得"Ssx"，属已知偏离）
@@ -203,11 +203,11 @@ wrapper class string {
     public fn center(uint32 width) -> (string result);
     // 同上，填充字符取fillChar的第一个码元（空串按空格处理——与ljust/rjust的
     // 既有口径一致；CPython对非单字符fillchar抛TypeError，本库是无异常偏离，
-    // 见开发疑问记录269）
+    // 见.ai_changes/0.1/269）
     public fn center(uint32 width, string fillChar) -> (string result);
     // 大小写折叠（CPython str.casefold口径的ASCII部分；**只折叠ASCII字母**——
     // "ß".casefold()得"ß"而CPython得"ss"、"Straße"得"straße"而CPython得"strasse"，
-    // 属已知偏离，见开发疑问记录269）
+    // 属已知偏离，见.ai_changes/0.1/269）
     public fn casefold() -> (string result);
     // 按sep的**首次**出现切成三段（CPython str.partition口径：未找到时给
     // (原串, '', '')；空分隔符抛ValueError("empty separator")，与split同一文案）

@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""把词法层的C99标识符字母表机械生成为运行库的C静态数组（见开发疑问记录206一.6(b)）。
+"""把词法层的C99标识符字母表机械生成为运行库的C静态数组（见.ai_changes/0.1/206一.6(b)）。
 
 背景：string.isidentifier()原先只认ASCII，与语言的标识符规则不一致。语言的规则
 由 lexer.py 的 `_C99_IDENTIFIER_LETTER_RANGES` 给出（C99附录D集合的BMP部分，由
-探针对BMP的全部isalpha码点逐个以`zig cc -std=c99`编译实测得到，见开发疑问记录205），
+探针对BMP的全部isalpha码点逐个以`zig cc -std=c99`编译实测得到，见.ai_changes/0.1/205），
 运行库要把同一张表带进去，二者必须逐码点一致。本脚本是那张表的唯一生成入口：
     string.c 里的表由 `--emit` 的输出原样粘贴，`--check` 校验两边是否仍一致。
 
@@ -85,7 +85,7 @@ def emit(ranges: list[tuple[int, int]]) -> str:
         "/* C99标识符字母表（C99附录D集合的BMP部分，闭区间，按起点升序）。",
         f"   共{len(ranges)}个区间、{sum(end - start + 1 for start, end in ranges)}个码点。",
         "   本表来自 lexer.py 的 `_C99_IDENTIFIER_LETTER_RANGES`：词法层据此判定标识符",
-        "   字符，运行库的string.isidentifier()必须与之一致（见开发疑问记录206一.6(b)）。",
+        "   字符，运行库的string.isidentifier()必须与之一致（见.ai_changes/0.1/206一.6(b)）。",
         "   改动需同步：先改lexer.py，再用本脚本的--emit重新生成此块（--check校验一致性）。 */",
         "static const violaC99IdentRange violaC99IdentifierLetterRanges[] = {",
         format_table(ranges),

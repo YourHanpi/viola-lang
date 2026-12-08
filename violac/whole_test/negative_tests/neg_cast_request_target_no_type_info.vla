@@ -1,7 +1,7 @@
 // 运行库的绑定类（声明只提供原生方法、结构体由C侧定义）同样不可判别：
 // viola.lang.global_resource_manager._Request的类型信息是"非值类型"这一共用
 // 常量（见runtime_type_tag_expression），做目标类型时按$$vtable分派的检查读的
-// 是别的字段，故在编译期拒绝（见开发疑问记录216与215）。
+// 是别的字段，故在编译期拒绝（见.ai_changes/0.1/216与215）。
 // 期望报错：Cannot cast viola.lang.exception.Exception to ...Request: the target type has no runtime type information, so the conversion cannot be checked at run time
 import viola.lang.exception;
 import viola.lang.global_resource_manager;

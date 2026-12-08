@@ -16,13 +16,13 @@ sq check(bool condition, string label) -> () {
     }
 }
 
-// 幂的运行期路径（形参不会被常量传播折叠，见开发疑问记录215）
+// 幂的运行期路径（形参不会被常量传播折叠，见.ai_changes/0.1/215）
 sq powHelper(int64 base, int64 exp) -> (int64 r) {
     r = base ** exp;
 }
 
 // 移位与整型除法的运行期路径（形参同样不会被常量传播折叠）：C里"移位量越界"
-// 与"最小值/-1"是UB，语言定为回绕（见开发疑问记录223二.2）
+// 与"最小值/-1"是UB，语言定为回绕（见.ai_changes/0.1/223二.2）
 sq shiftLeft32(int32 v, int32 n) -> (int32 r) {
     r = v << n;
 }
@@ -56,13 +56,13 @@ fn id32(int32 v) -> (int32 r) {
     r = v;
 }
 
-// 返回-1的函数：除数是**调用结果**时，守卫仍要生效（见开发疑问记录225二.6：
+// 返回-1的函数：除数是**调用结果**时，守卫仍要生效（见.ai_changes/0.1/225二.6：
 // 除数的C文本不是可重复求值的字面量/变量，按承载结果的临时变量或物化变量改写）
 sq negOne32(int32 v) -> (int32 r) {
     r = -1;
 }
 
-// 求值中抛异常的函数：作为除数时，除法必须被跳过（见开发疑问记录225：异常路径上
+// 求值中抛异常的函数：作为除数时，除法必须被跳过（见.ai_changes/0.1/225：异常路径上
 // 除数槽位停在初值0，直接算除法就是整数除零——-O2下SIGFPE、-O0下运行库panic）
 sq throwDivisor(int32 v) -> (int32 r) {
     r = 0;
@@ -73,7 +73,7 @@ sq negOne64(int64 v) -> (int64 r) {
     r = -1;
 }
 
-// 返回0的函数：整数除零的运行期路径（见开发疑问记录226二.2）。除数是变量/调用
+// 返回0的函数：整数除零的运行期路径（见.ai_changes/0.1/226二.2）。除数是变量/调用
 // 结果时不会被常量折叠拒绝，改前是C的UB（POSIX上SIGFPE、Windows上0xC0000094，
 // stderr为空、try/catch接不住）
 sq zero32(int32 v) -> (int32 r) {
@@ -111,7 +111,7 @@ sq main() -> () {
     int neg_result = -a;
     int inv_result = ~a;
 
-    // 一元 `+ - ~ !` 的静态类型按C的整型提升（见开发疑问记录222二.2）：比int窄的
+    // 一元 `+ - ~ !` 的静态类型按C的整型提升（见.ai_changes/0.1/222二.2）：比int窄的
     // 类型（含bool）提升到int，浮点保持原类型，`!` 恒为int的0/1；静态类型决定
     // `.toString()` 的渲染与赋值检查
     bool tb = true;
@@ -120,7 +120,7 @@ sq main() -> () {
     check(-narrow == -100 && ~narrow == -101, "unary operators promote int8 to int32");
     check((~narrow).toString() == "-101", "unary results render as the promoted type");
 
-    // 前缀运算符可任意连写、按右结合解析（见开发疑问记录222 D1）：原先 `!-x`、`~-x`、
+    // 前缀运算符可任意连写、按右结合解析（见.ai_changes/0.1/222 D1）：原先 `!-x`、`~-x`、
     // `~+x`、`!+x`、`- -x` 全部报 `Unexpected token: -`（check_unary_op 在遇到前缀
     // 运算符之后被置 False，紧随的 `+`/`-` 不再改写成 POS/NEG），与手册"从右到左"矛盾
     int32 ux = 100;
@@ -151,17 +151,17 @@ sq main() -> () {
     // Power operator
     int pow_result = a ** ${POW_EXP};
 
-    // 整数幂的精度（见开发疑问记录215）：原先整数形态也编译为C的pow()（double），
+    // 整数幂的精度（见.ai_changes/0.1/215）：原先整数形态也编译为C的pow()（double），
     // 结果超过double的精确整数范围（2^53）后给出错误值——7**20得79792266297612000
     // （正确值...201）、5**27得...3828224（正确值...828125）。现在整数幂按平方-乘
     // 在整数域求值、按目标类型回绕（浮点仍走pow）。
-    // 字面量必须写成int64后缀（见开发疑问记录220）：`7 ** 20`的静态类型是左操作数
+    // 字面量必须写成int64后缀（见.ai_changes/0.1/220）：`7 ** 20`的静态类型是左操作数
     // 的类型（int32），运行期按int32回绕——要与精确值比较就得让表达式本身是int64。
     int64 pow_big = 7i64 ** 20i64;
     check(pow_big == 79792266297612001, "integer power 7**20 is exact (folded)");
     int64 pow_big2 = 5i64 ** 27i64;
     check(pow_big2 == 7450580596923828125, "integer power 5**27 is exact (folded)");
-    // 折叠与运行期同一口径（见开发疑问记录220）：静态类型是int32时两侧都按int32
+    // 折叠与运行期同一口径（见.ai_changes/0.1/220）：静态类型是int32时两侧都按int32
     // 回绕（左=全字面量走编译期折叠，右=过恒等函数的运行期路径）
     int32 pow_i32 = 7 ** 20;
     check(pow_i32 == id32(7) ** id32(20), "integer power narrows to the static type (int32)");
@@ -174,7 +174,7 @@ sq main() -> () {
     double pow_float = 2.0 ** 10.0;
     check(pow_float == 1024.0, "float power still uses pow");
 
-    // 长左深算术链的编译期代价（见开发疑问记录222二.7）：BinaryMathOp.return_type
+    // 长左深算术链的编译期代价（见.ai_changes/0.1/222二.7）：BinaryMathOp.return_type
     // 曾对左子树做常数次递归重算（同一函数里3次读left.return_type），`a+b+c+...`
     // 的编译代价按3^链长增长——16项要146秒、24项数十分钟不结束（221轮h13探针的
     // "挂起"就是这个，与异步/线程无关）。本链16项：修好后编译在秒级；若又变慢，
@@ -182,7 +182,7 @@ sq main() -> () {
     int32 chain = id32(${OP_A}) + id32(${OP_B}) + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13 + 14;
     check(chain == ${OP_A} + ${OP_B} + 105, "long left-deep arithmetic chain is correct (compile cost 3^n regression guard)");
 
-    // 移位与MIN/-1的语义（见开发疑问记录223二.2）：C里它们是UB（-O0带UBSan时
+    // 移位与MIN/-1的语义（见.ai_changes/0.1/223二.2）：C里它们是UB（-O0带UBSan时
     // 直接panic、-O2下按硬件给出别的值），语言定为——**移位量按提升后位宽取模**
     // （与x86/JVM一致），左移在无符号域完成、按目标类型回绕，右移为算术右移；
     // `MIN / -1` 按目标类型回绕得 MIN、`MIN % -1` 得 0。常量与运行期两条路径
@@ -202,7 +202,7 @@ sq main() -> () {
     check(divInt64(-9223372036854775807i64 - 1, -1i64) == -9223372036854775807i64 - 1,
           "runtime int64 MIN / -1 wraps to MIN");
     check(modInt64(-9223372036854775807i64 - 1, -1i64) == 0, "runtime int64 MIN % -1 is 0");
-    // 除数是调用结果或含调用的表达式（见开发疑问记录225二.6）：守卫同样生效，
+    // 除数是调用结果或含调用的表达式（见.ai_changes/0.1/225二.6）：守卫同样生效，
     // 不使用守卫时这里是C的UB（-O0带UBSan会panic、x86上idiv陷阱）
     check((-2147483647 - 1) / negOne32(id32(3)) == -2147483647 - 1,
           "int32 MIN / -1 with a call result as divisor wraps to MIN");
@@ -237,7 +237,7 @@ sq main() -> () {
     }
     check(modCaught, "an exception from the divisor expression skips the modulo");
 
-    // 整数的除零/模零抛可捕获异常（见开发疑问记录226二.2）：改前是C的UB——
+    // 整数的除零/模零抛可捕获异常（见.ai_changes/0.1/226二.2）：改前是C的UB——
     // POSIX上SIGFPE（rc=136）、Windows上0xC0000094，stderr为空、try/catch接不住，
     // 整个进程死掉。报文与CPython 3.14.7一致（"division by zero"）。
     bool divZeroCaught;

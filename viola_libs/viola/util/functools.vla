@@ -2,7 +2,7 @@
 //
 // 命名空间：viola.util.functools
 //
-// 异常族类名须显式导入（见开发疑问记录231二.1）：本模块抛出Exception。
+// 异常族类名须显式导入（见.ai_changes/0.1/231二.1）：本模块抛出Exception。
 import viola.lang.exception;
 
 // 对数组的每个元素应用mapper并收集结果。
@@ -17,7 +17,7 @@ sq map::<T, U>(T[] iterable, (T) -> (U) mapper, bool useAsync) -> (U[] result) {
     }
 }
 
-// map同步实现（尾递归）。**同样分批**（见开发疑问记录236五的D5）：数组按值语义，
+// map同步实现（尾递归）。**同样分批**（见.ai_changes/0.1/236五的D5）：数组按值语义，
 // 逐元素`acc.append(mapped)`每步都复制整个累积数组，总代价随元素数平方增长——
 // 实测20万元素的同步map超过600秒未结束，而异步路径（本就分批，见mapAsyncChunks）
 // 同规模29秒完成。现在每批asyncChunkSize个元素在批内累积（批的规模固定，代价
@@ -60,7 +60,7 @@ sq mapAsync::<T, U>(T[] iterable, (T) -> (U) mapper) -> (U[] result) {
     result = mapAsyncChunks::<T, U>(iterable, 0, mapper, []);
 }
 
-// 异步任务的分批大小（见开发疑问记录218五.4）：逐元素递归提交的做法在C栈上
+// 异步任务的分批大小（见.ai_changes/0.1/218五.4）：逐元素递归提交的做法在C栈上
 // 每元素留一层帧，"提交—回溯读取"的深度等于元素个数——实测约9.6万元素时线程
 // 栈耗尽、进程以0xC00000FD终止（不可捕获），更早的规模还会因簿记被破坏而报
 // 假的"out of memory"。分批后深度上限即本值，批内并发、批间顺序执行的语义不变
@@ -107,7 +107,7 @@ sq filter::<T>(T[] iterable, (T) -> (bool) predicate, bool useAsync) -> (T[] res
     }
 }
 
-// filter同步实现（尾递归）。同样分批（理由见mapInner与开发疑问记录236五的D5）：
+// filter同步实现（尾递归）。同样分批（理由见mapInner与.ai_changes/0.1/236五的D5）：
 // 逐元素append每步复制整个累积数组，总代价平方增长。
 sq filterInner::<T>(T[] iterable, size_t index, (T) -> (bool) predicate, T[] acc) -> (T[] result) {
     size_t total = iterable.length();
@@ -174,7 +174,7 @@ sq filterAsyncInner::<T>(T[] iterable, size_t index, size_t end, (T) -> (bool) p
 // 将数组按reduceSize分组，每组交给reducer归并，最终得到单个结果。
 // reduceSize必须不小于2：每轮归并后数组长度必须严格变短，否则reduceInner与
 // reduceChunk（两者都是fn、不做尾递归优化）无限递归、耗尽线程栈后进程直接以
-// 0xC00000FD终止（不可捕获，见开发疑问记录208）。空数组同样没有归并结果，
+// 0xC00000FD终止（不可捕获，见.ai_changes/0.1/208）。空数组同样没有归并结果，
 // 原状是越界读报出与reduce无关的IndexError。
 // 本函数因此改为sq：fn函数体内不允许throw（见手册"函数"一节）。
 sq reduce::<T>(T[] iterable, (T[]) -> (T) reducer, uint32 reduceSize) -> (T result) {
@@ -215,10 +215,10 @@ fn expand::<T>(T[] inputs, (T[]) -> (T[]) expander, uint32 targetSize) -> (T[] r
 
 // expand内部实现（尾递归）
 // 累积量的形参名不能与返回值同名（`result`）：两者在生成的C函数里都是形参，
-// 同名会使声明重定义（见开发疑问记录200）
+// 同名会使声明重定义（见.ai_changes/0.1/200）
 // expander必须至少产出一个元素：产出空数组时累积量不再增长，循环永不终止，
 // reduceInner/expandInner都是fn、不做尾递归优化，会耗尽线程栈后以0xC00000FD
-// 终止（不可捕获，见开发疑问记录208）。故此处改为sq并显式报出可捕获异常。
+// 终止（不可捕获，见.ai_changes/0.1/208）。故此处改为sq并显式报出可捕获异常。
 sq expandInner::<T>(T[] inputs, T[] accumulated, (T[]) -> (T[]) expander, uint32 targetSize) -> (T[] result) {
     if (accumulated.length() >= targetSize) {
         result = accumulated;

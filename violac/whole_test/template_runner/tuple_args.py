@@ -1,4 +1,4 @@
-"""tuple_args 模板生成器：**元组作值的传参/返回形状**矩阵的变体与期望值（见开发疑问记录211一）。
+"""tuple_args 模板生成器：**元组作值的传参/返回形状**矩阵的变体与期望值（见.ai_changes/0.1/211一）。
 
 用法：
     python tuple_args.py <project_id> [<project_id> ...]

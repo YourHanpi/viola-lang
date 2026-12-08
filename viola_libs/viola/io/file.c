@@ -5,7 +5,7 @@
  * 模型：子线程发起请求（经全局资源管理器入队），主线程在waitListener的
  * 空闲期间执行请求并返回相关数据。主线程自身的文件操作直接执行。
  */
-/* 大文件支持（与os.c同一做法，见开发疑问记录45.txt二.5）：ftruncate的长度
+/* 大文件支持（与os.c同一做法，见.ai_changes/0.1/240.txt二.5）：ftruncate的长度
    是int64，32位平台要保证off_t是64位。在**包含任何系统头文件之前**定义，
    只影响本编译单元；Windows忽略这个宏（该平台走_chsize_s，天然64位）。 */
 #if !defined(_WIN32)
@@ -36,7 +36,7 @@
 #endif
 
 /* 独占创建（模式"x"/"x+"）用到的平台接口：Windows与POSIX的函数名、常量名
-   都不同，这里统一成一个名字（见开发疑问记录207五.3）。VIOLA_O_BINARY只为
+   都不同，这里统一成一个名字（见.ai_changes/0.1/207五.3）。VIOLA_O_BINARY只为
    Windows而设，POSIX下取0（POSIX没有文本模式）。 */
 #ifdef _WIN32
 #define VIOLA_OPEN _open
@@ -62,7 +62,7 @@
 
 /* 数组类型（布局与编译器生成的数组结构体一致，使用相同guard避免冲突）。
    本定义实际不会生效：本文件包含的lang/string.h与runtime.h已用同名guard给出
-   同一布局（含偏移16的$$vtable，见开发疑问记录216）的定义；此处同步补上该字段，
+   同一布局（含偏移16的$$vtable，见.ai_changes/0.1/216）的定义；此处同步补上该字段，
    避免包含顺序变化时本副本生效而字段错位 */
 #ifndef _VIOLA_ARRAY_T_viola$lang$uint8$$array
 #define _VIOLA_ARRAY_T_viola$lang$uint8$$array
@@ -91,15 +91,15 @@ enum {
     VIOLA_FILE_REQUEST_READLINE,
     VIOLA_FILE_REQUEST_READLINES,
     VIOLA_FILE_REQUEST_WRITELINES,
-    /* truncate/fileno（269轮新增，开发疑问记录269） */
+    /* truncate/fileno（269轮新增，.ai_changes/0.1/269） */
     VIOLA_FILE_REQUEST_TRUNCATE,
     VIOLA_FILE_REQUEST_FILENO
 };
 
-/* 打开模式的解析结果（见开发疑问记录207五.3）：恰好一个主模式字符
+/* 打开模式的解析结果（见.ai_changes/0.1/207五.3）：恰好一个主模式字符
    （r/w/a/x）加可选的'+'与'b'/'t'。字符顺序不限（"r+b"与"rb+"等价、"br"
    合法），但每个字符至多出现一次、且必须有一个主模式字符——与CPython的
-   open()同一口径。本语言的I/O一律按二进制口径（见开发疑问记录206一），
+   open()同一口径。本语言的I/O一律按二进制口径（见.ai_changes/0.1/206一），
    故't'（文本模式）与'b'同义。 */
 typedef struct viola$io$OpenMode {
     char primary;    /* 主模式字符：'r'/'w'/'a'/'x' */
@@ -171,7 +171,7 @@ typedef struct viola$io$FileRequest {
     viola$lang$uint64 *resultLength;
     viola$io$file **resultFile;
     /* 读请求专用：本次从流上真正读走的**字节数**（readWithCount的count返回槽，
-       见开发疑问记录214二.7）。为NULL表示发起方（read/readBytes）不要这个数；
+       见.ai_changes/0.1/214二.7）。为NULL表示发起方（read/readBytes）不要这个数；
        读取失败时它给出"已读到的部分"的字节数，与交付的部分数据一致（见二.9）。 */
     viola$lang$int64 *resultByteCount;
     /* 读请求专用：要读取的**字节**数（read/readBytes的length参数，见开发疑问
@@ -179,7 +179,7 @@ typedef struct viola$io$FileRequest {
        不碰流）。handleRead/handleReadBytes可能由主线程兑现，故随请求一起带到
        处理器里。 */
     viola$lang$int64 readLength;
-    /* open请求专用：解析后的模式与失败时的errno（见开发疑问记录207五.3）。
+    /* open请求专用：解析后的模式与失败时的errno（见.ai_changes/0.1/207五.3）。
        handleOpen可能在主线程上执行，而errno是线程局部的，故必须在那里取走、
        由发起方据此构造异常文本。 */
     viola$io$OpenMode openMode;
@@ -193,7 +193,7 @@ typedef struct viola$io$FileRequest {
        269轮换族；catch (ValueError)经父类链仍接住）。转换在处理器里（主线程）
        完成，报文也必须在那里构造好——与errno当场取走同一理由。 */
     char encodingError[256];
-    /* 写/冲缓冲/关闭失败的上报信息（见开发疑问记录212二.17）：与openErrno同一
+    /* 写/冲缓冲/关闭失败的上报信息（见.ai_changes/0.1/212二.17）：与openErrno同一
        理由必须在处理器里当场取走（errno是线程局部的；描述符在fclose之后失效，
        更不能留到发起方再取）。errorVerb为NULL表示成功；非NULL时三个字段分别是
        异常文本的"动作短语"（如"cannot flush file descriptor"）与函数名前缀
@@ -208,7 +208,7 @@ typedef struct viola$io$FileRequest {
     viola$lang$int32 seekWhence;
     /* tell请求专用：新流位置的返回槽（truncate的新大小同样经它返回） */
     viola$lang$int64 *resultInt64;
-    /* truncate请求专用（269轮，开发疑问记录269）：目标长度与"是否显式给出"
+    /* truncate请求专用（269轮，.ai_changes/0.1/269）：目标长度与"是否显式给出"
        （省略时用当前流位置，CPython的truncate()口径，见io.vla的truncate说明） */
     viola$lang$int64 truncateSize;
     viola$lang$int32 truncateHasSize;
@@ -241,7 +241,7 @@ static void yieldCPU(void) {
 /* 子线程提交请求并等待主线程执行（主线程直接执行） */
 static void submitOrRun(viola$io$FileRequest *request, viola$threads$Listener *listener) {
     /* 按当前线程判断是否为主线程：执行本任务的线程可能已改写
-       listener->currentThreadId（见开发疑问记录113） */
+       listener->currentThreadId（见.ai_changes/0.1/113） */
     if (listener != NULL && viola$threads$isMainThread()) {
         /* 主线程直接执行 */
         viola$lang$global_resource_manager$handleRequest(&request->base);
@@ -256,7 +256,7 @@ static void submitOrRun(viola$io$FileRequest *request, viola$threads$Listener *l
 
 /* ================= 请求处理器 ================= */
 
-/* 把fopen的模式串改写为二进制模式（见开发疑问记录206一）。
+/* 把fopen的模式串改写为二进制模式（见.ai_changes/0.1/206一）。
    Windows的C运行库在文本模式下会把写出的'\n'改写成"\r\n"、把读入的"\r\n"
    折成'\n'，同样是这份代码在POSIX上却没有这种转换——本语言的I/O要求两者一致，
    故打开文件时一律带'b'。
@@ -268,7 +268,7 @@ static void submitOrRun(viola$io$FileRequest *request, viola$threads$Listener *l
 static char *binaryOpenMode(const char *mode) {
     size_t len = strlen(mode);
     /* 此处刻意不用viola$malloc，因为失败有回退（回退到原模式串，
-       见开发疑问记录207五.2） */
+       见.ai_changes/0.1/207五.2） */
     char *result = (char *)malloc(len + 2);
     if (result == NULL) {
         return NULL;
@@ -287,7 +287,7 @@ static char *binaryOpenMode(const char *mode) {
     return result;
 }
 
-/* 独占创建（模式"x"/"x+"，见开发疑问记录207五.3）：C11的fopen模式串里可以
+/* 独占创建（模式"x"/"x+"，见.ai_changes/0.1/207五.3）：C11的fopen模式串里可以
    写"x"，但MSVCRT不支持（实测fopen("…","xb")失败且errno=22），故改用
    _open设置_O_CREAT|_O_EXCL再包成FILE*（POSIX下即open+fdopen）。
    成功返回文件流；失败返回NULL并把errno留给调用方（已存在时为EEXIST）。 */
@@ -320,13 +320,13 @@ static FILE *exclusiveOpen(const char *path, const viola$io$OpenMode *mode) {
 
 #ifdef _WIN32
 /* Viola的string（UTF-16码元）→ wchar_t*（调用方负责free）。与viola.os的toWide
-   同一做法（见开发疑问记录217五）：Windows上路径必须走**宽字符**接口。原先
+   同一做法（见.ai_changes/0.1/217五）：Windows上路径必须走**宽字符**接口。原先
    handleOpen用toCharString（UTF-8字节）+ narrow CRT（_open/fopen），路径被按
    本机ANSI码页重新解释——非ASCII路径要么打不开（`Illegal byte sequence`），
    要么**静默创建出名字错乱的文件**（如"中文.txt"落成"涓枃.txt"），且与
    viola.os/viola.os.path（早已走CreateFileW/_wstat64）对同一路径的判断不一致。 */
 static wchar_t *toWidePath(const viola$lang$string *s) {
-    /* NULL即空串（手册把null列为string的合法值，见开发疑问记录234）：路径的零值
+    /* NULL即空串（手册把null列为string的合法值，见.ai_changes/0.1/234）：路径的零值
        （未赋值/某条路径没赋值）按空路径参与打开，由后续的打开失败报出，而不是
        空指针解引用。非NULL时本行是恒等。 */
     s = VIOLA_STRING_NONNULL(s);
@@ -401,12 +401,12 @@ static void handleOpen(viola$lang$global_resource_manager$Request *base) {
              : fopen(path, binaryMode != NULL ? binaryMode : textMode);
 #endif
     /* 打开失败时的errno必须在这里取走：本函数可能在主线程上执行（子线程
-       提交的请求由主线程兑现），而errno是线程局部的（见开发疑问记录207五.3） */
+       提交的请求由主线程兑现），而errno是线程局部的（见.ai_changes/0.1/207五.3） */
     int openErrno = errno;
     free(binaryMode);
     free(path);
     if (fp == NULL) {
-        /* 空路径（见开发疑问记录247的D4）：CPython 3.14.7的
+        /* 空路径（见.ai_changes/0.1/247的D4）：CPython 3.14.7的
            open("", 任意模式)一律抛FileNotFoundError
            "[Errno 2] No such file or directory: ''"；而CRT的fopen/_wopen/
            独占创建对空串给的是EINVAL（x模式个别给ENOENT），故这里统一
@@ -419,13 +419,13 @@ static void handleOpen(viola$lang$global_resource_manager$Request *base) {
         req->done = 1;
         return;
     }
-    /* 'a'/'a+'：读位置也置于文件末尾（见开发疑问记录207五.3）。MSVCRT的
+    /* 'a'/'a+'：读位置也置于文件末尾（见.ai_changes/0.1/207五.3）。MSVCRT的
        fopen("a+")把读位置放在文件开头，而C标准与POSIX都要求在末尾，CPython
        也是末尾（实测同机上的CPython在"a+"上read()得空串），故对齐CPython。 */
     if (mode->append) {
         fseek(fp, 0, SEEK_END);
     }
-    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
     viola$io$file *f = (viola$io$file *)viola$malloc(sizeof(viola$io$file));
     f->$refCount = 1;
     f->$parent = NULL;
@@ -433,7 +433,7 @@ static void handleOpen(viola$lang$global_resource_manager$Request *base) {
     f->fp = fp;
     f->isPopen = 0;
     /* 访问方向与主模式字符记在句柄上：只写句柄上read、只读句柄上write要上报
-       可捕获异常（CPython的io.UnsupportedOperation口径，见开发疑问记录207五.3） */
+       可捕获异常（CPython的io.UnsupportedOperation口径，见.ai_changes/0.1/207五.3） */
     f->readable = mode->readable;
     f->writable = mode->writable;
     f->modeChar = (viola$lang$int32)(unsigned char)mode->primary;
@@ -447,7 +447,7 @@ static void handleOpen(viola$lang$global_resource_manager$Request *base) {
 }
 
 /* 流的底层描述符编号（异常文本里用它标识文件对象——file结构体没有路径字段，
-   见开发疑问记录212二.17）。流已关闭时为-1，文本里按-1给出。 */
+   见.ai_changes/0.1/212二.17）。流已关闭时为-1，文本里按-1给出。 */
 static int streamDescriptor(FILE *fp) {
 #ifdef _WIN32
     return _fileno(fp);
@@ -456,7 +456,7 @@ static int streamDescriptor(FILE *fp) {
 #endif
 }
 
-/* 记下一次流操作失败（见开发疑问记录212二.17）。errorFunction是异常文本的函数名
+/* 记下一次流操作失败（见.ai_changes/0.1/212二.17）。errorFunction是异常文本的函数名
    前缀（"write"/"close"），errorVerb是失败动作的短语（"cannot write to file
    descriptor" / "cannot flush file descriptor" / "cannot close file
    descriptor"）；fd与errorNumber必须在这里取走：本处理器可能在主线程上执行
@@ -487,7 +487,7 @@ static void handleClose(viola$lang$global_resource_manager$Request *base) {
                 recordStreamError(req, "close", "cannot close pipe file descriptor", fd, errno);
             }
         } else if (fclose(fp) != 0) {
-            /* fclose失败也要上报可捕获异常（见开发疑问记录212二.17）：返回EOF
+            /* fclose失败也要上报可捕获异常（见.ai_changes/0.1/212二.17）：返回EOF
                说明冲缓冲或关闭描述符失败，已写入的数据可能没落到文件上，
                原先这里静默丢弃返回值、用户无从得知 */
             recordStreamError(req, "close", "cannot close file descriptor", fd, errno);
@@ -503,8 +503,8 @@ static void handleClose(viola$lang$global_resource_manager$Request *base) {
    最后用ftell/fseek探测兜底。不可定位时必须改用增量读取：管道上
    fseek/ftell的结果不可信（实测MSVCRT的fseek(SEEK_END)在管道上返回成功、
    随后ftell得0），按大小读取会恒得0字节，读不出命令输出
-   （见开发疑问记录204五）。 */
-/* 流位置/大小的64位口径（见开发疑问记录253五·P1）：Windows的C long是32位，
+   （见.ai_changes/0.1/204五）。 */
+/* 流位置/大小的64位口径（见.ai_changes/0.1/253五·P1）：Windows的C long是32位，
    ftell在>2GiB的普通文件上返回-1；原先按long取"大小快照"会把它当成0字节，
    再被"want==0也真读一次"的补丁改成1字节——read/readBytes/readWithCount
    于是静默只返回1个字节。POSIX的off_t在64位平台本就是64位，统一走
@@ -655,7 +655,7 @@ static void handleFlush(viola$lang$global_resource_manager$Request *base) {
     req->done = 1;
 }
 
-/* truncate(file, size, hasSize)（269轮，开发疑问记录269，73.txt二.7）：把文件
+/* truncate(file, size, hasSize)（269轮，.ai_changes/0.1/269，268.txt二.7）：把文件
    截断/扩展到size字节；size省略时用**当前流位置**（CPython的truncate()口径）；
    size大于当前文件大小时文件被扩展（ftruncate/_chsize_s都以\0填充，与CPython
    一致）。返回值是截断到的大小（CPython的truncate返回size）。负size交由操作
@@ -721,7 +721,7 @@ static void handleTruncate(viola$lang$global_resource_manager$Request *base) {
     req->done = 1;
 }
 
-/* fileno(file) -> int32（269轮，开发疑问记录269）：返回流的底层描述符编号
+/* fileno(file) -> int32（269轮，.ai_changes/0.1/269）：返回流的底层描述符编号
    （CPython的fileno口径；int32，与os族接口的fd一致）。已关闭抛ValueError
    （判据与其它流操作一致：file->fp == NULL）。 */
 static void handleFileno(viola$lang$global_resource_manager$Request *base) {
@@ -745,7 +745,7 @@ static viola$lang$uint64 readLimitOf(viola$lang$int64 length) {
     return length < 0 ? VIOLA_IO_READ_UNLIMITED : (viola$lang$uint64)length;
 }
 
-/* 记下本次读真正读走的字节数（readWithCount的count返回槽，见开发疑问记录214二.7）。
+/* 记下本次读真正读走的字节数（readWithCount的count返回槽，见.ai_changes/0.1/214二.7）。
    读处理器（handleRead/handleReadBytes）的每条出口路径都要经过它：成功给实际读到的
    字节数、失败给"已读到的部分"的字节数、确定空结果（length==0或句柄已关闭）给0。
    read/readBytes经readWithCount/本机构造请求时该槽位为NULL（它们不要这个数），
@@ -756,16 +756,16 @@ static void recordReadByteCount(viola$io$FileRequest *req, viola$lang$uint64 cou
     }
 }
 
-/* 读取失败（ferror置位，如底层描述符已被关闭）的记录（见开发疑问记录213二.4）：
+/* 读取失败（ferror置位，如底层描述符已被关闭）的记录（见.ai_changes/0.1/213二.4）：
    与write/close同一套机制（recordStreamError），errno必须在这里取走——本处理器
    可能在主线程上执行，而errno是线程局部的。清掉粘性的错误标志，使下一次失败带
    **本次**的errno（与writeStreamBytes同一理由）。
-   调用方随后把**已读到的部分**交给调用方（见开发疑问记录214二.9）：失败发生在
+   调用方随后把**已读到的部分**交给调用方（见.ai_changes/0.1/214二.9）：失败发生在
    读到一半时（典型形状：流的缓冲区里还有数据、底层描述符已经失效——此时fread把
    缓冲区的字节交付出来、同时置ferror），这部分数据能保住，不会当成"什么都没读到"。
    交付的落点是**返回槽位**：语句`box.s = read(h);`这类形状里，异常在写目标之前
-   上报，`box.s`因而保留旧值、并不会收到这份部分数据（见开发疑问记录245二.7的
-   答复"可以收紧"与49.txt五·36——要拿到部分数据，先把调用结果落到局部量）。
+   上报，`box.s`因而保留旧值、并不会收到这份部分数据（见.ai_changes/0.1/245二.7的
+   答复"可以收紧"与244.txt五·36——要拿到部分数据，先把调用结果落到局部量）。
    必须在本函数里取走errno：调用方的free/构造字符串都可能改写它，而errno是线程
    局部的、本处理器又可能在主线程上执行。 */
 static void recordReadError(viola$io$FileRequest *req, FILE *fp) {
@@ -784,7 +784,7 @@ static char *readUnseekableStream(FILE *fp, viola$lang$uint64 limit, size_t *len
     size_t capacity = 4096;
     size_t used = 0;
     /* 此处刻意不用viola$malloc/viola$realloc，因为失败有回退（返回已读到的
-       部分或NULL，调用方按"读到的字节数"构造结果，见开发疑问记录207五.2） */
+       部分或NULL，调用方按"读到的字节数"构造结果，见.ai_changes/0.1/207五.2） */
     char *buffer = (char *)malloc(capacity + 1);
     *atEof = 0;
     if (buffer == NULL) {
@@ -816,7 +816,7 @@ static char *readUnseekableStream(FILE *fp, viola$lang$uint64 limit, size_t *len
             break;
         }
         /* errno在每次读取前清掉：失败时文本里的原因是**本次**读取给出的
-           （与writeStreamBytes同一写法，见开发疑问记录212二.17） */
+           （与writeStreamBytes同一写法，见.ai_changes/0.1/212二.17） */
         errno = 0;
         got = fread(buffer + used, 1, chunk, fp);
         if (got == 0) {
@@ -837,7 +837,7 @@ static char *readUnseekableStream(FILE *fp, viola$lang$uint64 limit, size_t *len
     return buffer;
 }
 
-/* 读操作前的准备：把上一次读取留下的标志清掉（见开发疑问记录213二.4）。
+/* 读操作前的准备：把上一次读取留下的标志清掉（见.ai_changes/0.1/213二.4）。
    fread返回0既可能是EOF（只置feof）也可能是真失败（置ferror并给出errno），
    两者原先不可区分；按ferror判定使"EOF的空读是合法语义、不报错"与"底层描述符
    已被关闭（EBADF）必须抛"同时成立。清标志还让"上一次读到EOF之后再关掉底层fd"
@@ -861,7 +861,7 @@ static void prepareStreamForRead(FILE *fp) {
    （NULL句柄/方向不符）时的确定结果。布局与os.c的newEmptyStringArray一致
    （data为NULL、size为0；$$vtable供动态转换判别实际类型）。 */
 static viola$lang$string$$array *newEmptyStringArray(void) {
-    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$string$$array *arr =
         (viola$lang$string$$array *)viola$malloc(sizeof(viola$lang$string$$array));
     arr->$refCount = 1;
@@ -878,7 +878,7 @@ static void appendStringArray(viola$lang$string$$array *arr, viola$lang$string *
                               viola$lang$uint64 *capacity) {
     if (arr->size >= *capacity) {
         *capacity = (*capacity == 0) ? 8 : (*capacity * 2);
-        /* 扩容无回退（随后即写入arr->data[arr->size]），见开发疑问记录207五.2 */
+        /* 扩容无回退（随后即写入arr->data[arr->size]），见.ai_changes/0.1/207五.2 */
         arr->data = (viola$lang$string **)viola$realloc(
             arr->data, sizeof(viola$lang$string *) * (size_t)*capacity);
     }
@@ -942,7 +942,7 @@ static int streamAtStart(FILE *fp) {
     return streamTell(fp) == 0;
 }
 
-/* ================= 通用换行翻译（269轮，开发疑问记录269，73.txt二.8答复"可以"） =================
+/* ================= 通用换行翻译（269轮，.ai_changes/0.1/269，268.txt二.8答复"可以"） =================
    文本读取路径（read/readline/readlines）在**解码之后**把"\r\n"与孤立'\r'
    译为'\n'（CPython文本模式的universal newlines口径）。翻译只作用于解码后
    的码元：readBytes等字节路径保持原样，write/writelines不受影响。 */
@@ -963,7 +963,7 @@ static int stashPendingCR(viola$io$file *file) {
     /* 暂存区最多8字节（uint64按LSB在前装字节）：增量解码待续（实测各编码
        至多4字节）加上一个'\r'（1..2字节）装得下。270轮加防御：待续若超出
        预期、装不下时放弃暂存（返回0），'\r'按普通'\r'翻译路径立即折叠成
-       '\n'交付——绝不让移位超出uint64宽度（未定义行为）。见开发疑问记录270五。 */
+       '\n'交付——绝不让移位超出uint64宽度（未定义行为）。见.ai_changes/0.1/270五。 */
     if ((viola$lang$uint32)file->pendingLength + crLength > 8u) {
         return 0;
     }
@@ -976,7 +976,7 @@ static int stashPendingCR(viola$io$file *file) {
    之后）。pushbackLength为0时是空操作。
    270轮加防御：暂存区最多8字节，待续（实测≤4）+'\r'（≤2）+推回（≤2）按
    分析装得下；若万一越界，剩余字节无法入暂存——直接报出并终止进程（比
-   静默丢流上字节或uint64移位越界的未定义行为都诚实）。见开发疑问记录270五。 */
+   静默丢流上字节或uint64移位越界的未定义行为都诚实）。见.ai_changes/0.1/270五。 */
 static void appendPushbackBytes(viola$io$file *file, const unsigned char *bytes,
                                 size_t length) {
     size_t i;
@@ -1072,7 +1072,7 @@ static char *readLineBytes(viola$io$FileRequest *req, FILE *fp, const char *erro
     int utf16 = viola$io$encoding$isUtf16(req->file->encoding);
     size_t scanPos = 0;    /* UTF-16：已检查过的完整码元之后的字节偏移 */
     int crDone = 0;        /* UTF-16：'\r'行结束已处理（peek完成），退出外层循环 */
-    /* 分配走OOM助手：随后逐字节写入并按需扩容，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：随后逐字节写入并按需扩容，无回退（见.ai_changes/0.1/207五.2） */
     char *buffer = (char *)viola$malloc(capacity);
     *failed = 0;
     *atEof = 0;
@@ -1108,7 +1108,7 @@ static char *readLineBytes(viola$io$FileRequest *req, FILE *fp, const char *erro
            limit判定先于扩容判定，size恰好用满时循环在used == capacity处
            break，收尾的buffer[used] = '\0'会越界写1字节（readline(128)恰逢
            128字节无换行行即触发；审计发现该缺陷先于269轮就存在）。收紧后
-           任何出口都满足used < capacity，收尾写'\0'安全（开发疑问记录270五）。 */
+           任何出口都满足used < capacity，收尾写'\0'安全（.ai_changes/0.1/270五）。 */
         if (used + 1 >= capacity) {
             capacity *= 2;
             buffer = (char *)viola$realloc(buffer, capacity);
@@ -1144,7 +1144,7 @@ static char *readLineBytes(viola$io$FileRequest *req, FILE *fp, const char *erro
                    "\r\n"的'\n'留给下一读，使这行被拆成"ab"与"\n"两行，而
                    CPython的readline(3)对"ab\r\n"给"ab\n"——折行算一行）；
                    peek/合并多消费的流上字节不计入返回长度，返回的行长度
-                   （按字节计）仍不超过size。见开发疑问记录270五。 */
+                   （按字节计）仍不超过size。见.ai_changes/0.1/270五。 */
                 int next;
                 errno = 0;
                 next = fgetc(fp);
@@ -1166,7 +1166,7 @@ static char *readLineBytes(viola$io$FileRequest *req, FILE *fp, const char *erro
                        270轮修：余量判定从"used == capacity"收紧为
                        "used + 1 >= capacity"——used == capacity - 1时'\n'
                        恰好写到缓冲区最后一个字节，收尾buffer[used] = '\0'
-                       越界写1字节（与循环顶部的修复同因，见开发疑问记录270五）。 */
+                       越界写1字节（与循环顶部的修复同因，见.ai_changes/0.1/270五）。 */
                     if (used + 1 >= capacity) {
                         capacity += 2;
                         buffer = (char *)viola$realloc(buffer, capacity);
@@ -1213,7 +1213,7 @@ static char *readLineBytes(viola$io$FileRequest *req, FILE *fp, const char *erro
                        而CPython的readline(3)对"ab\r\n"给"ab\n"——折行算一行）。
                        peek/合并多消费的流上字节不计入返回长度：合并后折成
                        一个'\n'，返回的行长度（按字节计）仍不超过size——
-                       单字节路径同理放开。见开发疑问记录270五。 */
+                       单字节路径同理放开。见.ai_changes/0.1/270五。 */
                     int b1;
                     int b2;
                     viola$lang$uint16 second;
@@ -1261,7 +1261,7 @@ static char *readLineBytes(viola$io$FileRequest *req, FILE *fp, const char *erro
                         /* "\r\n"：'\n'并到本行。270轮修：余量从2字节加到
                            3字节（capacity = used + 3）——合并后used == capacity
                            时收尾buffer[used] = '\0'越界写1字节（与循环顶部的
-                           修复同因，见开发疑问记录270五）。 */
+                           修复同因，见.ai_changes/0.1/270五）。 */
                         if (used + 3 > capacity) {
                             capacity = used + 3;
                             buffer = (char *)viola$realloc(buffer, capacity);
@@ -1324,7 +1324,7 @@ static void handleReadLine(viola$lang$global_resource_manager$Request *base) {
             &conversionFailed);
         free(buffer);
         if (!conversionFailed) {
-            /* 通用换行翻译（269轮，开发疑问记录269）：'\r\n'与孤立'\r'译为'\n'。
+            /* 通用换行翻译（269轮，.ai_changes/0.1/269）：'\r\n'与孤立'\r'译为'\n'。
                size恰好截在'\r'之后时该'\r'暂不交付（暂存到下一次读取合并）；
                CR-peek过的行尾'\r'已确定是行结束，立即译出 */
             line = translateStreamNewlines(req->file, line,
@@ -1421,7 +1421,7 @@ static void handleRead(viola$lang$global_resource_manager$Request *base) {
     }
     fp = (FILE *)req->file->fp;
     /* 读0字节：立刻给空串、**不碰流**（CPython的read(0)口径：实测3.14.7在已关闭的
-       描述符上read(0)给b''而不报错，见开发疑问记录213二.4） */
+       描述符上read(0)给b''而不报错，见.ai_changes/0.1/213二.4） */
     if (req->readLength == 0) {
         *req->resultString = viola$lang$string$fromCharString("");
         recordReadByteCount(req, 0);
@@ -1443,7 +1443,7 @@ static void handleRead(viola$lang$global_resource_manager$Request *base) {
         }
         /* 按实际读到的字节数构造：失败时交付的正是"已读到的部分"（见开发疑问
            记录214二.9），成功时是读到的全部。文件内容可以含U+0000，
-           fromCharString（strlen）会在第一个0字节处截断（见开发疑问记录205）；
+           fromCharString（strlen）会在第一个0字节处截断（见.ai_changes/0.1/205）；
            解码按file的编码（默认utf-8的surrogateescape口径，见encoding.h）。
            读到EOF时final=1，让末尾不完整的序列按编码规则收尾；读失败时
            final=0，不因截断再报一个编码错误（入口优先报读失败）。 */
@@ -1451,7 +1451,7 @@ static void handleRead(viola$lang$global_resource_manager$Request *base) {
             req, (const unsigned char *)(buffer != NULL ? buffer : ""), length,
             atEof && !failed, &conversionFailed);
         if (!conversionFailed) {
-            /* 通用换行翻译（269轮，开发疑问记录269）：'\r\n'与孤立'\r'译为'\n'；
+            /* 通用换行翻译（269轮，.ai_changes/0.1/269）：'\r\n'与孤立'\r'译为'\n'；
                未到EOF时末尾的'\r'暂不交付（暂存到下一次读取合并） */
             str = translateStreamNewlines(req->file, str, !atEof);
         }
@@ -1477,19 +1477,19 @@ static void handleRead(viola$lang$global_resource_manager$Request *base) {
     if (limit != VIOLA_IO_READ_UNLIMITED && limit < want) {
         want = limit;
     }
-    /* 快照大小为0时仍要真正尝试一次读（见开发疑问记录247的D3）：fdopen包装
+    /* 快照大小为0时仍要真正尝试一次读（见.ai_changes/0.1/247的D3）：fdopen包装
        只写描述符后，read 必须像CPython那样由底层读失败报EBADF（包括空文件）；
        若因want==0而跳过fread，就会静默返回空串。对普通空文件，这一次读返回
        EOF（feof而非ferror），结果仍是空串，不产生错误。 */
     if (want == 0) {
         want = 1;
     }
-    /* 分配走OOM助手：紧随其后fread写入，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后fread写入，无回退（见.ai_changes/0.1/207五.2） */
     char *buffer = (char *)viola$malloc((size_t)want + 1);
     /* fread返回的是实际读入的字节数（打开文件时已带'b'，'\r'不会被折掉；
        文件在读到want之前被截短时readSize仍可能小于want，EOF不是失败），按这个
-       长度构造（见开发疑问记录205）。失败时readSize同样是有效的"已读到"字节数
-       （如读到一半描述符失效），故两条路径共用后面的构造（见开发疑问记录214二.9）。 */
+       长度构造（见.ai_changes/0.1/205）。失败时readSize同样是有效的"已读到"字节数
+       （如读到一半描述符失效），故两条路径共用后面的构造（见.ai_changes/0.1/214二.9）。 */
     errno = 0;
     size_t readSize = fread(buffer, 1, (size_t)want, fp);
     int streamFailed = ferror(fp);
@@ -1508,12 +1508,12 @@ static void handleRead(viola$lang$global_resource_manager$Request *base) {
     /* 解码按file的编码（默认utf-8的surrogateescape口径，见encoding.h）：
        读到EOF时final=1，末尾不完整的序列按编码规则收尾（utf-8按
        surrogateescape，其余编码报错）；未到EOF时把末尾待续字节留到暂存区
-       （下一次读取接着完成，见开发疑问记录226二.10(f)以来的口径）。 */
+       （下一次读取接着完成，见.ai_changes/0.1/226二.10(f)以来的口径）。 */
     viola$lang$string *str = decodeStreamBytes(
         req, (const unsigned char *)buffer, readSize, atEof, &conversionFailed);
     free(buffer);
     if (!conversionFailed) {
-        /* 通用换行翻译（269轮，开发疑问记录269）：'\r\n'与孤立'\r'译为'\n'；
+        /* 通用换行翻译（269轮，.ai_changes/0.1/269）：'\r\n'与孤立'\r'译为'\n'；
            未到EOF时末尾的'\r'暂不交付（暂存到下一次读取合并，跨边界的"\r\n"
            不会译成两个'\n'） */
         str = translateStreamNewlines(req->file, str, !atEof);
@@ -1612,21 +1612,21 @@ static void handleReadBytes(viola$lang$global_resource_manager$Request *base) {
     if (limit != VIOLA_IO_READ_UNLIMITED && limit < want) {
         want = limit;
     }
-    /* 快照大小为0时仍要真正尝试一次读（见开发疑问记录247的D3）：fdopen包装
+    /* 快照大小为0时仍要真正尝试一次读（见.ai_changes/0.1/247的D3）：fdopen包装
        只写描述符后，read 必须像CPython那样由底层读失败报EBADF（包括空文件）；
        若因want==0而跳过fread，就会静默返回空串。对普通空文件，这一次读返回
        EOF（feof而非ferror），结果仍是空串，不产生错误。 */
     if (want == 0) {
         want = 1;
     }
-    /* 分配走OOM助手（want个元素、每个1字节，见开发疑问记录207五.2） */
+    /* 分配走OOM助手（want个元素、每个1字节，见.ai_changes/0.1/207五.2） */
     viola$lang$uint8 *bytes = (viola$lang$uint8 *)viola$mallocArray((size_t)want, 1);
     errno = 0;
     size_t readSize = fread(bytes, 1, (size_t)want, fp);
     if (ferror(fp)) {
         recordReadError(req, fp);
     }
-    /* 失败时readSize同样是有效的"已读到"字节数（见开发疑问记录214二.9）：数组
+    /* 失败时readSize同样是有效的"已读到"字节数（见.ai_changes/0.1/214二.9）：数组
        按它构造，调用方能拿到部分数据；readSize==0时缓冲区由newByteArray按
        size==0释放。上一次次限字符串读取留下的待续字节并入结果最前面。 */
     size_t length = readSize;
@@ -1641,14 +1641,14 @@ static void handleReadBytes(viola$lang$global_resource_manager$Request *base) {
    fread 之后直接 fwrite 会返回0且文件无变化）。这里补一次 fseek(SEEK_CUR)：
    可定位流上位置不变，管道等不可定位流失败时清掉错误标志后照常写。
    读路径里的 fseek/ftell 本身就是定位调用，所以只在写入口补这一句即可
-   （见开发疑问记录206四）。 */
+   （见.ai_changes/0.1/206四）。 */
 static void prepareStreamForWrite(FILE *fp) {
     if (fseek(fp, 0, SEEK_CUR) != 0) {
         clearerr(fp);
     }
 }
 
-/* 把一段字节写到流上并在失败时记下原因（见开发疑问记录212二.17）。
+/* 把一段字节写到流上并在失败时记下原因（见.ai_changes/0.1/212二.17）。
    data为NULL且length为0是"写0字节"的成功路径（空串/空数组），不单独判断。
    两处写入（handleWrite/handleWriteBytes）共用：fwrite失败与fflush失败区分开
    ——小数据量写入通常先进FILE缓冲区、在fflush这一步才真正落到描述符上，
@@ -1661,12 +1661,12 @@ static void writeStreamBytes(viola$io$FileRequest *req, const char *data, size_t
     written = fwrite(data, 1, length, fp);
     if (written < length || ferror(fp)) {
         /* 短写或流已进入错误状态：fwrite按C标准在失败时置错误标志，短写必然是
-           失败（数据静默丢失的原路径，见开发疑问记录212二.17） */
+           失败（数据静默丢失的原路径，见.ai_changes/0.1/212二.17） */
         recordStreamError(req, "write", "cannot write to file descriptor",
                           streamDescriptor(fp), errno);
         /* 错误标志是粘性的：不清掉它，下一次写入即使自己没出错也会因为上一次
            留下的标志被报成失败，而那时errno已被清零、文本只能给"unknown error"
-           （见开发疑问记录212二.17的验收）。清掉后每次失败都带上本次的errno；
+           （见.ai_changes/0.1/212二.17的验收）。清掉后每次失败都带上本次的errno；
            失败已经上报过，不存在"静默"——清标志只是让下一次从头判断。 */
         clearerr(fp);
         return;
@@ -1782,24 +1782,24 @@ void viola$io$registerFileHandlers(void) {
     viola$lang$global_resource_manager$registerHandler(VIOLA_FILE_REQUEST_FILENO, handleFileno);
 }
 
-/* ================= 异常上报（见开发疑问记录207五.3） ================= */
+/* ================= 异常上报（见.ai_changes/0.1/207五.3） ================= */
 
 /* 按类别构造异常并写入listener->exception：文本由调用方按snprintf给出
    （与lang/string.c的indexErrorSigned等同一条路径：生成的调用点在原生
    调用之后读listener->exception，异常由此进入Viola层的try/catch）。
    listener为NULL时静默返回（正常路径不会发生；调用方随即给出确定结果）。
 
-   227轮起按CPython的分族抛出（见开发疑问记录227二.1）：原先一律抛
+   227轮起按CPython的分族抛出（见.ai_changes/0.1/227二.1）：原先一律抛
    viola.lang.exception.Exception基类，而CPython对这些失败抛ValueError/
    OSError家族，移植代码里的`catch (ValueError)`/`catch (OSError)`因而接不到。
    kind由各调用方按CPython 3.14的实测行为选定——errno式失败走
    viola$lang$exception$kindForErrno（本文件用到的都是标准errno），参数值
    本身不合法走VIOLA$EXC_VALUE_ERROR，句柄方向不支持走
    VIOLA$EXC_UNSUPPORTED_OPERATION。**文本一字未动**。
-   构造与上报（含原先手工做的message释放，见开发疑问记录190）走运行库的
+   构造与上报（含原先手工做的message释放，见.ai_changes/0.1/190）走运行库的
    viola$lang$exception$raiseKind。
 
-   上报口径按开发疑问记录215二.3/二.10的答复**统一为"后抛优先 + 上下文链"**
+   上报口径按.ai_changes/0.1/215二.3/二.10的答复**统一为"后抛优先 + 上下文链"**
    （与其它运行库一致，见lang/exception.c的viola$lang$exception$raise）：新抛出的
    这条成为主异常，先前正在传播的那条（典型形状：read/readBytes失败正在栈展开，
    而局部句柄在这条清理路径上析构、fclose又失败）退到新异常的上下文链上、随新异常
@@ -1811,14 +1811,14 @@ static void raiseFileError(viola$threads$Listener *listener,
     viola$lang$exception$raiseKind(listener, kind, message);
 }
 
-/* 模式不支持（CPython的ValueError口径，见开发疑问记录227二.1）：文本给出模式串
+/* 模式不支持（CPython的ValueError口径，见.ai_changes/0.1/227二.1）：文本给出模式串
    并列出支持的形式。CPython 3.14实测：open(f, "q") -> ValueError("invalid mode: 'q'")，
    故抛具体的viola.lang.exception.ValueError类（catch (Exception)照旧接住）。 */
 static void raiseInvalidModeError(viola$threads$Listener *listener,
                                   const viola$lang$string *mode) {
     char message[512];
     /* 报文里的字符串用toDisplayCharString：NULL归一来的空串显示为<NULL>
-       （见开发疑问记录235二.6） */
+       （见.ai_changes/0.1/235二.6） */
     char *modeText = viola$lang$string$toDisplayCharString(mode);
     snprintf(message, sizeof(message),
              "invalid mode: '%s' (expected one of r/w/a/x, optionally with '+' and/or 'b'/'t')",
@@ -1834,9 +1834,9 @@ static void raiseInvalidModeError(viola$threads$Listener *listener,
    errno=None形状`[Errno None] unknown error: '<路径>'`。
    改前是本库自己的形状"open failed: cannot open '<路径>' in mode '<模式>': <原因>"，
    与同一函数打开目录时的CPython形状不一致（移植代码按CPython的"[Errno 2] ..."
-   前缀匹配会落空，见37.txt一.41/二.5的答复"统一"）；模式串不再出现在文本里
+   前缀匹配会落空，见232.txt一.41/二.5的答复"统一"）；模式串不再出现在文本里
    （CPython也不带），需要的调用方看自己的实参。
-   异常类按errno选（见开发疑问记录227二.1）：kindForErrno把ENOENT映射到
+   异常类按errno选（见.ai_changes/0.1/227二.1）：kindForErrno把ENOENT映射到
    FileNotFoundError、EEXIST到FileExistsError、EACCES/EPERM到PermissionError
    等，其余errno落到OSError（CPython正是按errno在OSError.__new__里选具体类）。 */
 static void raiseOpenError(viola$threads$Listener *listener, const viola$lang$string *path,
@@ -1854,7 +1854,7 @@ static void raiseOpenError(viola$threads$Listener *listener, const viola$lang$st
     raiseFileError(listener, viola$lang$exception$kindForErrno(errorNumber), message);
 }
 
-/* 访问方向不允许（CPython的io.UnsupportedOperation口径，见开发疑问记录227二.1）：
+/* 访问方向不允许（CPython的io.UnsupportedOperation口径，见.ai_changes/0.1/227二.1）：
    只写句柄上read、只读句柄上write在原先的实现里是静默失败（read得空串、
    write什么也不做），现按CPython上报可捕获异常。文本给出主模式字符。
    CPython 3.14实测：open(f, "r").write(...) -> io.UnsupportedOperation
@@ -1862,14 +1862,14 @@ static void raiseOpenError(viola$threads$Listener *listener, const viola$lang$st
    故只挂OSError一侧，见lang/exception.vla的说明）。 */
 /* NULL（零值）句柄上的操作：类/接口的空接收者由编译器生成的守卫报
    "null receiver: cannot call 'C.m' on a null C"（末段点名**类名**），本函数
-   自246轮起按开发疑问记录246二.5的答复"把file族统一为类名"把末段改为类名
+   自246轮起按.ai_changes/0.1/246二.5的答复"把file族统一为类名"把末段改为类名
    "file"（改前是泛指的"file handle"），与编译器生成的报文逐字同构——
    "'<类名>.<方法名>' on a null <类名>"（见lang/exception.c的
    viola$lang$exception$nullReceiverError）；两族文本自此只有类名/方法名不同。
    wrapper类则由其原生实现决定口径（见手册"空接收者"一节）。file的5个操作
    原先对NULL句柄**静默成功**：read当"空文件"返回空串、write当作写完、
    readBytes给空数组——用户拿不到任何诊断（CPython对已关闭/无效的文件对象抛
-   ValueError）。现按同一族给出可捕获的定向异常（见开发疑问记录244二.5的答复
+   ValueError）。现按同一族给出可捕获的定向异常（见.ai_changes/0.1/244二.5的答复
    "请给出类似null receiver的定向错误"）。
    报文由本函数给出、异常类固定为viola.lang.exception.RuntimeException（见
    runtime.h的viola$lang$exception$nullValueReport，运行库侧上报入口、无源位置）；
@@ -1892,11 +1892,11 @@ static void raiseDirectionError(viola$threads$Listener *listener, const viola$io
     raiseFileError(listener, VIOLA$EXC_UNSUPPORTED_OPERATION, message);
 }
 
-/* 流操作失败（write/flush/close）的异常文本（见开发疑问记录212二.17）：格式与
+/* 流操作失败（write/flush/close）的异常文本（见.ai_changes/0.1/212二.17）：格式与
    os.c的raiseFdError一致（"<函数名> failed: <动作短语> <描述符>: <errno文本>"，
    errno为0时给"unknown error"），故io侧与os.write同场景的文本风格一致。
-   file结构体没有路径字段，标识用描述符（见开发疑问记录212二.17）。
-   异常类按errno选（见开发疑问记录227二.1），与os.c的同名失败同口径。 */
+   file结构体没有路径字段，标识用描述符（见.ai_changes/0.1/212二.17）。
+   异常类按errno选（见.ai_changes/0.1/227二.1），与os.c的同名失败同口径。 */
 static void raiseStreamError(viola$threads$Listener *listener, const char *errorFunction,
                              const char *errorVerb, int fd, int errorNumber) {
     char message[256];
@@ -1927,7 +1927,7 @@ static void raiseInvalidWhenceError(viola$threads$Listener *listener,
 
 /* 路径是否含内嵌的'\0'（U+0000）：有则系统调用只会看到NUL之前的部分，作用在
    与调用方给出的**不同**路径上（"a\0b"实际打开的是"a"）。与viola.os/os.path的
-   本轮口径统一（见开发疑问记录212一.33、16.txt五.33）。 */
+   本轮口径统一（见.ai_changes/0.1/212一.33、211-196.txt五.33）。 */
 static viola$lang$bool openPathHasNul(const viola$lang$string *path) {
     for (viola$lang$uint64 i = 0; path != NULL && i < path->length; i++) {
         if (path->data[i] == (viola$lang$uint16)0) {
@@ -1938,8 +1938,8 @@ static viola$lang$bool openPathHasNul(const viola$lang$string *path) {
 }
 
 /* 含内嵌NUL的路径（CPython 3.14实测：open("a\0b", "r") ->
-   ValueError("embedded null character")，见开发疑问记录227二.1的ValueError口径）：
-   文本按CPython逐字符对齐（37.txt二.5"统一失败文本"的答复：改前是本库形状
+   ValueError("embedded null character")，见.ai_changes/0.1/227二.1的ValueError口径）：
+   文本按CPython逐字符对齐（232.txt二.5"统一失败文本"的答复：改前是本库形状
    "open failed: cannot open '<NUL之前那段>' in mode '<模式>': ... (path contains
    a NUL character)"，与同一函数的其它失败文本风格不一）。CPython的这条不带路径
    （路径打印出来只到NUL为止，反而误导），故本库也不再打印。 */
@@ -1947,7 +1947,7 @@ static void raiseNulPathError(viola$threads$Listener *listener) {
     raiseFileError(listener, VIOLA$EXC_VALUE_ERROR, "embedded null character");
 }
 
-/* 目标路径是否为**已存在的目录**（226轮，开发疑问记录30.txt二.10）：
+/* 目标路径是否为**已存在的目录**（226轮，.ai_changes/0.1/225.txt二.10）：
    改前POSIX上`open(目录, "r")`会**成功**（glibc的fopen只做open(O_RDONLY)，
    目录可被open），失败被推迟到第一次read()（读得EISDIR）；CPython在open()时
    就抛。Windows上改前由UCRT的fopen以EACCES失败，但文本是本库自己的形状。
@@ -1981,7 +1981,7 @@ static viola$lang$bool openPathIsDirectory(const viola$lang$string *path) {
      · Windows：**所有模式**（含x）都给"[Errno 13] Permission denied: '<路径>'"。
    文本用strerror(对应errno)取短语（'Is a directory'/'File exists'/'Permission
    denied'），与CPython的errno表在C locale下一致——本库其余错误文本同样用strerror。
-   异常类按平台选（见开发疑问记录227二.1；与文本里的errno一致）：
+   异常类按平台选（见.ai_changes/0.1/227二.1；与文本里的errno一致）：
    Windows是PermissionError（errno 13，CPython实测open(目录, "r")与
    open(目录, "x")都给PermissionError），POSIX的普通模式是IsADirectoryError
    （errno 21）、独占模式x是FileExistsError（errno 17）。 */
@@ -2030,7 +2030,7 @@ static viola$lang$uint8$$array *newByteArray(viola$lang$uint8 *data, viola$lang$
         (viola$lang$uint8$$array *)viola$malloc(sizeof(viola$lang$uint8$$array));
     arr->$refCount = 1;
     arr->$parent = NULL;
-    /* 运行期类型信息：(as T)的动态转换据此判别实际类型（见开发疑问记录216） */
+    /* 运行期类型信息：(as T)的动态转换据此判别实际类型（见.ai_changes/0.1/216） */
     arr->$$vtable = (viola$lang$ptr)&viola$lang$uint8$$array$$tag;
     arr->size = size;
     arr->data = size > 0 ? data : NULL;
@@ -2054,7 +2054,7 @@ void viola$io$file$__new__$_0(viola$lang$string *path, viola$lang$string *mode,
 
 /* open()的默认参数全局变量（编译器生成的默认参数引用指向这里）：
  * mode = "r"，encoding = "utf-8"。引用计数为1使清理代码不会释放
- * 该静态对象（见开发疑问记录70）。 */
+ * 该静态对象（见.ai_changes/0.1/70）。 */
 static viola$lang$string _viola_io_default_mode = {
     1, NULL, (viola$lang$ptr)&viola$lang$type$string$$tag, 1,
     (viola$lang$uint16 *)&(viola$lang$uint16[]){ 'r' }, 0
@@ -2067,7 +2067,7 @@ viola$lang$string *viola$io$file$open$$default$mode = &_viola_io_default_mode;
 viola$lang$string *viola$io$file$open$$default$encoding = &_viola_io_default_encoding;
 
 /* read()/readBytes()/readWithCount()的length默认参数全局变量（-1＝全读，即读到EOF；
-   见开发疑问记录213二.4与214二.7）。值类型没有静态对象要保护，直接给出常量。 */
+   见.ai_changes/0.1/213二.4与214二.7）。值类型没有静态对象要保护，直接给出常量。 */
 viola$lang$int64 viola$io$file$read$$default$length = -1;
 viola$lang$int64 viola$io$file$readBytes$$default$length = -1;
 viola$lang$int64 viola$io$file$readWithCount$$default$length = -1;
@@ -2083,7 +2083,7 @@ void viola$io$file$open(viola$lang$string *path, viola$lang$string *mode,
     viola$lang$uint32 codec;
     /* 结果槽位先置NULL：模式不支持或打开失败时它就是确定结果，且生成的代码
        在异常路径上会析构本槽位（viola$io$file$__del__$_0对NULL是空操作，
-       见开发疑问记录207五.3） */
+       见.ai_changes/0.1/207五.3） */
     *f = NULL;
     if (!parseOpenMode(mode, &openMode)) {
         /* 模式不支持：CPython的ValueError口径（模式串校验不必进主线程，
@@ -2093,7 +2093,7 @@ void viola$io$file$open(viola$lang$string *path, viola$lang$string *mode,
     }
     if (openPathHasNul(path)) {
         /* 路径含内嵌'\0'：不再"按NUL之前那段"静默打开（那会打开一条与调用方
-           给出的不同的路径），改为上报可捕获异常（见开发疑问记录212一.33）。
+           给出的不同的路径），改为上报可捕获异常（见.ai_changes/0.1/212一.33）。
            检查放在模式校验之后：CPython的open()对"非法模式+含NUL路径"报的是
            非法模式（实测），本库取同一顺序。 */
         raiseNulPathError(listener);
@@ -2102,7 +2102,7 @@ void viola$io$file$open(viola$lang$string *path, viola$lang$string *mode,
     if (openPathIsDirectory(path)) {
         /* 目标是目录：CPython在open()时就报错，不经由read()（见
            openPathIsDirectory的说明）。改前POSIX上"r"/"rb"/"r+"会打开成功、
-           读到EISDIR才失败，现在打开前即上报（见开发疑问记录30.txt二.10）。 */
+           读到EISDIR才失败，现在打开前即上报（见.ai_changes/0.1/225.txt二.10）。 */
         raiseDirectoryOpenError(listener, path, &openMode);
         return;
     }
@@ -2115,7 +2115,7 @@ void viola$io$file$open(viola$lang$string *path, viola$lang$string *mode,
         return;
     }
     /* 分配走OOM助手：请求对象需要零初始化（含done与失败时的errno），
-       故用viola$calloc（见开发疑问记录207五.2） */
+       故用viola$calloc（见.ai_changes/0.1/207五.2） */
     viola$io$FileRequest *req = (viola$io$FileRequest *)viola$calloc(1, sizeof(viola$io$FileRequest));
     req->base.type = VIOLA_FILE_REQUEST_OPEN;
     req->path = path;
@@ -2126,7 +2126,7 @@ void viola$io$file$open(viola$lang$string *path, viola$lang$string *mode,
     submitOrRun(req, listener);
     if (*f == NULL) {
         /* 打开失败（文件不存在、无权限、独占创建时已存在等）：上报路径、模式
-           与errno文本，由try/catch捕获（见开发疑问记录207五.3） */
+           与errno文本，由try/catch捕获（见.ai_changes/0.1/207五.3） */
         raiseOpenError(listener, path, req->openErrno);
     }
     free(req);
@@ -2153,20 +2153,20 @@ void viola$io$file$readWithCount(viola$io$file *file, viola$lang$int64 length,
     }
     if (!file->readable) {
         /* 只写句柄上读：上报可捕获异常并给出确定的空串（原先静默返回空串，
-           CPython的io.UnsupportedOperation口径，见开发疑问记录207五.3） */
+           CPython的io.UnsupportedOperation口径，见.ai_changes/0.1/207五.3） */
         raiseDirectionError(listener, file, 1);
         *result = viola$lang$string$fromCharString("");
         *count = 0;
         return;
     }
     /* 分配走OOM助手：请求对象需要零初始化（含done），故用viola$calloc
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$io$FileRequest *req = (viola$io$FileRequest *)viola$calloc(1, sizeof(viola$io$FileRequest));
     req->base.type = VIOLA_FILE_REQUEST_READ;
     req->file = file;
     req->readLength = length;
     req->resultString = result;
-    /* 字节数返回槽（见开发疑问记录214二.7）：处理器的每条出口路径都会经
+    /* 字节数返回槽（见.ai_changes/0.1/214二.7）：处理器的每条出口路径都会经
        recordReadByteCount写它——成功给实际读到的字节数、失败给"已读到的部分"
        的字节数、确定空结果给0 */
     req->resultByteCount = count;
@@ -2179,10 +2179,10 @@ void viola$io$file$readWithCount(viola$io$file *file, viola$lang$int64 length,
         return;
     }
     if (req->errorVerb != NULL) {
-        /* 读取失败上报为可捕获异常（见开发疑问记录213二.4）：原先底层描述符
+        /* 读取失败上报为可捕获异常（见.ai_changes/0.1/213二.4）：原先底层描述符
            已被关闭（EBADF）时静默返回空串——EOF的空读是合法语义、两者原先
            不可区分；现按ferror判定，真失败在此上报（文本与os.write同形）。
-           结果与count槽已由处理器写好"已读到的部分"（见开发疑问记录214二.9），
+           结果与count槽已由处理器写好"已读到的部分"（见.ai_changes/0.1/214二.9），
            异常在这里抛出，故catch处理程序能保住这部分数据；未捕获时异常会跳过
            其后的语句，不会把不完整数据当成读到的全文。 */
         raiseStreamError(listener, req->errorFunction, req->errorVerb, req->errorFd,
@@ -2198,7 +2198,7 @@ void viola$io$file$readWithCount(viola$io$file *file, viola$lang$int64 length,
 
 /* read(file, length) -> string（经readWithCount实现，读到的字节数丢弃）：
    两者共用同一份读取逻辑，避免"read/readWithCount各自漂移"（见io.vla的说明与
-   开发疑问记录214二.7）。 */
+   .ai_changes/0.1/214二.7）。 */
 void viola$io$file$read(viola$io$file *file, viola$lang$int64 length,
                    viola$lang$string **result, viola$threads$Listener *listener) {
     if (file == NULL) {
@@ -2228,14 +2228,14 @@ void viola$io$file$readBytes(viola$io$file *file, viola$lang$int64 length,
         return;
     }
     if (!file->readable) {
-        /* 只写句柄上读：同read（见开发疑问记录207五.3），给出确定的空数组 */
+        /* 只写句柄上读：同read（见.ai_changes/0.1/207五.3），给出确定的空数组 */
         raiseDirectionError(listener, file, 1);
         *result = newByteArray(NULL, 0);
         return;
     }
     viola$lang$uint64 resultLength = 0;
     /* 分配走OOM助手：请求对象需要零初始化（含done），故用viola$calloc
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$io$FileRequest *req = (viola$io$FileRequest *)viola$calloc(1, sizeof(viola$io$FileRequest));
     req->base.type = VIOLA_FILE_REQUEST_READ_BYTES;
     req->file = file;
@@ -2250,8 +2250,8 @@ void viola$io$file$readBytes(viola$io$file *file, viola$lang$int64 length,
         return;
     }
     if (req->errorVerb != NULL) {
-        /* 同read（见开发疑问记录213二.4）：异常在此上报；数组里是"已读到的
-           部分"（开发疑问记录214二.9），失败时一个字节也没读到才是空数组 */
+        /* 同read（见.ai_changes/0.1/213二.4）：异常在此上报；数组里是"已读到的
+           部分"（.ai_changes/0.1/214二.9），失败时一个字节也没读到才是空数组 */
         raiseStreamError(listener, req->errorFunction, req->errorVerb, req->errorFd,
                          req->errorNumber);
     }
@@ -2275,12 +2275,12 @@ void viola$io$file$write(viola$io$file *file, viola$lang$string *content,
     if (!file->writable) {
         /* 只读句柄上写：上报可捕获异常（原先静默忽略——实测文件内容不变、
            也无任何诊断，CPython的io.UnsupportedOperation口径，
-           见开发疑问记录207五.3） */
+           见.ai_changes/0.1/207五.3） */
         raiseDirectionError(listener, file, 0);
         return;
     }
     /* 分配走OOM助手：请求对象需要零初始化（含done），故用viola$calloc
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$io$FileRequest *req = (viola$io$FileRequest *)viola$calloc(1, sizeof(viola$io$FileRequest));
     req->base.type = VIOLA_FILE_REQUEST_WRITE;
     req->file = file;
@@ -2293,7 +2293,7 @@ void viola$io$file$write(viola$io$file *file, viola$lang$string *content,
         return;
     }
     if (req->errorVerb != NULL) {
-        /* 写入/冲缓冲失败上报为可捕获异常（见开发疑问记录212二.17）：原先
+        /* 写入/冲缓冲失败上报为可捕获异常（见.ai_changes/0.1/212二.17）：原先
            fwrite/fflush的返回值被丢弃，写无读者的管道、底层fd已关闭等场景下
            文件长度为0、数据静默丢失且在语言层不可观测 */
         raiseStreamError(listener, req->errorFunction, req->errorVerb, req->errorFd,
@@ -2319,12 +2319,12 @@ void viola$io$file$writeBytes(viola$io$file *file, viola$lang$uint8$$array *cont
         return;
     }
     if (!file->writable) {
-        /* 只读句柄上写：同write（见开发疑问记录207五.3） */
+        /* 只读句柄上写：同write（见.ai_changes/0.1/207五.3） */
         raiseDirectionError(listener, file, 0);
         return;
     }
     /* 分配走OOM助手：请求对象需要零初始化（含done），故用viola$calloc
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$io$FileRequest *req = (viola$io$FileRequest *)viola$calloc(1, sizeof(viola$io$FileRequest));
     req->base.type = VIOLA_FILE_REQUEST_WRITE_BYTES;
     req->file = file;
@@ -2338,7 +2338,7 @@ void viola$io$file$writeBytes(viola$io$file *file, viola$lang$uint8$$array *cont
         return;
     }
     if (req->errorVerb != NULL) {
-        /* 同write（见开发疑问记录212二.17） */
+        /* 同write（见.ai_changes/0.1/212二.17） */
         raiseStreamError(listener, req->errorFunction, req->errorVerb, req->errorFd,
                          req->errorNumber);
     }
@@ -2366,7 +2366,7 @@ void viola$io$file$seek$_1(viola$io$file *_this, viola$lang$int64 offset,
         return;
     }
     /* 分配走OOM助手：请求对象需要零初始化（含done/closedError），
-       故用viola$calloc（见开发疑问记录207五.2） */
+       故用viola$calloc（见.ai_changes/0.1/207五.2） */
     viola$io$FileRequest *req = (viola$io$FileRequest *)viola$calloc(1, sizeof(viola$io$FileRequest));
     req->base.type = VIOLA_FILE_REQUEST_SEEK;
     req->file = _this;
@@ -2419,7 +2419,7 @@ void viola$io$file$tell$_0(viola$io$file *_this, viola$lang$int64 *result,
     free(req);
 }
 
-/* truncate(file, size, hasSize) -> int64 的共用实现（269轮，开发疑问记录269）。
+/* truncate(file, size, hasSize) -> int64 的共用实现（269轮，.ai_changes/0.1/269）。
    入口的关闭/方向判定只是提前给出同一结果（不必进主线程）；处理器里还会按
    串行化顺序再判一次关闭，故close与truncate跨线程竞争时同样正确。 */
 static void truncateImpl(viola$io$file *_this, viola$lang$int64 size, int hasSize,
@@ -2438,7 +2438,7 @@ static void truncateImpl(viola$io$file *_this, viola$lang$int64 size, int hasSiz
         /* 只读句柄上truncate：CPython的io.UnsupportedOperation口径（实测3.14
            open(path,"rb").truncate() -> UnsupportedOperation("truncate")；
            本库沿用write的方向错误文本"file not open for writing (mode '<c>')"，
-           见开发疑问记录269） */
+           见.ai_changes/0.1/269） */
         raiseDirectionError(listener, _this, 0);
         *result = 0;
         return;
@@ -2474,7 +2474,7 @@ void viola$io$file$truncate$_1(viola$io$file *_this, viola$lang$int64 size,
     truncateImpl(_this, size, 1, result, listener);
 }
 
-/* fileno(file) -> int32（269轮，开发疑问记录269） */
+/* fileno(file) -> int32（269轮，.ai_changes/0.1/269） */
 void viola$io$file$fileno$_0(viola$io$file *_this, viola$lang$int32 *result,
                              viola$threads$Listener *listener) {
     if (_this == NULL) {
@@ -2675,14 +2675,14 @@ void viola$io$file$__del__$_0(viola$io$file *_this, viola$threads$Listener *list
         } else {
             if (_this->fp != NULL) {
                 /* 分配走OOM助手：请求对象需要零初始化（含done），
-                   故用viola$calloc（见开发疑问记录207五.2） */
+                   故用viola$calloc（见.ai_changes/0.1/207五.2） */
                 viola$io$FileRequest *req =
                     (viola$io$FileRequest *)viola$calloc(1, sizeof(viola$io$FileRequest));
                 req->base.type = VIOLA_FILE_REQUEST_CLOSE;
                 req->file = _this;
                 submitOrRun(req, listener);
                 if (req->errorVerb != NULL) {
-                    /* 关闭失败上报为可捕获异常（见开发疑问记录212二.17）：原先
+                    /* 关闭失败上报为可捕获异常（见.ai_changes/0.1/212二.17）：原先
                        fclose的返回值被丢弃，数据可能没落盘而用户无从得知。
                        本函数是析构函数：生成的代码在调用点之后按语句边界取
                        listener->exception，故异常沿所在的块/语句继续传播，

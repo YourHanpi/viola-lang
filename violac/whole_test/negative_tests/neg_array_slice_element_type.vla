@@ -1,5 +1,5 @@
 // 元素类型不同的数组之间不能直接赋值：切片结果同样按元素类型逐元素转换，
-// int[]的切片不能当作string[]（见开发疑问记录205）：
+// int[]的切片不能当作string[]（见.ai_changes/0.1/205）：
 // 期望报错：cannot be assigned to string[]
 from viola.io import *;
 

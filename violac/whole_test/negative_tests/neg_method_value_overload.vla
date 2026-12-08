@@ -1,4 +1,4 @@
-// 方法当作值（见开发疑问记录45.txt二.9的答复"尽可能修"）：重载方法在没有选定
+// 方法当作值（见.ai_changes/0.1/240.txt二.9的答复"尽可能修"）：重载方法在没有选定
 // 重载前不能作为值取——给出定向文案并列出候选（与函数名的重载文案同款）。
 // 期望报错：Method C.pick has multiple overloads: it can not be used as a value before choosing one
 import viola.io;

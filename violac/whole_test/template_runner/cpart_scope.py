@@ -42,7 +42,7 @@ def generate(project_id: str) -> None:
     seed_g = random.randint(50, 90)
     branch_sub = random.randint(1, 40)
     seed_h = random.randint(1, 30)
-    # 外部C按C名读取实例字段（value$f/free$f，见开发疑问记录254二.1）
+    # 外部C按C名读取实例字段（value$f/free$f，见.ai_changes/0.1/254二.1）
     ext_value = random.randint(1, 999)
     ext_free = random.randint(0, 999)
     ext_double = random.randint(0, 999)
@@ -76,7 +76,7 @@ def generate(project_id: str) -> None:
         "SEED_G": str(seed_g),
         "BRANCH_SUB": str(branch_sub),
         "SEED_H": str(seed_h),
-        # export cpart sq（见开发疑问记录225二.4）：函数名与系数按project_id随机化
+        # export cpart sq（见.ai_changes/0.1/225二.4）：函数名与系数按project_id随机化
         "EXPORT_NAME": f"cp_scope_exported{project_id}",
         "EXPORT_FACTOR": str(random.randint(2, 6)),
         "EXPECT_BODY": str(expect_body),

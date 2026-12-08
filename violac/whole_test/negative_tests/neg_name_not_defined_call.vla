@@ -1,4 +1,4 @@
-// 调用未声明的函数名：同样按"名字未定义"报（见开发疑问记录218二.4a），
+// 调用未声明的函数名：同样按"名字未定义"报（见.ai_changes/0.1/218二.4a），
 // 而不是"Type <名> not found"。
 // 期望报错：Name undefinedFn is not defined
 from viola.io import *;

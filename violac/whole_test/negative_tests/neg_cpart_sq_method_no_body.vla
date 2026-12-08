@@ -1,4 +1,4 @@
-// 类方法的`cpart sq`同样必须写C体（见开发疑问记录224一.42）。
+// 类方法的`cpart sq`同样必须写C体（见.ai_changes/0.1/224一.42）。
 // 期望报错：a 'cpart sq' method writes its body in C
 class A {
     public cpart sq get() -> (int32 r);

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """把探针a5_isident导出的isidentifier接受表与词法层（编译器）逐码点对照。
 
-背景（见开发疑问记录206一.6(b)）：运行库的string.isidentifier()原先只认ASCII，
+背景（见.ai_changes/0.1/206一.6(b)）：运行库的string.isidentifier()原先只认ASCII，
 与语言的标识符规则不一致。改动后它必须与词法层一致：首码元＝ASCII字母/下划线/
 C99标识符字母表的BMP字母；续接码元另加ASCII数字0-9；非BMP码元（代理区）一律不可。
 

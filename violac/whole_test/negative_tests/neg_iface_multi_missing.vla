@@ -1,4 +1,4 @@
-// interface C extends A, B时，实现C的类必须实现A与B的方法（开发疑问记录
+// interface C extends A, B时，实现C的类必须实现A与B的方法（.ai_changes/0.1/
 // 261五·D5）：原先只检查C自己声明的方法，漏写的b()被接受、经B调用执行了a。
 // 期望报错：Class ImplMiss261 does not implement the abstract method C261.b()
 interface A261 {

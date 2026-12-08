@@ -185,7 +185,7 @@ fn lgamma(float64 x) -> (float64 result);
 // lang/exception.vla；catch (viola.lang.exception.Exception e) 按基类仍能捕获）：
 // 判据是n > 20（20! = 2432902008176640000 是uint64能表示的最大阶乘），
 // 文本形如"math.factorial: 21! overflows uint64"。原先按2^64静默回绕
-// （factorial(21)给14197454024290336768、factorial(66)给0，见开发疑问记录218二.5）；
+// （factorial(21)给14197454024290336768、factorial(66)给0，见.ai_changes/0.1/218二.5）；
 // CPython的math.factorial返回精确大整数，本库的返回类型是uint64，两者无法一致，
 // 故选择"不静默"。
 fn factorial(uint32 n) -> (uint64 result);
@@ -201,7 +201,7 @@ fn ldexp(float64 x, int32 exp) -> (float64 result);
 //
 // 溢出（真值超出返回类型）一律**抛可捕获异常**（viola.lang.exception.OverflowError
 // ——具体的溢出类型，见lang/exception.vla；catch (viola.lang.exception.Exception e)
-// 按基类仍能捕获），不再按位宽静默回绕（开发疑问记录218二.5的答复、五.9）：
+// 按基类仍能捕获），不再按位宽静默回绕（.ai_changes/0.1/218二.5的答复、五.9）：
 // CPython的math对同样的输入返回精确大整数，本库的返回类型是uint64/int64，
 // 无法一致，故至少不静默。异常文本给出函数名与实参，形如
 // "math.gcd: gcd(-9223372036854775808, 0) overflows int64"。
@@ -240,7 +240,7 @@ fn isinf(float64 x) -> (bool result);
 // 判断是否为NaN
 fn isnan(float64 x) -> (bool result);
 
-// ================= 第268轮新增：CPython对齐（72.txt二.6的优先项） =================
+// ================= 第268轮新增：CPython对齐（267.txt二.6的优先项） =================
 
 // 判断两个浮点数是否接近（CPython math.isclose口径）：
 // |a-b| <= max(rel_tol*max(|a|,|b|), abs_tol)；NaN与无穷按CPython规则处理
@@ -256,7 +256,7 @@ fn isqrt(int64 n) -> (uint64 result);
 fn exp2(float64 x) -> (float64 result);
 
 // ================= 第269轮新增：copysign/fsum/cbrt/expm1/nextafter/ulp
-// （72.txt二.6第三批、73.txt二.7答复"可以把前置条件成熟的都补上"） =================
+// （267.txt二.6第三批、268.txt二.7答复"可以把前置条件成熟的都补上"） =================
 
 // 返回与x同幅度、符号与y相同的值（CPython math.copysign）。nan/inf/±0原样
 // 处理：copysign(2.5, -0.0)得-2.5、copysign(nan, -1.0)得nan（符号位随y）、
@@ -266,7 +266,7 @@ fn copysign(float64 x, float64 y) -> (float64 result);
 // 精确求和（Shewchuk partials算法，与CPython math.fsum同一算法与精度口径：
 // 部分和表32项、按幅度有序、末尾的half-even修正相同，保证交换性）。
 // 特殊值与溢出按本库"浮点域/范围错误不抛"的既有口径（见lang/exception.vla
-// 的注释），与CPython的两处偏离（见开发疑问记录269）：
+// 的注释），与CPython的两处偏离（见.ai_changes/0.1/269）：
 //   · 中间部分和上溢给±inf（CPython抛OverflowError("intermediate overflow
 //     in fsum")；与exp给inf的既有偏离同族）；
 //   · 同时含+inf与-inf给nan（CPython抛ValueError("-inf + inf in fsum")）。
@@ -278,7 +278,7 @@ fn cbrt(float64 x) -> (float64 result);
 
 // e的x次幂减1（x接近0时更精确；CPython math.expm1）。上溢给inf、**不抛**
 // （CPython抛OverflowError("math range error")；与exp给inf的既有偏离同族，
-// 见开发疑问记录269）；expm1(-inf)给-1.0、nan原样穿过。
+// 见.ai_changes/0.1/269）；expm1(-inf)给-1.0、nan原样穿过。
 fn expm1(float64 x) -> (float64 result);
 
 // 沿toward方向的下一个可表示浮点数（CPython math.nextafter）。

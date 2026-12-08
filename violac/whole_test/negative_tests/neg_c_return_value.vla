@@ -2,7 +2,7 @@
 // 返回值、返回值在函数声明处（`-> (T 名称)`）就已确定。手册"return语句"一节写明
 // `return`后应当直接跟随分号，C用户却习惯写`return a * 2;`：原先只报
 // `Unexpected token: a`（_parse_return_stmt在`return`之后立即要求分号），用户看不出
-// Viola里该把返回值写到哪（见开发疑问记录209五.22）。
+// Viola里该把返回值写到哪（见.ai_changes/0.1/209五.22）。
 //
 // 诊断只替换报错文本、不改变判定：仍然在没有分号时报错，且保留"Unexpected token: X"
 // 的前缀（见neg_*用例与parse_return_stmt）。fn函数里也用同一诊断（fn不允许return，

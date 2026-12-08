@@ -14,7 +14,7 @@
 //     utime/chmod/stat/lstat/open/close/dup/dup2/fstat/ftruncate/getcwd/listdir/
 //     statvfs/readlink/chdir/fchdir/write/read/lseek/pipe…）失败即抛。自开发疑问
 //     记录209二.6起remove/rmdir/rename/mkdir/makedirs/utime/chmod/stat/lstat/
-//     write先落地；自开发疑问记录213二.5起close/dup/fstat/ftruncate/getcwd/
+//     write先落地；自.ai_changes/0.1/213二.5起close/dup/fstat/ftruncate/getcwd/
 //     listdir/open/removedirs/statvfs/unlink/fchdir也统一为"失败即抛"；自开发
 //     疑问记录214二.14（用户答复"请尽可能统一"）起剩下的全部静默点——dup2/
 //     lseek/read/pathconf/fpathconf/readlink/ttyname/tcgetpgrp/openpty/pipe与
@@ -43,7 +43,7 @@
 //     此外ismount自224二.8起在**Windows**上对"驱动器不存在/未就绪"
 //     （GetVolumePathNameW失败，如A:\b）也抛异常（CPython在那里抛
 //     FileNotFoundError；POSIX侧从不抛，同posixpath.ismount）。
-//   · 入口级内嵌'\0'检查（见开发疑问记录212二.8、213二.10/二.11）：**所有**
+//   · 入口级内嵌'\0'检查（见.ai_changes/0.1/212二.8、213二.10/二.11）：**所有**
 //     接收路径（或变量名）的入口（stat/lstat/open/chdir/getEnv/mkdir/makedirs/
 //     rmdir/removedirs/remove/unlink/rename/renames/link/listdir/access/chmod/
 //     utime/readlink/statvfs/pathconf/system/popen/mkfifo/mknod/chown/chroot/……
@@ -78,7 +78,7 @@
 //         本库同一轮改注册handleFchmod（改前是handleNoop：静默无操作）；
 //     仅POSIX的接口在Linux上按"失败即抛"（见上），其中lchmod在Linux上恒抛
 //     "not supported on this platform"（CPython在Linux上没有os.lchmod）。
-//     216轮逐条核对20.txt五.3"其余结论"（平台审计留下的差异清单）后，本平台
+//     216轮逐条核对215.txt五.3"其余结论"（平台审计留下的差异清单）后，本平台
 //     这一侧改了四条，判据仍是"以CPython 3.14.7的实现为准"，逐条实测见报告：
 //       - **os.truncate（路径版）此前两个平台都没有**：本轮按CPython在该平台的
 //         路线补齐（Windows与POSIX形状不同，见该函数声明处的说明）；
@@ -97,7 +97,7 @@
 //     （见viola/os/path.vla的realpath声明处与报告对照表）。
 //   另：Windows的CRT把"尾随分隔符的文件当目录用"（file/）与"过长路径"两种形状
 //   折叠成ENOENT，本库在errno之外用GetFullPathNameW/GetFileAttributesW再判一次，
-//   分别报成POSIX口径的Not a directory/Filename too long（见开发疑问记录212二.9）。
+//   分别报成POSIX口径的Not a directory/Filename too long（见.ai_changes/0.1/212二.9）。
 //   255轮差分更正：**非尾随**的file/sub在stat/lstat等入口与CPython一致地报
 //   FileNotFoundError，不再改成Not a directory；过长路径仍报Filename too long
 //   （CPython 3.14.7给FileNotFoundError，属有意偏离）；详见手册"路径处理"一节。
@@ -169,7 +169,7 @@ wrapper class StatVFS {
 // 环境变量访问的原生辅助函数（模块级；实现见os.c）。它们是environ类的方法体
 // 调用的底层入口，不直接面向用户（CPython的os.environ是映射对象，本库没有
 // 映射类型，故用下面的静态方法类）。
-// （开发疑问记录269标注：dict落地（内建容器，0.2目标）后，environ应改为
+// （.ai_changes/0.1/269标注：dict落地（内建容器，0.2目标）后，environ应改为
 // 映射对象——此处仅作注释标注，实现由对应的会话另行落地。）
 //
 // get/Has：变量名含内嵌'\0'时抛ValueError语义的异常（同getEnv的入口级NUL检查；
@@ -232,28 +232,28 @@ class environ {
 // （唯一例外是路径含内嵌NUL，见文件头）。不要按"失败即抛"去改。
 fn access(string path, uint32 mode) -> (bool result);
 // 改变当前工作目录
-// （失败上报：自开发疑问记录212二.22起任何失败都抛可捕获异常——
+// （失败上报：自.ai_changes/0.1/212二.22起任何失败都抛可捕获异常——
 // 目标不存在/空串/不是目录/过长都算失败，改前是静默no-op、cwd悄悄不变）
 sq chdir(string path) -> ();
 // 改变文件标志（仅BSD/macOS；Windows与Linux上都是no-op、恒不抛——
-// CPython在Linux上根本没有os.chflags，见开发疑问记录213二.15的平台移植一节）
+// CPython在Linux上根本没有os.chflags，见.ai_changes/0.1/213二.15的平台移植一节）
 sq chflags(string path, uint32 flags) -> ();
 // 改变文件权限（失败抛可捕获异常）
 sq chmod(string path, uint32 mode) -> ();
 // 改变文件所有者（仅POSIX，失败抛可捕获异常；路径不存在时CPython为
 // FileNotFoundError。Windows上CPython没有os.chown，本库在该平台上仍是
-// no-op、恒不抛。改前丢弃chown的返回值、失败静默，自开发疑问记录214二.14起上报）
+// no-op、恒不抛。改前丢弃chown的返回值、失败静默，自.ai_changes/0.1/214二.14起上报）
 sq chown(string path, uint32 uid, uint32 gid) -> ();
 // 改变根目录（仅POSIX，失败抛可捕获异常；CPython同样抛。Windows上CPython没有
 // os.chroot，本库在该平台上仍是no-op、恒不抛。
-// 改前丢弃chroot的返回值、失败静默，自开发疑问记录214二.14起上报）
+// 改前丢弃chroot的返回值、失败静默，自.ai_changes/0.1/214二.14起上报）
 sq chroot(string path) -> ();
 // 关闭文件描述符（失败抛可捕获异常；描述符无效/已被关闭时CPython为
-// OSError(EBADF)。改前静默忽略，见开发疑问记录213二.5）
+// OSError(EBADF)。改前静默忽略，见.ai_changes/0.1/213二.5）
 sq close(int32 fd) -> ();
 // 关闭[fd1, fd2)范围内的文件描述符（**上界不含**，与CPython
 // os.closerange(fd_low, fd_high)一致；改前实现误按下界含入，每个区间多关一个
-// 描述符，closerange(x, x)会关掉x，见开发疑问记录258五·258.8）
+// 描述符，closerange(x, x)会关掉x，见.ai_changes/0.1/258五·258.8）
 // **CPython同样不抛**：os.closerange逐个close（含无效描述符）并忽略每一条的
 // 结果，整体不返回错误。故本函数自214二.14起仍是"失败不上报"（含描述符无效），
 // 只有close（单个）才是"失败即抛"。不要按"失败即抛"去改。
@@ -265,15 +265,15 @@ sq closerange(int32 fd1, int32 fd2) -> ();
 // 纯计算、不访问文件系统、不抛异常。
 fn cpu_count() -> (int64 result);
 // 复制文件描述符（失败抛可捕获异常；result槽位仍写-1。改前失败返回-1，
-// 与"描述符0被复制成0"无从区分，见开发疑问记录213二.5）
+// 与"描述符0被复制成0"无从区分，见.ai_changes/0.1/213二.5）
 fn dup(int32 fd) -> (int32 result);
 // 复制文件描述符到指定编号（失败抛可捕获异常；result槽位仍写-1。
 // 改前失败静默返回-1，与"复制成功的新编号恰好是-1"无从区分，
-// 自开发疑问记录214二.14起上报；CPython同样抛OSError(EBADF)）
+// 自.ai_changes/0.1/214二.14起上报；CPython同样抛OSError(EBADF)）
 fn dup2(int32 fd1, int32 fd2) -> (int32 result);
 // 改变当前工作目录（经文件描述符，仅POSIX；失败抛可捕获异常——无效描述符
 // 给EBADF/非目录给ENOTDIR）。
-// **Windows上抛可捕获异常**（自开发疑问记录214二.15起）：CPython 3.14.7在
+// **Windows上抛可捕获异常**（自.ai_changes/0.1/214二.15起）：CPython 3.14.7在
 // Windows上**根本没有os.fchdir**（AttributeError），用户裁定"如果在Windows上
 // 调用，考虑警告或抛异常——但仍然以CPython 3.14.7的实现为准"，故本库在该平台
 // 上改抛"fchdir failed: cannot change directory to file descriptor <fd>:
@@ -300,9 +300,9 @@ sq fchown(int32 fd, uint32 uid, uint32 gid) -> ();
 // 改前两个平台都丢弃返回值、失败静默）
 sq fdatasync(int32 fd) -> ();
 // 由文件描述符创建viola.io.file。mode与CPython 3.14.7的os.fdopen同口径
-// （开发疑问记录52二.7的答复"加mode参数"）：默认"r"只读；可取r/w/a/r+/w+/a+
+// （.ai_changes/0.1/52二.7的答复"加mode参数"）：默认"r"只读；可取r/w/a/r+/w+/a+
 // （另接受CPython也接受的x，按w处理）加至多一个'+'与至多一个'b'/'t'（顺序不限；
-// b/t在本语言里都按二进制，见开发疑问记录206一）；'a'把读写位置置于文件末尾；
+// b/t在本语言里都按二进制，见.ai_changes/0.1/206一）；'a'把读写位置置于文件末尾；
 // 包装**不截断**已有内容。mode无效抛ValueError（文本与CPython逐字一致）。
 // 句柄的读写方向由**请求的mode**决定（与CPython按mode给readable/writable一致）：
 // 请求'w'包装一个只读描述符会成功，写时才报底层的EBADF——与CPython相同。
@@ -320,18 +320,18 @@ sq fdopen(int32 fd, string mode = "r") -> (file result);
 fn fpathconf(int32 fd, int32 name) -> (int32 result);
 // 获取文件描述符的状态（失败抛可捕获异常，描述符无效时CPython为OSError；
 // result槽位仍写全零Stat。改前失败静默返回全零Stat，与"空文件"无从区分，
-// 见开发疑问记录213二.5）
+// 见.ai_changes/0.1/213二.5）
 fn fstat(int32 fd) -> (Stat result);
 // 截断文件（Windows上经_chsize_s实现，与POSIX同样生效；实测：10字节文件
 // ftruncate(fd,4) 后文件为4字节）
-// （失败抛可捕获异常；改前静默忽略，见开发疑问记录213二.5）
-// 长度自241轮（45.txt二.5的答复"应当放宽"）起为**int64**（改前是uint32，
+// （失败抛可捕获异常；改前静默忽略，见.ai_changes/0.1/213二.5）
+// 长度自241轮（240.txt二.5的答复"应当放宽"）起为**int64**（改前是uint32，
 // 比CPython窄，>4GB的截断无法表达；与路径版truncate的int64长度同口径）。
 // 负长度按CPython的口径报错（Windows与POSIX都经系统调用给EINVAL，
 // 这里的失败上报与其余失败同一路径）。
 sq ftruncate(int32 fd, int64 size) -> ();
 // 获取当前工作目录（失败抛可捕获异常；result槽位仍写空串。
-// 改前失败静默返回空串，见开发疑问记录213二.5）
+// 改前失败静默返回空串，见.ai_changes/0.1/213二.5）
 fn getcwd() -> (string result);
 // 获取当前工作目录（字节形式；Viola中与getcwd一致）
 fn getcwdb() -> (string result);
@@ -364,17 +364,17 @@ sq lchmod(string path, uint32 mode) -> ();
 // 恒不抛。入口级NUL检查照做）
 sq lchown(string path, uint32 uid, uint32 gid) -> ();
 // 创建硬链接
-// （失败上报：自开发疑问记录212起失败抛可捕获异常；改前失败静默无操作，
+// （失败上报：自.ai_changes/0.1/212起失败抛可捕获异常；改前失败静默无操作，
 // 见os_test的本轮小节）
 sq link(string path, string newPath) -> ();
 // 列出目录内容（文件名数组）
 // （失败上报：任何失败都抛可捕获异常——目标不存在/空路径/不是目录/过长路径/
-// 权限等，result槽位仍写空数组。自开发疑问记录213二.5起ENOENT也上报；
+// 权限等，result槽位仍写空数组。自.ai_changes/0.1/213二.5起ENOENT也上报；
 // 212轮曾按"正常否定"返回空数组，CPython的os.listdir在目标不存在与空路径处
-// 同样抛FileNotFoundError，见开发疑问记录212二.9、213二.5与os_test）
+// 同样抛FileNotFoundError，见.ai_changes/0.1/212二.9、213二.5与os_test）
 fn listdir(string path) -> (string[] result);
 
-// ================= 目录扫描（scandir/walk，见开发疑问记录269） =================
+// ================= 目录扫描（scandir/walk，见.ai_changes/0.1/269） =================
 // scandir的原生辅助入口（内部使用，不直接面向用户）：一次系统调用取齐目录项的
 // 名字、完整路径与类型位，避免"每条目一次stat"（Windows的FindFirstFileW自带
 // 属性，POSIX优先用dirent的d_type）。三个结果数组同长；kinds的类型位
@@ -391,7 +391,7 @@ fn scandirNative(string path) -> (string[] names, string[] paths, uint8[] kinds)
 // （junction在Windows上不算链接，与os.path.islink的口径一致）。类型信息在
 // scandir时一次性取齐，这三个方法不再做系统调用——这正是scandir存在的理由。
 // CPython还有is_junction()/stat()/inode()等方法，本类未提供（0.1的Stat类已能
-// 经viola.os.stat/lstat取得同类信息；见开发疑问记录269）。
+// 经viola.os.stat/lstat取得同类信息；见.ai_changes/0.1/269）。
 // kind是内部字段（类型位，见scandirNative的说明），用户代码不需要它。
 class DirEntry {
     public string name;
@@ -491,7 +491,7 @@ class WalkPending {
 // 与CPython的**有意偏离**：CPython的os.walk默认静默跳过scandir失败的子目录
 // （onerror=None时吞掉OSError），本库没有onerror回调，任一层scandir失败即抛
 // （顶层不存在同样抛FileNotFoundError，而CPython给出零条结果）——与本模块
-// 的"失败即抛"口径一致（见开发疑问记录269）。
+// 的"失败即抛"口径一致（见.ai_changes/0.1/269）。
 // 目录树用显式待办链表做DFS；由于Viola没有循环语句，驱动器用尾调用推进，
 // 但目录深度保存在堆上的待办项中，不再形成walkInto/walkDescend的C调用链。
 sq walk(string top, bool topdown = true, bool followlinks = false) -> (WalkResult[] result) {
@@ -622,21 +622,21 @@ sq walkJoinChunks(WalkResult[][] chunks, uint64 start, uint64 end)
 // （214二.14：失败抛可捕获异常，描述符无效时CPython为OSError(EBADF)——即便
 // offset为0也一样（实测）；result槽位仍写-1。改前失败静默返回-1，与"位置正是
 // -1"无从区分。Windows与POSIX同样上报）
-// 偏移与返回值自241轮（45.txt二.5的答复"应当放宽"）起为**int64**（改前都是
+// 偏移与返回值自241轮（240.txt二.5的答复"应当放宽"）起为**int64**（改前都是
 // int32，比CPython窄，>2GB的偏移无法表达；CPython的os.lseek偏移与返回位置
 // 都是任意精度整数，本库按平台可表达的int64对齐）。Windows上经_lseeki64、
 // POSIX上经64位off_t（见os.c），>2GB的偏移/位置两端都成立。
 sq lseek(int32 fd, int64 offset, int32 whence) -> (int64 result);
 // 获取路径状态（不跟随符号链接）
 // （失败上报：与stat同口径，任何失败都抛可捕获异常，
-// 见开发疑问记录210五.22）
+// 见.ai_changes/0.1/210五.22）
 // （216轮：Windows上不再与stat一致——改前两者共用一个"按路径"的实现，都跟随
 // 重解析点、拿不到链接自身的信息。现在按CPython 3.14.7的os.lstat走
 // FILE_FLAG_OPEN_REPARSE_POINT（打开链接本身），符号链接得到
 // mode=0o120777、st_size=0、st_ino/st_dev是链接自己的身份；junction**不**算
 // 链接（tag为MOUNT_POINT时仍按目录给出mode，bpo-37834），故junction的lstat
 // 与stat的差别只在指向目标的身份字段上。逐形状对照见报告）
-// （自开发疑问记录224二.7起，设备名与"\\\\.\\"命名空间路径同样修正，见stat）
+// （自.ai_changes/0.1/224二.7起，设备名与"\\\\.\\"命名空间路径同样修正，见stat）
 fn lstat(string path) -> (Stat result);
 // 提取设备号的主设备号
 fn major(uint32 dev) -> (uint32 result);
@@ -654,7 +654,7 @@ sq mkfifo(string path, uint32 mode = 0o666) -> ();
 // 创建设备节点（仅POSIX）
 sq mknod(string path, uint32 mode = 0o666, uint32 dev = 0) -> ();
 // 打开文件（flags为O_*常量的组合）
-// （失败抛可捕获异常；fd槽位仍写-1。自开发疑问记录213二.5起统一为抛出——
+// （失败抛可捕获异常；fd槽位仍写-1。自.ai_changes/0.1/213二.5起统一为抛出——
 // 改前失败静默返回-1（0.1的既有口径，212轮保留），与"打开的正是描述符-1"
 // 无从区分，CPython在文件不存在/是目录等处抛FileNotFoundError。入口级NUL检查
 // 照做：改前 open("真实文件\0尾巴") 会真的按截断后的路径打开那个文件，
@@ -683,7 +683,7 @@ sq popen(string command, string mode) -> (file result);
 // ——即便nbyte为0也一样（实测）；result槽位仍写空串。改前失败静默返回空串，
 // 与"读到EOF"无从区分——**读到EOF返回空串不是失败**，上述抛出只在系统调用真的
 // 返回-1时发生。字节口径：每个读到的字节对应返回字符串的一个码元
-// （见开发疑问记录206二））
+// （见.ai_changes/0.1/206二））
 sq read(int32 fd, uint32 nbyte) -> (string result);
 // 读取符号链接目标（两平台都有真实实现；"仅POSIX"的旧说法作废）
 // （214二.14：失败抛可捕获异常——路径不存在时CPython为FileNotFoundError，
@@ -713,27 +713,27 @@ sq remove(string path) -> ();
 // （失败抛可捕获异常：叶目录不存在/非空等，CPython的os.removedirs对叶目录的
 // rmdir失败同样抛OSError。注意"上溯时遇到非空父目录即停止"不算失败、不上报
 // ——与CPython一致。改前叶目录失败静默忽略，共享模板把它当清理手段
-// （stdlib_hunt:522-524），自开发疑问记录213二.5起不再静默）
+// （stdlib_hunt:522-524），自.ai_changes/0.1/213二.5起不再静默）
 sq removedirs(string path) -> ();
 // 重命名文件或目录（失败时抛可捕获异常）
 sq rename(string oldPath, string newPath) -> ();
 // 递归重命名（必要时创建中间目录；搬运成功后自底向上删除源路径留下的
 // 空目录链，同CPython的os.renames"delete any left empty"——该清理的失败
 // 一律静默、不上报，见225二.5的差分测试）
-// （失败上报：自开发疑问记录212起失败抛可捕获异常；改前源路径不存在时
+// （失败上报：自.ai_changes/0.1/212起失败抛可捕获异常；改前源路径不存在时
 // 静默无操作、中间目录照样被创建，见os_test的本轮小节）
 sq renames(string oldPath, string newPath) -> ();
 // 重命名文件或目录，**目标已存在时静默替换**（同CPython的os.replace：
 // 目标是文件就替换，目标是目录则失败；POSIX走rename(2)，Windows走
 // MoveFileExW + MOVEFILE_REPLACE_EXISTING——CRT的rename在目标存在时恒失败）。
 // 失败抛可捕获异常，文本形状与rename一致（函数名为replace）。
-// 第267轮新增，见开发疑问记录71.txt二.9的答复"可以"。
+// 第267轮新增，见.ai_changes/0.1/266.txt二.9的答复"可以"。
 sq replace(string oldPath, string newPath) -> ();
 // 删除空目录（路径不存在或目录非空时抛可捕获异常）
 sq rmdir(string path) -> ();
 // 递归删除目录树（含子目录与其中的文件；自底向上删，最后删 path 本身）。
 // CPython的对位是shutil.rmtree（不在os里，本库把它放在os里；形参名与它一致）。
-// 语义（两平台实测对照见开发疑问记录226二.15）：
+// 语义（两平台实测对照见.ai_changes/0.1/226二.15）：
 //   · 路径不存在（含空串）->FileNotFoundError语义的文本；路径存在但不是目录
 //     ->NotADirectoryError语义的文本；
 //   · 顶层是符号链接/junction时**拒绝**（文本就是CPython那句
@@ -748,7 +748,7 @@ sq rmdir(string path) -> ();
 //     目录"也一并吞掉），与CPython的shutil.rmtree(path, ignore_errors=True)同。
 sq rmtree(string path, bool ignore_errors = false) -> ();
 // 获取路径状态（失败时抛可捕获异常；成功仍返回Stat）
-// （自开发疑问记录212二.9起，Windows上被CRT折叠成"目标不存在"的形状由本库自己
+// （自.ai_changes/0.1/212二.9起，Windows上被CRT折叠成"目标不存在"的形状由本库自己
 // 识别：**尾随分隔符**的"把文件当目录用"（file/）报"Not a directory"、过长路径报
 // "Filename too long"；**非尾随**的file/sub与CPython一致报FileNotFoundError，
 // 见255轮差分更正与手册"路径处理"）
@@ -760,7 +760,7 @@ sq rmtree(string path, bool ignore_errors = false) -> ();
 // （com/exe/bat/cmd）"补的三位执行位，现同样给出（notepad.exe=0o100777、
 // a.txt=0o100666）；④符号链接/重解析点的处理见lstat。st_ctime在Windows上是
 // **创建**时间（CPython同）。逐形状对照见报告"平台口径"一节）
-// （自开发疑问记录224二.7起，Windows上的设备名（nul/CON/conin$/conout$）与
+// （自.ai_changes/0.1/224二.7起，Windows上的设备名（nul/CON/conin$/conout$）与
 // "\\.\"/"\\?\"命名空间路径不再报"目标不存在"（假否定）：按CreateFileW拿到的
 // 文件类型给mode——字符设备S_IFCHR(0o20000)、卷/物理驱动器S_IFBLK(0o60000)、
 // "\\.\PIPE\"这种管道命名空间根S_IFDIR、其余S_IFIFO，其余字段全0
@@ -771,11 +771,11 @@ fn stat(string path) -> (Stat result);
 sq stat_float_times(bool useFloat) -> ();
 // 获取文件系统信息（失败抛可捕获异常；result槽位仍写全零StatVFS。
 // 改前失败静默返回全零StatVFS（共享模板 stdlib_matrix:741 曾钉住），
-// 与"容量为0"无从区分，自开发疑问记录213二.5起不再静默）
+// 与"容量为0"无从区分，自.ai_changes/0.1/213二.5起不再静默）
 fn statvfs(string path) -> (StatVFS result);
 // 创建符号链接（src是链接指向的目标，dst是要创建的链接本身；形参名与顺序同
 // CPython的os.symlink(src, dst, target_is_directory=False)）。
-// 平台差异（开发疑问记录226二.10(a)）：
+// 平台差异（.ai_changes/0.1/226二.10(a)）：
 //   · Windows：CreateSymbolicLinkW(dst, src, 目录位|SYMBOLIC_LINK_FLAG_
 //     ALLOW_UNPRIVILEGED_CREATE)——需要**开发者模式**或管理员权限，否则抛
 //     可捕获异常，文本形如
@@ -803,7 +803,7 @@ fn tcgetpgrp(int32 fd) -> (int32 result);
 // 恒不抛）
 sq tcsetpgrp(int32 fd, int32 pgid) -> ();
 // 把路径对应的文件截断/扩展到指定长度（两平台都有；216轮新增，见开发疑问
-// 记录216——20.txt五.3"其余结论"第1条：改前本库两个平台都没有这个接口，
+// 记录216——215.txt五.3"其余结论"第1条：改前本库两个平台都没有这个接口，
 // 而CPython两边都有os.truncate）
 // （失败抛可捕获异常并与该平台的CPython逐形状对齐；改前的"没有"本身就是
 // 差异。两平台的实现路线与形状表**不同**，各自照CPython走：
@@ -825,7 +825,7 @@ fn ttyname(int32 fd) -> (string result);
 // 删除文件（同remove）
 // （失败抛可捕获异常；路径不存在时CPython为FileNotFoundError。改前入口不检查
 // 处理器的错误码、失败静默无操作，共享模板把它当"目标可能不存在"的清理手段
-// （stdlib_matrix:855、stdlib_hunt:959周边），自开发疑问记录213二.5起不再静默）
+// （stdlib_matrix:855、stdlib_hunt:959周边），自.ai_changes/0.1/213二.5起不再静默）
 // （226二.10(d)：与remove同改——POSIX侧改走unlink(2)，删目录一律失败，
 // 与CPython的os.unlink对目录抛IsADirectoryError一致；改前remove(3)能删空目录）
 sq unlink(string path) -> ();
@@ -833,10 +833,10 @@ sq unlink(string path) -> ();
 sq utime(string path, uint32 atime, uint32 mtime) -> ();
 // 写入文件描述符（返回写入字节数）
 // 字节口径：字符串的每个码元取低8位写成一个字节，长度用字符串的真实长度
-// （不按UTF-8编码、不在U+0000处截断），与read互为逆运算（见开发疑问记录206二）
+// （不按UTF-8编码、不在U+0000处截断），与read互为逆运算（见.ai_changes/0.1/206二）
 // 失败上报：一个字节都没写出去就失败时抛可捕获异常，故返回值0只表示"成功写入
 // 0字节"（空字符串或已写出的部分被短写截断）；已写出部分字节后再失败仍按短写
-// 口径返回已写字节数（见开发疑问记录209二.6）
+// 口径返回已写字节数（见.ai_changes/0.1/209二.6）
 sq write(int32 fd, string data) -> (uint32 result);
 
 // ================= 进程与其他 =================
@@ -846,7 +846,7 @@ sq sleep(uint64 milliseconds) -> ();
 sq exit(int32 code) -> ();
 // 获取环境变量的值（不存在时返回空字符串）
 // （名字含内嵌NUL时抛可捕获异常，文本同其余入口级NUL检查；result槽位写空串。
-// 自开发疑问记录213二.11起统一为抛出——212轮曾按"CPython的os.getenv返回None"
+// 自.ai_changes/0.1/213二.11起统一为抛出——212轮曾按"CPython的os.getenv返回None"
 // 返回空串；改前更早会把NUL截断、取到NUL之前那个变量的值。
 // 注：CPython在此抛的是ValueError，本库按EINVAL口径给文本，属有意偏离）
 fn getEnv(string name) -> (string result);
@@ -854,5 +854,5 @@ fn getEnv(string name) -> (string result);
 fn time() -> (uint64 result);
 // 执行系统命令并返回退出码
 // （命令含内嵌NUL时抛可捕获异常，返回槽位为-1；同CPython的os.system抛
-// ValueError。改前会把命令截断后执行——见开发疑问记录212二.8）
+// ValueError。改前会把命令截断后执行——见.ai_changes/0.1/212二.8）
 sq system(string command) -> (int32 result);

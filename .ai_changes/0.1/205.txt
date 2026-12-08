@@ -1,0 +1,338 @@
+Viola 0.1 当前仍存在的开发疑问（第204条汇总）
+
+来源：204.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实，或在下注明）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-21。
+本轮改动清单见本文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"；本轮代码注释中指向该清单的引用写作
+"开发疑问记录204五"（此前写"203二.6"的地方已统一改指本文第五节）。
+
+一、仍未解决的问题（承接204.txt）
+
+1.【204.txt一.1】线程增删：**已按答复重做**为"期望计数 vs 实际数"的收敛式设计（见"三"第1条）：
+   `addThread`/`delThread`/`setThreadsNum` 只立即改**期望计数**（原子变量），实际的线程表增删
+   **只由主线程执行**；删除先暂停候选线程领取任务、有界等待其空闲后从顶端逐个退役，绝不打断
+   正在执行的任务；新增 `getExpectedThreadsNum`；等待上限为编译期宏 `VIOLA_THREADS_REMOVE_WAIT_MS`
+   （默认1000毫秒，可 `-D` 覆盖）。旧机制（撤销在途删除、有界重试）已整体删除，无两套语义并存。
+   - (a)(b)(c)(d)(e) 随旧机制一并消失（详见原报告逐条）。
+   - **保留的语义边界**：
+     (f) 删到只剩主线程时，队列中尚未被领取的异步任务不会被执行（**既有行为**，已在注释与手册写明）；
+     (g) 每删除一个工作线程仍按退役设计泄漏1个Thread与2个栈结构（**既有行为**）；
+     (h) 主线程单次 `delThread`/`setThreadsNum` 最坏阻塞整个等待上限（实测约993ms）；
+     (i) 工作线程在等待异步结果时会**代做**队列里的任务（work-stealing，解决嵌套 async 自锁），
+         主线程与暂停/退出中的线程不代做。
+   - 本轮另修：期望数下溢（`delThread` 超过现有数量时回绕成约42亿 → 补线程风暴，属本轮引入的
+     回归，已修）；`addWorker` 的 `pthread_create` 失败改为整体回滚（不再留下永久挡住删除的槽位）。
+   ↑待确认：(i) 上述 (f)~(h) 是否接受为 0.1 的最终语义？
+   ↑确认接受。
+   ↑待确认：(ii) `enqueue` 的队列扩容路径当前不判 `malloc` 失败（失败即空指针写）——OOM 策略
+      应是"静默丢弃该异步任务（等待方永久自旋）"还是"直接崩溃"，或其它方案？
+   ↑可以报错后崩溃。
+
+2.【204.txt一.4】尾部解包：按答复推迟至 **0.2**；语法形式按答复"结合两者"（目标侧星号 `*T3 cTuple`
+   与 RHS 星号 `= *f()` 的组合），0.2 再定。手册已给出 0.1 的替代写法。
+   ↑确认。
+
+3.【204.txt一.7】专门的转换失败异常**已新增**：`viola.lang.exception.RuntimeException`（继承
+   `viola.lang.exception.Exception`，`catch (Exception e)` 仍可捕获）。遗留：
+   (a) `ThrowStmt`/`CatchStmt` 对 `RuntimeException` 的生成代码仍留 `-Wincompatible-pointer-types`
+       警告（槽位按基类 `Exception` 渲染）；按表达式静态类型声明槽位或加显式转换即可消除；
+   (b) 使用 `(as T)` 的地方需要显式 `import viola.lang.exception`——是否默认导入？
+   ↑待确认：(a) 是否本轮之后补；(b) 是否改为默认导入。
+   ↑(a)(b)可以按照你的计划实施。
+
+4.【204.txt一.11】A栈**收缩已实现**：弹栈路径上容量 > 64 且深度 < 容量/4 时收缩到
+   `max(2*深度, 64)`。复核结论：标记数组指针只保存在 `stackA->stack` 一个字段，编译器生成的代码
+   只保存 A栈**深度数值**（`viola$threads$stackASize` 的返回值），cpart 代码每次现取，
+   realloc 不会使任何引用失效。
+   ↑确认。
+
+5.【204.txt一.9】关键字实参解析错位：**两轮均未能复现**。本轮按答复给出的两种写法
+   （`string method = "xxx"; obj.method(name = 1);` 与同名自由函数 `sq method(...)`）以及
+   形参/成员/全局/this/函数值/跨模块/泛型/静态调用/遮蔽读值等组合逐一试过，全部正常。
+   ↑确认。如果仍怀疑存在问题，可以尝试`string name = "xxx"; obj.method(name = 1);`这类情况。
+   我怀疑该会话记录时可能存在失误，但此测试优先级较低。
+
+6.【204.txt二.5】报错文本中的类型名**已统一为源码形式**（含方法解析与"Method not found"等路径）。
+   遗留：显式限定名（如 `math.e`）与裸名在编译器内部是同一个名字，内层有同名绑定时**限定名也会
+   解析到内层绑定**；彻底区分需前端保留"是否显式限定"的标记（改动点在
+   `expression_parser.__handle_id_prefix` 与 `global_parser._get_import_prefix` 的配合）。
+   ↑确认。
+
+7.【204.txt二.2】`fn` 体丢弃语句的**汇总已实现**：编译成功结束时输出
+   `本模块有N条fn体语句被丢弃：<模块路径>` + 逐条 `文件名:行号: 代码内容`（多行只显示首行），
+   多模块各一段并在末尾给出总条数，没有丢弃时不输出。遗留：走 WARNING 级日志
+   （`--log-level=error` 时不显示）；增量编译中未重新编译的模块不会汇总。
+   ↑确认。
+
+8.【204.txt二.1】父类为泛型类**实例**时自动调用父类构造**已实现**（仅限"父类构造由编译器生成
+   且可无实参调用"的情形；父类构造由用户定义时仍要求显式 `super = 父类(...);`）。
+   ↑确认。
+
+二、本轮新发现的疑问（需要答复）
+
+1. **折叠值与使用位置的类型不一致**：`(2147483647 + 1).toString()` 仍是 `"-2147483648"`。
+   原因：方法解析（`CallOp._find_to_string_method` 取 `caller.return_type`）发生在 `optimize()`
+   常量折叠**之前**，取的是折叠前表达式的类型。改动点是"先折叠接收者再取 return_type"，但需先定
+   语义：(a) 按**值**折叠——则 `(9223372036854775807 + 1).toString()` 会与 int64 存储的回绕值
+   不一致；(b) 维持现状（按折叠前类型）。当前取 (b)。
+   ↑暂时先维持现状。
+
+2. **无后缀整数字面量的类型**：本轮改为"**能容纳则提升**"（int32 → int64 → uint64，超 uint64
+   报编译错误），且后端合成的字面量（常量折叠、枚举自动递增）按同一规则定类型。但
+   `(2147483647 + 1)` 仍按 int32 加法**溢出回绕**为 `-2147483648`（符合手册"按C的隐式转换"）。
+   请确认这一组合语义（字面量按值定类型 + 算术按操作数类型回绕）可以接受。
+   ↑可以接受。
+
+3. **非 BMP 字符**：字符串字面量已按 **UTF-16 代理对**存储（`"😀".length() == 2`、
+   `"😀".unicode()` 得 `0xD83D, 0xDE00`，与运行库/文件读取口径一致）。遗留：非 BMP **标识符**
+   （如 `𝕏` U+1D54F）被词法器当作字母原样写进 C 标识符，导致 C 编译错误
+   （`zig cc: unexpected character`）——应在词法层直接拒绝，还是做名字改写（转义）？
+   ↑设计之初，词法层只考虑了ASCII字符。如果C99标准支持全部或大部分BMP字符，则可以允许BMP字符。如果遇到非BMP标识符，应当报错。
+
+4. **数组负索引**：0.1 数组下标/切片**不支持**负数（手册已写明 `a[-1]`/`a[-2:]` 不支持），
+   而字符串**已支持**（`s[-1]`、`s[-2:]` 从末尾计数，含越界截断）。是否要为数组补上（0.2）？
+   ↑如有可能，请在这一轮补上，以保证语义的统一性。
+
+5. **字符串切片"省略上界"与显式 `-1` 同值**：二者在运行期都是 `I_SIZE_MAX = (uint64)-1`，
+   因此 `s[:-1]` 得整串、`s[-3:-1]` 得 `"def"`（与 Python 不同）。彻底区分需给
+   `viola.lang.slice` 增加 `hasStart`/`hasEnd`，或 codegen 按容器长度预归一化——是否排入 0.2？
+   ↑如有可能，可以考虑在传入负数时将值减1；如不可能，则按照你的方式执行。此问题关乎语义的稳定性，应当在此版本解决。
+   另：考虑将字符串字面量的数据移至静态区。如果字符串太长，考虑在__global__中进行初始化。
+
+6. **`isnumeric`/`isalpha` 的 Unicode 覆盖**：`isnumeric` 覆盖 ASCII + 常见十进制数字区段
+   （`"٣"`/`"１"` 为真，`"²"`/`"Ⅻ"` 为假），`isalpha` 仅 ASCII（`"héllo"` 中 `é` 为假）。
+   是否在 0.2 扩大？
+   ↑暂时只考虑覆盖ASCII。
+
+7. **`viola.lang.function` 的 `Function`/`SyncPtr`/`AsyncPtr`**：本轮已让它们可作变量/形参/返回值/
+   成员的类型（按**借用**处理：赋值不增计数、作用域结束不释放；不透明：无公开成员、不能直接调用，
+   按签名调用请用函数类型 `(int) -> (int)`）。运行库侧（`SyncPtr`/`AsyncPtr` 的 C 结构体与调用入口）
+   仍待提供——是否排入 0.2？
+   ↑暂时不需要。
+
+8. **线程删除的"等待清空任务队列"语义**：本轮取"保留实现、把注释与手册改写成实际语义"
+   （只保证不打断正在执行的任务；若删到只剩主线程，队列中尚未被领取的任务不会被执行）。
+   理由是：运行库只有**一个共享任务队列**，没有"每线程自己的队列"，按字面实现无从下手；且
+   "删前先等队列排空"只能收窄窗口、给不出保证，还会让生产者型程序每次删除都白等满上限。
+   是否接受？
+   ↑确认接受。
+
+三、本轮已修改的语义决定（按"显然与预期不符者直接修改、不必批准"执行，列出以便回溯）
+
+1. 线程增删重做为收敛式设计（`viola_libs/viola/threads.c/.h/.vla`）：原子期望计数
+   `s_expectedNum`（加饱和、减钳制下限1）、`WorkerSlot` 的 `pause`/`idle` 标志、
+   `retireIdleTopOne`/`removeWorkers`/`convergeThreadCount`/`convergeUp`/`addWorker`；
+   公开接口 `addThread`/`delThread`/`setThreadsNum`/`getThreadsNum` + 新增 `getExpectedThreadsNum`；
+   等待上限宏 `VIOLA_THREADS_REMOVE_WAIT_MS`（默认1000ms）。依据：204.txt一.1的答复。
+2. 期望数下溢修复：`subExpectedThreadsNum` 先判 `old <= delta` 取下限，避免宽类型减法回绕成巨值
+   （原先 `delThread(5)` 在期望数=2 时把期望数抬到约42亿并触发补线程风暴）。依据：显然是缺陷
+   （对抗性审查发现的本轮回归）。
+3. `addWorker` 失败整体回滚：malloc/realloc/pthread_create 任一失败即回滚槽位与线程数，
+   失败槽位不进入线程表、不再对未启动的 `pthread_t` 调 `pthread_join`；`s_createFailed` 避免自旋重试。
+   依据：显然是缺陷（审查者指出"顶端失败槽位永久挡住删除"）。
+4. A栈收缩 + `pushStackA`/`pushStackB` 增长路径的 realloc 判 NULL 与容量写回顺序修正。
+   依据：204.txt一.11的答复"可以这么做"。
+5. 嵌套 `async` 的工作线程代做（work-stealing，`threads.c` 的 `stealOneTask` 与 `waitListener`
+   工作线程分支）：仅工作线程在等待时代做，不改自身 idle/pause/shouldExit，暂停/退出中不代做，
+   弹出在队列锁下原子完成。依据：显然是缺陷（默认 main+1 线程下嵌套 async 必然自锁）。
+6. 类型转换：新增 `RuntimeException`；`(as T)` 向下转换失败抛它。依据：204.txt一.7的答复"可以这么做"。
+7. 数组转换规则：元素名相同 → 静态转换；元素为普通类（非 unsafe、非 cpart、嵌套层数相同）
+   → 允许协变（向上静态、向下逐元素运行期检查）；其余一律编译期报错。
+   依据：204.txt一.12的答复"如果数组成员不是unsafe或者cpart class，则允许协变；否则必须不变"。
+   同时修正 `is_c_part` 判定（原先用 `"c" in modifiers` 恒为假，应为 `"cpart"`）。
+8. 泛型类型实参个数不符的统一报错（`Function/Class/Method <name> expects N type argument(s),
+   but M type argument(s) given.`）、空类型实参 `f::<>` 报 `Type arguments should not be empty`、
+   漏写类型实参的统一文案（与手册一致的那句）。依据：204.txt一.10/一.13的答复。
+9. 报错文本中的复合类型改用源码形式（`(int32, string)`、`int32[]`），不再出现 `viola$`/`Tuple$`
+   等内部名；`find_methods`/`find_method`/`contains_method` 增加可选类型对象参数。
+   依据：204.txt二.5的答复"请尽可能这么做"。
+10. 泛型父类实例的自动父类构造（仅编译器生成的构造）。依据：204.txt二.1的答复"可以这么做"。
+11. `fn` 体丢弃语句的汇总输出（含文件/行号/代码内容）。依据：204.txt二.2的答复。
+12. 重载选择**精确优先**：先个数精确、再类型精确，仍多于一个才报歧义并列出候选；带默认值的重载
+    不优先于个数正好相同的重载；`int` 与 `int32` 是同一类型（写成两个重载属重复声明）。
+    依据：显然是缺陷（类内 int/double 重载导致整个类不可编译，连不调用也失败）。
+13. `from ... import *` 与内层绑定同名的遮蔽：内层绑定（catch 变量、局部、形参、块内变量、
+    泛型参数）优先，离开作用域后恢复；实现为 `SymbolTable._shadowing_binding` 的作用域下标比较。
+    依据：显然是缺陷（`e.what()` 被 `viola.math` 的常量 `e` 顶掉，凡 import * math 的文件
+    异常处理整体不可用）。
+14. 探索性测试发现的缺陷修复（详见"五"）：切片临时量声明缺初值（段错误/静默挂起）、
+    `fn` 体嵌套块局部变量丢失声明、`if/elif/else` 的 elif 分支静默跳过（预存在）、
+    调用不可调用对象抛内部 `AttributeError`、数组 `T[].slice(start,end)` 缺失（手册承诺）。
+15. 常量折叠只作用于**本块内定义、块外不可见**的变量（`Statement._foldable_target` 排除
+    `is_global`/`is_member`）：模块级变量、对象成员、闭包捕获变量、外层变量都不再折叠。
+    依据：显然是缺陷（本函数内给模块级变量赋过常量后，后续读取被替换成过期常量 → 静默错值，
+    HEAD 即存在）。
+16. 尾递归函数的对象形参**槽位自持一份**（`SqDef._source` 入口 retain/出口 release +
+    `TailRecursiveCall` 回跳处 retain），修正"回跳释放借用形参 → 读已释放对象"与
+    "实参为循环内新建对象时槽位悬空"。依据：显然是缺陷（HEAD 即存在，实测读到垃圾长度）。
+17. `find_functions` 的实参声明支持直接传类型对象（原先只接受名字 → 函数值/闭包实参、
+    跨模块 `*` 解包报内部类型名找不到）。依据：显然是缺陷。
+18. 字符串字面量：转义改为**单趟左到右扫描**（原先逐条 `str.replace` 且 `"\\"→"\"` 排最前，
+    导致 `"a\\b"` 的第2码元变成退格）；`r` 前缀实现为"不做任何转义"（手册原标 TODO）；
+    `STRING_LITERAL` 载荷解码改为单趟（原先全局 `.replace("\s"," ")` 会把"反斜杠+s"换成空格）；
+    仅含全角空格 U+3000 的字面量不再被削成空串（`compiler_vm._exec_line` 的 strip 改为
+    只去行首缩进与行尾ASCII空白）。依据：显然是缺陷（手册与实现不符 / 静默错值）。
+19. 数组字面量元素切分修正：`[t[0]+1]` 不再被拆成 `[t[0], 1]`（`_parse_expr_ends_with` 的
+    配对收尾符不再被当作外层右界）。依据：显然是缺陷（预存在）。
+20. 缓存/中间产物的读写编码统一为显式 UTF-8（`COMPILER_PARAMS["encoding"]`，共 8 处写侧 + 6 处
+    读侧），`CACHE_VERSION` 提升为 `viola-0.1-alpha2-cache-4`。依据：显然是缺陷（本机 locale 为
+    GBK 时，含非 GBK 字符的源码直接崩溃；且只改一侧会让 CJK 标识符读成乱码）。
+21. 非 BMP 字符按 UTF-16 **代理对**写出（`StringLiteral` 的 `_utf16_units`/`_as_utf16_chunks`）。
+    依据：显然是缺陷（原先按码点写进 `uint16_t` → 静默截断成错字符，且与运行库/文件读取口径矛盾）。
+22. 无后缀整数字面量按值定类型（前端 `_parse_int` 提升 + 后端 `IntegerLiteral._type_by_value`），
+    `0u16`/`0i64` 这类"零+后缀"的词法缺口修正，`0O`/`0B` 前缀大小写支持。
+    依据：显然是缺陷（`(4294967295).toString() == "-1"` 与"字面量即所写值"及变量形式自相矛盾）。
+23. 泛型的实例化与可见性修复：语句位置的点号限定泛型调用不再被误判为声明；泛型重载按"声明类型
+    参数个数 == 实参个数"选择；跨模块泛型实例的声明按"实例名或模板源码名"的导入宏对导入方可见；
+    元组可作泛型实参与类成员（释放经 `viola$collections$Tuple$__del__`）；跨模块嵌套实例可用。
+    依据：显然是缺陷（缺失/错值/链接失败）。
+24. 标准库实现修正：`os.removedirs` 现在真的递归删除空目录；`os.popen` 的结果可读
+    （不可定位流增量读取）；`os.dup2` 成功返回目标 fd；字符串负索引切片与单索引口径一致
+    （`"abcdef"[-2:] == "ef"`）。依据：库注释/手册与实现不符、或同操作两入口不一致。
+25. 测试与跑板：新增模板 `feature_matrix`（语言特性矩阵，8变体）与 `stdlib_matrix`
+    （标准库接口矩阵，8变体，含负索引/转义/代理对等边界）；`regression` 模板补入第53~63项
+    （线程增删、A栈、转换、泛型、字面量、重载、作用域、fn体声明、尾递归形参、切片、嵌套async）；
+    `unit_test/run_test.py` 只运行 `test_*.py` 并输出 `TOTAL/PASS/FAIL` 汇总
+    （原先会把 `__pycache__` 当脚本执行）；`scratch_runner.py` 支持逗号分隔的多个 `--only=`
+    与 `--shard=i/n` 分片（整套可 4 分片并行）。
+
+四、本轮测试结果
+
+1. 整体测试（viola -> C -> C编译器 -> 运行）：
+   `cd violac/whole_test && export VIOLA_CC="zig cc" && python scratch_runner.py --suite`（4分片并行，
+   分片命令为 `--shard=i/4`）→ **TOTAL: 402 PASS: 402 FAIL: []**
+   （各分片：94/94、107/107、100/100、101/101；共 401 个模板工程——48个模板×8变体附近，
+   含新增的 `feature_matrix` 与 `stdlib_matrix` 各8变体——加 `runtime_test_project`）。
+   注：分片 1、2 的首次运行中 `strings_4`、`type_info_1`、`types_deep_4~6`、`variables_1`、
+   `stdlib_matrix_7`、`strings_new_2` 等失败，经查为本机 **C: 盘写满**（`LLVM ERROR: IO failure
+   on output stream: No space left on device`）所致；清理 `violac/whole_test/test_compiled` 下的
+   构建产物（6.6GB，运行库目标文件缓存保留）后重跑两个分片全部通过。**正式跑板前需注意本机
+   磁盘余量**（建议先清理 `test_compiled`）。
+2. 负向测试：`python run_negative_test.py` → **47/47 PASS**（新增18个用例：泛型类型实参个数4个、
+   类型转换数组6个、重载2个、不可调用3个、元组形参方法1个、函数值缺类型实参1个、
+   方法缺类型实参1个）。
+3. 编译器单元测试：`python violac/unit_test/run_test.py`（仓库根）→ **TOTAL: 6 PASS: 6 FAIL: []**
+   （246个用例）。
+4. 增量编译回归：`python run_incremental_test.py` → 通过。
+5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py` → 通过
+   （共校验156条原生函数声明；`viola$threads$stackASize`、`viola$os$path$registerPathHandlers`
+   属"有实现但不在Viola接口中"的辅助函数）。
+6. 并发与重复运行专项：线程探针 `thr2_targetcount` 7/7、`thr_fix_addrace`/`thr_fix_settarget`/
+   `thr_delrace`/`thr_concurrent` 各≥3次全过；嵌套 async 压力探针 160/160；
+   纯C压力测试（4线程反复增删+主线程收敛）25次全过。
+7. 静态编译：改动的运行库 C 文件以 `zig cc -std=c99 -Wall -Wextra -O2` 编译无新增告警；
+   生成的 C 代码以 `zig cc -std=c99` 编译通过。
+
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录204五"）
+
+【已修复】
+1. 异常清理释放**未初始化**的切片临时量 → 段错误（0xC0000005）或静默挂起（高，内存安全）；
+   修法：声明一律带初值（`SliceRef.head_text` 改用 `declaration_text`，并在块语句侧补唯一收敛点）。
+2. `fn` 体内嵌套块声明的局部变量丢失 C 声明 → 生成的 C 报 `use of undeclared identifier`（中高）。
+3. `if/elif/else` 的 elif 分支被静默跳过（预存在，条件含调用/临时量时，两个分支都会执行）
+   → 改为嵌套链渲染（中高，静默错值）。
+4. 模块级变量/对象成员的读取被常量折叠成**过期常量**（静默错值，HEAD 即存在）（高）。
+5. 尾递归函数的数组/字符串/对象形参跨回跳被释放 → 读到垃圾值/悬空（高，HEAD 即存在）。
+6. 切片临时量、`probe_arr_neg_*` 系列的段错误与挂起（同1）。
+7. 线程期望数下溢 → 补线程风暴（本轮引入的回归）（高）。
+8. 嵌套 `async` 自锁（默认线程数下必然挂死）（高）。
+9. 字符串字面量双重反转义（`"a\\b"` 第2码元变退格，Windows 路径字面量必坏）（高）。
+10. `STRING_LITERAL` 载荷解码把"反斜杠+s"换成空格（中高）。
+11. 数组字面量 `[t[0]+1]` 被拆成两个元素（中，预存在）。
+12. 类内 `int`/`double` 方法重载导致整个类不可编译（连不调用也失败）（高）。
+13. `catch` 变量被 `import *` 进来的 `viola.math.e` 顶掉（异常处理整体不可用）（高）。
+14. 源码含非 GBK 字符时编译崩溃（GBK locale 下必现）（中高）。
+15. 仅含 U+3000 的字符串字面量长度为 0（中）。
+16. 非 BMP 字面量被截断成错字符（中高）。
+17. 调用不可调用对象抛内部 `AttributeError`（中）。
+18. 数组 `T[].slice(start,end)` 手册有载但缺失（中）。
+19. 语句位置的点号限定泛型调用被误判为声明（中）。
+20. 泛型重载按名字取到错误模板（多类型参数的重载不可用）（中）。
+21. 跨模块泛型实例的声明被导入宏条件屏蔽 → 链接失败（中）。
+22. 元组作泛型实参/类成员 → `Type Tuple... not found`（中）。
+23. 跨模块嵌套泛型实例 → `is not defined`（中）。
+24. 跨模块裸名调用泛型函数时实例定义缺失（中）。
+25. 函数值/闭包实参与跨模块 `*` 解包报内部类型名找不到（中）。
+26. 无后缀整数字面量越界回绕（`(4294967295).toString() == "-1"`）（中）。
+27. `0u16`/`0i64` 被切成 `0` + 标识符（低）。
+28. `0O`/`0B` 前缀不被识别（低）。
+29. `os.removedirs` 实际不删叶目录（高，本机必现）。
+30. `os.popen` 的结果读不出来（中）。
+31. `os.dup2` 成功返回 0 而非目标 fd（低）。
+32. 字符串负索引切片与单索引口径不一致（`s[-2:]` 为空）（中）。
+33. `viola.lang.function` 的 `Function`/`SyncPtr`/`AsyncPtr` 作变量类型报"未定义"（低）。
+34. `r` 前缀无效（手册标 TODO）（中）。
+
+【记录未修（含本轮新提出者）】
+1. 折叠值与使用位置类型不一致（见"二"第1条）。
+2. `uint16[]` 只以临时量出现且 `import viola.util.array` 时，其 `__getitem__$_0`/`__del__$_0`
+   未生成（最小复现 `scratch_projects/v5_uchain7`）——疑与数组类型实例化的登记归属有关。
+3. `enqueue` 队列扩容的 OOM 策略（见"一"第1条）。
+4. `PointerTypeName.source_name` 丢弃类型实参（报错两侧都显示 `viola.lang.Pointer[]`）。
+5. 数组负索引（见"二"第4条）。
+6. `[:-1]` 与省略上界的哨兵歧义（见"二"第5条）。
+7. 非 BMP 标识符导致 C 编译错误（见"二"第3条）。
+8. `isnumeric`/`isalpha` 的 Unicode 覆盖（见"二"第6条）。
+9. `SyncPtr`/`AsyncPtr` 的运行库侧实现（见"二"第7条）。
+10. 局部变量名与返回槽位同名报 `Variable r is already declared`（语言既有约束）。
+11. 语句形态 `this.method();` 解析失败；嵌套花括号 cpart；裸元组声明 `(int,int) t;`
+    （均为既有语言约束）。
+12. `tail_async`/`tail_async_nested`（scratch 探针）在 HEAD 与本轮均失败（既有）。
+13. 跑板限制：`scratch_runner.py` 以 locale 解码子进程输出，程序输出含 CJK/emoji 时其读取线程
+    抛 `UnicodeDecodeError`（仍判 PASS 但输出丢失）；建议加 `encoding="utf-8", errors="replace"`。
+14. 线程：删到只剩主线程时队列任务无人执行、每删一个线程的结构体泄漏（见"一"第1条）。
+15. `expression.py` 的 `store_retain_text` 判据（尾递归对象形参提示）由另一子会话复核后确认可用，
+    但该函数与 `expression.py` 的其它 retain 路径语义建议在 0.2 统一整理。
+
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：类型实参个数校验与 `source_name`（ClassName/FunctionName/MethodName/
+  `_symbol_display_name`）；`find_methods`/`find_method`/`contains_method` 的可选类型对象参数；
+  `_lookup_symbol` 的"按类型对象重试"与 `_shadowing_binding`（导入名与内层绑定的遮蔽）；
+  重载"精确优先"（`_exact_args_match`/`_prefer_exact_types`/`_ambiguous_method_message`）；
+  `is_c_part` 判定修正、内置类型注册补 `function.Function/SyncPtr/AsyncPtr`；
+  `find_functions` 的实参类型对象与裸名后缀匹配；`_register_instance_type_classes`
+   （跨模块嵌套实例的类型登记）；读侧 `open()` 补 encoding。
+- backend/definition.py：`GenericCall.finish` 的候选筛选（限定名/裸名）；泛型实例声明的导入条件
+  （实例宏 || 模板宏）；`ConstructorDef._implicit_super_call_text` 放行泛型类实例；
+  元组成员释放改走 `destructor_name`；`SqDef._source` 的尾递归对象形参份额与 A栈深度清理；
+  模块级语句/常量定义的既有处理。
+- backend/statement.py：`BlockStmt` 的声明初值收敛点与 `_declaration_variables`；`_sort_stmt` 改按
+  `used_variables`；`CondStmt`/`IfStmt` 的嵌套链渲染；`_contains_c_identifier`（子串误判）；
+  `TypeName.source_name` 的报错文本；`CastOp` 的数组转换与 `RuntimeException`；
+  `_foldable_target` 限定常量折叠目标；解包语句的按需创建（既有）。
+- backend/expression.py：`CallOp._check_callable` 与 `_check_array_slice_call`；
+  报错文本改用 `source_name` 与新文案；`_arg_display_names`；`TailRecursiveCall` 的对象形参
+  retain；`SliceRef.head_text` 改用 `declaration_text`；`StringLiteral` 的单趟转义与 UTF-16 代理对；
+  `IntegerLiteral._type_by_value`；`_normalize` 的前缀大小写。
+- backend/compiler_vm.py：`STRING_LITERAL` 载荷单趟解码；`_exec_line` 的空白处理；
+  泛型函数缺类型实参的预判报错；注释同步。
+- frontend/expression_parser.py：`::<>` 空类型实参报错；`_parse_arg_list`/`_parse_type` 的尖括号
+  层级（既有）；`_escape_content`/`_escape_raw_content`/`_parse_string`；`_parse_expr_ends_with`
+  的配对收尾符；`_parse_int` 的按值提升与前缀大小写。
+- frontend/global_parser.py：`__is_generic_call`/`__starts_with_generic_call` 与语句分派；
+  读侧 `open()` 补 encoding。
+- frontend/lexer.py：`zero_state` 补 CHAR_U/CHAR_I；`r` 前缀按引号类型配对。
+- frontend/utils.py、utils/file_marks.py：缓存/中间产物的读写编码统一 UTF-8；`CACHE_VERSION` → 4。
+- utils/compiler_exceptions.py、controller/main_controller.py：fn 体丢弃语句的登记与汇总输出。
+- unit_test/run_test.py：只运行 `test_*.py` 并输出 `TOTAL/PASS/FAIL` 汇总。
+
+运行库（viola_libs）
+- viola/threads.c/.h/.vla：期望计数式增删、`getExpectedThreadsNum`、暂停/空闲协议与有界等待、
+  `pthread_create` 失败回滚、A栈收缩、嵌套 async 的工作线程代做、注释与手册同步。
+- viola/lang/exception.vla/.c：新增 `RuntimeException`。
+- viola/lang/string.c：字符串负索引切片与单索引口径一致、越界读保护。
+- viola/os.c：`removedirs` 递归删除、`dup2` 返回目标 fd。
+- viola/io/file.c：不可定位流的增量读取（`popen` 结果可读）。
+
+测试与文档
+- 新增模板 `template/feature_matrix/`（+runner）、`template/stdlib_matrix/`（+runner）；
+  `template/regression/`（第53~63项 + `shapes.vla` 辅助模块）与 `template_runner/regression.py`
+  （支持多工程号、生成模板目录下全部 .vla）。
+- 新增负向用例 18 个（泛型类型实参个数、数组转换、重载、不可调用、元组形参方法等）。
+- `manual_zh.md`：字符串语义（UTF-16 码元、转义表、r 前缀、源文件 UTF-8）、切片与负索引、
+  类型转换与 `RuntimeException`、fn 体丢弃语句汇总、重载精确优先、报错文本与泛型类型实参、
+  跨模块泛型与嵌套实例、`import *` 的遮蔽、线程调度新接口与语义、嵌套 async、
+  `removedirs`/`dup2`/`popen`、`isnumeric`/`isalpha` 覆盖范围。

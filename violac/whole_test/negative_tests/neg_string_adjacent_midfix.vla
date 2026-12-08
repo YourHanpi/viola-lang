@@ -1,7 +1,7 @@
 // 字符串字面量中间夹着标识符（`f("abc"中"")`，探针p207r1_tmplquote的形态）必须
 // 报错：`中`是标识符、`""`是空字符串字面量，整段`中""`被丢弃会让实参变成"abc"。
 // 本用例是上一轮修复（无运算符时也检查操作数结束位置）的回归用例，与
-// neg_expression_leftover_token、neg_scope_in_operand 同族（见开发疑问记录209
+// neg_expression_leftover_token、neg_scope_in_operand 同族（见.ai_changes/0.1/209
 // 一.4(g)；同族探针p209_quote_a/b/c）。
 // 期望报错：Unexpected token: 中
 from viola.io import *;

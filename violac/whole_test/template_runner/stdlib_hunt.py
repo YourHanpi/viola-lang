@@ -1,9 +1,9 @@
-"""stdlib_hunt 模板生成器：标准库矩阵的期望值（见开发疑问记录209）。
+"""stdlib_hunt 模板生成器：标准库矩阵的期望值（见.ai_changes/0.1/209）。
 
 用法：
     python stdlib_hunt.py <project_id> [<project_id> ...]
 
-**project_id请用 0..10 的小整数**（见开发疑问记录225）：模板里有一处
+**project_id请用 0..10 的小整数**（见.ai_changes/0.1/225）：模板里有一处
 `math.factorial(10 + int(pid))`，id ≥ 11 会让阶乘超出uint64（用例自身变成
 "溢出抛异常"的无效形状），三位数以上的id还会撞CPython的int→str 4300位上限、
 生成阶段直接失败。跑板（generate_test.py）用的是 0..7，故不受影响。
@@ -18,7 +18,7 @@
   (3) self_check 在替换完毕的文本上核对：没有残留占位符、提供的占位符都被
       用到——"模板改了断言而期望值没跟着改"这类静默错配不会溜过去。
 
-平台（见开发疑问记录46二.6的答复"按平台切换期望"）：
+平台（见.ai_changes/0.1/46二.6的答复"按平台切换期望"）：
   期望值按**宿主平台**的 os.path 语义生成——Windows 用 ntpath、POSIX 用
   posixpath（`PATH_MOD`）；文件系统路径的分隔符同理取 os.sep（模板里的
   ${SEP_LIT}/${SEP_RAW}）。模板的输入（同一批断言、同一批随机数据）不随平台
@@ -64,8 +64,8 @@
     也抛（realpath 的 strict=False 回退保留）；仍给哨兵值的只剩未列入清单的
     read/lseek/dup2/isatty/ttyname/fpathconf/access；
   - math 的定义域外输入按 C 的 math.h 返回（-inf/nan），round 是 C 的 round；
-  - factorial/perm/comb/lcm/gcd 的真值超出返回类型时**抛可捕获异常**（自开发疑问记录
-    218二.5起；24.txt 二.10 起类型是具体的 viola.lang.exception.OverflowError，此前是
+  - factorial/perm/comb/lcm/gcd 的真值超出返回类型时**抛可捕获异常**（自.ai_changes/0.1/
+    218二.5起；219.txt 二.10 起类型是具体的 viola.lang.exception.OverflowError，此前是
     Exception 基类；更早则按位宽回绕）。期望值因此是**异常文本**（MI_*_MSG占位符，
     见C节与B2节；文本不随类型变化），
     放得下的规模仍按 CPython 的精确值断言；CPython 在这些输入上返回任意精度整数；
@@ -91,7 +91,7 @@ import sys
 
 U64 = 1 << 64
 
-# os.path 语义按宿主平台切换（见开发疑问记录46二.6"按平台切换期望"）：
+# os.path 语义按宿主平台切换（见.ai_changes/0.1/46二.6"按平台切换期望"）：
 # Windows 用 ntpath（与按平台切换前逐字节相同），POSIX 用 posixpath。
 # 模板里用 ${SEP_LIT}/${SEP_RAW} 掺进路径字面量，这里的期望值必须与跑板
 # 所在平台一致（生成在 Windows、跑在 WSL = 期望错配，见文件头说明）。
@@ -102,7 +102,7 @@ _SECTION_MARKER = re.compile(r"^\s*// =+ .* =+\s*$")
 
 
 def split_main_sections(content: str) -> str:
-    """把 main 的函数体按分节注释拆成多个小函数（见开发疑问记录209）。
+    """把 main 的函数体按分节注释拆成多个小函数（见.ai_changes/0.1/209）。
 
     456 条断言全写在一个 main 里时，生成的 C 里 main 是上万行的**单个巨型函数**，
     zig cc（LLVM）在 -O2 下优化它的耗时是超线性的：实测单变体 >30 分钟（超过跑板
@@ -394,7 +394,7 @@ def _substitution(project_id: str) -> dict:
     s["M_LGAMMA_NEG_HALF"] = vd(math.lgamma(-0.5))
 
     # ===================== C：整数族 =====================
-    # 溢出（真值超出返回类型）自开发疑问记录218二.5起抛可捕获异常，不再是
+    # 溢出（真值超出返回类型）自.ai_changes/0.1/218二.5起抛可捕获异常，不再是
     # 2^64/int64 的回绕值：这里给出**异常文本**的期望值（文本由运行库按
     # "<函数名>: <实参> overflows <返回类型>"给出，见viola_libs/viola/math.c；
     # 运行库上报点不带位置，故what()就是这段文本本身）。
@@ -444,7 +444,7 @@ def _substitution(project_id: str) -> dict:
     s["P_JOIN_NORM"] = vl(PATH_MOD.join(*join_args))
     s["P_MISSING_LIT"] = vl(missing)
     # ismount 的盘符/UNC 形态是 Windows 特有的路径语法：Windows 上是挂载点为真，
-    # POSIX 上它们就是普通相对名字（实测 posixpath 一律给 false，见开发疑问记录46
+    # POSIX 上它们就是普通相对名字（实测 posixpath 一律给 false，见.ai_changes/0.1/46
     # 二.6）；"两个分隔符"已在模板里按运行时平台判（只POSIX侧为假的根），"/"在两个
     # 平台上都是各自的根（Windows 的 abspath("/") 是当前盘根）。
     s["P_ISM_DRIVE_BS"] = "true" if PATH_MOD.ismount("C:\\") else "false"
@@ -488,7 +488,7 @@ def _substitution(project_id: str) -> dict:
     # 以 O_WRONLY 打开目录：POSIX 报 EISDIR（模板只在 POSIX 分支里用它；
     # Windows 的 CPython 这里报 EACCES，不作为期望值）
     s["E_REASON_ISDIR"] = vl(os.strerror(errno.EISDIR))
-    # "把文件当目录用/过长路径"本轮起识别并上报（见开发疑问记录212二.9）
+    # "把文件当目录用/过长路径"本轮起识别并上报（见.ai_changes/0.1/212二.9）
     s["E_REASON_NOTDIR"] = vl(os.strerror(errno.ENOTDIR))
     s["E_REASON_NOTEMPTY"] = vl(os.strerror(errno.ENOTEMPTY))
     s["E_REASON_BADF"] = vl(os.strerror(errno.EBADF))

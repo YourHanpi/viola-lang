@@ -70,9 +70,9 @@ def run_one(name: str) -> bool:
     env[TEST_DEPENDENCY_FINGERPRINT_ENV] = source_tree_fingerprint(
         [NEGATIVE_DIR, *library_roots])
     # 与上面的encoding="utf-8"配套：编译器（Python）默认按locale写管道，
-    # 不强制UTF-8时中文报错文本会被UTF-8解码成乱码（见开发疑问记录205五.13）
+    # 不强制UTF-8时中文报错文本会被UTF-8解码成乱码（见.ai_changes/0.1/205五.13）
     env["PYTHONIOENCODING"] = "utf-8"
-    # 固定哈希种子（见开发疑问记录224二.12）：种子在解释器启动时决定，跑板进程内
+    # 固定哈希种子（见.ai_changes/0.1/224二.12）：种子在解释器启动时决定，跑板进程内
     # 改os.environ对自身无效，只能这样传给编译器子进程；不固定时同一工程的两次
     # 编译可能生成不同的字节（敏感文件实测为refcount.vla.c），比对产物md5的
     # 用例因此不可复现
@@ -81,7 +81,7 @@ def run_one(name: str) -> bool:
         env["PYTHONHASHSEED"] = "0"
     # 子进程输出固定按UTF-8解码：本机locale为GBK，而编译器的报错文本是UTF-8
     # （含源码行里的非BMP字符时子进程会发原始UTF-8字节），按locale解码会让读取
-    # 线程抛UnicodeDecodeError、r.stderr变成None而崩溃（见开发疑问记录205五.13）
+    # 线程抛UnicodeDecodeError、r.stderr变成None而崩溃（见.ai_changes/0.1/205五.13）
     try:
         r = subprocess.run(
             [sys.executable, COMPILER, "compile", NEGATIVE_DIR, f"-i={src_path}", f"-o={output_dir}",

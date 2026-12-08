@@ -1,5 +1,5 @@
 // arg_owner 模板：**非原生被调方**的"转交所有权的实参"必须由调用方归还
-// （见开发疑问记录212二.4的专项验证与三）。
+// （见.ai_changes/0.1/212二.4的专项验证与三）。
 //
 // 背景：内联元组/数组字面量作实参时，承载它的临时量（`$$_n`）由实参位置
 // "转交所有权"给被调方；被调方只是**借用**形参（形参不转移所有权），故实参那一份
@@ -16,7 +16,7 @@ import viola.os;
 
 cpart {
     typedef unsigned long long tt_size;
-    /* 存活堆字节数（跨平台口径，见开发疑问记录213二.15）：
+    /* 存活堆字节数（跨平台口径，见.ai_changes/0.1/213二.15）：
        · Windows（_WIN32）：遍历CRT堆、累加所有在用（_USEDENTRY）块的字节数；
        · glibc（Linux，含WSL）：mallinfo2().uordblks＝当前"正在使用"的字节数
          （glibc 2.33起提供；WSL的Ubuntu 24.04 glibc 2.39实测可用）；
@@ -43,7 +43,7 @@ cpart {
         malloc_zone_statistics(malloc_default_zone(), &stats);
         return (tt_size)stats.size_in_use;
 #else
-#error "arg_owner: no heap-usage probe for this platform (see 开发疑问记录213二.15)"
+#error "arg_owner: no heap-usage probe for this platform (see .ai_changes/0.1/213二.15)"
 #endif
     \}
 }
@@ -96,7 +96,7 @@ sq callArr(int64 k, int64 acc) -> (int64 r) {
     r = callArr(k - 1, acc + arr([${T0}, ${T1}, ${T0}], 1));
 }
 
-// ===== 函数值调用（经Function结构体，见开发疑问记录213二.2） =====
+// ===== 函数值调用（经Function结构体，见.ai_changes/0.1/213二.2） =====
 // 供封装为函数值的静态函数（元组形参／数组形参）
 fn fvSumTup((int64, int64) t) -> (int64 r) {
     r = t[0] + t[1];
@@ -119,7 +119,7 @@ sq callFvArr((int64[]) -> (int64) f, int64 k, int64 acc) -> (int64 r) {
     r = sub;
 }
 
-// 按参数名传参的函数值调用（见开发疑问记录229五.16）：实参元组与每个关键字名
+// 按参数名传参的函数值调用（见.ai_changes/0.1/229五.16）：实参元组与每个关键字名
 // 一个堆字符串原先只分配不释放（WSL+LSan实测同步成功路径162B/次）
 fn fvSumKw(int64 left, int64 right) -> (int64 r) {
     r = left + right;
@@ -134,7 +134,7 @@ sq callFvKw((int64, int64) -> (int64) f, int64 k, int64 acc) -> (int64 r) {
     r = callFvKw(f, k - 1, acc + f(left = kwLeft, right = kwRight));
 }
 
-// 对象更新式覆盖**对象成员**（见开发疑问记录229五.1）：副本在_copy_lines里对
+// 对象更新式覆盖**对象成员**（见.ai_changes/0.1/229五.1）：副本在_copy_lines里对
 // 每个对象成员retain过一次（"副本持有其成员"），覆盖时要归还那一份；改前只写
 // 不归还，每轮泄漏旧成员值（字面量串48B/次，实测完全线性）
 class UpdBox {
@@ -160,7 +160,7 @@ sq main() -> () {
     uint64 h1; cpart { h1 = (viola$lang$uint64)tt_live(); }
     int64 b = callArr(${N}, 0);
     uint64 h2; cpart { h2 = (viola$lang$uint64)tt_live(); }
-    // 差值按**有符号**取（与下面各阶段同一口径，见开发疑问记录213五.4与本轮
+    // 差值按**有符号**取（与下面各阶段同一口径，见.ai_changes/0.1/213五.4与本轮
     // 242五·测试基建）：后一阶段的净增可能为负（前一阶段遗留的延迟释放，或
     // CRT堆段在批量调用期间回缩），无符号相减会下溢成接近2^64的巨大的数、
     // 让`<= BOUND`的断言偶发误报——这正是arg_owner族在满载下偶发FAIL的根因
@@ -174,11 +174,11 @@ sq main() -> () {
     note("net bytes: tuple=" + hd1.toString() + " array=" + hd2.toString());
 
     // 函数值调用（闭包/函数值经Function结构体）：实参位置的承载临时量同样由
-    // 调用方归还（改前每次调用泄漏约48/56字节，见开发疑问记录213二.2）；
+    // 调用方归还（改前每次调用泄漏约48/56字节，见.ai_changes/0.1/213二.2）；
     // 实参另按形参类型构造（改前`f((1, 2))`的元组按字面量推成(int32,int32)、
-    // 被调方按(int64,int64)读，得到垃圾值，见开发疑问记录213五.2）。
+    // 被调方按(int64,int64)读，得到垃圾值，见.ai_changes/0.1/213五.2）。
     // 差值按**有符号**取：后一阶段的净增可能为负（前一阶段遗留的延迟释放），
-    // 无符号相减会下溢成巨大的数而误报（见开发疑问记录213五.4）
+    // 无符号相减会下溢成巨大的数而误报（见.ai_changes/0.1/213五.4）
     ((int64, int64)) -> (int64) fvp = fvSumTup;
     (int64[]) -> (int64) fva = fvSumArr;
     int64 fwarm = callFvTup(fvp, 10, 0) + callFvArr(fva, 10, 0);
@@ -196,7 +196,7 @@ sq main() -> () {
     check(fd2 <= ${BOUND}, "function-value call: inline array literal argument: no per-call leak");
     note("net bytes (function value): tuple=" + fd1.toString() + " array=" + fd2.toString());
 
-    // 函数值调用 + 关键字实参（见开发疑问记录229五.16）：实参元组与每个关键字名
+    // 函数值调用 + 关键字实参（见.ai_changes/0.1/229五.16）：实参元组与每个关键字名
     // 一个堆字符串原先只分配不释放；同步调用点现在在调用之后（含被异常守卫跳过
     // 的路径）归还元组，元组与名字的释放都在ClosureCallArgs.release_text里
     (int64, int64) -> (int64) fkw = fvSumKw;
@@ -210,7 +210,7 @@ sq main() -> () {
     check(kd <= ${BOUND}, "function-value call: keyword arguments: no per-call leak");
     note("net bytes (function value, keyword): " + kd.toString());
 
-    // 对象更新式覆盖对象成员（见开发疑问记录229五.1）：改前每轮泄漏旧成员值一次
+    // 对象更新式覆盖对象成员（见.ai_changes/0.1/229五.1）：改前每轮泄漏旧成员值一次
     int64 uwarm = updateLeak(10, 0);
     check(uwarm > 0, "object-update warm-up calls return a positive value");
     uint64 u0; cpart { u0 = (viola$lang$uint64)tt_live(); }

@@ -1,8 +1,8 @@
-// regress269exc 模板：UnicodeError族（开发疑问记录269二.9的答复"考虑引入UnicodeError"）。
+// regress269exc 模板：UnicodeError族（.ai_changes/0.1/269二.9的答复"考虑引入UnicodeError"）。
 //
 // 覆盖：
 //   (1) 类型名：运行期$$vtable的$name给出三个新类的限定名
-//       （cpart助手读取ClassTypeInfo，见开发疑问记录269）；
+//       （cpart助手读取ClassTypeInfo，见.ai_changes/0.1/269）；
 //   (2) what()文本：Viola侧new后throw的异常经catch取回，消息原样保留
 //       （throw会追加位置行，故按前缀/包含比较）；
 //   (3) $parent链捕获矩阵（继承链对齐CPython 3.14）：
@@ -13,7 +13,7 @@
 //       转兄弟类UnicodeEncodeError失败（抛异常被catch接住）；
 //   (5) native路径：cpart助手经运行库按类别入口raiseKind抛出三个新类别——
 //       与string.c/encoding.c合并时换族后的上报路径同一条
-//       （既有抛错点仍按ValueError上报，见开发疑问记录269）。
+//       （既有抛错点仍按ValueError上报，见.ai_changes/0.1/269）。
 //
 // 8个变体只改变数值、名字后缀与消息文本；断言集合不变；任一断言失败即 exit(1)。
 from viola.io import *;
@@ -22,7 +22,7 @@ import viola.lang.exception;
 from viola.lang.exception import *;
 
 cpart {
-    /* 取异常对象的运行期类名（$$vtable的$name，见开发疑问记录269） */
+    /* 取异常对象的运行期类名（$$vtable的$name，见.ai_changes/0.1/269） */
     static void exc269ClassName${PID}(viola$lang$exception$Exception *e,
                                       viola$lang$string **result,
                                       viola$threads$Listener *listener) {
@@ -37,7 +37,7 @@ cpart {
         *result = viola$lang$string$fromCharString(name == NULL ? "" : name);
     }
     /* 经运行库按类别入口抛出三个新类别（与string.c/encoding.c将来的换族路径
-       同一条，见开发疑问记录269）：kind取自runtime.h的viola$lang$exception$Kind，
+       同一条，见.ai_changes/0.1/269）：kind取自runtime.h的viola$lang$exception$Kind，
        raiseKind按kind选虚表构造并上报（后抛优先 + 上下文链）。 */
     static void exc269RaiseUnicodeError${PID}(viola$lang$string *message,
                                               viola$threads$Listener *listener) {
@@ -126,7 +126,7 @@ sq main() -> () {
     try {
         throw UnicodeDecodeError("${MSG_DEC}");
     } catch (UnicodeError e) {
-        // throw抛出的异常what()末尾带位置行（见开发疑问记录216二.6），按前缀比较
+        // throw抛出的异常what()末尾带位置行（见.ai_changes/0.1/216二.6），按前缀比较
         ${CAUGHT_A} = e.what().startsWith("${MSG_DEC}");
     } catch (Exception e) {
         ${CAUGHT_A} = false;

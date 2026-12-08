@@ -1,4 +1,4 @@
-"""Random filler for the type_info test template (见开发疑问记录7一.4、二.6).
+"""Random filler for the type_info test template (见.ai_changes/0.1/7一.4、二.6).
 
 Usage:
     python type_info.py <project_id>

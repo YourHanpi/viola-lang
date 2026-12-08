@@ -1,5 +1,5 @@
 // 对象更新块在文件末尾仍未闭合：报"对象更新块没有配对的}"并指回左花括号，
-// 而不是裸的"Unexpected EOF: expected ';'"（见开发疑问记录254五·255.11）。
+// 而不是裸的"Unexpected EOF: expected ';'"（见.ai_changes/0.1/254五·255.11）。
 // 期望报错：the object update block starting at
 class Box {
     public int32 x;

@@ -431,7 +431,7 @@ sq ${UTF8}() -> (int r) {
 
 // ===================== 析构尾部（216轮口径） =====================
 // 析构里不再书写del(super)：非unsafe成员（含对象成员）的释放与对象回收由编译器在
-// 用户__del__体之后自动完成（见开发疑问记录216二.11）。外层对象的用户体写"x"，
+// 用户__del__体之后自动完成（见.ai_changes/0.1/216二.11）。外层对象的用户体写"x"，
 // 其对象成员的析构写"y"，故日志恰好是"xy"才说明"用户体跑完 + 尾部释放了成员"。
 // 内层对象先声明（外层类的成员类型须引用已声明的类）
 wrapper class DtorInner216 {
@@ -539,7 +539,7 @@ sq main() -> () {
 
     // ===== 异常 =====
     // 第216轮起what()在文本末尾追加抛出位置（"\n\tat 文件 line 行号"，
-    // 见开发疑问记录216二.6）。下面凡是"以异常文本结尾"的期望串，
+    // 见.ai_changes/0.1/216二.6）。下面凡是"以异常文本结尾"的期望串，
     // 由"比较整串"改为"比较前缀"（期望文本即前缀，位置信息在其后）。
     check(${CROSS_EXC_CASE}().startsWith("exact:${CROSS_MSG}"), "cross-module exception caught by its own type");
     check(${CROSS_BASE_CASE}().startsWith("base:${CROSS_MSG}"), "cross-module exception caught by the base class");
@@ -626,7 +626,7 @@ sq main() -> () {
     check(${SUM_TO}(${SUM_N}, 0) == ${SUM_EXPECT}, "tail recursive accumulation");
 
     // ===== 析构尾部自动释放非unsafe成员（含对象成员），源头不再写del(super) =====
-    // 日志"xy"＝用户体先写x、编译器尾部再释放内层对象（见开发疑问记录216二.11）
+    // 日志"xy"＝用户体先写x、编译器尾部再释放内层对象（见.ai_changes/0.1/216二.11）
     file dtorTruncate = open("${DEL_LOG}", "w", "utf-8");
     write(dtorTruncate, "");
     {

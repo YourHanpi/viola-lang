@@ -1,4 +1,4 @@
-// 默认形参不在末尾（见开发疑问记录246二.4的答复"应当改成编译错误"）：CPython的语法
+// 默认形参不在末尾（见.ai_changes/0.1/246二.4的答复"应当改成编译错误"）：CPython的语法
 // 在参数表解析处直接拒绝（SyntaxError: non-default argument follows default
 // argument），手册也写"默认参数必须位于参数表末尾"，而改前本编译器接受
 // `fn bad2(int64 a = 1, int64 b)`（省略b的调用报Missing argument、`bad2(b = 5)`

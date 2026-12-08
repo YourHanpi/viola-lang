@@ -21,7 +21,7 @@ def sanitize_c_identifier(text: str, keep: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
     单字符对字符串keep的`in`是O(len(keep))的线性扫描；本函数在深嵌套类型的
     类型名生成里被调用上亿次（深度200的嵌套数组实测9千2百万次字符判断，见
-    开发疑问记录247五·2），故把keep预先转成frozenset缓存（成员的判据与
+    .ai_changes/0.1/247五·2），故把keep预先转成frozenset缓存（成员的判据与
     `c in keep`逐字等价，keep按原字符串作键）。
     """
     member_set: frozenset[str] | None = _KEEP_SETS.get(keep)
@@ -89,7 +89,7 @@ def renumber_marks(text: str, prefix: str = "$$_MARK_") -> str:
     等价于原先的re.sub(r"\\$\\$_MARK_\\d+_\\d+", ...)：占位名由符号表序号与
     符号表内编号构成，并行编译下同一符号在不同线程中的编号可能不同；按各自
     出现的顺序统一重编号，可使同一编译单元内的标记编号与线程交错无关
-    （见开发疑问记录117、123）。同一占位名只分配一个编号。
+    （见.ai_changes/0.1/117、123）。同一占位名只分配一个编号。
     """
     mapping: dict[str, str] = {}
     result: list[str] = []
@@ -139,7 +139,7 @@ def iter_cpart_static_function_names(text: str) -> "Iterator[str]":
     等价于原先的re.finditer(
     r"\\bstatic\\b[^;{}]*?\\b([A-Za-z_$][A-Za-z0-9_$]*)\\s*\\(", text)逐个匹配的
     group(1)（收集"绑定到本模块模块级cpart块里static定义的C函数"的名字以抑制其
-    头文件同步原型，见开发疑问记录247五·D9；re模块的整体移除见0.1漏洞修复）：
+    头文件同步原型，见.ai_changes/0.1/247五·D9；re模块的整体移除见0.1漏洞修复）：
     先定位作为独立单词的"static"（re的\\b以ASCII字母、数字与下划线为单词字符，
     '$'不是），再在该static之后、遇到';''{''}'之前的第一个"标识符+可选空白+("处
     取标识符为函数名；一次匹配消费到左括号为止，下一次查找从左括号之后继续，

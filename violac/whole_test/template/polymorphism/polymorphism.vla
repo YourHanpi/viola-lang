@@ -118,9 +118,9 @@ sq main() -> () {
         print("poly-async2-FAIL");
     }
 
-    // 运行期动态转换（见开发疑问记录216）：0.1起所有对象类型都有$$vtable，
+    // 运行期动态转换（见.ai_changes/0.1/216）：0.1起所有对象类型都有$$vtable，
     // 转换按 viola$lang$convertibleTo(对象的$$vtable, &目标类型信息) 在运行期
-    // 判别。原先"源/目标没有运行期类型信息"的转换在编译期被拒（见开发疑问记录
+    // 判别。原先"源/目标没有运行期类型信息"的转换在编译期被拒（见.ai_changes/0.1/
     // 215的负向用例neg_cast_source_no_type_info与neg_cast_target_no_type_info）：
     // string/object等与运行库共用C结构体的类型现在也能判别，反例改为**编译通过、
     // 运行期抛可被catch捕获的异常**。
@@ -161,7 +161,7 @@ sq main() -> () {
         print("poly-cast-source-throw-ok");
     }
 
-    // 接口类型的动态转换（见开发疑问记录236五的D3）：接口实例的C布局与类一样，
+    // 接口类型的动态转换（见.ai_changes/0.1/236五的D3）：接口实例的C布局与类一样，
     // 接口之间的向下转换、接口转实现类、以及"目标接口未实现"的失败都走运行期
     // 检查（原先一律在编译期报"no runtime type information"）
     PolyIface${BASE_CLASS} pif = castBase;
@@ -178,7 +178,7 @@ sq main() -> () {
         print("poly-iface-throw-ok");
     }
 
-    // 空值源的动态转换：判否并抛异常，不解引用NULL（见开发疑问记录236五的D3）
+    // 空值源的动态转换：判否并抛异常，不解引用NULL（见.ai_changes/0.1/236五的D3）
     ${BASE_CLASS} nullBase;
     if (castBase.identity() == "never-taken") {
         nullBase = castBase;

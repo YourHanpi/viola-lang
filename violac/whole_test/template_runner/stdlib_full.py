@@ -1,4 +1,4 @@
-"""Random filler for the stdlib_full test template (见开发疑问记录199).
+"""Random filler for the stdlib_full test template (见.ai_changes/0.1/199).
 
 Usage:
     python stdlib_full.py <project_id>

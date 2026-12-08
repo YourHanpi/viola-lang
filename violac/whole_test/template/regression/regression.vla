@@ -6,19 +6,19 @@ import viola.util.functools;
 import viola.math;
 import viola.util.array as array;
 // 53~64用到：线程增删与A栈深度、import *引入的常量e（块内/捕获变量同名时
-// 遮蔽）、跨模块的嵌套泛型类型实参（见开发疑问记录204五）
+// 遮蔽）、跨模块的嵌套泛型类型实参（见.ai_changes/0.1/204五）
 import viola.threads;
 import cpart <threads.h>;
 from viola.math import *;
 import shapes;
 
 // 尾递归形参断言的辅助计数：对象析构次数。放在模块级cpart里（静态变量），
-// 模块级变量是单赋值的、不能用来累加（见开发疑问记录204五）
+// 模块级变量是单赋值的、不能用来累加（见.ai_changes/0.1/204五）
 cpart {
     static int regr203_dels${PID} = 0;
 }
 
-// 51. 模块级语句（见开发疑问记录202二.8）：在模块的全局初始化函数
+// 51. 模块级语句（见.ai_changes/0.1/202二.8）：在模块的全局初始化函数
 // （__global__）中执行、先于入口main；模块级try/catch/finally同样可用
 int globalCounter${PID};
 try {
@@ -36,7 +36,7 @@ if (globalCounter${PID} == ${W}) {
     exit(1);
 }
 
-// Viola 0.1 回归测试模板：覆盖开发疑问记录196的修复项
+// Viola 0.1 回归测试模板：覆盖.ai_changes/0.1/196的修复项
 // 覆盖：对象更新运算符的副本语义、作为实参的调用结果临时变量的释放、
 //       泛型类实例的虚方法分派、完整点分模块路径、基本类型的toString与
 //       string的静态转换、同时出现的多个异常（被抑制的异常链）
@@ -63,7 +63,7 @@ wrapper class Ticker${PID} {
     public sq __del__() -> () {
         file log = open("regression_ticker.log", "a", "utf-8");
         write(log, "x");
-        // 216轮口径（见开发疑问记录216二.11）：析构尾部（成员释放+对象回收）由编译器
+        // 216轮口径（见.ai_changes/0.1/216二.11）：析构尾部（成员释放+对象回收）由编译器
         // 在用户__del__体之后生成，这里不再书写del(super)。
     }
 }
@@ -109,7 +109,7 @@ class Box${PID}::<T> {
 
 // 抽象类、抽象方法、父类构造调用（super = 父类名(...)）与经抽象基类的分派。
 // 父类构造调用的实参若含调用（如sqrt），其求值代码必须被输出，否则父类
-// 构造收到未初始化的实参（见开发疑问记录196）
+// 构造收到未初始化的实参（见.ai_changes/0.1/196）
 abstract class Shape${PID} {
     public abstract fn area() -> (double result);
     public abstract fn perimeter() -> (double result);
@@ -221,7 +221,7 @@ class BareBox${PID}::<T> {
 }
 
 // 泛型父类与泛型实例的虚分派：子类构造以super调用泛型父类的构造，
-// 经父类实例类型观察对象时分派到子类的重写实现（见开发疑问记录197一.2）
+// 经父类实例类型观察对象时分派到子类的重写实现（见.ai_changes/0.1/197一.2）
 class PBox${PID}::<T> {
     T value;
 
@@ -249,7 +249,7 @@ sq describePBox${PID}(PBox${PID}::<int> b) -> (string r) {
 }
 
 // 尾递归调用位于if分支内，调用结果临时变量声明在源码{}块内：
-// 循环回跳时应释放该临时变量（见开发疑问记录197一.3）
+// 循环回跳时应释放该临时变量（见.ai_changes/0.1/197一.3）
 sq loopInner${PID}(int i) -> (int r) {
     if (i < 3) {
         {
@@ -264,7 +264,7 @@ sq loopInner${PID}(int i) -> (int r) {
     }
 }
 
-// 默认构造函数隐式调用父类的构造函数（父类无动态属性，见开发疑问记录197二.3(b)）：
+// 默认构造函数隐式调用父类的构造函数（父类无动态属性，见.ai_changes/0.1/197二.3(b)）：
 // 父类的构造函数有副作用（构造并析构一个Ticker，向日志追加一个字符），
 // 隐式调用使该副作用得以执行；父类自身无动态属性，故其构造可无实参调用
 class CtorBase${PID} {
@@ -336,7 +336,7 @@ fn incBoth${PID}(int left, int right) -> (int r) {
     r = left + right;
 }
 
-// ===== 以下为开发疑问记录199的回归用例（第21项起）的辅助定义 =====
+// ===== 以下为.ai_changes/0.1/199的回归用例（第21项起）的辅助定义 =====
 
 // 两个异常子类：用于验证多个catch子句按顺序尝试
 class Alpha${PID} extends Exception {
@@ -402,7 +402,7 @@ fn splitPair${PID}(int a, int b) -> (int low, int high) {
     high = a - b;
 }
 
-// 实参求值中抛出异常：外层调用应当被跳过（见开发疑问记录200二.5）
+// 实参求值中抛出异常：外层调用应当被跳过（见.ai_changes/0.1/200二.5）
 int sinkCalls${PID};
 
 sq boomArg${PID}() -> (int r) {
@@ -413,14 +413,14 @@ sq sinkArg${PID}(int v) -> () {
     sinkCalls${PID} = sinkCalls${PID} + 1;
 }
 
-// 带默认值形参的方法：异步调用时省略该参数（见开发疑问记录200二.4）
+// 带默认值形参的方法：异步调用时省略该参数（见.ai_changes/0.1/200二.4）
 class AsyncDefaults${PID} {
     public sq add(int a, int b = ${H}) -> (int r) {
         r = a + b;
     }
 }
 
-// 带关键字实参的方法调用（见开发疑问记录200：CallOp.kwarg_types按type_name取
+// 带关键字实参的方法调用（见.ai_changes/0.1/200：CallOp.kwarg_types按type_name取
 // 实参类型、SymbolTable.find_methods把map的lambda写成两个形参——带关键字实参的
 // 方法调用原先必然以内部错误失败，两者均已修正）
 class KwArgs${PID} {
@@ -435,7 +435,7 @@ class KwArgs${PID} {
     }
 }
 
-// 元组成员读取：下标须为编译时常量（见开发疑问记录200二.8）
+// 元组成员读取：下标须为编译时常量（见.ai_changes/0.1/200二.8）
 fn firstOf${PID}((int, string) p) -> (int r) {
     r = p[0];
 }
@@ -452,7 +452,7 @@ sq asyncArgOnce${PID}(int[] data) -> (int r) {
 }
 
 // finally体内的return：函数退出时正在传播的异常不得被丢弃
-// （见开发疑问记录199二.2：finally体执行前须把该异常暂存起来，
+// （见.ai_changes/0.1/199二.2：finally体执行前须把该异常暂存起来，
 //  体内的退出语句之前再交回）
 sq returnInFinally${PID}() -> () {
     try {
@@ -463,7 +463,7 @@ sq returnInFinally${PID}() -> () {
 }
 
 // 尾递归：嵌套块内声明且从未被读取的异步对象，其取回与释放由循环回跳清理完成
-// （见开发疑问记录199一.6：循环回跳清理处的等待原先不输出"返回值复制"，
+// （见.ai_changes/0.1/199一.6：循环回跳清理处的等待原先不输出"返回值复制"，
 //  目标变量不被赋值，其释放语句成为空操作，对象每轮向上泄漏一个）
 sq loopNestedAsync${PID}(int i) -> (int r) {
     if (i >= 3) {
@@ -476,7 +476,7 @@ sq loopNestedAsync${PID}(int i) -> (int r) {
     }
 }
 
-// 泛型方法：方法自身声明泛型参数（见开发疑问记录210二.12）
+// 泛型方法：方法自身声明泛型参数（见.ai_changes/0.1/210二.12）
 class GenMethods${PID} {
     public int mark;
 
@@ -554,7 +554,7 @@ fn wrapTwice${PID}::<T>(T v) -> (T[][] r) {
     r = [[v]];
 }
 
-// ===== 49. 以下为开发疑问记录202（第201条汇总）的修复项所需定义 =====
+// ===== 49. 以下为.ai_changes/0.1/202（第201条汇总）的修复项所需定义 =====
 
 // 单个元组返回值
 fn makeTuple${PID}() -> ((int, int) t) {
@@ -608,7 +608,7 @@ wrapper class RawCounter${PID} {
         r = this.count;
     }
 
-    // 216轮口径（见开发疑问记录216二.11）：不再书写__del__——编译器为wrapper类补出
+    // 216轮口径（见.ai_changes/0.1/216二.11）：不再书写__del__——编译器为wrapper类补出
     // 析构（尾部释放非unsafe成员并回收对象）。
 }
 
@@ -629,7 +629,7 @@ class KeywordBox${PID} {
     }
 }
 
-// ===== 52. 以下为开发疑问记录203二.5的修复项所需定义 =====
+// ===== 52. 以下为.ai_changes/0.1/203二.5的修复项所需定义 =====
 // 方法的实参类型为复合类型（元组/数组）时，方法查找必须用类型对象而非类型名：
 // 类型名是编译器生成的内部写法，按名查符号表会失败（原先报出含内部名称的
 // "Type Tuple.xxx not found"），方法查找连同报错文本都要按源码形式进行
@@ -674,7 +674,7 @@ class TupleBox${PID}::<T> {
     }
 }
 
-// ---- 53~64 用的辅助声明（见开发疑问记录204五）----
+// ---- 53~64 用的辅助声明（见.ai_changes/0.1/204五）----
 
 // 主线程（线程号0）A栈（回溯标记栈）的当前深度。cpart块只能写在函数体层
 // （分支里的cpart会被当作“fn函数体里的cpart”报错），故只在这里读
@@ -719,7 +719,7 @@ wrapper class LoopHolder${PID} {
 
     public sq __del__() -> () {
         cpart { regr203_dels${PID} = regr203_dels${PID} + 1; }
-        // 216轮口径（见开发疑问记录216二.11）：成员释放与对象回收由编译器生成的尾部完成
+        // 216轮口径（见.ai_changes/0.1/216二.11）：成员释放与对象回收由编译器生成的尾部完成
     }
 }
 
@@ -730,7 +730,7 @@ sq holderDels${PID}() -> (int r) {
     r = c;
 }
 
-// 216轮口径（见开发疑问记录216二.11）：wrapper的__del__体之后由编译器生成尾部，
+// 216轮口径（见.ai_changes/0.1/216二.11）：wrapper的__del__体之后由编译器生成尾部，
 // 释放非unsafe成员（含对象成员）并回收对象。外层对象的用户体写"x"，其对象成员的
 // 析构写"y"：日志恰好是"xy"才说明"用户体跑完 + 编译器尾部释放了成员"（顺序也断言）。
 // 内层对象先声明（外层类的成员类型须引用已声明的类）
@@ -791,7 +791,7 @@ sq tailHold${PID}(LoopHolder${PID} h, int n) -> (int r) {
 }
 
 // fn函数体：三个分支各自块内的局部变量参与返回值（elif分支还有一层嵌套块，
-// 见开发疑问记录204五）
+// 见.ai_changes/0.1/204五）
 fn branchPick${PID}(int n) -> (int r) {
     if (n <= 0) {
         int a = 1;
@@ -809,7 +809,7 @@ fn branchPick${PID}(int n) -> (int r) {
 
 // fn函数体：else分支里再嵌套if/else，内层只有else给返回值。依赖排序曾把
 // 外层else整条丢弃（内层if包装块没有new_variables、不是根），fn在c=false时
-// 静默返回零值而不是true（开发疑问记录264五·D21；sq写法正确）。
+// 静默返回零值而不是true（.ai_changes/0.1/264五·D21；sq写法正确）。
 fn branchNested${PID}(bool c) -> (bool r) {
     if (c) {
         r = false;
@@ -833,7 +833,7 @@ class OverloadPair${PID} {
     }
 }
 
-// 异步嵌套：任务体内再发起并等待一次async调用（见开发疑问记录204五：
+// 异步嵌套：任务体内再发起并等待一次async调用（见.ai_changes/0.1/204五：
 // 等待方代做任务，默认线程数下不得挂死）
 sq leafTask${PID}(int v) -> (int r) {
     r = v;
@@ -960,7 +960,7 @@ sq main() -> () {
     check(ctorTicks.length() >= 1, "default constructor calls the parent constructor");
 
     // 18. 兄弟块中的同名变量：块内声明的变量在块外不可见，各自的C名唯一
-    // （见开发疑问记录197二.3）
+    // （见.ai_changes/0.1/197二.3）
     {
         int shadow = 1;
         check(shadow == 1, "sibling block declares its own variable");
@@ -977,12 +977,12 @@ sq main() -> () {
         check(shadow == 4, "else branch declares a shadowing variable");
     }
 
-    // 19. 尾递归：函数体末尾是`return;`时尾调用仍应被识别（见开发疑问记录197二.2）
+    // 19. 尾递归：函数体末尾是`return;`时尾调用仍应被识别（见.ai_changes/0.1/197二.2）
     int deep = deepSum${PID}(20000, 0);
     check(deep == 20000, "tail recursion with a trailing return");
 
     // 20. 函数值的形参名只在运行期可知：不存在的关键字名报可捕获的异常
-    // （见开发疑问记录197一.3）
+    // （见.ai_changes/0.1/197一.3）
     (int, int) -> (int) adder = incBoth${PID};
     int viaName = adder(left = ${W}, right = ${H});
     check(viaName == ${W} + ${H}, "function value call by keyword name");
@@ -995,7 +995,7 @@ sq main() -> () {
     }
 
     // 21. 多个catch子句按顺序尝试：第一个子句不匹配时后面的子句仍要被尝试
-    // （见开发疑问记录199二.8：catch子句末尾的跳转原先越过其余子句，
+    // （见.ai_changes/0.1/199二.8：catch子句末尾的跳转原先越过其余子句，
     //  第二个及以后的catch从不执行，异常直接从函数抛出）
     try {
         throwBeta${PID}();
@@ -1008,7 +1008,7 @@ sq main() -> () {
     }
 
     // 22. catch体内抛出的异常不被同一try的兄弟catch子句捕获：交给外层
-    // （见开发疑问记录199二.8：finally子句的跳转原先指向函数级清理，
+    // （见.ai_changes/0.1/199二.8：finally子句的跳转原先指向函数级清理，
     //  内层未被捕获的异常越过外层catch直接从函数退出）
     try {
         try {
@@ -1047,7 +1047,7 @@ sq main() -> () {
     }
 
     // 25. 函数值的关键字实参中的对象在该调用之前不得被释放
-    // （见开发疑问记录199二.8：关键字实参原先不计入"读取的变量"，
+    // （见.ai_changes/0.1/199二.8：关键字实参原先不计入"读取的变量"，
     //  其释放语句被插到调用之前，调用读到已释放的内存）
     (int32[], int32) -> (int32) firstPlusFn = firstPlus${PID};
     int32[] arr${PID} = [7, 8, 9];
@@ -1055,7 +1055,7 @@ sq main() -> () {
     check(sumKeyword == 7 + ${W}, "keyword argument object stays alive until the call");
 
     // 26. 形参为数组的函数值：实参类型不符时在运行期报可捕获的异常
-    // （见开发疑问记录199二.2：数组等复合类型原先没有类型信息，不做检查）
+    // （见.ai_changes/0.1/199二.2：数组等复合类型原先没有类型信息，不做检查）
     try {
         string[] wrongArr${PID} = ["x"];
         int32 badSum = firstPlusFn(data = wrongArr${PID}, count = 1);
@@ -1064,29 +1064,29 @@ sq main() -> () {
         check(e.what().length() > 0, "array type mismatch raises an exception");
     }
 
-    // 27. 方法的默认参数（见开发疑问记录199一.3：原先方法的默认值在
+    // 27. 方法的默认参数（见.ai_changes/0.1/199一.3：原先方法的默认值在
     // set_cls重建方法声明时丢失，带默认值的方法完全不可用）
     Defaults${PID} defs = Defaults${PID}();
     check(defs.pick(${W}) == ${W} + ${H}, "method default parameter is used");
 
     // 28. 父类构造的形参全部有默认值时，编译器补的默认构造函数隐式调用它
-    // （见开发疑问记录199一.3）
+    // （见.ai_changes/0.1/199一.3）
     DerivedNoCtor${PID} derivedImplicit = DerivedNoCtor${PID}();
     check(baseMark${PID} == ${W}, "implicit parent constructor call uses default parameters");
 
     // 29. 分支体内声明的闭包：其函数定义与捕获结构体的定义必须输出到模块级
-    // （见开发疑问记录199二.8：条件语句/ try语句的外层文本原先未含分支体，
+    // （见.ai_changes/0.1/199二.8：条件语句/ try语句的外层文本原先未含分支体，
     //  生成的C代码只引用未定义的结构体与函数，编译失败）
     check(closureInBranch${PID}(${W}) == ${W} + 1, "closure declared inside an if branch");
 
     // 30. 多返回值的函数类型：`(T1, T2) -> (R1, R2)` 原先在声明处无法解析
-    // （见开发疑问记录199二.8）
+    // （见.ai_changes/0.1/199二.8）
     (int, int) -> (int, int) splitFn = splitPair${PID};
     int low, int high = splitFn(7, 3);
     check(low == 10 && high == 4, "multiple return values through a function value");
 
     // 31. 调用语句的异常保护：实参求值抛出异常时外层调用被跳过
-    // （见开发疑问记录200二.5：调用语句原先不作检查，实参求值失败后
+    // （见.ai_changes/0.1/200二.5：调用语句原先不作检查，实参求值失败后
     //  被调函数仍以未求值的实参执行，读到的可能是已释放的对象）
     try {
         sinkArg${PID}(boomArg${PID}());
@@ -1097,21 +1097,21 @@ sq main() -> () {
     sinkArg${PID}(1);
     check(sinkCalls${PID} == 1, "the guard still lets a normal call run");
 
-    // 32. 异步方法调用省略默认参数（见开发疑问记录200二.4：异步方法名上
+    // 32. 异步方法调用省略默认参数（见.ai_changes/0.1/200二.4：异步方法名上
     // 取不到默认值，被省略的实参原先被当成实参个数不符）
     AsyncDefaults${PID} ad = AsyncDefaults${PID}();
     async int asyncSum = ad.add(${W});
     check(asyncSum == ${W} + ${H}, "async method call uses its default parameter");
 
     // 33. 元组成员读取：下标为编译时常量，读取的成员写入新变量
-    // （见开发疑问记录200二.8）
+    // （见.ai_changes/0.1/200二.8）
     int tupleFirst = firstOf${PID}((2, "two${PID}"));
     check(tupleFirst == 2, "tuple member read by a constant index");
     string tupleLabel = labelOf${PID}((2, "two${PID}"));
     check(tupleLabel == "two${PID}", "tuple object member read is retained");
 
     // 34. 函数值调用（结构体调用）的实参自身带前代码：该前代码只输出一次
-    // （见开发疑问记录200二.5：实参的前代码原先随实参元组的填充代码再输出
+    // （见.ai_changes/0.1/200二.5：实参的前代码原先随实参元组的填充代码再输出
     //  一次，实参中的调用因此被执行两次；调用保护下则是同一个$$exc_before
     //  变量重复声明，生成的C无法编译）
     (int) -> (int) incFn = inc${PID};
@@ -1122,13 +1122,13 @@ sq main() -> () {
           "async function value call evaluates its argument once");
 
     // 35. 带关键字实参的方法调用（位置实参与关键字实参混用、以及全用关键字）
-    // （见开发疑问记录200）
+    // （见.ai_changes/0.1/200）
     KwArgs${PID} kwArgs = KwArgs${PID}(${W});
     check(kwArgs.combine(2, right = 3) == ${W} + 23, "method call mixing positional and keyword arguments");
     check(kwArgs.combine(left = 2, right = 3) == ${W} + 23, "method call with only keyword arguments");
 
     // 36. 一元运算符的操作数自身带构造代码时该代码必须被输出
-    // （见开发疑问记录200：UnaryMathOp.front_text原先返回父类的空实现，
+    // （见.ai_changes/0.1/200：UnaryMathOp.front_text原先返回父类的空实现，
     //  操作数的构造代码被整体丢弃——`!f(...)`生成的C里只有被否定的槽位声明
     //  与`if (!槽位)`，调用从未出现；布尔字面量的常量折叠还会把Python的
     //  True/False写进C代码，或在校验路径上以ValueError使编译器崩溃）
@@ -1138,7 +1138,7 @@ sq main() -> () {
     check((!falsy${PID}) == true, "logical not folds a bool literal correctly");
     check(-inc${PID}(1) == -2, "unary minus on a call emits the call");
 
-    // 37. finally体的语句在异常路径上全部执行（见开发疑问记录199二.2：进入
+    // 37. finally体的语句在异常路径上全部执行（见.ai_changes/0.1/199二.2：进入
     // finally体时正在传播的异常原先对体内语句的异常检查可见，第一条语句执行完
     // 就跳转到清理路径，其余语句全部被跳过）。体内语句的执行以文件记录观察：
     // 变量只能赋值一次，故不能用累积变量
@@ -1174,7 +1174,7 @@ sq main() -> () {
           "every statement of a finally body runs on the normal path");
 
     // 38. finally体内抛出的异常为主异常，正在传播的那个挂到它的被抑制异常链上
-    // （见手册"异常处理"与开发疑问记录199二.2：原先异常路径上的finally体在
+    // （见手册"异常处理"与.ai_changes/0.1/199二.2：原先异常路径上的finally体在
     //  第一条语句之后就被跳过，体内的throw完全不执行）
     try {
         try {
@@ -1192,7 +1192,7 @@ sq main() -> () {
     }
 
     // 39. finally体内的return：正在传播的异常继续传播
-    // （见开发疑问记录199二.2：暂存的异常须在退出语句之前交回）
+    // （见.ai_changes/0.1/199二.2：暂存的异常须在退出语句之前交回）
     try {
         returnInFinally${PID}();
         check(false, "a return inside a finally body must not swallow the in-flight exception");
@@ -1202,7 +1202,7 @@ sq main() -> () {
     }
 
     // 40. 尾递归：嵌套块内"从未被读取"的异步对象在循环回跳清理处被取回并释放
-    // （见开发疑问记录199一.6）
+    // （见.ai_changes/0.1/199一.6）
     file tickTruncate6 = open("regression_ticker.log", "w", "utf-8");
     int nestedLoop = loopNestedAsync${PID}(0);
     file tickLog6 = open("regression_ticker.log", "r", "utf-8");
@@ -1210,7 +1210,7 @@ sq main() -> () {
     check(nestedLoop == 1 && nestedTicks.length() >= 3,
           "tail recursion releases nested block async objects");
 
-    // 41. 泛型方法：方法自身声明泛型参数（见开发疑问记录210二.12）。非泛型类上的
+    // 41. 泛型方法：方法自身声明泛型参数（见.ai_changes/0.1/210二.12）。非泛型类上的
     // 泛型方法原先被直接拒绝；其模板在类的方法表中以空元组登记，按形参表的查找
     // 会命中同名的普通重载，故模板与普通重载并存时各自的定义必须仍解析到自己
     GenMethods${PID} genMethods = GenMethods${PID}(${W});
@@ -1240,7 +1240,7 @@ sq main() -> () {
     check(echoAsync == "a${PID}", "async call of a generic method");
 
     // 42. 泛型类实例上的泛型方法：返回类型同时用到类的类型实参（T）与方法自身的
-    // 泛型参数（E），二者在实例化时各自替换（见开发疑问记录210二.12）
+    // 泛型参数（E），二者在实例化时各自替换（见.ai_changes/0.1/210二.12）
     GenBox${PID}::<string> genBox("v${PID}");
     string genFirst;
     int genEcho;
@@ -1251,7 +1251,7 @@ sq main() -> () {
 
     // 43. 泛型类模板中调用本类的泛型方法；泛型函数模板中接收泛型类后再调用其
     // 泛型方法（调用点的类型实参尚含泛型参数，实例化时按具体类型重新解析，
-    // 见开发疑问记录210二.12）
+    // 见.ai_changes/0.1/210二.12）
     check(genBox.relayTo::<string>("r${PID}") == "r${PID}",
           "generic method relayed to another generic method of the same class");
     check(relayGenBox${PID}::<string>(genBox, "o${PID}") == "o${PID}",
@@ -1259,7 +1259,7 @@ sq main() -> () {
 
     // 44. 函数体作用域与代码块作用域的同名局部变量：块内声明自动改名
     // （C层为唯一名），块内参考块内变量、块外参考函数体变量
-    // （见开发疑问记录202一.6）
+    // （见.ai_changes/0.1/202一.6）
     int shadow${PID} = 1;
     {
         int shadow${PID} = 2;
@@ -1271,7 +1271,7 @@ sq main() -> () {
     }
     check(shadow${PID} == 1, "function body variable is restored after the block");
 
-    // 45. 元组类型的局部变量与单个元组返回值（见开发疑问记录202二.6(e)）
+    // 45. 元组类型的局部变量与单个元组返回值（见.ai_changes/0.1/202二.6(e)）
     (int, int) tup${PID} = (${W}, ${H});
     check(tup${PID}[0] == ${W} && tup${PID}[1] == ${H}, "tuple typed local variable");
     (int, int) tup2${PID} = makeTuple${PID}();
@@ -1281,7 +1281,7 @@ sq main() -> () {
     int multiA${PID}, int multiB${PID} = pairOf${PID}(${W}, ${H});
     check(multiA${PID} == ${W} && multiB${PID} == ${H}, "multiple return values");
 
-    // 46. 父类转子类的运行期检查（见开发疑问记录202二.10）：目标类型不符时
+    // 46. 父类转子类的运行期检查（见.ai_changes/0.1/202二.10）：目标类型不符时
     // 抛出可被catch捕获的异常
     Animal${PID} animal = Dog${PID}();
     string castOutcome${PID};
@@ -1298,19 +1298,19 @@ sq main() -> () {
     Animal${PID} upcast = (as Animal${PID})good;
     check(upcast.species() == "cat", "upcast needs no run time check");
 
-    // 47. unsafe成员在方法中赋值（见开发疑问记录202二.1）
+    // 47. unsafe成员在方法中赋值（见.ai_changes/0.1/202二.1）
     RawCounter${PID} rawCounter(${W});
     rawCounter.bump();
     rawCounter.bump();
     check(rawCounter.value() == ${W} + 2, "unsafe member assigned in a method");
 
-    // 48. 关键字实参（见开发疑问记录202二.5）
+    // 48. 关键字实参（见.ai_changes/0.1/202二.5）
     check(greetOf${PID}(times = ${W}) == ${W}, "keyword argument of a local function");
     KeywordBox${PID} kwBox(value = ${H});
     check(kwBox.value == ${H}, "keyword argument of a constructor");
     check(kwBox.scale(factor = 2) == ${H} * 2, "keyword argument of a method");
 
-    // 49. 泛型类以数组/函数值类型实例化（见开发疑问记录202二.6(d)）；元素为
+    // 49. 泛型类以数组/函数值类型实例化（见.ai_changes/0.1/202二.6(d)）；元素为
     // 数组的数组由泛型函数返回（同二.6(a)）
     array.Array::<int[]> arrays([[${W}], [${H}, ${W}]]);
     check(arrays[1].length() == 2 && arrays[1][0] == ${H},
@@ -1321,7 +1321,7 @@ sq main() -> () {
     check(nested${PID}.length() == 1 && nested${PID}[0][0] == ${W},
           "generic function returning an array of arrays");
 
-    // 50. 泛型函数调用处的嵌套泛型类型实参（见开发疑问记录202二.6(b)）；多类型
+    // 50. 泛型函数调用处的嵌套泛型类型实参（见.ai_changes/0.1/202二.6(b)）；多类型
     // 实参的泛型调用作为实参（同二.5）
     Container${PID}::<int> container(${H});
     Container${PID}::<int> same${PID} = containerOf${PID}::<Container${PID}::<int>>(container);
@@ -1330,7 +1330,7 @@ sq main() -> () {
     check(globalCounter${PID} == ${W}, "module level statement ran before main");
 
     // 52. 方法查找的实参改为传递类型对象后，复合类型实参（元组/数组）与
-    // 关键字实参的重载解析仍应正常（见开发疑问记录203二.5）
+    // 关键字实参的重载解析仍应正常（见.ai_changes/0.1/203二.5）
     TupleSink${PID} sink(${W});
     (int, int) sinkPair${PID} = makeTuple${PID}();
     check(sink.take(sinkPair${PID}) == ${H} + ${W} + ${W},
@@ -1348,7 +1348,7 @@ sq main() -> () {
     check(tupleBox.firstOfPair(boxPair${PID}) == ${H},
           "method of a generic instance taking a tuple argument");
 
-    // 53. 线程并发增删（见开发疑问记录203一.1）：期望数是意图、实际数收敛于它；
+    // 53. 线程并发增删（见.ai_changes/0.1/203一.1）：期望数是意图、实际数收敛于它；
     // delThread越过下限时钳制在主线程；钳制之后再次增线程不应出现数量暴涨
     viola.threads.addThread(2);
     uint32 expThreads${PID} = viola.threads.getExpectedThreadsNum();
@@ -1381,7 +1381,7 @@ sq main() -> () {
     check(afterDeep${PID} == beforeDeep${PID},
           "the A stack depth falls back after the deep recursion");
 
-    // 55. 运行期转换（见开发疑问记录202二.10）：下行转换失败抛RuntimeException，
+    // 55. 运行期转换（见.ai_changes/0.1/202二.10）：下行转换失败抛RuntimeException，
     // 它既可被RuntimeException精确捕获、也可被Exception捕获；数组的上行转换
     // 是静态的，下行转换要逐元素检查
     Animal${PID} plainAnimal${PID} = Animal${PID}();
@@ -1434,7 +1434,7 @@ sq main() -> () {
     check(shapes.echo::<string>("e${PID}") == "e${PID}",
           "explicit type arguments of a generic function");
 
-    // 57. 字面量与字符串（见开发疑问记录204五）：转义只解一层、r前缀不解转义、
+    // 57. 字面量与字符串（见.ai_changes/0.1/204五）：转义只解一层、r前缀不解转义、
     // 超出int32范围的整数字面量保值、整数后缀、非BMP字符占两个码元
     check("C:\\src".length() == 6, "an escaped backslash counts as one code unit");
     check("a\\sb" == r"a\sb", "the r prefix disables escaping");
@@ -1457,7 +1457,7 @@ sq main() -> () {
     check(overloads${PID}.pick(width32${PID}) == "int", "an int32 argument selects the int overload");
 
     // 59. 作用域：块内局部变量遮蔽`from viola.math import *`引入的e，块后恢复
-    // （见开发疑问记录202一.6）
+    // （见.ai_changes/0.1/202一.6）
     {
         int e = ${W};
         check(e == ${W}, "a block local variable shadows the wildcard-imported e");
@@ -1465,19 +1465,19 @@ sq main() -> () {
     check(e > 2.71 && e < 2.72, "the wildcard-imported e is restored after the block");
 
     // 60. fn函数体：嵌套块内的局部变量参与返回值，三个分支各自成立
-    // （见开发疑问记录204五）
+    // （见.ai_changes/0.1/204五）
     check(branchPick${PID}(0) == 1, "the if branch returns its block local");
     check(branchPick${PID}(1) == 2, "the elif branch returns its block local");
     check(branchPick${PID}(2) == 5, "the else branch returns its nested block local");
     // fn函数体：else里再嵌套if/else、只有内层else给返回值时不得丢分支
-    // （开发疑问记录264五·D21）
+    // （.ai_changes/0.1/264五·D21）
     check(!branchNested${PID}(true), "the outer if branch of a nested fn body is kept");
     check(branchNested${PID}(false), "the inner else branch of a nested fn body is kept");
     // 常量折叠：模块级变量在调用之后读取的是变量本身（见第50条的
     // globalCounter断言）；而局部常量仍会被折叠——两者并存时以本条与第44条
     // 的块内遮蔽为准，不额外断言折叠结果
 
-    // 61. 尾递归形参（见开发疑问记录204五的尾递归形参持有规则）：字符串/
+    // 61. 尾递归形参（见.ai_changes/0.1/204五的尾递归形参持有规则）：字符串/
     // 数组形参跨1200轮回跳后仍然有效，调用方持有的实参与对象不被释放
     string tailSeed${PID} = "s${PID}";
     check(tailString${PID}(tailSeed${PID}, 1200).length() == tailSeed${PID}.length() + 1200,
@@ -1494,7 +1494,7 @@ sq main() -> () {
     check(delsAfterCall${PID} == 0 && holder${PID}.value() == 42,
           "the caller-held object is not destroyed by the loop");
 
-    // 62. 切片（见开发疑问记录196）：slice()与切片语法等价；开区间可用负索引
+    // 62. 切片（见.ai_changes/0.1/196）：slice()与切片语法等价；开区间可用负索引
     int[] sliceSource${PID} = [${W}, ${H}, ${W} + ${H}, ${H}];
     check(sliceSource${PID}.slice(1, 3).length() == sliceSource${PID}[1:3].length()
           && sliceSource${PID}.slice(1, 3)[0] == sliceSource${PID}[1:3][0],
@@ -1502,12 +1502,12 @@ sq main() -> () {
     check("abcdef".slice(1, 3) == "abcdef"[1:3], "string slice() equals the slice syntax");
     check("abcdef"[-2:] == "ef", "an open range with a negative index");
 
-    // 63. 异步嵌套（见开发疑问记录204五：等待方代做队首任务）：任务体内再
+    // 63. 异步嵌套（见.ai_changes/0.1/204五：等待方代做队首任务）：任务体内再
     // 发起并等待async调用，默认线程数下不挂死
     check(nestedTwice${PID}() == 7, "nested async calls do not deadlock");
 
     // 64. 析构尾部自动释放非unsafe成员（含对象成员）、回收对象，源头不再写del(super)
-    // （见开发疑问记录216二.11）：日志"xy"＝用户体先写x、编译器尾部再释放内层对象
+    // （见.ai_changes/0.1/216二.11）：日志"xy"＝用户体先写x、编译器尾部再释放内层对象
     file dtorTruncate = open("regression_dtor_${PID}.log", "w", "utf-8");
     write(dtorTruncate, "");
     {

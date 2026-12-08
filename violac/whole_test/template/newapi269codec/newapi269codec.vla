@@ -1,5 +1,5 @@
 // newapi269codec 模板：第269轮"经操作系统库扩大编码名接受面"的回归
-// （开发疑问记录269三、73.txt二.9的答复"考虑使用操作系统库扩大可用的编码名"）。
+// （.ai_changes/0.1/269三、268.txt二.9的答复"考虑使用操作系统库扩大可用的编码名"）。
 //
 // 覆盖（8个变体只改变数值、名字后缀与临时文件名）：
 //   (1) string.encode/decode 与 io.open 共用同一份解析器后的编码名集合——
@@ -95,7 +95,7 @@ sq main() -> () {
           "${LABEL_CP1252_WINDOWS}");
     check(string.decode(cp1252, "1252") == "${CP1252_TEXT}", "${LABEL_CP1252_BARE}");
     // 归一化：大小写不敏感；空格按'-'归一化是Viola的宽松扩展（CPython
-    // 3.14实测拒绝"gb 2312"/"windows 1252"，差分见开发疑问记录269五），
+    // 3.14实测拒绝"gb 2312"/"windows 1252"，差分见.ai_changes/0.1/269五），
     // 点号不归一化，"g.b.k"两平台一致按未知编码拒绝
     check(string.decode(cp1252, "windows 1252") == "${CP1252_TEXT}",
           "${LABEL_NORMALIZE_SPACE}");
@@ -126,7 +126,7 @@ sq main() -> () {
         check(e.what().find("unknown encoding") >= 0, "${LABEL_UNKNOWN_OPEN}");
     }
     // glibc与Windows的UTF-7转换都与CPython的utf-7编码不一致（glibc实测编码器
-    // 截断base64尾巴、往返丢字符），两平台一致按未知编码拒绝（开发疑问记录269三）
+    // 截断base64尾巴、往返丢字符），两平台一致按未知编码拒绝（.ai_changes/0.1/269三）
     try {
         "x".encode("utf-7");
         check(false, "${LABEL_UTF7}");
@@ -194,7 +194,7 @@ sq main() -> () {
     file r2 = open(p2, "r", "shift_jis");
     check(r2.readline() == "${SJIS_TEXT}abc", "${LABEL_OPEN_SJIS}");
     r2.close();
-    string p3 = "${TMPDIR}/n269c_${PID}_cp1252.txt";
+    string p3 = "${TMPDIR}/n269c_${PID}_cp12247.txt";
     ${REMOVE}(p3);
     file w3 = open(p3, "w", "cp1252");
     write(w3, "${CP1252_TEXT}");

@@ -3,7 +3,7 @@ import viola.os;
 from viola.os import exit;
 import viola.lang.exception;
 import viola.util.array as array;
-// Viola 0.1 下标与切片矩阵测试模板（indexing_matrix，见开发疑问记录205）
+// Viola 0.1 下标与切片矩阵测试模板（indexing_matrix，见.ai_changes/0.1/205）
 // 覆盖 manual_zh.md 的"数组的访问与操作"与"字符串的访问与操作"这两节的语义：
 //   数组下标   一维/二维/嵌套数组的负数下标（从末尾计数）；uint64max按有符号数解释
 //              （等价于-1）；越界单索引仍报IndexError（消息中给出书写的原始下标）
@@ -182,7 +182,7 @@ sq main() -> () {
     ${CHECK_FN}(${ARR}[${N} - 1] == ${LAST}, "an index computed from length");
 
     // 越界单索引仍报IndexError：消息里的下标是用户书写的原始（有符号）值
-    // （内部访问用归一化后的下标，见开发疑问记录206一.4(b)）
+    // （内部访问用归一化后的下标，见.ai_changes/0.1/206一.4(b)）
     try {
         int ${OOB_VAR1} = ${ARR}[${NEG_OOB}];
         ${CHECK_FN}(false, "reading a[-length-1] raises IndexError");
@@ -240,7 +240,7 @@ sq main() -> () {
     ${CHECK_FN}(${DUMP_FN}(${ARR}[1::3]) == "${D_STEP_1_3}",
                "a[1::3] omits the upper bound");
 
-    // ===================== 3b. 负步长：按CPython语义（见开发疑问记录208） =====================
+    // ===================== 3b. 负步长：按CPython语义（见.ai_changes/0.1/208） =====================
     // 负步长从末尾向前取元素（a[::-1]即整个数组逆序）；下界/上界"是否被写出"由
     // 切片对象的hasStart/hasEnd字段给出。省略下界与写出下界0是两个不同的结果
     // （a[::-1]从末尾开始、a[0::-1]只取下标0），本轮改动之前运行期不可区分，
@@ -430,7 +430,7 @@ sq main() -> () {
                "the source array is unchanged by the updates");
 
     // 归一化之后start > end仍报sliceError（与Python的空操作不同）；
-    // 消息里给的是书写的起止值（见开发疑问记录206一.4(b)）
+    // 消息里给的是书写的起止值（见.ai_changes/0.1/206一.4(b)）
     try {
         int[] ${BAD_VAR1} = ${ARR} => { [3:1] = [${P0}] };
         ${CHECK_FN}(false, "a => { [3:1] = [...] } raises sliceError");
@@ -451,7 +451,7 @@ sq main() -> () {
                "a normalized empty range inserts without an error");
 
     // 步长不为1（且为正）是**扩展切片赋值**：按CPython口径逐位置替换指定下标，
-    // 新数组的个数必须与目标下标的个数严格相等（见开发疑问记录207五.11）。
+    // 新数组的个数必须与目标下标的个数严格相等（见.ai_changes/0.1/207五.11）。
     // 原先该路径完全忽略步长、按步长1的拼接处理（[1:5:2] = [x, y]曾被当成
     // [1:5] = [x, y]，即静默错值）
     int[] ${PATCH_STEP} = ${ARR} => { [1:5:2] = [${P0}, ${P1}] };

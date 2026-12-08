@@ -1,7 +1,7 @@
-// 类声明处的泛型实参必须是新的类型参数名（57.txt二.5的答复"可以补充判据"）：
+// 类声明处的泛型实参必须是新的类型参数名（252.txt二.5的答复"可以补充判据"）：
 // from ... import ... as 的**别名**同样解析到类型，`class G::<Bar>`（Bar是
 // NegFoo的别名）与`class G::<NegFoo>`一致要拒绝。别名只登记在导入表里，
-// 泛型参数表不经前端类型改写，后端按裸名查不到它（开发疑问记录253二.5）。
+// 泛型参数表不经前端类型改写，后端按裸名查不到它（.ai_changes/0.1/253二.5）。
 // 期望报错：cannot declare the concrete type argument Bar
 from viola.io import *;
 from helper_mods.neg_types import NegFoo as Bar;

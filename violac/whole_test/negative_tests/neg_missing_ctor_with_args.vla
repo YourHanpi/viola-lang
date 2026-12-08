@@ -1,4 +1,4 @@
-// 缺构造函数的专门文案与实参个数无关（见开发疑问记录237二.3）：带实参的
+// 缺构造函数的专门文案与实参个数无关（见.ai_changes/0.1/237二.3）：带实参的
 // 构造调用`E(1)`在同一个断点落空，同样给出"缺构造方法"的专门文案。
 // 期望报错：has instance members but no constructor: add 'public sq __new__() -> (this) {...}'
 class E {

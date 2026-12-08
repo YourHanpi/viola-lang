@@ -24,7 +24,7 @@ fn isEven(int x) -> (bool result) {
 fn sumChunk(int[] chunk) -> (int result) {
     // 末块元素可能不足reduceSize个（数组切片按实际长度截断），只累加
     // 实际存在的元素：原先固定读chunk[1]会越界读取未初始化内存，
-    // 使reduce结果偶发错误（见开发疑问记录119）
+    // 使reduce结果偶发错误（见.ai_changes/0.1/119）
     if (chunk.length() > 1) {
         result = chunk[0] + chunk[1];
     } else {
@@ -40,7 +40,7 @@ fn lessThanFive(int x) -> (bool c) {
     c = x < 5;
 }
 
-// int与int32互为同一类型（见开发疑问记录151）：以两者分别为形参类型，
+// int与int32互为同一类型（见.ai_changes/0.1/151）：以两者分别为形参类型，
 // 用于验证实参可互相传递
 fn takesInt32(int32 x) -> (int32 r) {
     r = x + 1;
@@ -51,7 +51,7 @@ fn takesInt(int x) -> (int r) {
 }
 
 // 以int64[]为形参：验证int字面量数组实参按形参的元素类型构造
-// （见开发疑问记录155）
+// （见.ai_changes/0.1/155）
 fn arraySum64(int64[] values) -> (int64 result) {
     result = values[0] + values[1] + values[2];
 }
@@ -61,7 +61,7 @@ fn arraySum(int32[] values) -> (int32 result) {
 }
 
 // 以int32[]为形参单个元素：验证元素类型不同的数组实参的转换
-// （见开发疑问记录158）
+// （见.ai_changes/0.1/158）
 fn firstArrayElement(int32[] values) -> (int32 result) {
     result = values[0];
 }
@@ -71,7 +71,7 @@ fn makeInt32Array() -> (int32[] result) {
     result = [4, 5, 6];
 }
 
-// 类型别名（见开发疑问记录157）：基本类型、数组、类，以及别名指向别名
+// 类型别名（见.ai_changes/0.1/157）：基本类型、数组、类，以及别名指向别名
 using AliasInt = int32;
 using AliasIntArray = int32[];
 using AliasOfAlias = AliasInt;
@@ -83,7 +83,7 @@ fn thrower(double[] a, double[] b) -> (double result) {
 }
 
 // 无返回值函数：以语句形式异步调用（async writeMarker(...);）时，
-// 应在所在函数返回前被等待（见开发疑问记录122）
+// 应在所在函数返回前被等待（见.ai_changes/0.1/122）
 sq writeMarker(string text) -> () {
     file markerFile = open("void_async_marker.txt", "w", "utf-8");
     write(markerFile, text);
@@ -101,7 +101,7 @@ sq writeMarkerTo(string path, string text) -> () {
 }
 
 // 以语句形式发起异步调用后立即return：等待应插在return之前
-// （块末尾的等待语句被return绕过，见开发疑问记录130）
+// （块末尾的等待语句被return绕过，见.ai_changes/0.1/130）
 sq triggerVoidAsyncEarlyReturn(string path, string text) -> () {
     async writeMarkerTo(path, text);
     return;
@@ -117,7 +117,7 @@ sq triggerVoidAsyncConditionalReturn(string path, string text) -> () {
 }
 
 // 慢速写入：先等待300ms再写，使"未等待"与"已等待"的差异可稳定观测
-// （被调函数抛出异常的路径，见开发疑问记录133）
+// （被调函数抛出异常的路径，见.ai_changes/0.1/133）
 sq writeSlowMarkerTo(string path, string text) -> () {
     viola.os.sleep(300);
     writeMarkerTo(path, text);
@@ -131,7 +131,7 @@ sq triggerVoidAsyncCalledThrow(string path, string text, int[] numbers) -> () {
 }
 
 // 慢速纯计算：斐波那契（无资源请求，不依赖主线程处理请求），为异步任务提供
-// 足够长的执行时间，其返回值本身即观测量（见开发疑问记录136）
+// 足够长的执行时间，其返回值本身即观测量（见.ai_changes/0.1/136）
 fn slowFib(int n) -> (int result) {
     if (n < 2) {
         result = n;
@@ -144,7 +144,7 @@ fn slowFib(int n) -> (int result) {
 
 // 按变量等待的异步调用（async int marker = ...）后使本块发生异常跳转：
 // 变量在异常之前未被使用，故等待语句位于块末尾、被异常跳转绕过，任务在
-// 该路径上原先无人等待（见开发疑问记录136）
+// 该路径上原先无人等待（见.ai_changes/0.1/136）
 sq triggerAsyncVarCalledThrow(int[] numbers) -> () {
     int marker;
     try {
@@ -159,7 +159,7 @@ sq triggerAsyncVarCalledThrow(int[] numbers) -> () {
 
 // 语句形式的异步调用，其任务自身抛出异常：块末尾的等待取回该异常后会跳到
 // 清理标签，该路径上不得对已释放的监听器重复等待（否则进程崩溃，
-// 见开发疑问记录136）
+// 见.ai_changes/0.1/136）
 sq throwerVoid(int[] a) -> () {
     int outOfRange = a[7];
 }
@@ -169,14 +169,14 @@ sq triggerVoidThrowingAsync(int[] numbers) -> () {
 }
 
 // 同上的提前return形式：退出路径上的等待同样应把取回的任务异常发布给调用方
-// （见开发疑问记录139）
+// （见.ai_changes/0.1/139）
 sq triggerVoidThrowingAsyncEarlyReturn(int[] numbers) -> () {
     async throwerVoid(numbers);
     return;
 }
 
 // 有返回值的函数：以语句形式异步调用时返回值无处可取，但调用方仍须分配
-// 返回元组——$async包装会把返回值写入returns->$i（见开发疑问记录138）
+// 返回元组——$async包装会把返回值写入returns->$i（见.ai_changes/0.1/138）
 sq writeMarkerReturning(string path, string text) -> (int result) {
     file markerFile = open(path, "w", "utf-8");
     write(markerFile, text);
@@ -188,7 +188,7 @@ sq triggerVoidAsyncReturning(string path, string text) -> () {
 }
 
 // 无实参的语句形式异步调用：调用以args=NULL入队，实参元组未分配，不得对其
-// 生成释放判断（见开发疑问记录138的附带发现）
+// 生成释放判断（见.ai_changes/0.1/138的附带发现）
 sq writeNoArgMarker() -> () {
     writeMarkerTo("void_async_noarg_marker.txt", "no-arg\n");
 }
@@ -198,7 +198,7 @@ sq triggerVoidAsyncNoArg() -> () {
 }
 
 // 函数值（闭包）的语句形式异步调用：实参由ClosureCallArgs打包、返回值需丢弃
-// 目标，不得引用未声明的实参元组临时变量（见开发疑问记录138的附带发现）
+// 目标，不得引用未声明的实参元组临时变量（见.ai_changes/0.1/138的附带发现）
 sq triggerVoidAsyncFuncValue(int[] numbers) -> () {
     (int) -> (int) f = doubleValue;
     async f(numbers[0]);
@@ -217,7 +217,7 @@ sq triggerVoidAsyncMultiReturn(string path, string text) -> () {
 }
 
 // 按变量等待的异步调用（变量首次使用处的等待）取回的任务异常同样应发布给
-// 调用方（见开发疑问记录139）：fn函数必须以返回值表达结果，故用越界读
+// 调用方（见.ai_changes/0.1/139）：fn函数必须以返回值表达结果，故用越界读
 fn throwingFib(int[] a) -> (int result) {
     result = a[7];
 }
@@ -230,26 +230,26 @@ sq triggerAsyncVarThrowing(int[] numbers) -> () {
 }
 
 // =>更新表达式的源对象为函数调用：源表达式的返回值应物化到临时变量后再复制
-// （原先生成memcpy(t, NULL, ...)，见开发疑问记录137）
+// （原先生成memcpy(t, NULL, ...)，见.ai_changes/0.1/137）
 fn makeNumbers(int n) -> (int[] result) {
     result = [n, n + 1, n + 2];
 }
 
 // 多返回值的异步调用（声明/赋值形式）：应真正异步执行（入队+在变量首次使用时
 // 等待），返回值经调用方分配的返回元组取回（原先声明形式按同步调用生成、
-// 赋值形式递归溢出，见开发疑问记录140）
+// 赋值形式递归溢出，见.ai_changes/0.1/140）
 fn pairReturn(int x) -> (int number, string text) {
     number = x + 1;
     text = "pair";
 }
 
-// 返回宽于int的类型（size_t）：用于验证以窄目标接收返回值（见开发疑问记录145）
+// 返回宽于int的类型（size_t）：用于验证以窄目标接收返回值（见.ai_changes/0.1/145）
 fn wideReturn() -> (size_t n) {
     n = 9;
 }
 
 // 形参宽于整型字面量（double）：用于验证异步调用的实参按声明的形参类型传递
-// （见开发疑问记录145）
+// （见.ai_changes/0.1/145）
 fn halfOf(double x) -> (double r) {
     r = x / 2.0;
 }
@@ -267,13 +267,13 @@ sq triggerMultiReturnAssign(int x) -> () {
 }
 
 // 丢弃用返回值目标含对象（string）：等待之后释放（受引用计数保护，当前不实际
-// 释放，见开发疑问记录141）；此处断言被调函数的副作用已完成
+// 释放，见.ai_changes/0.1/141）；此处断言被调函数的副作用已完成
 sq triggerVoidAsyncObjectReturn(string path) -> () {
     async writeEchoMarker(path, "object-discard\n");
 }
 
 // 更新项（__setitem__）带副作用的类：用于验证语句形式的更新表达式确实执行了
-// 更新项（见开发疑问记录142）
+// 更新项（见.ai_changes/0.1/142）
 class UpdateRecorder {
     public string markerPath;
     public int applied;
@@ -304,7 +304,7 @@ sq triggerUpdateStatementAsync(string path) -> () {
 
 // 异步调用的实参按被调函数声明的形参类型进入实参元组：子类实参向父类形参的
 // 隐式转换由C在元组填充处完成（语言允许子类向父类隐式转换，不允许反向，
-// 见开发疑问记录149）
+// 见.ai_changes/0.1/149）
 class ShapeBase {
     public int side;
 
@@ -323,7 +323,7 @@ fn shapeSide(ShapeBase shape) -> (int result) {
     result = shape.side;
 }
 
-// 接口（见开发疑问记录170(c)）：接口是类型，可声明接口类型的变量/形参/返回值，
+// 接口（见.ai_changes/0.1/170(c)）：接口是类型，可声明接口类型的变量/形参/返回值，
 // 经接口类型调用按对象的实际类型分派
 interface HasSide {
     fn sideOf() -> (int result);
@@ -385,7 +385,7 @@ fn passThrough(HasSide value) -> (HasSide result) {
     result = value;
 }
 
-// toString约定（见开发疑问记录175(b)）：未定义toString的类返回类名，
+// toString约定（见.ai_changes/0.1/175(b)）：未定义toString的类返回类名，
 // 定义了toString的类返回其实现
 class PlainNamed {
     public sq __new__() -> (this) {
@@ -505,7 +505,7 @@ sq main() -> () {
     check(reduced == 21, "functools.reduce");
 
     // 数组越界检查：越界读应上报IndexError并可被catch捕获
-    // （由VIOLA_ARRAY_BOUNDS_CHECK控制，默认开启，见开发疑问记录124）
+    // （由VIOLA_ARRAY_BOUNDS_CHECK控制，默认开启，见.ai_changes/0.1/124）
     try {
         int outOfRange = numbers[4];
         check(false, "array bounds check");
@@ -514,7 +514,7 @@ sq main() -> () {
     }
 
     // 字符串越界读同样应上报异常（原先静默返回空串，与数组语义不一致，
-    // 见开发疑问记录124的附带发现）
+    // 见.ai_changes/0.1/124的附带发现）
     string smallText = "ab";
     try {
         string outOfString = smallText[5];
@@ -524,7 +524,7 @@ sq main() -> () {
     }
 
     // 切片步长为0应上报异常：元素个数按(end - start + step - 1) / step计算，
-    // 步长为0时原先除以0（整数除零，实测触发SIGFPE/0xC0000094），见开发疑问记录135
+    // 步长为0时原先除以0（整数除零，实测触发SIGFPE/0xC0000094），见.ai_changes/0.1/135
     try {
         int[] zeroStepSlice = numbers[0:2:0];
         check(false, "slice zero step");
@@ -534,10 +534,10 @@ sq main() -> () {
 
     // 切片赋值的范围检查：start > end时原先新长度按uint64下溢（malloc极大值
     // 失败后解引用空指针），现应上报异常（同样由VIOLA_ARRAY_BOUNDS_CHECK控制，
-    // 见开发疑问记录129）
+    // 见.ai_changes/0.1/129）
     // 更新表达式的下标/切片赋值同样作用于副本：原先__setitem__写入结果临时
     // 变量的新对象随即被"源对象的浅拷贝"覆盖，修改被静默丢弃
-    // （见开发疑问记录134），故此处可直接断言结果值
+    // （见.ai_changes/0.1/134），故此处可直接断言结果值
     try {
         int[] validSlice = numbers => {
             [1:3] = [9, 9, 9]
@@ -602,7 +602,7 @@ sq main() -> () {
     check(contentSync == "line1\nline2\n", "io.read async");
 
     // viola.os.path原生函数的异步调用（其$async包装由
-    // gen_async_wrappers.py生成，见开发疑问记录131）
+    // gen_async_wrappers.py生成，见.ai_changes/0.1/131）
     async bool absAsync = viola.os.path.isabs(cwdText);
     bool absSync = absAsync;
     async bool existsAsync = viola.os.path.exists("test_output.txt");
@@ -612,7 +612,7 @@ sq main() -> () {
     check(absSync && existsSync && baseSync.length() > 0, "os.path async");
 
     // 语句形式的异步调用（无赋值目标）应在所在函数返回前被等待：任务入队后
-    // 若无人等待，函数可能在任务执行前结束（见开发疑问记录122）。
+    // 若无人等待，函数可能在任务执行前结束（见.ai_changes/0.1/122）。
     // triggerVoidAsync在其函数末尾等待该任务，故此处读取标记文件时写入已完成
     triggerVoidAsync("awaited\n");
     file markerReadFile = open("void_async_marker.txt", "r", "utf-8");
@@ -640,7 +640,7 @@ sq main() -> () {
     check(condText == "cond-return\n", "void async waits before conditional return");
 
     // 因异常跳转而离开块的路径同样应等待：被调函数抛出异常使控制流跳到本块的
-    // 清理标签，该路径原先绕过块末尾的等待语句（见开发疑问记录133）。
+    // 清理标签，该路径原先绕过块末尾的等待语句（见.ai_changes/0.1/133）。
     // 任务内先睡300ms再写，未等待时此处读到的是占位内容
     string excPath = "void_async_exc_marker.txt";
     file excSetupFile = open(excPath, "w", "utf-8");
@@ -656,10 +656,10 @@ sq main() -> () {
 
     // 按变量等待的异步调用（async int marker = ...）在异常跳转路径上同样应等待：
     // 变量在异常之前未被使用，等待语句位于块末尾而被绕过，任务原先无人等待
-    // （见开发疑问记录136）
+    // （见.ai_changes/0.1/136）
     triggerAsyncVarCalledThrow(numbers);
     // 按变量等待的异步调用其任务抛出异常时，等待取回的异常同样应传播到调用方
-    // （见开发疑问记录139）
+    // （见.ai_changes/0.1/139）
     try {
         triggerAsyncVarThrowing(numbers);
         check(false, "async var task exception propagates");
@@ -669,8 +669,8 @@ sq main() -> () {
 
     // 语句形式的异步调用其任务自身抛出异常：等待取回的异常应传播到调用方，
     // 故此处应进入catch（原先只记入被调函数的$$exc，调用方捕获不到，
-    // 见开发疑问记录139）；同时块末尾的等待取回该异常后会跳到清理标签，
-    // 该路径上不得对已释放的监听器重复等待（见开发疑问记录136）
+    // 见.ai_changes/0.1/139）；同时块末尾的等待取回该异常后会跳到清理标签，
+    // 该路径上不得对已释放的监听器重复等待（见.ai_changes/0.1/136）
     try {
         triggerVoidThrowingAsync(numbers);
         check(false, "async task exception propagates");
@@ -686,7 +686,7 @@ sq main() -> () {
     }
 
     // 语句形式异步调用"有返回值的函数"：返回值被丢弃，但不得崩溃
-    // （原先以rets=NULL入队，工作线程向NULL返回元组写入，见开发疑问记录138）
+    // （原先以rets=NULL入队，工作线程向NULL返回元组写入，见.ai_changes/0.1/138）
     string returningPath = "void_async_returning_marker.txt";
     file returningSetup = open(returningPath, "w", "utf-8");
     write(returningSetup, "pending\n");
@@ -716,7 +716,7 @@ sq main() -> () {
     check(echoText == "multi-awaited\n", "void async multi-return statement");
 
     // =>更新表达式的源对象为函数调用：源表达式的返回值先物化到临时变量再复制
-    // （原先生成memcpy(t, NULL, ...)，见开发疑问记录137）
+    // （原先生成memcpy(t, NULL, ...)，见.ai_changes/0.1/137）
     int[] callSrcUpdated = makeNumbers(1) => {
         [0] = 9
     };
@@ -724,11 +724,11 @@ sq main() -> () {
           callSrcUpdated[1] == 2 && callSrcUpdated[2] == 3, "update expr call source");
 
     // 多返回值的异步调用（声明/赋值形式）：真正异步执行并取回全部返回值
-    // （原先声明形式按同步调用生成、赋值形式递归溢出，见开发疑问记录140）
+    // （原先声明形式按同步调用生成、赋值形式递归溢出，见.ai_changes/0.1/140）
     triggerMultiReturnDeclare(numbers[0]);
     triggerMultiReturnAssign(numbers[1]);
 
-    // 丢弃用返回值目标含对象：等待之后释放（见开发疑问记录141）
+    // 丢弃用返回值目标含对象：等待之后释放（见.ai_changes/0.1/141）
     string discardPath = "void_async_object_discard_marker.txt";
     file discardSetup = open(discardPath, "w", "utf-8");
     write(discardSetup, "pending\n");
@@ -736,7 +736,7 @@ sq main() -> () {
     file discardRead = open(discardPath, "r", "utf-8");
     check(read(discardRead) == "object-discard\n", "discard object return released");
 
-    // 语句形式的对象更新表达式：结果被丢弃，更新项必须执行（见开发疑问记录142）
+    // 语句形式的对象更新表达式：结果被丢弃，更新项必须执行（见.ai_changes/0.1/142）
     string syncUpdatePath = "update_statement_sync_marker.txt";
     file syncUpdateSetup = open(syncUpdatePath, "w", "utf-8");
     write(syncUpdateSetup, "pending\n");
@@ -751,20 +751,20 @@ sq main() -> () {
     check(read(asyncUpdateRead) == "updated\n", "update statement async side effect");
 
     // 返回值目标类型窄于被调函数返回类型：按返回类型中转后隐式转换
-    // （原先按目标变量地址接收，越界写入相邻变量，见开发疑问记录145）
+    // （原先按目标变量地址接收，越界写入相邻变量，见.ai_changes/0.1/145）
     int narrowCount = wideReturn();
     check(narrowCount == 9, "narrow return target sync");
     size_t wideNumber, string wideText = pairReturn(numbers[2]);
     check(wideNumber == numbers[2] + 1 && wideText == "pair", "wide return target sync");
 
     // 异步调用的实参按被调函数声明的形参类型传递，返回值经按声明返回类型构造
-    // 的元组取回（见开发疑问记录145）
+    // 的元组取回（见.ai_changes/0.1/145）
     async double halfValue = halfOf(1);
     check(halfValue == 0.5, "async arg type conversion");
     async int asyncNarrowCount = wideReturn();
     check(asyncNarrowCount == 9, "narrow return target async");
 
-    // 内置数组类型方法的异步调用：$async包装由编译器生成（见开发疑问记录146）
+    // 内置数组类型方法的异步调用：$async包装由编译器生成（见.ai_changes/0.1/146）
     async int[] asyncAppended = numbers.append(5);
     check(asyncAppended.length() == numbers.length() + 1 &&
           asyncAppended[numbers.length()] == 5, "async array append");
@@ -778,7 +778,7 @@ sq main() -> () {
     check(asyncUpdatedIndex.length() == numbers.length() && asyncUpdatedIndex[0] == 9,
           "async array setitem");
 
-    // 方法表生成的其余数组方法（见开发疑问记录148）：concat、insert、
+    // 方法表生成的其余数组方法（见.ai_changes/0.1/148）：concat、insert、
     // 切片读取（__getitem__$_1）、切片赋值（__setitem__$_1）与其异常路径
     int[] otherNumbers = [7, 8];
     async int[] asyncConcat = numbers.concat(otherNumbers);
@@ -813,12 +813,12 @@ sq main() -> () {
     }
 
     // 异步实参的子类向父类隐式转换：元组成员按声明的形参类型构造
-    // （见开发疑问记录149）
+    // （见.ai_changes/0.1/149）
     ShapeSquare asyncSquare = ShapeSquare(3);
     async int asyncShapeSide = shapeSide(asyncSquare);
     check(asyncShapeSide == 3, "async arg upcast");
 
-    // int与int32为同一类型（见开发疑问记录151）：可互相赋值、互相作为形参，
+    // int与int32为同一类型（见.ai_changes/0.1/151）：可互相赋值、互相作为形参，
     // 且两者的数组类型也相同（原先生成的C代码会在两者间强制转换指针类型）
     int intValue = 21;
     int32 int32Value = intValue * 2;
@@ -829,7 +829,7 @@ sq main() -> () {
     check(int32s.length() == 3 && int32s[1] == 2, "int[] and int32[] are the same type");
     check(takesInt32(intValue) == 22 && takesInt(int32Value) == 84, "int and int32 parameters");
 
-    // 数组字面量按目标数组的元素类型构造（见开发疑问记录155）：原先保持字面量
+    // 数组字面量按目标数组的元素类型构造（见.ai_changes/0.1/155）：原先保持字面量
     // 自身的元素类型（如[1, 2, 3]为int32[]），赋给元素类型不同的数组时按错误的
     // 元素宽度重解释同一块内存（int32[]按int64[]读取会越界读取堆内存）
     int64[] widened = [1, 2, 3];
@@ -846,7 +846,7 @@ sq main() -> () {
           "array literal argument element type");
 
     // string[]、uint8[]等由运行库定义结构体的数组类型，其同步方法在模块编译
-    // 单元内也有声明（见开发疑问记录154：原先声明落在运行库已定义的include
+    // 单元内也有声明（见.ai_changes/0.1/154：原先声明落在运行库已定义的include
     // guard内而被跳过，gcc报隐式声明警告）
     string[] splitParts = "a,b,c,d".split(",");
     check(splitParts.length() == 4 && splitParts[3] == "d", "string[] sync methods");
@@ -856,7 +856,7 @@ sq main() -> () {
     check(bytesMore.length() == 4 && bytesMore[3] == 68, "uint8[] append sync");
 
     // 混合基类对象与子类对象的数组字面量：元素类型取两者的公共父类
-    // （见开发疑问记录156：原先shared_parent遍历继承链时不前进，编译到内存耗尽）
+    // （见.ai_changes/0.1/156：原先shared_parent遍历继承链时不前进，编译到内存耗尽）
     ShapeBase baseShape = ShapeBase(5);
     ShapeSquare squareShape = ShapeSquare(6);
     ShapeBase[] shapeMix = [baseShape, squareShape];
@@ -866,7 +866,7 @@ sq main() -> () {
     check(shapeObjects.length() == 2, "class array literal to object array");
 
     // 元素类型不同的数组之间赋值/传参：按目标元素类型逐个转换并复制出新数组
-    // （见开发疑问记录158：原先只是把同一块内存按目标元素类型重解释，int32[]
+    // （见.ai_changes/0.1/158：原先只是把同一块内存按目标元素类型重解释，int32[]
     // 按int64[]读取会越界读取堆内存）
     int32[] narrowSource = [7, 8, 9];
     int64[] widenedFromVar = narrowSource;
@@ -901,7 +901,7 @@ sq main() -> () {
           "literal update expression result conversion");
     check(updateSource[0] == 1, "source array unchanged by update conversion");
 
-    // 类型别名（using，见开发疑问记录157）：别名与被别名的类型完全等价
+    // 类型别名（using，见.ai_changes/0.1/157）：别名与被别名的类型完全等价
     AliasInt aliasInt = 5;
     int32 aliasToPlain = aliasInt;
     check(aliasToPlain == 5, "type alias of a base type");
@@ -915,7 +915,7 @@ sq main() -> () {
     AliasOfAlias aliasOfAlias = aliasInt;
     check(aliasOfAlias == 5, "alias of an alias");
 
-    // 接口类型（见开发疑问记录170(c)）：变量、形参、返回值与数组元素
+    // 接口类型（见.ai_changes/0.1/170(c)）：变量、形参、返回值与数组元素
     SideSquare ifaceSquare = SideSquare(4);
     HasSide ifaceVar = ifaceSquare;
     check(ifaceVar.sideOf() == 4, "interface-typed variable dispatch");
@@ -942,17 +942,17 @@ sq main() -> () {
     async int ifaceAsync = sideViaInterface(ifaceSquare);
     check(ifaceAsync == 4, "interface dispatch in an async call");
 
-    // 类的toString约定（见开发疑问记录175(b)）
+    // 类的toString约定（见.ai_changes/0.1/175(b)）
     PlainNamed plainNamed = PlainNamed();
     check(plainNamed.toString().count("PlainNamed") == 1, "default toString returns the class name");
     CustomNamed customNamed = CustomNamed();
     check(customNamed.toString() == "custom-named", "class-defined toString");
-    // 基本类型的toString与字面量后接成员访问（见开发疑问记录175(a)附带修复）
+    // 基本类型的toString与字面量后接成员访问（见.ai_changes/0.1/175(a)附带修复）
     check(1.toString() == "1" && 0.toString() == "0", "member access after an int literal");
     check(2.5.toString() == "2.5", "member access after a float literal");
     check((3 + 4).toString() == "7", "member access after a parenthesized expression");
 
-    // 泛型类中同名重载方法的实例化命名（见开发疑问记录170(b)）：
+    // 泛型类中同名重载方法的实例化命名（见.ai_changes/0.1/170(b)）：
     // viola.util.array 的 Array::<T> 其 __getitem__ 有下标与切片两个重载
     int[] arrayRaw = [10, 20, 30, 40];
     array.Array::<int> genWrapped = array.Array::<int>(arrayRaw);

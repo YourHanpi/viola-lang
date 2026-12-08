@@ -1,4 +1,4 @@
-// auto不能别名一个泛型函数（见开发疑问记录44.txt二.3的答复"可以这么做"）：
+// auto不能别名一个泛型函数（见.ai_changes/0.1/239.txt二.3的答复"可以这么做"）：
 // 改前报`Generic argument is not instantiated.`且位置落在g的声明处；
 // 现在在使用处给出定向文案，提示写出带类型实参的显式函数类型。
 // 期望报错：Function g is generic: it can not be used as a value before instantiation

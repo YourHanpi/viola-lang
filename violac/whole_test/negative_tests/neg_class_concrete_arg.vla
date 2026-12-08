@@ -1,6 +1,6 @@
-// 类声明处的泛型实参必须是新的类型参数名（55.txt二.8的答复"可以"）：
+// 类声明处的泛型实参必须是新的类型参数名（250.txt二.8的答复"可以"）：
 // `class X::<int32>`原先被接受、但类体里的`int32`全被解析成泛型参数，与
-// `interface IF::<int32>`同一问题（54.txt二.9"暂时先拒绝"）。现在在声明处
+// `interface IF::<int32>`同一问题（249.txt二.9"暂时先拒绝"）。现在在声明处
 // 给出定向错误；未来引入特化时再放行。
 // 期望报错：cannot declare the concrete type argument int32
 class NegCls255::<int32> {

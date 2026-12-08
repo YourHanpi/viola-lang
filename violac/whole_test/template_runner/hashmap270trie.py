@@ -1,4 +1,4 @@
-"""哈希表trie化（270轮）的回归模板填充器（74.txt二.1的用户答复、见开发疑问记录75）。
+"""哈希表trie化（270轮）的回归模板填充器（269.txt二.1的用户答复、见.ai_changes/0.1/75）。
 
 Usage:
     python hashmap270trie.py <project_id>

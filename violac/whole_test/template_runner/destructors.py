@@ -5,7 +5,7 @@ Usage:
 
 Generates: template_projects/destructors_<project_id>/destructors.vla
 
-见开发疑问记录216二.10/11/12：模板覆盖析构/栈展开语义（析构体在展开路径上完整执行、
+见.ai_changes/0.1/216二.10/11/12：模板覆盖析构/栈展开语义（析构体在展开路径上完整执行、
 析构里抛出的异常成为主异常且旧的退到suppressed链、wrapper/unsafe的成员释放与对象回收
 由编译器生成的尾部完成、原生__del__不重名），类名/方法名/消息文本/步数/轮数按
 project_id随机化，避免变体之间只差一个常量的假绿。

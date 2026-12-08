@@ -6,7 +6,7 @@
 // 原先这种写法在_parse_id_list消费掉`this.成员`之后于`.`处报"Unexpected token"，
 // 且解析游标停在原地，后续记号错位解释、在无关的行上报出"Keyword 'sq' can not be
 // used as an identifier"这类误导性错误；本轮修复语句分派时改为明确报出
-// （见开发疑问记录206）。本用例锁定该报错，避免它回归成错位解析后的误导性报错：
+// （见.ai_changes/0.1/206）。本用例锁定该报错，避免它回归成错位解析后的误导性报错：
 // 期望报错：Member assignment target must be a direct member of the receiver
 from viola.io import *;
 

@@ -10,12 +10,12 @@
  * 失败上报：本模块（除下列例外）的失败都上报可被Viola层try/catch捕获的异常
  * （viola.lang.exception.Exception，口径与CPython的同名函数对齐），不再
  * "静默忽略/返回约定值"。分三步落地：remove/rmdir/rename/mkdir/makedirs/utime/
- * chmod/stat/lstat与write自开发疑问记录209二.6起（lstat自210五.22起）；
+ * chmod/stat/lstat与write自.ai_changes/0.1/209二.6起（lstat自210五.22起）；
  * close/dup/fstat/ftruncate/getcwd/listdir/open/removedirs/statvfs/unlink/
- * fchdir自开发疑问记录213二.5起（改前分别是静默忽略、返回-1、全零Stat、
+ * fchdir自.ai_changes/0.1/213二.5起（改前分别是静默忽略、返回-1、全零Stat、
  * 全零StatVFS、空串或空数组）；dup2/lseek/read/pathconf/fpathconf/readlink/
  * ttyname/tcgetpgrp/openpty/pipe与仅POSIX的chown/chroot/fchmod/fchown/
- * fdatasync/lchmod/lchown自开发疑问记录214二.14起（用户答复"请尽可能统一"，
+ * fdatasync/lchmod/lchown自.ai_changes/0.1/214二.14起（用户答复"请尽可能统一"，
  * 改前分别是静默给-1/空串/空数组、或丢弃返回值；glibc上仅剩的5条
  * -Wunused-result告警随这批改动一并消失）。
  * 例外（CPython 3.14.7同样不抛，故本库也不抛，见各函数注释）：
@@ -27,12 +27,12 @@
  *     mknod/chown/chroot/fchown/fdatasync/lchown）在该平台上保持
  *     handleUnsupported/handleNoop（本库在Windows上确实实现了fdatasync，
  *     它的真实失败会上报；statvfs与getuid/getgid/major/minor/makedev本库也
- *     提供，CPython在这些平台上没有这几个名字，见开发疑问记录215的报告）。
+ *     提供，CPython在这些平台上没有这几个名字，见.ai_changes/0.1/215的报告）。
  *     自215轮起readlink在Windows上不再是handleUnsupported（改为handleReadlink，
  *     CPython 3.14.7在该平台上有真实实现，改前静默给空串属静默失败）；
  *     lchmod同轮改为handleChmod、fchmod同轮改为handleFchmod（两者CPython
  *     3.14.7在该平台都真的改只读属性，本库改前是handleNoop＝静默无操作，
- *     见开发疑问记录215的报告）。
+ *     见.ai_changes/0.1/215的报告）。
  * result槽位口径：失败路径上仍写与旧口径相同的哨兵值（-1/全零/空串/空数组），
  * 但生成的代码在异常路径上不会读它——这样既保持ABI稳定，也让"抛异常"与
  * "未抛异常"两条路径上槽位的含义都不变。
@@ -43,7 +43,7 @@
  * viola$io$file$open同一模型（异常构造发生在调用方线程上，异步包装体
  * native_async.c同样在原生调用之后读listener->exception）。
  *
- * 平台移植性（见开发疑问记录213二.15）：glibc把struct stat的st_atime/st_mtime/
+ * 平台移植性（见.ai_changes/0.1/213二.15）：glibc把struct stat的st_atime/st_mtime/
  * st_ctime定义成宏（展开到st_atim.tv_sec等），与Viola侧wrapper类Stat的同名字段
  * 相撞（WSL上gcc 15的报错是"viola$os$Stat has no member named st_atim"，因为宏
  * 把字段名改写掉了）。故在系统头文件之后#undef这三个宏，读struct stat的时间戳
@@ -57,7 +57,7 @@
  * 地方（close的批量关闭等）本就不带__wur属性，不再有告警）。
  */
 
-/* 大文件支持（见开发疑问记录45.txt二.5的答复"应当放宽"）：lseek的偏移/返回位置
+/* 大文件支持（见.ai_changes/0.1/240.txt二.5的答复"应当放宽"）：lseek的偏移/返回位置
    与ftruncate的长度自241轮起都是int64，POSIX侧要保证off_t是64位——32位glibc
    默认off_t为32位（编译期按_LARGEFILE_SOURCE给出lseek/ftruncate的32位版本，
    参数在此被截断）。在**包含任何系统头文件之前**定义，只影响本编译单元；
@@ -73,7 +73,7 @@
 #include "io/encoding.h"
 
 /* viola$io$print$ensureBinaryStdio（把stdin/stdout/stderr切换为二进制模式，
-   见开发疑问记录206一）现由runtime.h正式声明：本文件经lang/string.h间接包含
+   见.ai_changes/0.1/206一）现由runtime.h正式声明：本文件经lang/string.h间接包含
    runtime.h。os.read/os.write可能作用于继承来的标准描述符（0/1/2），需要与
    print/input用同一套口径，故下面多处调用它。 */
 
@@ -89,7 +89,7 @@
 #include <fcntl.h>
 #include <wchar.h>
 #include <sys/utime.h>
-/* errno：失败上报要在失败时立即取走它（见开发疑问记录209二.6）。
+/* errno：失败上报要在失败时立即取走它（见.ai_changes/0.1/209二.6）。
    原先只有#else分支包含它。 */
 #include <errno.h>
 #else
@@ -110,7 +110,7 @@
 #endif
 
 /* glibc把st_atime/st_mtime/st_ctime定义成宏（展开到st_atim.tv_sec等），与viola侧
-   wrapper class Stat的同名字段相撞（见开发疑问记录213二.15）：宏在`s->st_atime`
+   wrapper class Stat的同名字段相撞（见.ai_changes/0.1/213二.15）：宏在`s->st_atime`
    与`offsetof(viola$os$Stat, st_atime)`上同样展开，于是"给viola结构体赋值"被展开成
    访问不存在的成员st_atim（WSL实测gcc 15 + glibc 2.43报"viola$os$Stat has no member
    named st_atim"）。此处取消这三个宏；读struct stat的时间戳改走下面的STAT_*_SEC。
@@ -142,7 +142,7 @@
 /* ================= wrapper类的结构体布局 ================= */
 /* Stat/StatVFS的结构体定义由运行库头文件runtime.h提供（与编译器按os.vla中的
    wrapper class声明生成的布局一致），本TU与生成代码共用同一份定义，
-   不再各自声明（见开发疑问记录113）。 */
+   不再各自声明（见.ai_changes/0.1/113）。 */
 
 /* ================= 全局变量（os.vla中的声明） ================= */
 
@@ -186,7 +186,7 @@ viola$lang$uint32 viola$os$mknod$$default$mode = 0666;
 viola$lang$uint32 viola$os$mknod$$default$dev = 0;
 viola$lang$uint32 viola$os$open$$default$mode = 0666;
 
-/* fdopen的mode默认值"r"（见开发疑问记录52二.7）：字符串对象按io/file.c的
+/* fdopen的mode默认值"r"（见.ai_changes/0.1/52二.7）：字符串对象按io/file.c的
    open默认参数同一写法给出——引用计数为1使清理代码不会释放该静态对象，
    数据指向静态数组（$dataStatic置0与io/file.c一致，永不归零故不会free）。 */
 static viola$lang$string _viola_os_default_fdopen_mode = {
@@ -198,16 +198,16 @@ viola$lang$string *viola$os$fdopen$$default$mode = &_viola_os_default_fdopen_mod
 /* ================= 基本工具 ================= */
 
 static viola$lang$string *newStringFromBytes(const unsigned char *bytes, size_t length) {
-    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$string *s = (viola$lang$string *)viola$malloc(sizeof(viola$lang$string));
     s->$refCount = 1;
     s->$parent = NULL;
-    /* 运行期类型信息：(as T)的动态转换据此判别实际类型（见开发疑问记录216） */
+    /* 运行期类型信息：(as T)的动态转换据此判别实际类型（见.ai_changes/0.1/216） */
     s->$$vtable = (viola$lang$ptr)&viola$lang$type$string$$tag;
     s->$dataStatic = 0;
     s->length = (viola$lang$uint64)length;
     if (length > 0) {
-        /* length个码元、每个2字节（见开发疑问记录207五.2） */
+        /* length个码元、每个2字节（见.ai_changes/0.1/207五.2） */
         s->data = (viola$lang$uint16 *)viola$mallocArray(length, sizeof(viola$lang$uint16));
         for (size_t i = 0; i < length; i++) {
             s->data[i] = (viola$lang$uint16)bytes[i];
@@ -230,7 +230,7 @@ static long writeRawBytes(int fd, const char *bytes, size_t length) {
 #endif
 }
 
-/* 描述符当前是否仍然有效（见开发疑问记录247的D7）。空串写不经过write(2)/
+/* 描述符当前是否仍然有效（见.ai_changes/0.1/247的D7）。空串写不经过write(2)/
    _write（该调用在长度为0时不校验描述符），但CPython的os.write在**描述符无效**
    时对空串也抛OSError(EBADF)，而在有效但只读的描述符上零长度写返回0——
    故空写路径要单独判一次描述符有效性。 */
@@ -242,7 +242,7 @@ static int fdIsOpen(int fd) {
 #endif
 }
 
-/* 按字节口径把字符串写入描述符，返回实际写入的字节数（见开发疑问记录206二）。
+/* 按字节口径把字符串写入描述符，返回实际写入的字节数（见.ai_changes/0.1/206二）。
    每个码元取低8位作为一个字节，长度取字符串的length字段：
      - 不能像原先那样先用toCharString按UTF-8编码、再用strlen计长——非ASCII码元
        会被编码成多个字节（"中文"由2个码元变成6字节），且strlen在第一个U+0000
@@ -251,16 +251,16 @@ static int fdIsOpen(int fd) {
        逆运算，任意字节序列（含非ASCII、U+0000、"\r\n"）都能原样往返。
    按块写入：描述符上的写入可能少于请求的字节数（部分写入后不再继续，与POSIX的
    write语义一致：调用方需要用返回值自行推进偏移）。
-   失败上报（见开发疑问记录209二.6）：一个字节都没写出去就失败时把errno写进
+   失败上报（见.ai_changes/0.1/209二.6）：一个字节都没写出去就失败时把errno写进
    *errorNumber（成功写0字节——即空串——不写，故"成功写0字节"与"失败"可区分）。
-   例外（开发疑问记录247的D7）：空串写在**无效描述符**上也要按EBADF上报
+   例外（.ai_changes/0.1/247的D7）：空串写在**无效描述符**上也要按EBADF上报
    （CPython口径）；有效但只读的描述符仍返回0。 */
 static viola$lang$uint32 writeStringAsBytes(int fd, const viola$lang$string *data,
                                             int *errorNumber) {
     if (data == NULL || data->data == NULL) {
         /* 空串（length为0时data为NULL）：0字节、成功——不置errorNumber，
-           故与"写失败"可区分（见开发疑问记录209二.6）；但描述符无效时除外
-           （见上一条注释与开发疑问记录247的D7）。 */
+           故与"写失败"可区分（见.ai_changes/0.1/209二.6）；但描述符无效时除外
+           （见上一条注释与.ai_changes/0.1/247的D7）。 */
         if (!fdIsOpen(fd)) {
             *errorNumber = EBADF;
         }
@@ -296,7 +296,7 @@ static viola$lang$uint32 writeStringAsBytes(int fd, const viola$lang$string *dat
 }
 
 static viola$os$Stat *newStat(void) {
-    /* 分配走OOM助手：需要零初始化，故用viola$calloc（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：需要零初始化，故用viola$calloc（见.ai_changes/0.1/207五.2） */
     viola$os$Stat *s = (viola$os$Stat *)viola$calloc(1, sizeof(viola$os$Stat));
     s->$$vtable = NULL;
     s->$refCount = 1;
@@ -305,7 +305,7 @@ static viola$os$Stat *newStat(void) {
 }
 
 #ifdef _WIN32
-/* 补上Python口径的st_dev/st_ino/st_nlink（见开发疑问记录205）：
+/* 补上Python口径的st_dev/st_ino/st_nlink（见.ai_changes/0.1/205）：
    Windows的_wstat64把st_ino恒置0（st_dev是盘序号而非卷序列号）、普通文件的
    st_nlink恒为1；Python的stat_result取卷序列号+文件索引+硬链接数，
    manual_zh.md"文件状态"一节的Stat字段声明为"与Python的stat_result一致"。
@@ -322,7 +322,7 @@ static void fillStatIdentity(HANDLE h, viola$os$Stat *s) {
        3.12起（本机3.14.7实测：C:\Windows → dev=4245882592641379671、
        ino=45880421203857026）就是这两个值，两个值在FILE_ID_INFO里一次给全，
        故优先用它；旧口径（32位卷序列号）只作为取不到FileIdInfo时的回退
-       （见开发疑问记录205、216）。 */
+       （见.ai_changes/0.1/205、216）。 */
     FILE_ID_INFO fid;
     if (GetFileInformationByHandleEx(h, FileIdInfo, &fid, sizeof(fid))) {
         s->st_dev = (viola$lang$uint64)fid.VolumeSerialNumber;
@@ -341,7 +341,7 @@ static void fillStatIdentity(HANDLE h, viola$os$Stat *s) {
    概念），故按POSIX/CPython的S_IFLNK值自带一个（0o120000）。 */
 #define VIOLA_OS_S_IFLNK 0120000
 
-/* 设备类文件类型位（见statFromHandle的"设备名/命名空间路径"一段，开发疑问记录
+/* 设备类文件类型位（见statFromHandle的"设备名/命名空间路径"一段，.ai_changes/0.1/
    224二.7）：值同CPython的stat.S_IFCHR/S_IFBLK/S_IFIFO（也就是MinGW的
    _S_IFCHR/_S_IFIFO；_S_IFBLK在sys/stat.h里没有，与_S_IFLNK同一形状自带）。 */
 #define VIOLA_OS_S_IFCHR 020000
@@ -350,7 +350,7 @@ static void fillStatIdentity(HANDLE h, viola$os$Stat *s) {
 #endif
 
 static viola$os$StatVFS *newStatVFS(void) {
-    /* 分配走OOM助手：需要零初始化，故用viola$calloc（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：需要零初始化，故用viola$calloc（见.ai_changes/0.1/207五.2） */
     viola$os$StatVFS *s = (viola$os$StatVFS *)viola$calloc(1, sizeof(viola$os$StatVFS));
     s->$$vtable = NULL;
     s->$refCount = 1;
@@ -359,10 +359,10 @@ static viola$os$StatVFS *newStatVFS(void) {
 }
 
 /* 空字符串数组：listdir的"正常否定"结果（路径不存在、空路径），也是入口级NUL
-   检查提前返回时要写回结果槽的哨兵值（见开发疑问记录212二.8：生成的异步包装体
+   检查提前返回时要写回结果槽的哨兵值（见.ai_changes/0.1/212二.8：生成的异步包装体
    无条件把结果槽拷给返回值，故任何提前返回都必须先把槽位写好）。 */
 static viola$lang$string$$array *newEmptyStringArray(void) {
-    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$string$$array *arr = (viola$lang$string$$array *)viola$malloc(
         sizeof(viola$lang$string$$array));
     arr->$refCount = 1;
@@ -374,9 +374,9 @@ static viola$lang$string$$array *newEmptyStringArray(void) {
 }
 
 /* 空uint8数组：scandir的kinds结果槽在入口级NUL检查提前返回时要写回的哨兵值
-   （见开发疑问记录269；同newEmptyStringArray的口径）。 */
+   （见.ai_changes/0.1/269；同newEmptyStringArray的口径）。 */
 static viola$lang$uint8$$array *newEmptyUint8Array(void) {
-    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$uint8$$array *arr = (viola$lang$uint8$$array *)viola$malloc(
         sizeof(viola$lang$uint8$$array));
     arr->$refCount = 1;
@@ -394,7 +394,7 @@ static wchar_t *toWide(const viola$lang$string *s) {
         return NULL;
     }
     /* 分配走OOM助手：长度+1个宽字符、每个sizeof(wchar_t)字节，无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     wchar_t *w = (wchar_t *)viola$mallocArray(s->length + 1, sizeof(wchar_t));
     for (viola$lang$uint64 i = 0; i < s->length; i++) {
         w[i] = (wchar_t)s->data[i];
@@ -405,7 +405,7 @@ static wchar_t *toWide(const viola$lang$string *s) {
 
 /* 读取环境变量的宽字符值（不含结尾NUL；调用方free），同时报告存在性。
    *errorNumber写入Win32错误码（0表示成功或"变量不存在"）。
-   与_wgetenv相比有两点必要差异（见开发疑问记录72.txt的环境变量一节）：
+   与_wgetenv相比有两点必要差异（见.ai_changes/0.1/267.txt的环境变量一节）：
      · 能区分"存在但值为空串"（GetEnvironmentVariableW返回0且GetLastError
        保持ERROR_SUCCESS）与"不存在"（ERROR_ENVVAR_NOT_FOUND）；
      · 能看到SetEnvironmentVariableW的修改，尤其是**删除**——CRT的_wgetenv
@@ -433,7 +433,7 @@ static wchar_t *readEnvironmentWide(const wchar_t *name, viola$lang$bool *found,
     for (;;) {
         DWORD length;
         /* 分配走OOM助手：紧随其后GetEnvironmentVariableW逐单元写入，无回退
-           （见开发疑问记录207五.2） */
+           （见.ai_changes/0.1/207五.2） */
         wchar_t *buffer = (wchar_t *)viola$mallocArray(needed, sizeof(wchar_t));
         length = GetEnvironmentVariableW(name, buffer, needed);
         if (length == 0) {
@@ -461,14 +461,14 @@ static wchar_t *readEnvironmentWide(const wchar_t *name, viola$lang$bool *found,
    GetEnvironmentStringsW返回的是"名=值\0名=值\0\0"的整块，条目需按长度切分，
    不能直接wcslen。 */
 static viola$lang$string *fromWideLength(const wchar_t *w, size_t length) {
-    /* 分配走OOM助手：随后逐单元写入，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：随后逐单元写入，无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$uint16 *units =
         (viola$lang$uint16 *)viola$mallocArray(length, sizeof(viola$lang$uint16));
     size_t i;
     for (i = 0; i < length; i++) {
         units[i] = (viola$lang$uint16)w[i];
     }
-    /* 分配走OOM助手：紧随其后逐个写入字段与内容，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后逐个写入字段与内容，无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$string *s = (viola$lang$string *)viola$malloc(sizeof(viola$lang$string));
     s->$refCount = 1;
     s->$parent = NULL;
@@ -557,7 +557,7 @@ enum {
     VIOLA_OS_REQUEST_SCANDIR
 };
 
-/* rmtree的"顶层是符号链接/junction"错误码（见开发疑问记录226二.15）：CPython在
+/* rmtree的"顶层是符号链接/junction"错误码（见.ai_changes/0.1/226二.15）：CPython在
    这里抛的是**不带errno**的OSError("Cannot call rmtree on a symbolic link")
    （GH-46010），本库的异常文本要按errno选原因，故用一个不可能是errno的负数当
    哨兵，让入口给出同名的文本。两平台共用（POSIX侧由lstat识别、Windows侧由
@@ -576,7 +576,7 @@ typedef struct viola$os$OsRequest {
     viola$lang$uint32 gid;
     viola$lang$uint32 nbyte;
     /* ftruncate的目标长度（自241轮起为int64，改前是uint32——比CPython窄、
-       >4GB的截断无法表达，见开发疑问记录45.txt二.5）。用有符号与路径版
+       >4GB的截断无法表达，见.ai_changes/0.1/240.txt二.5）。用有符号与路径版
        truncate的length同口径：CPython的os.ftruncate接受负值并报EINVAL。 */
     viola$lang$int64 size;
     viola$lang$uint32 dev;
@@ -584,7 +584,7 @@ typedef struct viola$os$OsRequest {
     viola$lang$uint32 mtime;
     viola$lang$int32 fd;
     viola$lang$int32 fd2;
-    /* fdopen的mode解析结果（见开发疑问记录52二.7）：入口校验并解析后写入，
+    /* fdopen的mode解析结果（见.ai_changes/0.1/52二.7）：入口校验并解析后写入，
        两个平台的处理器据此选择底层包装模式并设置file的读写方向/追加语义。
        primary是r/w/a/x之一（'x'按'w'包装、不截断也不独占——描述符已经打开，
        CPython的os.fdopen同样不检查"已存在"）；plus/append由入口一并给出，
@@ -593,26 +593,26 @@ typedef struct viola$os$OsRequest {
     viola$lang$bool fdopenPlus;
     viola$lang$bool fdopenAppend;
     /* lseek的偏移（自241轮起为int64，改前是int32——>2GB的偏移无法表达，
-       见开发疑问记录45.txt二.5）。 */
+       见.ai_changes/0.1/240.txt二.5）。 */
     viola$lang$int64 offset;
     viola$lang$int32 whence;
     viola$lang$int32 name;
     viola$lang$int32 pgid;
-    /* 路径版truncate的目标长度（见开发疑问记录216）。用int64而不是uint64：
+    /* 路径版truncate的目标长度（见.ai_changes/0.1/216）。用int64而不是uint64：
        CPython的os.truncate接受负值（Windows上"打开后什么都不做"、Linux上
        EINVAL），有符号才能把这一形状表达出来。 */
     viola$lang$int64 length;
-    /* 是否跟随重解析点（只给Windows的stat/lstat用，见开发疑问记录216）：
+    /* 是否跟随重解析点（只给Windows的stat/lstat用，见.ai_changes/0.1/216）：
        viola$os$stat置true、viola$os$lstat保持false（newRequest清零），
        POSIX侧两个入口各有自己的处理器、不用这个字段。 */
     viola$lang$bool followLink;
     /* symlink的目标是否为目录（只给Windows用；POSIX的symlink(2)没有这个参数，
-       见开发疑问记录226二.10(a)） */
+       见.ai_changes/0.1/226二.10(a)） */
     viola$lang$bool targetIsDirectory;
     /* rmtree是否忽略失败（两平台都用：失败时跳过该项继续删，并在入口处不上报，
-       见开发疑问记录226二.15） */
+       见.ai_changes/0.1/226二.15） */
     viola$lang$bool ignoreErrors;
-    /* 原始的Win32错误码（只给Windows的symlink用，见开发疑问记录226二.10(a)）：
+    /* 原始的Win32错误码（只给Windows的symlink用，见.ai_changes/0.1/226二.10(a)）：
        errno只能表达"这一类"（1314与5都归EACCES/EINVAL），而CPython在Windows上
        报的是"[WinError 1314] ..."，权限问题的措辞对用户能不能自己修很关键
        （开发者模式/管理员），故把原始码一并带出，由入口补进异常文本。
@@ -620,7 +620,7 @@ typedef struct viola$os$OsRequest {
     viola$lang$uint32 winError;
     viola$lang$bool *resultBool;
     viola$lang$int32 *resultInt;
-    /* lseek的返回位置（int64，见开发疑问记录45.txt二.5）：CPython的os.lseek返回
+    /* lseek的返回位置（int64，见.ai_changes/0.1/240.txt二.5）：CPython的os.lseek返回
        任意精度整数，本库按int64对齐；resultInt（int32）仍给open/dup/pipe等入口
        使用，lseek不再用它（>2GB的位置在int32下会被截断）。 */
     viola$lang$int64 *resultInt64;
@@ -629,15 +629,15 @@ typedef struct viola$os$OsRequest {
     viola$lang$uint32 *resultU32;
     viola$lang$string **resultString;
     viola$lang$string$$array **resultStringArray;
-    /* scandir的完整路径数组（与resultStringArray同长，见开发疑问记录269） */
+    /* scandir的完整路径数组（与resultStringArray同长，见.ai_changes/0.1/269） */
     viola$lang$string$$array **resultStringArray2;
     /* scandir的类型位数组（与resultStringArray同长；1=目录 2=普通文件
-       4=符号链接，目录/文件位按"跟随链接"给出，见开发疑问记录269） */
+       4=符号链接，目录/文件位按"跟随链接"给出，见.ai_changes/0.1/269） */
     viola$lang$uint8$$array **resultUint8Array;
     viola$os$Stat **resultStat;
     viola$os$StatVFS **resultStatVFS;
     viola$io$file **resultFile;
-    /* 失败上报（见开发疑问记录209二.6）：处理器在失败时写入errno，成功保持0；
+    /* 失败上报（见.ai_changes/0.1/209二.6）：处理器在失败时写入errno，成功保持0；
        公开入口在submitOrRun返回后据此上报可捕获异常。newRequest用viola$calloc
        分配，故此字段初值为0。 */
     int errorNumber;
@@ -647,7 +647,7 @@ typedef struct viola$os$OsRequest {
 /* 子线程提交请求并等待主线程执行（主线程直接执行） */
 static void submitOrRun(viola$os$OsRequest *request, viola$threads$Listener *listener) {
     /* 按当前线程判断是否为主线程：执行本任务的线程可能已改写
-       listener->currentThreadId（见开发疑问记录113） */
+       listener->currentThreadId（见.ai_changes/0.1/113） */
     if (listener != NULL && viola$threads$isMainThread()) {
         viola$lang$global_resource_manager$handleRequest(&request->base);
         return;
@@ -661,13 +661,13 @@ static void submitOrRun(viola$os$OsRequest *request, viola$threads$Listener *lis
 
 /* 分配并初始化一个请求 */
 static viola$os$OsRequest *newRequest(viola$lang$global_resource_manager$RequestType type) {
-    /* 分配走OOM助手：需要零初始化，故用viola$calloc（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：需要零初始化，故用viola$calloc（见.ai_changes/0.1/207五.2） */
     viola$os$OsRequest *req = (viola$os$OsRequest *)viola$calloc(1, sizeof(viola$os$OsRequest));
     req->base.type = type;
     return req;
 }
 
-/* ================= 失败上报（见开发疑问记录209二.6） ================= */
+/* ================= 失败上报（见.ai_changes/0.1/209二.6） ================= */
 
 /* 按类别构造异常并写入listener->exception：文本由调用方给出（UTF-8字节序列，
    fromCharString按UTF-8解码为内部的UTF-16表示，由lang/exception.c的
@@ -677,7 +677,7 @@ static viola$os$OsRequest *newRequest(viola$lang$global_resource_manager$Request
    （native_async.c）同样在原生调用之后取走它并重新发布。
    listener为NULL时静默返回（正常路径不会发生）。
 
-   227轮起按CPython的分族抛出（见开发疑问记录227二.1）：原先一律抛
+   227轮起按CPython的分族抛出（见.ai_changes/0.1/227二.1）：原先一律抛
    viola.lang.exception.Exception基类，而CPython对这些失败抛ValueError/
    OSError家族，移植代码里的`catch (ValueError)`/`catch (OSError)`因而接不到。
    kind由各helper按CPython 3.14的实测行为选定：errno式失败走
@@ -693,7 +693,7 @@ static void raiseOsError(viola$threads$Listener *listener, viola$lang$exception$
 /* 单路径操作失败的异常文本：给出函数名、动作、路径与errno文本（errno为0时
    给出"unknown error"）。格式与io/file.c的raiseOpenError一致（"X failed: ..."），
    路径按toCharString的UTF-8口径给出，非ASCII路径不会变成乱码。
-   异常类按errno选（见开发疑问记录227二.1）：与CPython一致，ENOENT ->
+   异常类按errno选（见.ai_changes/0.1/227二.1）：与CPython一致，ENOENT ->
    FileNotFoundError、EEXIST -> FileExistsError、EACCES/EPERM -> PermissionError、
    EISDIR -> IsADirectoryError、ENOTDIR -> NotADirectoryError，其余（含
    ENOTEMPTY一类）落到OSError。 */
@@ -702,7 +702,7 @@ static void raisePathError(viola$threads$Listener *listener, const char *functio
                            int errorNumber) {
     char message[512];
     /* 报文里的路径用toDisplayCharString：NULL归一来的空串显示为<NULL>
-       （见开发疑问记录235二.6与string.h） */
+       （见.ai_changes/0.1/235二.6与string.h） */
     char *pathText = viola$lang$string$toDisplayCharString(path);
     const char *reason = errorNumber != 0 ? strerror(errorNumber) : "unknown error";
     snprintf(message, sizeof(message), "%s failed: %s '%s': %s", functionName, verb,
@@ -711,12 +711,12 @@ static void raisePathError(viola$threads$Listener *listener, const char *functio
     raiseOsError(listener, viola$lang$exception$kindForErrno(errorNumber), message);
 }
 
-/* rmtree在"顶层是符号链接/junction"上的异常文本（见开发疑问记录226二.15）：
+/* rmtree在"顶层是符号链接/junction"上的异常文本（见.ai_changes/0.1/226二.15）：
    措辞取自CPython的shutil.rmtree（GH-46010：opendir/打开会跟随链接、删的会是
    目标的内容，故必须拒绝）——CPython抛的是不带errno的
    OSError("Cannot call rmtree on a symbolic link")，本库的文本照抄这句话，
    格式仍是本模块统一的"<函数> failed: <动作> '<路径>': <原因>"。
-   异常类是OSError（见开发疑问记录227二.1）：这一拒绝是语义型的、没有errno，
+   异常类是OSError（见.ai_changes/0.1/227二.1）：这一拒绝是语义型的、没有errno，
    CPython抛的也正是裸OSError（不是PermissionError一类的子类）。 */
 static void raiseRmtreeSymlinkError(viola$threads$Listener *listener,
                                     const viola$lang$string *path) {
@@ -730,7 +730,7 @@ static void raiseRmtreeSymlinkError(viola$threads$Listener *listener,
 }
 
 /* 双路径操作（rename）失败的异常文本：两个路径都给出。
-   异常类按errno选（见开发疑问记录227二.1，与raisePathError同口径）。 */
+   异常类按errno选（见.ai_changes/0.1/227二.1，与raisePathError同口径）。 */
 static void raiseTwoPathError(viola$threads$Listener *listener, const char *functionName,
                               const char *verb, const viola$lang$string *path,
                               const viola$lang$string *path2, int errorNumber) {
@@ -746,7 +746,7 @@ static void raiseTwoPathError(viola$threads$Listener *listener, const char *func
 }
 
 /* 描述符操作（write）失败的异常文本。
-   异常类按errno选（见开发疑问记录227二.1）：CPython的os.write等价调用失败时
+   异常类按errno选（见.ai_changes/0.1/227二.1）：CPython的os.write等价调用失败时
    同样按errno给OSError子类（EBADF仍是裸OSError）。 */
 static void raiseFdError(viola$threads$Listener *listener, const char *functionName,
                          const char *verb, viola$lang$int32 fd, int errorNumber) {
@@ -758,7 +758,7 @@ static void raiseFdError(viola$threads$Listener *listener, const char *functionN
 }
 
 /* 无路径、无描述符的操作（getcwd）失败的异常文本：与raisePathError同形，
-   只是没有可打印的对象。异常类按errno选（见开发疑问记录227二.1）。 */
+   只是没有可打印的对象。异常类按errno选（见.ai_changes/0.1/227二.1）。 */
 static void raisePlainError(viola$threads$Listener *listener, const char *functionName,
                             const char *verb, int errorNumber) {
     char message[256];
@@ -767,7 +767,7 @@ static void raisePlainError(viola$threads$Listener *listener, const char *functi
     raiseOsError(listener, viola$lang$exception$kindForErrno(errorNumber), message);
 }
 
-/* os.popen的模式非法（见开发疑问记录247的D2）：CPython 3.14.7只接受"r"/"w"，
+/* os.popen的模式非法（见.ai_changes/0.1/247的D2）：CPython 3.14.7只接受"r"/"w"，
    其余（"rb"/"wb"/"r+"/"w+"/空串/"q"……）抛ValueError("invalid mode '<m>'")。
    文本与CPython逐字同句（不加本库的函数名前缀：CPython这句没有），异常类是
    ValueError（参数值本身不合法，与214二.14的fd为负同口径）。 */
@@ -810,7 +810,7 @@ static void raiseIllegalEnvironmentNameError(viola$threads$Listener *listener,
     raiseOsError(listener, VIOLA$EXC_VALUE_ERROR, message);
 }
 
-/* os.fdopen的mode解析结果与状态（见开发疑问记录52二.7的答复"加mode参数"）：
+/* os.fdopen的mode解析结果与状态（见.ai_changes/0.1/52二.7的答复"加mode参数"）：
    按CPython 3.14.7的实测口径逐层校验。各错误的**先后顺序**也是逐项实测的：
      0. mode含U+0000 → "embedded null character"（CPython把mode转成C串时就失败，
         先于一切校验；实测os.fdopen(-1, "r\0")也报这一句）；
@@ -825,7 +825,7 @@ static void raiseIllegalEnvironmentNameError(viola$threads$Listener *listener,
    通过后的模式语义与CPython一致：'r'只读、'w'只写（**不截断**，描述符已经
    打开）、'a'只写且读写位置置于末尾、'x'与'w'同（CPython对fdopen接受'x'，
    不检查"已存在"）、'+'使读写均可、'b'/'t'都按二进制（本语言一律二进制，
-   见开发疑问记录206一）。 */
+   见.ai_changes/0.1/206一）。 */
 typedef enum {
     VIOLA_FDOPEN_MODE_OK = 0,
     VIOLA_FDOPEN_MODE_EMBEDDED_NUL,
@@ -943,8 +943,8 @@ static void fdopenCrtMode(const viola$os$FdopenMode *mode, char out[4]) {
 }
 
 /* 两个描述符的操作（dup2：源与目标）失败的异常文本：两个编号都给出，
-   形状与raiseTwoPathError（两条路径）一致（见开发疑问记录214二.14）。
-   异常类按errno选（见开发疑问记录227二.1）。 */
+   形状与raiseTwoPathError（两条路径）一致（见.ai_changes/0.1/214二.14）。
+   异常类按errno选（见.ai_changes/0.1/227二.1）。 */
 static void raiseTwoFdError(viola$threads$Listener *listener, const char *functionName,
                             const char *verb, viola$lang$int32 fd, viola$lang$int32 fd2,
                             int errorNumber) {
@@ -955,12 +955,12 @@ static void raiseTwoFdError(viola$threads$Listener *listener, const char *functi
     raiseOsError(listener, viola$lang$exception$kindForErrno(errorNumber), message);
 }
 
-/* "本平台不支持"的异常文本（见开发疑问记录214二.14/二.15）：格式同
+/* "本平台不支持"的异常文本（见.ai_changes/0.1/214二.14/二.15）：格式同
    raiseInvalidPathError/raiseFdError，末尾的括号里说明这是平台性的"没有这个
    操作"，而不是errno式的失败。用途是那些CPython在**本平台**上根本不提供的
    接口——Linux的lchmod、Windows的fchdir（CPython在这两处抛的是AttributeError；
    本库的声明必须保留以覆盖其它平台，故改抛可捕获异常）。
-   异常类是OSError（见开发疑问记录227二.1）：被移植代码的`catch (OSError)`接住，
+   异常类是OSError（见.ai_changes/0.1/227二.1）：被移植代码的`catch (OSError)`接住，
    与"CPython在本平台根本没有这个接口"的粒度无关，不细分到具体errno。
    两个版本各自只被一个平台的一个入口调用，故按平台条件编译，否则在另一个平台上
    是未被引用的静态函数（-Wunused-function）。 */
@@ -986,7 +986,7 @@ static void raiseUnsupportedFdError(viola$threads$Listener *listener, const char
     raiseOsError(listener, VIOLA$EXC_OS_ERROR, message);
 }
 
-/* symlink在Windows上失败时的异常文本（见开发疑问记录226二.10(a)）：形状与
+/* symlink在Windows上失败时的异常文本（见.ai_changes/0.1/226二.10(a)）：形状与
    raiseTwoPathError一致，只在原因之后补出原始的Win32错误码——CPython在这个
    平台的文本就是"[WinError 1314] 客户端没有所需的特权。: 'dst' -> 'src'"
    （本地化），而本库统一的errno口径只能给到"Invalid argument"这一层，光看它
@@ -994,7 +994,7 @@ static void raiseUnsupportedFdError(viola$threads$Listener *listener, const char
    Windows上最常见的失败。errno文本仍保留在前（两者是同一件事的两个粒度：
    1314/5都归到CPython的errno口径）。只被Windows的symlink入口调用，故按平台
    条件编译（否则在POSIX上是未被引用的静态函数，-Wunused-function）。
-   异常类按errno选（见开发疑问记录227二.1）：本函数只会收到errnoFromWindowsError
+   异常类按errno选（见.ai_changes/0.1/227二.1）：本函数只会收到errnoFromWindowsError
    给出的EINVAL（1314/4392），映射到裸OSError——与CPython实测一致
    （`OSError errno=22 winerror=...`，不是PermissionError）。 */
 static void raiseSymlinkWinError(viola$threads$Listener *listener,
@@ -1016,14 +1016,14 @@ static void raiseSymlinkWinError(viola$threads$Listener *listener,
 #endif
 
 #ifndef _WIN32
-/* 负描述符（目前只有fchdir用；见开发疑问记录214二.15）。
+/* 负描述符（目前只有fchdir用；见.ai_changes/0.1/214二.15）。
    CPython的fd转换层在调用系统调用**之前**就把负整数拦下，抛的是
    ValueError("file descriptor cannot be a negative integer (-1)")，而不是
    裸系统调用会给的OSError(EBADF)——本库实测glibc下fchdir(-1)只置EBADF，
    与CPython的文本形状对不上。本函数的文本沿用本模块统一的
    "<函数> failed: <动作> <fd>: <原因>"形状，只把"原因"位置换成CPython的
    ValueError措辞：形状是OSError式、措辞贴近CPython，属**有意偏离**。
-   异常类自227轮起与CPython对齐（见开发疑问记录227二.1）：**参数值本身不合法**，
+   异常类自227轮起与CPython对齐（见.ai_changes/0.1/227二.1）：**参数值本身不合法**，
    抛viola.lang.exception.ValueError（此前是Exception基类；文本未动，
    仍是本库自己的形状）。 */
 static void raiseNegativeFdError(viola$threads$Listener *listener, const char *functionName,
@@ -1036,7 +1036,7 @@ static void raiseNegativeFdError(viola$threads$Listener *listener, const char *f
 }
 #endif
 
-/* ========= 入口级内嵌'\0'检查（见开发疑问记录212二.8） ========= */
+/* ========= 入口级内嵌'\0'检查（见.ai_changes/0.1/212二.8） ========= */
 
 /* 路径是否含内嵌的'\0'（U+0000）。文本与判定同viola/os/path.c的pathHasNul、
    viola/io/file.c的同名助手：转成宽字符串/窄字符串时NUL会被截断，系统调用会
@@ -1054,7 +1054,7 @@ static viola$lang$bool pathHasNul(const viola$lang$string *path) {
 
 /* 含内嵌NUL的路径的异常文本：格式与viola/os/path.c的raiseInvalidPathError
    逐字一致（"X failed: ...: <strerror(EINVAL)> (path contains a NUL character)"），
-   路径只打印NUL之前的部分。异常类是ValueError（见开发疑问记录227二.1）：
+   路径只打印NUL之前的部分。异常类是ValueError（见.ai_changes/0.1/227二.1）：
    CPython 3.14实测对这些路径抛ValueError（如os.remove("a\0b") ->
    "remove: embedded null character in path"）——参数值本身不合法，不是系统调用
    的errno式失败。 */
@@ -1071,7 +1071,7 @@ static void raiseInvalidPathError(viola$threads$Listener *listener, const char *
 /* 单路径入口的NUL检查：含NUL则上报异常并返回true，调用方随即把结果槽写成
    哨兵值（-1/false/空串/空数组/全零Stat或StatVFS/NULL）后提前返回——这样
    系统调用一次都不会作用在截断后的路径上，且结果槽已就绪
-   （见开发疑问记录212二.8）。 */
+   （见.ai_changes/0.1/212二.8）。 */
 static viola$lang$bool rejectNulPath(viola$threads$Listener *listener, const char *functionName,
                                      const char *verb, const viola$lang$string *path) {
     if (!pathHasNul(path)) {
@@ -1114,7 +1114,7 @@ static int errnoFromWindowsError(DWORD code) {
             return ENOENT;
         case 161:                        /* ERROR_BAD_PATHNAME */
             /* 与viola/os/path.c的同名映射同口径：CPython的PC/errmap.h把161归
-               ENOENT（见开发疑问记录247五·1与51.txt五·58）。 */
+               ENOENT（见.ai_changes/0.1/247五·1与246.txt五·58）。 */
             return ENOENT;
         case ERROR_INVALID_NAME:         /* 123 */
             /* 路径含非法字符（"C:\zz<>b"这类）：**EINVAL**而不是ENOENT。
@@ -1134,7 +1134,7 @@ static int errnoFromWindowsError(DWORD code) {
         case ERROR_LOCK_VIOLATION:       /* 33 */
             /* 目标/源文件仍被打开（共享冲突）：CPython的PC/errmap.h把这两个
                码都归EACCES，本机3.14.7实测os.replace对"源文件仍以读/写方式
-               打开"给`PermissionError errno=13 winerror=32`（见开发疑问记录
+               打开"给`PermissionError errno=13 winerror=32`（见.ai_changes/0.1/
                267五·D2的差分矩阵第34/36项）。默认支路的EIO会变成裸OSError，
                异常族对不上；os.replace（267轮新增）与os.rename共用本映射。 */
             return EACCES;
@@ -1149,7 +1149,7 @@ static int errnoFromWindowsError(DWORD code) {
             return EINVAL;
         case ERROR_PRIVILEGE_NOT_HELD:   /* 1314 */
             /* 权限不足（os.symlink在Windows上最常见的失败：需要开发者模式或
-               管理员，见开发疑问记录226二.10(a)）。CPython的PC/errmap.h把1314
+               管理员，见.ai_changes/0.1/226二.10(a)）。CPython的PC/errmap.h把1314
                也归到EINVAL（实测3.14.7：os.symlink失败给
                `OSError errno=22 winerror=1314`，异常类是裸OSError——EACCES会
                变成PermissionError，对不上）。 */
@@ -1166,7 +1166,7 @@ static int errnoFromWindowsError(DWORD code) {
     }
 }
 
-/* 把Windows CRT折叠成ENOENT的形状识别出来（见开发疑问记录212二.9）：
+/* 把Windows CRT折叠成ENOENT的形状识别出来（见.ai_changes/0.1/212二.9）：
    CRT（_wstat64/_waccess/_wopen/_wmkdir/_wrmdir/_wremove/_wchdir…）对
    "把文件当目录用"（如"文件/sub"）与过长路径（>=MAX_PATH）一律给
    errno=ENOENT + GetLastError=ERROR_PATH_NOT_FOUND(3)，与"缺失目录下的缺失
@@ -1221,7 +1221,7 @@ static int refinePathError(const viola$lang$string *path, int errorNumber,
        非目录分量"是①的既有口径ENOTDIR——CPython在Windows上对
        stat("file/")/getsize("file/")/chdir("file/")同样给
        NotADirectoryError(winerror 267)，本库的listdir在②之外已给同一文本
-       （见开发疑问记录245五·F6）。剥掉尾随分隔符后若该路径存在且不是目录，
+       （见.ai_changes/0.1/245五·F6）。剥掉尾随分隔符后若该路径存在且不是目录，
        按ENOTDIR上报；根（"/"、"C:/"）除外。与os/path.c的同名助手同一份修改。 */
     {
         size_t end = wcslen(wide);
@@ -1235,7 +1235,7 @@ static int refinePathError(const viola$lang$string *path, int errorNumber,
         /* 写回ENOTDIR的条件：errno为ENOENT（stat/getsize/lstat一族：CRT对
            "file\"给ENOENT），或本入口是"目标必须是目录"的形态（targetMustBeDir
            ——chdir/rmdir/listdir等；`_wchdir("file\")`给的是EINVAL，
-           CPython同样给NotADirectoryError，见开发疑问记录245五·F6的补修），
+           CPython同样给NotADirectoryError，见.ai_changes/0.1/245五·F6的补修），
            或本入口对"尾随分隔符指向文件"的CPython口径是NotADirectoryError
            （trailingSeparatorIsNotDir——remove/unlink/chmod/lchmod/rename：
            CRT给EINVAL，CPython 3.14.7给NotADirectoryError(267)，见开发疑问
@@ -1260,7 +1260,7 @@ static int refinePathError(const viola$lang$string *path, int errorNumber,
        os.stat/lstat/mkdir/rmdir/remove/rename/listdir/chdir/utime/chmod/
        truncate/open("a.txt/sub") 在3.14.7上全是FileNotFoundError(winerror 3)；
        只有尾随分隔符形状（`file/`）才给NotADirectoryError。原先这里逐级检查
-       祖先并把它们一律改写成ENOTDIR，与CPython不符（见开发疑问记录254
+       祖先并把它们一律改写成ENOTDIR，与CPython不符（见.ai_changes/0.1/254
        五·255.14）。尾随形状已由上面的③处理，故这里保持CRT的ENOENT。 */
     free(wide);
     return errorNumber;
@@ -1289,13 +1289,13 @@ static void handleAccess(viola$lang$global_resource_manager$Request *base) {
 static void handleChdir(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     wchar_t *wide = toWide(req->path);
-    /* 失败不再静默（见开发疑问记录212二.22）：原先丢弃_wchdir的返回值，
+    /* 失败不再静默（见.ai_changes/0.1/212二.22）：原先丢弃_wchdir的返回值，
        chdir("不存在的目录")与chdir("")都静默"成功"返回，调用方以为切换成功
        （CPython分别抛FileNotFoundError与OSError(EINVAL)）。 */
     if (_wchdir(wide) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6），并按被折叠形状改写
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6），并按被折叠形状改写
            （`file`/`file/`这类"不是目录"的形状给ENOTDIR，与CPython的
-           winerror 267同口径；见开发疑问记录245五·F6与refinePathError） */
+           winerror 267同口径；见.ai_changes/0.1/245五·F6与refinePathError） */
         int chdirError = errno;
         req->errorNumber = refinePathError(req->path, chdirError, true, false);
     }
@@ -1307,14 +1307,14 @@ static void handleChmod(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     wchar_t *wide = toWide(req->path);
     if (_wchmod(wide, (int)req->mode) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6） */
         req->errorNumber = errno;
     }
     free(wide);
     req->done = 1;
 }
 
-/* 改变文件权限（经文件描述符，见开发疑问记录215）：CPython 3.14.7在Windows上
+/* 改变文件权限（经文件描述符，见.ai_changes/0.1/215）：CPython 3.14.7在Windows上
    **有可用的os.fchmod**（实测：O_RDWR描述符上0o444把属性置成READONLY|ARCHIVE、
    0o666清掉READONLY；O_RDONLY描述符抛PermissionError(errno=13)、坏描述符抛
    OSError(errno=9)），而本库改前在该平台上注册的是handleNoop（静默no-op、恒不抛）——
@@ -1358,7 +1358,7 @@ static void handleFchmod(viola$lang$global_resource_manager$Request *base) {
 static void handleClose(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     if (_close(req->fd) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5） */
         req->errorNumber = errno;
     }
     req->done = 1;
@@ -1369,7 +1369,7 @@ static void handleCloseRange(viola$lang$global_resource_manager$Request *base) {
     /* 上界**不含**（CPython的os.closerange(fd_low, fd_high)关闭
        [fd_low, fd_high)）：原先写成fd <= fd2，每个区间都多关一个描述符
        （closerange(91, 92)连92一起关；closerange(93, 93)会关掉93），
-       见开发疑问记录258五·258.8。 */
+       见.ai_changes/0.1/258五·258.8。 */
     for (viola$lang$int32 fd = req->fd; fd < req->fd2; fd++) {
         _close(fd);
     }
@@ -1380,7 +1380,7 @@ static void handleDup(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     int fd = _dup(req->fd);
     if (fd < 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5） */
         req->errorNumber = errno;
         *req->resultInt = -1;
     } else {
@@ -1391,13 +1391,13 @@ static void handleDup(viola$lang$global_resource_manager$Request *base) {
 
 /* 复制文件描述符到指定编号：成功返回新的fd编号（即第二个实参），失败给-1
    （os.vla"复制文件描述符到指定编号"，与POSIX的dup2一致）。_dup2成功时返回0、
-   失败时返回-1，故需转换为新编号（见开发疑问记录204五）。
-   失败上报（见开发疑问记录214二.14）：置errorNumber，入口据此抛异常
+   失败时返回-1，故需转换为新编号（见.ai_changes/0.1/204五）。
+   失败上报（见.ai_changes/0.1/214二.14）：置errorNumber，入口据此抛异常
    （CPython的os.dup2对无效描述符抛OSError(EBADF)）。 */
 static void handleDup2(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     if (_dup2(req->fd, req->fd2) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6） */
         req->errorNumber = errno;
         *req->resultInt = -1;
     } else {
@@ -1406,7 +1406,7 @@ static void handleDup2(viola$lang$global_resource_manager$Request *base) {
     req->done = 1;
 }
 
-/* fchdir在Windows上**不是**no-op（见开发疑问记录214二.15）：CPython 3.14.7在
+/* fchdir在Windows上**不是**no-op（见.ai_changes/0.1/214二.15）：CPython 3.14.7在
    Windows上根本没有os.fchdir（AttributeError），用户裁定"如果在Windows上调用，
    考虑警告或抛异常——但仍然以CPython 3.14.7的实现为准"。故这里置
    errorNumber=ENOSYS，公开入口据此抛"not supported on this platform"的可捕获
@@ -1419,7 +1419,7 @@ static void handleFchdirUnsupported(viola$lang$global_resource_manager$Request *
 
 static void handleFdatasync(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    /* 失败上报（见开发疑问记录214二.14）：CPython在Windows上没有os.fdatasync，
+    /* 失败上报（见.ai_changes/0.1/214二.14）：CPython在Windows上没有os.fdatasync，
        但本库在这个平台上确实实现了它（_commit），故它的真实失败照样上报
        （改前丢弃返回值，无效描述符静默"成功"）。 */
     if (_commit(req->fd) != 0) {
@@ -1431,7 +1431,7 @@ static void handleFdatasync(viola$lang$global_resource_manager$Request *base) {
 static void handleFdopen(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     /* 包装模式由入口按请求的mode算好并存在请求里（见parseFdopenMode，
-       开发疑问记录52二.7）。'x'按'w'包装，b/t忽略。 */
+       .ai_changes/0.1/52二.7）。'x'按'w'包装，b/t忽略。 */
     viola$os$FdopenMode mode;
     char crtMode[4];
     FILE *fp;
@@ -1459,9 +1459,9 @@ static void handleFdopen(viola$lang$global_resource_manager$Request *base) {
     if (fp != NULL) {
         /* _fdopen会把描述符重新标成文本模式——即使它本来是os.open（_O_BINARY）
            打开的：这里改回二进制，使经fdopen得到的file与其它路径的字节口径一致
-           （见开发疑问记录206一）。 */
+           （见.ai_changes/0.1/206一）。 */
         _setmode(_fileno(fp), _O_BINARY);
-        /* 'a'/'a+'：读写位置置于文件末尾（见开发疑问记录52二.7与CPython实测：
+        /* 'a'/'a+'：读写位置置于文件末尾（见.ai_changes/0.1/52二.7与CPython实测：
            tell()为10、read()为空）。fopen的"a"只保证写入到末尾，读位置由实现
            决定（MSVCRT放在开头），故统一显式seek。 */
         if (mode.append) {
@@ -1469,14 +1469,14 @@ static void handleFdopen(viola$lang$global_resource_manager$Request *base) {
         }
     }
     if (fp == NULL) {
-        /* 失败即抛（见开发疑问记录247的D1）：_fdopen对无效/已关闭的描述符
+        /* 失败即抛（见.ai_changes/0.1/247的D1）：_fdopen对无效/已关闭的描述符
            返回NULL并置errno=EBADF；入口据errorNumber上报OSError。
            改前这里只写NULL、不置errorNumber，失败被推迟到第一次使用时的
            "null receiver"运行期异常，与CPython的os.fdopen当场抛OSError不符。 */
         req->errorNumber = errno != 0 ? errno : EBADF;
         *req->resultFile = NULL;
     } else {
-        /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+        /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
         viola$io$file *f = (viola$io$file *)viola$malloc(sizeof(viola$io$file));
         f->$refCount = 1;
         f->$parent = NULL;
@@ -1484,9 +1484,9 @@ static void handleFdopen(viola$lang$global_resource_manager$Request *base) {
         f->fp = fp;
         f->isPopen = 0;
         /* 读写方向按**请求的mode**设置（与CPython的readable()/writable()一致，
-           见开发疑问记录52二.7）：请求'w'包装一个只读描述符同样成功，写时才由
+           见.ai_changes/0.1/52二.7）：请求'w'包装一个只读描述符同样成功，写时才由
            底层流报EBADF——CPython正是如此。改前按描述符实际权限推断方向
-           （开发疑问记录247的D3），本轮引入mode参数后不再需要。 */
+           （.ai_changes/0.1/247的D3），本轮引入mode参数后不再需要。 */
         f->readable = mode.readable;
         f->writable = mode.writable;
         f->modeChar = (viola$lang$int32)(unsigned char)mode.primary;
@@ -1516,13 +1516,13 @@ static void handleFstat(viola$lang$global_resource_manager$Request *base) {
         s->st_atime = STAT_ATIME_SEC(st);
         s->st_mtime = STAT_MTIME_SEC(st);
         s->st_ctime = STAT_CTIME_SEC(st);
-        /* st_dev/st_ino/st_nlink改用Python口径（见开发疑问记录205） */
+        /* st_dev/st_ino/st_nlink改用Python口径（见.ai_changes/0.1/205） */
         intptr_t osHandle = _get_osfhandle(req->fd);
         if (osHandle != -1) {
             fillStatIdentity((HANDLE)osHandle, s);
         }
     } else {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5） */
         req->errorNumber = errno;
     }
     *req->resultStat = s;
@@ -1537,7 +1537,7 @@ static void handleFtruncate(viola$lang$global_resource_manager$Request *base) {
        无效描述符9/EBADF、5GB截断成功）。 */
     int error = (int)_chsize_s(req->fd, req->size);
     if (error != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5） */
         req->errorNumber = errno != 0 ? errno : error;
     }
     req->done = 1;
@@ -1548,7 +1548,7 @@ static void handleGetCwd(viola$lang$global_resource_manager$Request *base) {
     wchar_t buffer[4096];
     if (_wgetcwd(buffer, 4096) != NULL) {
         size_t len = wcslen(buffer);
-        /* 分配走OOM助手：紧随其后逐个写入，无回退（见开发疑问记录207五.2） */
+        /* 分配走OOM助手：紧随其后逐个写入，无回退（见.ai_changes/0.1/207五.2） */
         viola$lang$uint16 *units =
             (viola$lang$uint16 *)viola$mallocArray(len, sizeof(viola$lang$uint16));
         for (size_t i = 0; i < len; i++) {
@@ -1569,7 +1569,7 @@ static void handleGetCwd(viola$lang$global_resource_manager$Request *base) {
         free(units);
         *req->resultString = s;
     } else {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5） */
         req->errorNumber = errno;
         *req->resultString = viola$lang$string$fromCharString("");
     }
@@ -1586,7 +1586,7 @@ static void handleLink(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     wchar_t *newPath = toWide(req->path2);
     wchar_t *oldPath = toWide(req->path);
-    /* 失败不再静默（见开发疑问记录212第5条）：原先丢弃CreateHardLinkW的返回值，
+    /* 失败不再静默（见.ai_changes/0.1/212第5条）：原先丢弃CreateHardLinkW的返回值，
        源不存在时link静默无操作而调用方以为链接已建好（CPython抛OSError）。
        CreateHardLinkW只写GetLastError、不写errno，故走errnoFromWindowsError。 */
     if (!CreateHardLinkW(newPath, oldPath, NULL)) {
@@ -1604,7 +1604,7 @@ static void handleListDir(viola$lang$global_resource_manager$Request *base) {
     /* 空路径：拼出的通配符会退化成"*"，FindFirstFileW把它当当前目录、静默列出
        全部内容；其余接口（stat/open/access/remove等）对空串一律按失败处理，
        CPython的os.listdir("")也抛FileNotFoundError。这里按失败记录ENOENT
-       并交给入口上报（见开发疑问记录209、213二.5）。 */
+       并交给入口上报（见.ai_changes/0.1/209、213二.5）。 */
     if (req->path->length == 0) {
         req->errorNumber = ENOENT;
         *req->resultStringArray = arr;
@@ -1613,14 +1613,14 @@ static void handleListDir(viola$lang$global_resource_manager$Request *base) {
     }
     wchar_t *pattern = toWide(req->path);
     size_t plen = wcslen(pattern);
-    /* 扩容无回退（随后即写入pattern[plen+1]），见开发疑问记录207五.2 */
+    /* 扩容无回退（随后即写入pattern[plen+1]），见.ai_changes/0.1/207五.2 */
     pattern = (wchar_t *)viola$realloc(pattern, sizeof(wchar_t) * (plen + 3));
     /* "C:"形式的驱动器相对路径（只有盘符、无根）：不能补分隔符，否则"\\*"会数到
        驱动器根去。Windows的DOS命名空间里"C:*"正是"该盘符当前目录下的所有项"，
        与stat/open/remove等不碰路径的接口一致，也与CPython的os.listdir("C:")一致；
        而"C:sub"这类带后续内容的驱动器相对路径本来就走相对解析。只对"恰好两个字符
        的盘符"放宽：更长的以':'结尾的路径（NTFS备用数据流、设备命名空间）保持原样，
-       免得"foo:"被当成流枚举（见开发疑问记录209）。 */
+       免得"foo:"被当成流枚举（见.ai_changes/0.1/209）。 */
     int bareDrive = (plen == 2 && pattern[1] == L':'
                      && ((pattern[0] >= L'a' && pattern[0] <= L'z')
                          || (pattern[0] >= L'A' && pattern[0] <= L'Z')));
@@ -1640,12 +1640,12 @@ static void handleListDir(viola$lang$global_resource_manager$Request *base) {
             }
             if (count >= capacity) {
                 capacity = capacity == 0 ? 8 : capacity * 2;
-                /* 扩容无回退（随后即写入arr->data[count]），见开发疑问记录207五.2 */
+                /* 扩容无回退（随后即写入arr->data[count]），见.ai_changes/0.1/207五.2 */
                 arr->data = (viola$lang$string **)viola$realloc(
                     arr->data, sizeof(viola$lang$string *) * (size_t)capacity);
             }
             size_t nameLen = wcslen(findData.cFileName);
-            /* 分配走OOM助手：紧随其后逐个写入，无回退（见开发疑问记录207五.2） */
+            /* 分配走OOM助手：紧随其后逐个写入，无回退（见.ai_changes/0.1/207五.2） */
             viola$lang$string *name = (viola$lang$string *)viola$malloc(sizeof(viola$lang$string));
             name->$refCount = 1;
             name->$parent = NULL;
@@ -1653,7 +1653,7 @@ static void handleListDir(viola$lang$global_resource_manager$Request *base) {
             name->$dataStatic = 0;
             name->length = (viola$lang$uint64)nameLen;
             /* nameLen个码元、每个2字节（nameLen为0时仍返回可写块，
-               与改动前malloc(0)的口径一致，见开发疑问记录207五.2） */
+               与改动前malloc(0)的口径一致，见.ai_changes/0.1/207五.2） */
             name->data = (viola$lang$uint16 *)viola$mallocArray(nameLen,
                                                                sizeof(viola$lang$uint16));
             for (size_t i = 0; i < nameLen; i++) {
@@ -1664,7 +1664,7 @@ static void handleListDir(viola$lang$global_resource_manager$Request *base) {
         FindClose(hFind);
         arr->size = count;
     } else {
-        /* 失败时立即取走原因（见开发疑问记录212第5条）：FindFirstFileW只写
+        /* 失败时立即取走原因（见.ai_changes/0.1/212第5条）：FindFirstFileW只写
            GetLastError、不写errno，故走errnoFromWindowsError。ENOENT原先被
            入口按"正常否定"吞掉（返回空数组），自213二.5起与其余失败一样上报
            （CPython的os.listdir(不存在的路径)同样抛FileNotFoundError）。 */
@@ -1675,7 +1675,7 @@ static void handleListDir(viola$lang$global_resource_manager$Request *base) {
     req->done = 1;
 }
 
-/* scandir的Windows处理器（见开发疑问记录269）：一次取齐名字、完整路径与类型位。
+/* scandir的Windows处理器（见.ai_changes/0.1/269）：一次取齐名字、完整路径与类型位。
    FindFirstFileW自带dwFileAttributes，普通项不再需要stat——这正是scandir
    存在的理由（CPython的DirEntry.is_dir()/is_file()同样走这条零syscall路径）。
    类型位的口径与CPython的DirEntry一致：
@@ -1739,7 +1739,7 @@ static void handleScandir(viola$lang$global_resource_manager$Request *base) {
             size_t nameLen = wcslen(findData.cFileName);
             if (count >= capacity) {
                 capacity = capacity == 0 ? 8 : capacity * 2;
-                /* 扩容无回退（随后即写入三个数组的第count项），见开发疑问记录207五.2 */
+                /* 扩容无回退（随后即写入三个数组的第count项），见.ai_changes/0.1/207五.2 */
                 names->data = (viola$lang$string **)viola$realloc(
                     names->data, sizeof(viola$lang$string *) * (size_t)capacity);
                 paths->data = (viola$lang$string **)viola$realloc(
@@ -1749,7 +1749,7 @@ static void handleScandir(viola$lang$global_resource_manager$Request *base) {
             }
             /* 完整路径：prefix + (needSep ? "\\" : "") + name（join规则） */
             size_t fullLen = prefixLen + (size_t)needSep + nameLen;
-            /* 分配走OOM助手：紧随其后逐单元写入，无回退（见开发疑问记录207五.2） */
+            /* 分配走OOM助手：紧随其后逐单元写入，无回退（见.ai_changes/0.1/207五.2） */
             wchar_t *full = (wchar_t *)viola$mallocArray(fullLen + 1, sizeof(wchar_t));
             memcpy(full, prefix, sizeof(wchar_t) * prefixLen);
             if (needSep) {
@@ -1802,13 +1802,13 @@ static void handleScandir(viola$lang$global_resource_manager$Request *base) {
 
 static void handleLseek(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    /* 失败上报（见开发疑问记录214二.14）：置errorNumber，入口据此抛异常
+    /* 失败上报（见.ai_changes/0.1/214二.14）：置errorNumber，入口据此抛异常
        （CPython的os.lseek对无效描述符抛OSError(EBADF)、对负位置抛EINVAL）。
-       result槽位仍是旧口径的-1。位置自241轮起按int64写回（见开发疑问记录
-       45.txt二.5）：_lseeki64本就是64位，旧实现把它截成int32。 */
+       result槽位仍是旧口径的-1。位置自241轮起按int64写回（见.ai_changes/0.1/
+       240.txt二.5）：_lseeki64本就是64位，旧实现把它截成int32。 */
     long long position = _lseeki64(req->fd, req->offset, req->whence);
     if (position < 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6） */
         req->errorNumber = errno;
         *req->resultInt64 = -1;
     } else {
@@ -1823,19 +1823,19 @@ static void handleMakedirs(viola$lang$global_resource_manager$Request *base) {
     /* 自顶向下逐级创建目录：mkdir只创建最后一段，故必须按"从最短的前缀到
        完整路径"的顺序调用。原先自底向上（从最长的前缀到最短）并把每一层
        截断后的前缀都建一次，除最后的短前缀外都会被父目录不存在而拒绝——
-       实测makedirs("x/a/b")只建出"x"（见开发疑问记录200）。
-       失败上报（见开发疑问记录209二.6，口径同CPython的os.makedirs）：
+       实测makedirs("x/a/b")只建出"x"（见.ai_changes/0.1/200）。
+       失败上报（见.ai_changes/0.1/209二.6，口径同CPython的os.makedirs）：
        只记最后一段（叶目录）的失败——中间各级已存在是正常的（"C:"这类盘符
        前缀更是不可能建出来）；叶目录的mkdir失败后若该路径确实已是目录
        （如makedirs("a/b")而"a/b"已存在）则仍算成功、不上报。 */
     size_t len = wcslen(path);
     if (len == 0) {
         /* 空路径：下面的循环从i=1开始，对空串一次都不执行，原先因此静默"成功"；
-           CPython的os.makedirs("")抛FileNotFoundError（见开发疑问记录209二.6）。
+           CPython的os.makedirs("")抛FileNotFoundError（见.ai_changes/0.1/209二.6）。
            紧随其后的"已是目录"复核也不会放行它（_wstat64(L"")失败）。 */
         req->errorNumber = ENOENT;
     }
-    /* 分配走OOM助手：紧随其后memcpy写入，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后memcpy写入，无回退（见.ai_changes/0.1/207五.2） */
     wchar_t *tmp = (wchar_t *)viola$mallocArray(len + 1, sizeof(wchar_t));
     memcpy(tmp, path, sizeof(wchar_t) * (len + 1));
     for (size_t i = 1; i <= len; i++) {
@@ -1864,7 +1864,7 @@ static void handleMkdir(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     wchar_t *wide = toWide(req->path);
     if (_wmkdir(wide) != 0) {
-        /* 已存在（EEXIST）或父目录不存在（ENOENT）等都上报（见开发疑问记录209二.6） */
+        /* 已存在（EEXIST）或父目录不存在（ENOENT）等都上报（见.ai_changes/0.1/209二.6） */
         req->errorNumber = errno;
     }
     free(wide);
@@ -1906,7 +1906,7 @@ static void handleOpen(viola$lang$global_resource_manager$Request *base) {
     }
     int fd = _wopen(wide, flags, pmode);
     if (fd < 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5） */
         req->errorNumber = errno;
     }
     *req->resultInt = fd;
@@ -1921,7 +1921,7 @@ static void handlePipe(viola$lang$global_resource_manager$Request *base) {
         *req->resultInt = fds[0];
         *req->resultInt2 = fds[1];
     } else {
-        /* 失败上报（见开发疑问记录214二.14）：置errorNumber，入口据此抛异常
+        /* 失败上报（见.ai_changes/0.1/214二.14）：置errorNumber，入口据此抛异常
            （CPython的os.pipe在描述符耗尽等情况下抛OSError）。
            两个槽位仍是旧口径的-1。 */
         req->errorNumber = errno;
@@ -1935,11 +1935,11 @@ static void handlePopen(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     wchar_t *command = toWide(req->path);
     wchar_t *mode = toWide(req->data);
-    /* 访问方向按模式串的首字符（"r"只读、"w"只写，见开发疑问记录207五.3）：
+    /* 访问方向按模式串的首字符（"r"只读、"w"只写，见.ai_changes/0.1/207五.3）：
        mode在下面即被释放，故先取出 */
     viola$lang$int32 modeChar = (viola$lang$int32)(unsigned char)(mode != NULL ? mode[0] : L'r');
     FILE *fp = _wpopen(command, mode);
-    /* 失败即抛（见开发疑问记录247的D2）：改前popen失败只写NULL、不置
+    /* 失败即抛（见.ai_changes/0.1/247的D2）：改前popen失败只写NULL、不置
        errorNumber，调用方拿到空句柄、第一次使用时才报"null receiver"。
        模式非法在入口已按CPython的ValueError拒绝；这里只剩管道创建失败
        （资源不足等），按本模块的errno口径上报。 */
@@ -1947,7 +1947,7 @@ static void handlePopen(viola$lang$global_resource_manager$Request *base) {
     free(command);
     free(mode);
     if (fp != NULL) {
-        /* 管道的换行不做转换（见开发疑问记录206一）：模式串由调用方给出
+        /* 管道的换行不做转换（见.ai_changes/0.1/206一）：模式串由调用方给出
            （如os_test的"r"），这里在包装之后把描述符置为二进制。 */
         _setmode(_fileno(fp), _O_BINARY);
     }
@@ -1955,14 +1955,14 @@ static void handlePopen(viola$lang$global_resource_manager$Request *base) {
         req->errorNumber = popenError;
         *req->resultFile = NULL;
     } else {
-        /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+        /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
         viola$io$file *f = (viola$io$file *)viola$malloc(sizeof(viola$io$file));
         f->$refCount = 1;
         f->$parent = NULL;
         f->$$vtable = NULL;
         f->fp = fp;
         f->isPopen = 1;
-        /* 管道按调用方给出的模式串定方向（见开发疑问记录207五.3） */
+        /* 管道按调用方给出的模式串定方向（见.ai_changes/0.1/207五.3） */
         f->readable = modeChar == 'r';
         f->writable = modeChar != 'r';
         f->modeChar = modeChar;
@@ -1977,15 +1977,15 @@ static void handlePopen(viola$lang$global_resource_manager$Request *base) {
 }
 
 /* os.read：每个读到的字节映射为一个码元（latin-1口径，见newStringFromBytes），
-   与os.write的"每码元写一个字节"互为逆运算（见开发疑问记录206二）。
-   读之前把标准流置为二进制（见开发疑问记录206一）：描述符可能是继承来的
+   与os.write的"每码元写一个字节"互为逆运算（见.ai_changes/0.1/206二）。
+   读之前把标准流置为二进制（见.ai_changes/0.1/206一）：描述符可能是继承来的
    标准描述符，文本模式下会折叠"\r\n"、且把0x1A当文件结束符。 */
 static void handleRead(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     viola$io$print$ensureBinaryStdio();
     size_t nbyte = req->nbyte;
     /* 分配走OOM助手：紧随其后_read写入（nbyte为0时也要有可读的1字节，
-       故取nbyte>0?nbyte:1），无回退（见开发疑问记录207五.2） */
+       故取nbyte>0?nbyte:1），无回退（见.ai_changes/0.1/207五.2） */
     unsigned char *buffer = (unsigned char *)viola$malloc(nbyte > 0 ? nbyte : 1);
     /* count按INT_MAX截断（CPython 3.14.7实测：2GB+的文件上os.read(fd, 2^31+11)
        与os.read(fd, 2^32)返回的字节数都是INT_MAX、位置也只前移INT_MAX，即CPython
@@ -1996,11 +1996,11 @@ static void handleRead(viola$lang$global_resource_manager$Request *base) {
     size_t readCount = nbyte > 0x7FFFFFFFu ? 0x7FFFFFFFu : nbyte;
     int readSize = _read(req->fd, buffer, (unsigned int)readCount);
     if (readSize < 0) {
-        /* 失败上报（见开发疑问记录214二.14）：置errorNumber，入口据此抛异常
+        /* 失败上报（见.ai_changes/0.1/214二.14）：置errorNumber，入口据此抛异常
            （CPython的os.read对无效描述符抛OSError(EBADF)——**长度0也一样**，
            实测CRT的_read(-1, buf, 0)给EBADF、CPython在此不特判长度）。
            result槽位仍是旧口径的空串（部分读到的数据不交给调用方，
-           口径同io.read，见开发疑问记录213二.4）。 */
+           口径同io.read，见.ai_changes/0.1/213二.4）。 */
         req->errorNumber = errno;
         readSize = 0;
     }
@@ -2039,12 +2039,12 @@ typedef struct {
 
 /* 重解析点的target（UTF-16码元，count个）→ Viola字符串。唯一的改写：开头的NT
    对象名前缀"\??\"（4个码元）换成Win32 verbatim前缀"\\?\"（长度不变，故逐码元
-   照抄后只动第2个码元）。这正是CPython 3.14.7的口径（见开发疑问记录215的实测：
+   照抄后只动第2个码元）。这正是CPython 3.14.7的口径（见.ai_changes/0.1/215的实测：
    junction的substitute name是"\??\C:\..."时os.readlink返回"\\?\C:\..."；手工把
    substitute name写成"C:\..."的junction则原样返回、不加前缀）。其余码元逐个照抄，
    口径同handleGetCwd（viola字符串按UTF-16码元计长，每个码元2字节）。 */
 static viola$lang$string *newStringFromReparseTarget(const wchar_t *name, size_t count) {
-    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$string *s = (viola$lang$string *)viola$malloc(sizeof(viola$lang$string));
     s->$refCount = 1;
     s->$parent = NULL;
@@ -2066,7 +2066,7 @@ static viola$lang$string *newStringFromReparseTarget(const wchar_t *name, size_t
     return s;
 }
 
-/* Windows的readlink（见开发疑问记录215）：CPython 3.14.7在该平台上**有**真实实现，
+/* Windows的readlink（见.ai_changes/0.1/215）：CPython 3.14.7在该平台上**有**真实实现，
    改前本请求注册到handleUnsupported——静默给空串、恒不抛，属"静默失败"。
    实测口径（本机CPython 3.14.7，四个形状见报告）：
      · 缺失路径 -> FileNotFoundError，errno=ENOENT（WinError 2）；
@@ -2148,12 +2148,12 @@ static void handleRemove(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     wchar_t *wide = toWide(req->path);
     if (_wremove(wide) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6）。本处理器同时供
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6）。本处理器同时供
            viola$os$remove与viola$os$unlink使用，两者都检查errorNumber并
            上报（unlink原先静默，自213二.5起与remove一致）。 */
         int removeError = errno;
         /* **重解析点目录**（目录联接/目录符号链接）走RemoveDirectoryW回退
-           （见开发疑问记录245五·F4）：_wremove对任何目录恒失败（CPython的
+           （见.ai_changes/0.1/245五·F4）：_wremove对任何目录恒失败（CPython的
            os.remove在Windows上同样是DeleteFileW失败后回退RemoveDirectoryW，
            实测对junction成功且目标不受影响）。只在该形状回退——普通目录仍按
            EACCES上报（CPython对普通目录的remove也是PermissionError(13)），
@@ -2176,7 +2176,7 @@ static void handleRemove(viola$lang$global_resource_manager$Request *base) {
    （删除失败）即停止（os.vla第170行"递归删除空目录（自底向上，遇到非空目录
    停止）"，语义同Python的os.removedirs）。
    原先从最后一个分隔符处截断后rmdir，叶目录本身不删：不带尾随分隔符时
-   整个调用没有任何效果（见开发疑问记录204五）。
+   整个调用没有任何效果（见.ai_changes/0.1/204五）。
    删除失败自213二.5起不再静默：叶目录删除失败时把errno交给入口上报
    （CPython的os.removedirs对叶目录的rmdir失败同样抛OSError）；上溯父目录
    时的失败仍按"遇到非空目录即停止"静默break（CPython的removedirs把那一段
@@ -2199,7 +2199,7 @@ static void handleRemovedirs(viola$lang$global_resource_manager$Request *base) {
     }
     /* 叶目录删除失败（不存在或非空）时不再上溯父目录 */
     if (len > 0 && _wrmdir(path) == 0) {
-        /* 分配走OOM助手：紧随其后memcpy写入，无回退（见开发疑问记录207五.2） */
+        /* 分配走OOM助手：紧随其后memcpy写入，无回退（见.ai_changes/0.1/207五.2） */
         wchar_t *tmp = (wchar_t *)viola$mallocArray(len + 1, sizeof(wchar_t));
         memcpy(tmp, path, sizeof(wchar_t) * (len + 1));
         /* 连续分隔符（`a\\b`）按一个看待：原先逐个分隔符往前截断，遇到`\\`时
@@ -2241,7 +2241,7 @@ static void handleRename(viola$lang$global_resource_manager$Request *base) {
     wchar_t *oldPath = toWide(req->path);
     wchar_t *newPath = toWide(req->path2);
     if (_wrename(oldPath, newPath) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6） */
         req->errorNumber = errno;
     }
     free(oldPath);
@@ -2249,7 +2249,7 @@ static void handleRename(viola$lang$global_resource_manager$Request *base) {
     req->done = 1;
 }
 
-/* os.replace（第267轮新增，见开发疑问记录71.txt二.9的答复"可以"）：
+/* os.replace（第267轮新增，见.ai_changes/0.1/266.txt二.9的答复"可以"）：
    与rename的区别是**目标已存在时静默替换**（CPython的os.replace口径：
    目标存在且是文件就替换、目标是目录则失败）。CRT的_wrename在目标存在时
    恒失败，故改用MoveFileExW + MOVEFILE_REPLACE_EXISTING（CPython的Windows
@@ -2307,9 +2307,9 @@ static void handleRenames(viola$lang$global_resource_manager$Request *base) {
     /* 确保目标各级父目录存在（语义同Python的os.renames）：必须自顶向下创建，
        父目录先建好、子目录才建得出来。原先自底向上_wmkdir（先建最深的父目录），
        目标路径上缺多级目录时一级都建不出来，重命名随之失败
-       （见开发疑问记录205）。已存在时_wmkdir失败，按sq约定忽略。 */
+       （见.ai_changes/0.1/205）。已存在时_wmkdir失败，按sq约定忽略。 */
     size_t len = wcslen(newPath);
-    /* 分配走OOM助手：紧随其后memcpy写入，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后memcpy写入，无回退（见.ai_changes/0.1/207五.2） */
     wchar_t *tmp = (wchar_t *)viola$mallocArray(len + 1, sizeof(wchar_t));
     memcpy(tmp, newPath, sizeof(wchar_t) * (len + 1));
     for (size_t i = 1; i < len; i++) {
@@ -2324,7 +2324,7 @@ static void handleRenames(viola$lang$global_resource_manager$Request *base) {
             tmp[i] = saved;
         }
     }
-    /* 失败不再静默（见开发疑问记录212第5条）：原先丢弃_wrename的返回值，
+    /* 失败不再静默（见.ai_changes/0.1/212第5条）：原先丢弃_wrename的返回值，
        源不存在时renames只把目标各级父目录建出来、静默返回，调用方以为已经搬完
        （CPython的os.renames抛FileNotFoundError）。 */
     if (_wrename(oldPath, newPath) != 0) {
@@ -2344,14 +2344,14 @@ static void handleRmdir(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     wchar_t *wide = toWide(req->path);
     if (_wrmdir(wide) != 0) {
-        /* 不存在（ENOENT）与非空（ENOTEMPTY）都上报（见开发疑问记录209二.6） */
+        /* 不存在（ENOENT）与非空（ENOTEMPTY）都上报（见.ai_changes/0.1/209二.6） */
         req->errorNumber = errno;
     }
     free(wide);
     req->done = 1;
 }
 
-/* 递归删除目录树（viola.os.rmtree，见开发疑问记录226二.15；CPython的对位是
+/* 递归删除目录树（viola.os.rmtree，见.ai_changes/0.1/226二.15；CPython的对位是
    shutil.rmtree，不在os里）。与只删空目录链的handleRemovedirs不同：这里删的
    是**整棵树**，自底向上——先删目录里的每一项（子目录先递归、其余DeleteFileW），
    最后RemoveDirectoryW删目录本身。失败时的口径：
@@ -2367,7 +2367,7 @@ static void handleRmdir(viola$lang$global_resource_manager$Request *base) {
 static int removeTreeW(const wchar_t *dir, viola$lang$bool ignoreErrors) {
     size_t dirLen = wcslen(dir);
     /* pattern = "<dir>\\*"：分配走OOM助手，随后逐个写入，无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     wchar_t *pattern = (wchar_t *)viola$mallocArray(dirLen + 3, sizeof(wchar_t));
     memcpy(pattern, dir, sizeof(wchar_t) * dirLen);
     pattern[dirLen] = L'\\';
@@ -2395,7 +2395,7 @@ static int removeTreeW(const wchar_t *dir, viola$lang$bool ignoreErrors) {
                 /* 重解析点**目录**（目录联接/目录符号链接）：删链接本身
                    （DeleteFileW对目录恒失败，CPython的os.unlink同样回退
                    RemoveDirectoryW），**不递归进目标**——递归会删掉链接指向
-                   的目录内容（见开发疑问记录245五·F5：改前整棵树删不掉、
+                   的目录内容（见.ai_changes/0.1/245五·F5：改前整棵树删不掉、
                    报Permission denied） */
                 if (!RemoveDirectoryW(child)) {
                     childError = errnoFromWindowsError(GetLastError());
@@ -2525,7 +2525,7 @@ static viola$lang$bool pathHasExecutableExtension(const wchar_t *wide) {
     return false;
 }
 
-/* Windows上按CPython的win32_xstat口径填充Stat（见开发疑问记录216，20.txt五.3
+/* Windows上按CPython的win32_xstat口径填充Stat（见.ai_changes/0.1/216，215.txt五.3
    的"lstat等同stat"与"目录st_size不同"两条结论）：
      · 打开用0访问权限+全共享+FILE_FLAG_BACKUP_SEMANTICS；followLink为false时
        再加FILE_FLAG_OPEN_REPARSE_POINT（打开链接**本身**而不是目标）——与
@@ -2562,7 +2562,7 @@ static viola$lang$bool pathHasExecutableExtension(const wchar_t *wide) {
        实测mode=0o60000、size=0、mtime=0.0）。
    失败时**保留CRT的errno形状**：句柄打不开时先用_wstat64取errno（"把文件当
    目录用"、过长路径等被CRT折叠成ENOENT的形状识别refinePathError依赖它，见
-   开发疑问记录212二.9）；只有当_wstat64说"路径存在"而句柄打不开时才用Win32
+   .ai_changes/0.1/212二.9）；只有当_wstat64说"路径存在"而句柄打不开时才用Win32
    错误码——junction指向文件时的stat(跟随)正是这一形状（CreateFileW给
    267=ERROR_DIRECTORY，CPython同样给ENOTDIR，见报告）。两次CreateFileW都失败
    时用**第一次**（掩码0）的错误码上报，保持改前的errno形状不变。
@@ -2581,7 +2581,7 @@ static viola$lang$bool statFromHandle(const wchar_t *wide, viola$lang$bool follo
         /* 掩码0打不开：控制台设备（"CON"/"\\.\CON"）要读权限，掩码0与
            FILE_READ_ATTRIBUTES都给ERROR_INVALID_PARAMETER(87)（实测），
            故按devicePathExists同一形状再用GENERIC_READ探一次
-           （CPython的os.stat("CON")成功，见开发疑问记录224二.7）。 */
+           （CPython的os.stat("CON")成功，见.ai_changes/0.1/224二.7）。 */
         h = CreateFileW(wide, GENERIC_READ,
                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                         NULL, OPEN_EXISTING, openFlags, NULL);
@@ -2636,7 +2636,7 @@ static viola$lang$bool statFromHandle(const wchar_t *wide, viola$lang$bool follo
             /* 未知句柄类型（FILE_TYPE_UNKNOWN，如"\\?\UNC"、"\\.\UNC"这类
                命名空间伪根）：CPython 3.14.7给的st_mode是0（无类型位），
                改前这里按"其余管道"一律给S_IFIFO，与CPython不一致
-               （见开发疑问记录264五·D22，stdlib差分发现的唯一真实差异） */
+               （见.ai_changes/0.1/264五·D22，stdlib差分发现的唯一真实差异） */
             s->st_mode = 0;
         }
         CloseHandle(h);
@@ -2695,10 +2695,10 @@ static void handleStat(viola$lang$global_resource_manager$Request *base) {
     viola$os$Stat *s = newStat();
     wchar_t *wide = toWide(req->path);
     int error = 0;
-    /* Windows上stat/lstat走同一处理器（见开发疑问记录210五.22的同口径上报），
+    /* Windows上stat/lstat走同一处理器（见.ai_changes/0.1/210五.22的同口径上报），
        跟随与否由入口给出的req->followLink决定：stat为true（解析重解析点，
        取目标的身份/大小/时间），lstat为false（取链接本身，符号链接的st_mode
-       置S_IFLNK——改前Windows上两者逐字节相同，见开发疑问记录216）。 */
+       置S_IFLNK——改前Windows上两者逐字节相同，见.ai_changes/0.1/216）。 */
     if (!statFromHandle(wide, req->followLink, true, s, &error)) {
         req->errorNumber = error;
     }
@@ -2722,7 +2722,7 @@ static void handleStatVfs(viola$lang$global_resource_manager$Request *base) {
         s->f_bavail = (viola$lang$uint64)freeBytesAvail.QuadPart;
         s->f_namemax = 260;
     } else {
-        /* 失败时立即取走原因（见开发疑问记录213二.5）：GetDiskFreeSpaceExW
+        /* 失败时立即取走原因（见.ai_changes/0.1/213二.5）：GetDiskFreeSpaceExW
            只写GetLastError、不写errno，故走errnoFromWindowsError。原先失败
            静默返回全零StatVFS，调用方无从与"容量为0"区分。 */
         req->errorNumber = errnoFromWindowsError(GetLastError());
@@ -2732,7 +2732,7 @@ static void handleStatVfs(viola$lang$global_resource_manager$Request *base) {
     req->done = 1;
 }
 
-/* Windows版os.truncate（路径版，见开发疑问记录216——20.txt五.3"其余结论"的
+/* Windows版os.truncate（路径版，见.ai_changes/0.1/216——215.txt五.3"其余结论"的
    第1条：改前本库没有这个接口，而CPython两边都有）。
    实测CPython 3.14.7**逐形状反推出来的路线**（见报告的truncate对照表；
    对照探针：cp_probe/p15_truncate.py、p16_open_ftruncate.py、p18_fingerprint.py
@@ -2771,7 +2771,7 @@ static void handleTruncate(viola$lang$global_resource_manager$Request *base) {
     }
     int fd = _open_osfhandle((intptr_t)handle, _O_BINARY);
     if (fd < 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6） */
         req->errorNumber = errno;
         CloseHandle(handle);
         req->done = 1;
@@ -2832,7 +2832,7 @@ static void handleUtime(viola$lang$global_resource_manager$Request *base) {
 static void handleWrite(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     /* 描述符可能是继承来的标准描述符（文本模式）：本语言的I/O一律按字节口径
-       （见开发疑问记录206一、二） */
+       （见.ai_changes/0.1/206一、二） */
     viola$io$print$ensureBinaryStdio();
     *req->resultU32 = writeStringAsBytes(req->fd, req->data, &req->errorNumber);
     req->done = 1;
@@ -2867,7 +2867,7 @@ static void handleUnsupported(viola$lang$global_resource_manager$Request *base) 
 #else /* POSIX */
 
 /* POSIX侧errno不折叠：ENOENT/ENOTDIR/ENAMETOOLONG由内核直接给出，无需识别
-   （与Windows分支的同名函数同签名，见开发疑问记录212二.9）。 */
+   （与Windows分支的同名函数同签名，见.ai_changes/0.1/212二.9）。 */
 static int refinePathError(const viola$lang$string *path, int errorNumber,
                            viola$lang$bool targetMustBeDir,
                            viola$lang$bool trailingSeparatorIsNotDir) {
@@ -2888,7 +2888,7 @@ static void handleAccess(viola$lang$global_resource_manager$Request *base) {
 static void handleChdir(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *utf8 = viola$lang$string$toCharString(req->path);
-    /* 失败不再静默（见开发疑问记录212二.22）；与_WIN32分支保持一致 */
+    /* 失败不再静默（见.ai_changes/0.1/212二.22）；与_WIN32分支保持一致 */
     if (chdir(utf8) != 0) {
         req->errorNumber = errno;
     }
@@ -2899,7 +2899,7 @@ static void handleChdir(viola$lang$global_resource_manager$Request *base) {
 static void handleChflags(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *utf8 = viola$lang$string$toCharString(req->path);
-    /* chflags/lchflags是BSD/macOS的文件标志接口，glibc没有声明它（见开发疑问记录
+    /* chflags/lchflags是BSD/macOS的文件标志接口，glibc没有声明它（见.ai_changes/0.1/
        213二.15的平台移植性一节）：Linux上按"不支持即no-op"处理——与Windows上
        这两个请求注册到handleNoop同一口径（CPython在Linux上根本没有os.chflags）。
        不加这段的话gcc 15把隐式声明当error（-Wimplicit-function-declaration），
@@ -2917,7 +2917,7 @@ static void handleChmod(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *utf8 = viola$lang$string$toCharString(req->path);
     if (chmod(utf8, (mode_t)req->mode) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6）；与_WIN32分支保持一致 */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6）；与_WIN32分支保持一致 */
         req->errorNumber = errno;
     }
     free(utf8);
@@ -2927,7 +2927,7 @@ static void handleChmod(viola$lang$global_resource_manager$Request *base) {
 static void handleChown(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *utf8 = viola$lang$string$toCharString(req->path);
-    /* 失败上报（见开发疑问记录214二.14）：改前丢弃返回值（glibc的__wur属性
+    /* 失败上报（见.ai_changes/0.1/214二.14）：改前丢弃返回值（glibc的__wur属性
        因此给-Wunused-result告警），路径不存在时静默"成功"（CPython的os.chown
        抛FileNotFoundError）。Windows上本请求注册的是handleNoop，不经此路径。 */
     if (chown(utf8, (uid_t)req->uid, (gid_t)req->gid) != 0) {
@@ -2940,7 +2940,7 @@ static void handleChown(viola$lang$global_resource_manager$Request *base) {
 static void handleChroot(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *utf8 = viola$lang$string$toCharString(req->path);
-    /* 失败上报（见开发疑问记录214二.14）：同handleChown（CPython的os.chroot
+    /* 失败上报（见.ai_changes/0.1/214二.14）：同handleChown（CPython的os.chroot
        对缺失路径抛FileNotFoundError；权限不足时抛EPERM）。 */
     if (chroot(utf8) != 0) {
         req->errorNumber = errno;
@@ -2952,7 +2952,7 @@ static void handleChroot(viola$lang$global_resource_manager$Request *base) {
 static void handleClose(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     if (close(req->fd) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5） */
         req->errorNumber = errno;
     }
     req->done = 1;
@@ -2961,7 +2961,7 @@ static void handleClose(viola$lang$global_resource_manager$Request *base) {
 static void handleCloseRange(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     /* 上界**不含**（CPython的os.closerange(fd_low, fd_high)关闭
-       [fd_low, fd_high)），理由同Windows分支的说明（开发疑问记录258五·258.8）。 */
+       [fd_low, fd_high)），理由同Windows分支的说明（.ai_changes/0.1/258五·258.8）。 */
     for (viola$lang$int32 fd = req->fd; fd < req->fd2; fd++) {
         close(fd);
     }
@@ -2972,7 +2972,7 @@ static void handleDup(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     int fd = dup(req->fd);
     if (fd < 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5） */
         req->errorNumber = errno;
         *req->resultInt = -1;
     } else {
@@ -2983,7 +2983,7 @@ static void handleDup(viola$lang$global_resource_manager$Request *base) {
 
 static void handleDup2(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    /* 失败上报（见开发疑问记录214二.14）：改前不看返回值，无效描述符静默给-1
+    /* 失败上报（见.ai_changes/0.1/214二.14）：改前不看返回值，无效描述符静默给-1
        （CPython的os.dup2抛OSError(EBADF)）。POSIX的dup2成功时返回**新编号**
        （即第二个实参），失败给-1，故直接落槽即可。 */
     int fd = dup2(req->fd, req->fd2);
@@ -2997,7 +2997,7 @@ static void handleDup2(viola$lang$global_resource_manager$Request *base) {
 static void handleFchdir(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     if (fchdir(req->fd) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5） */
         req->errorNumber = errno;
     }
     req->done = 1;
@@ -3005,7 +3005,7 @@ static void handleFchdir(viola$lang$global_resource_manager$Request *base) {
 
 static void handleFchmod(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    /* 失败上报（见开发疑问记录214二.14）：改前丢弃返回值，无效描述符静默
+    /* 失败上报（见.ai_changes/0.1/214二.14）：改前丢弃返回值，无效描述符静默
        "成功"（CPython的os.fchmod(999)抛OSError(EBADF)）。 */
     if (fchmod(req->fd, (mode_t)req->mode) != 0) {
         req->errorNumber = errno;
@@ -3015,7 +3015,7 @@ static void handleFchmod(viola$lang$global_resource_manager$Request *base) {
 
 static void handleFchown(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    /* 失败上报（见开发疑问记录214二.14）：同handleFchmod（glibc的__wur属性
+    /* 失败上报（见.ai_changes/0.1/214二.14）：同handleFchmod（glibc的__wur属性
        原先给-Wunused-result告警；CPython的os.fchown(999)抛OSError(EBADF)）。 */
     if (fchown(req->fd, (uid_t)req->uid, (gid_t)req->gid) != 0) {
         req->errorNumber = errno;
@@ -3025,7 +3025,7 @@ static void handleFchown(viola$lang$global_resource_manager$Request *base) {
 
 static void handleFdatasync(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    /* 失败上报（见开发疑问记录214二.14）：改前丢弃返回值，无效描述符静默
+    /* 失败上报（见.ai_changes/0.1/214二.14）：改前丢弃返回值，无效描述符静默
        "成功"（CPython的os.fdatasync(999)抛OSError(EBADF)）。 */
 #ifdef __linux__
     if (fdatasync(req->fd) != 0) {
@@ -3041,7 +3041,7 @@ static void handleFdatasync(viola$lang$global_resource_manager$Request *base) {
 
 static void handleFdopen(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    /* 包装模式由入口按请求的mode算好（见parseFdopenMode，开发疑问记录52二.7） */
+    /* 包装模式由入口按请求的mode算好（见parseFdopenMode，.ai_changes/0.1/52二.7） */
     viola$os$FdopenMode mode;
     char crtMode[4];
     FILE *fp;
@@ -3060,7 +3060,7 @@ static void handleFdopen(viola$lang$global_resource_manager$Request *base) {
            在描述符上建FileIO、不校验——请求'w'包装只读描述符会成功、写时才报
            EBADF。故按老实现的三串依次再试，方向仍取自请求的mode（见下），
            底层流允许的操作由实际描述符权限决定，失败在read/write时按errno上报。
-           "w"/"a"回退不会截断文件（fdopen从不截断，见开发疑问记录206四）。 */
+           "w"/"a"回退不会截断文件（fdopen从不截断，见.ai_changes/0.1/206四）。 */
         fp = fdopen(req->fd, "r+b");
     }
     if (fp == NULL) {
@@ -3075,20 +3075,20 @@ static void handleFdopen(viola$lang$global_resource_manager$Request *base) {
         fseek(fp, 0, SEEK_END);
     }
     if (fp == NULL) {
-        /* 失败即抛（见开发疑问记录247的D1）：无效/已关闭的描述符在这里
+        /* 失败即抛（见.ai_changes/0.1/247的D1）：无效/已关闭的描述符在这里
            以NULL返回、errno=EBADF；入口据errorNumber上报OSError。
            改前只写NULL，失败被推迟到第一次使用时的"null receiver"异常。 */
         req->errorNumber = errno != 0 ? errno : EBADF;
         *req->resultFile = NULL;
     } else {
-        /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+        /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
         viola$io$file *f = (viola$io$file *)viola$malloc(sizeof(viola$io$file));
         f->$refCount = 1;
         f->$parent = NULL;
         f->$$vtable = NULL;
         f->fp = fp;
         f->isPopen = 0;
-        /* 读写方向按**请求的mode**设置（同Windows侧，见开发疑问记录52二.7）。 */
+        /* 读写方向按**请求的mode**设置（同Windows侧，见.ai_changes/0.1/52二.7）。 */
         f->readable = mode.readable;
         f->writable = mode.writable;
         f->modeChar = (viola$lang$int32)(unsigned char)mode.primary;
@@ -3105,7 +3105,7 @@ static void handleFdopen(viola$lang$global_resource_manager$Request *base) {
 static void handleFpathconf(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     /* errno==0是"成功"的判据：POSIX允许fpathconf对"该变量无限制"返回-1而
-       **不改errno**，故只有当errno非0时才算失败（见开发疑问记录214二.14；
+       **不改errno**，故只有当errno非0时才算失败（见.ai_changes/0.1/214二.14；
        CPython对无效name抛OSError(EINVAL)、对无效描述符抛EBADF）。
        失败时置errorNumber，入口据此抛异常；result槽位仍是旧口径的-1。 */
     errno = 0;
@@ -3135,7 +3135,7 @@ static void handleFstat(viola$lang$global_resource_manager$Request *base) {
         s->st_mtime = STAT_MTIME_SEC(st);
         s->st_ctime = STAT_CTIME_SEC(st);
     } else {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5）：原先失败
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5）：原先失败
            静默返回全零Stat，调用方无从与"空文件"区分。 */
         req->errorNumber = errno;
     }
@@ -3145,11 +3145,11 @@ static void handleFstat(viola$lang$global_resource_manager$Request *base) {
 
 static void handleFtruncate(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    /* 长度自241轮起是int64（见开发疑问记录45.txt二.5）：off_t保证为64位
+    /* 长度自241轮起是int64（见.ai_changes/0.1/240.txt二.5）：off_t保证为64位
        （本文件开头的_FILE_OFFSET_BITS=64），旧实现把uint32直接交给ftruncate、
        >4GB的截断无法表达。 */
     if (ftruncate(req->fd, (off_t)req->size) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5） */
         req->errorNumber = errno;
     }
     req->done = 1;
@@ -3161,7 +3161,7 @@ static void handleGetCwd(viola$lang$global_resource_manager$Request *base) {
     if (getcwd(buffer, sizeof(buffer)) != NULL) {
         *req->resultString = viola$lang$string$fromCharString(buffer);
     } else {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5）：原先失败
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5）：原先失败
            静默返回空串，调用方无从与"当前目录是空串"区分。 */
         req->errorNumber = errno;
         *req->resultString = viola$lang$string$fromCharString("");
@@ -3191,7 +3191,7 @@ static void handleLchflags(viola$lang$global_resource_manager$Request *base) {
 static void handleLchmod(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *utf8 = viola$lang$string$toCharString(req->path);
-    /* 失败上报（见开发疑问记录214二.14）：**Linux上按"本平台不支持"上报**
+    /* 失败上报（见.ai_changes/0.1/214二.14）：**Linux上按"本平台不支持"上报**
        （errorNumber=ENOTSUP），入口据此抛带"(not supported on this platform)"
        的可捕获异常。理由：CPython在Linux上根本没有os.lchmod（AttributeError），
        glibc也没有可用的lchmod——原先走的fchmodat(AT_SYMLINK_NOFOLLOW)在
@@ -3215,7 +3215,7 @@ static void handleLchmod(viola$lang$global_resource_manager$Request *base) {
 static void handleLchown(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *utf8 = viola$lang$string$toCharString(req->path);
-    /* 失败上报（见开发疑问记录214二.14）：改前丢弃返回值（glibc的__wur属性
+    /* 失败上报（见.ai_changes/0.1/214二.14）：改前丢弃返回值（glibc的__wur属性
        原先给-Wunused-result告警），路径不存在时静默"成功"（CPython的
        os.lchown抛FileNotFoundError）。 */
     if (lchown(utf8, (uid_t)req->uid, (gid_t)req->gid) != 0) {
@@ -3229,7 +3229,7 @@ static void handleLink(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *oldPath = viola$lang$string$toCharString(req->path);
     char *newPath = viola$lang$string$toCharString(req->path2);
-    /* 失败不再静默（见开发疑问记录212第5条）；与_WIN32分支保持一致 */
+    /* 失败不再静默（见.ai_changes/0.1/212第5条）；与_WIN32分支保持一致 */
     if (link(oldPath, newPath) != 0) {
         req->errorNumber = errno;
     }
@@ -3254,7 +3254,7 @@ static void handleListDir(viola$lang$global_resource_manager$Request *base) {
             }
             if (count >= capacity) {
                 capacity = capacity == 0 ? 8 : capacity * 2;
-                /* 扩容无回退（随后即写入arr->data[count]），见开发疑问记录207五.2 */
+                /* 扩容无回退（随后即写入arr->data[count]），见.ai_changes/0.1/207五.2 */
                 arr->data = (viola$lang$string **)viola$realloc(
                     arr->data, sizeof(viola$lang$string *) * (size_t)capacity);
             }
@@ -3263,14 +3263,14 @@ static void handleListDir(viola$lang$global_resource_manager$Request *base) {
         closedir(dir);
         arr->size = count;
     } else {
-        /* 失败时立即取走errno（见开发疑问记录212第5条）；与_WIN32分支保持一致 */
+        /* 失败时立即取走errno（见.ai_changes/0.1/212第5条）；与_WIN32分支保持一致 */
         req->errorNumber = errno;
     }
     *req->resultStringArray = arr;
     req->done = 1;
 }
 
-/* scandir的POSIX处理器（见开发疑问记录269）：一次取齐名字、完整路径与类型位，
+/* scandir的POSIX处理器（见.ai_changes/0.1/269）：一次取齐名字、完整路径与类型位，
    类型位优先用dirent的d_type（与CPython的DirEntry同一路径——目录/普通文件/
    符号链接都不需要再stat）：
      · DT_DIR/DT_REG：目录位/文件位直接给；
@@ -3304,7 +3304,7 @@ static void handleScandir(viola$lang$global_resource_manager$Request *base) {
             size_t nameLen = strlen(entry->d_name);
             if (count >= capacity) {
                 capacity = capacity == 0 ? 8 : capacity * 2;
-                /* 扩容无回退（随后即写入三个数组的第count项），见开发疑问记录207五.2 */
+                /* 扩容无回退（随后即写入三个数组的第count项），见.ai_changes/0.1/207五.2 */
                 names->data = (viola$lang$string **)viola$realloc(
                     names->data, sizeof(viola$lang$string *) * (size_t)capacity);
                 paths->data = (viola$lang$string **)viola$realloc(
@@ -3314,7 +3314,7 @@ static void handleScandir(viola$lang$global_resource_manager$Request *base) {
             }
             /* 完整路径：prefix + (needSep ? "/" : "") + name（join规则） */
             size_t fullLen = prefixLen + (size_t)needSep + nameLen;
-            /* 分配走OOM助手：紧随其后逐字节写入，无回退（见开发疑问记录207五.2） */
+            /* 分配走OOM助手：紧随其后逐字节写入，无回退（见.ai_changes/0.1/207五.2） */
             char *full = (char *)viola$mallocArray(fullLen + 1, sizeof(char));
             memcpy(full, prefix, prefixLen);
             if (needSep) {
@@ -3372,7 +3372,7 @@ static void handleScandir(viola$lang$global_resource_manager$Request *base) {
         paths->size = count;
         kinds->size = count;
     } else {
-        /* 失败时立即取走errno（见开发疑问记录212第5条）；与listdir同口径 */
+        /* 失败时立即取走errno（见.ai_changes/0.1/212第5条）；与listdir同口径 */
         req->errorNumber = errno;
     }
     free(prefix);
@@ -3384,9 +3384,9 @@ static void handleScandir(viola$lang$global_resource_manager$Request *base) {
 
 static void handleLseek(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    /* 失败上报（见开发疑问记录214二.14）：同Windows侧（无效描述符EBADF、
+    /* 失败上报（见.ai_changes/0.1/214二.14）：同Windows侧（无效描述符EBADF、
        负位置EINVAL），result槽位仍是旧口径的-1。偏移与位置自241轮起是int64
-       （见开发疑问记录45.txt二.5）：off_t保证为64位（本文件开头的
+       （见.ai_changes/0.1/240.txt二.5）：off_t保证为64位（本文件开头的
        _FILE_OFFSET_BITS=64），旧实现把位置截成int32写回。 */
     off_t position = lseek(req->fd, (off_t)req->offset, req->whence);
     if (position < 0) {
@@ -3404,7 +3404,7 @@ static void handleLstat(viola$lang$global_resource_manager$Request *base) {
     char *utf8 = viola$lang$string$toCharString(req->path);
     struct stat st;
     if (lstat(utf8, &st) != 0) {
-        /* 失败时立即取走errno（口径同handleStat，见开发疑问记录210五.22：
+        /* 失败时立即取走errno（口径同handleStat，见.ai_changes/0.1/210五.22：
            lstat与stat同口径上报，不再静默返回全零Stat） */
         req->errorNumber = errno;
     } else {
@@ -3429,16 +3429,16 @@ static void handleMakedirs(viola$lang$global_resource_manager$Request *base) {
     char *path = viola$lang$string$toCharString(req->path);
     /* 自顶向下逐级创建目录：mkdir只创建最后一段，故必须按"从最短的前缀到
        完整路径"的顺序调用（与Windows分支同理，见handleMakedirs的说明）。
-       失败上报（见开发疑问记录209二.6，口径同CPython的os.makedirs）：
+       失败上报（见.ai_changes/0.1/209二.6，口径同CPython的os.makedirs）：
        只记最后一段（叶目录）的失败；叶目录的mkdir失败后若该路径确实已是
        目录（如makedirs("a/b")而"a/b"已存在）则仍算成功、不上报。 */
     size_t len = strlen(path);
     if (len == 0) {
         /* 空路径：同Windows分支——循环对空串一次都不执行，原先静默"成功"；
-           CPython的os.makedirs("")抛FileNotFoundError（见开发疑问记录209二.6）。 */
+           CPython的os.makedirs("")抛FileNotFoundError（见.ai_changes/0.1/209二.6）。 */
         req->errorNumber = ENOENT;
     }
-    /* 分配走OOM助手：紧随其后memcpy写入，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后memcpy写入，无回退（见.ai_changes/0.1/207五.2） */
     char *tmp = (char *)viola$malloc(len + 1);
     memcpy(tmp, path, len + 1);
     for (size_t i = 1; i <= len; i++) {
@@ -3467,7 +3467,7 @@ static void handleMkdir(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *utf8 = viola$lang$string$toCharString(req->path);
     if (mkdir(utf8, (mode_t)req->mode) != 0) {
-        /* 已存在（EEXIST）或父目录不存在（ENOENT）等都上报（见开发疑问记录209二.6） */
+        /* 已存在（EEXIST）或父目录不存在（ENOENT）等都上报（见.ai_changes/0.1/209二.6） */
         req->errorNumber = errno;
     }
     free(utf8);
@@ -3495,7 +3495,7 @@ static void handleOpen(viola$lang$global_resource_manager$Request *base) {
     char *utf8 = viola$lang$string$toCharString(req->path);
     int fd = open(utf8, (int)req->flags, (mode_t)req->mode);
     if (fd < 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5）；与_WIN32分支
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5）；与_WIN32分支
            保持一致。原先这里丢弃返回值：Windows上open失败会上报，而POSIX上
            仍静默返回-1（WSL实测发现，见报告"平台一致性"一节）。 */
         req->errorNumber = errno;
@@ -3509,7 +3509,7 @@ static void handleOpenpty(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     *req->resultInt = -1;
 #ifdef __linux__
-    /* 失败上报（见开发疑问记录214二.14）：改前丢弃openpty的返回值、静默给-1
+    /* 失败上报（见.ai_changes/0.1/214二.14）：改前丢弃openpty的返回值、静默给-1
        （CPython的os.openpty失败时抛OSError）。result槽位仍是旧口径的-1。 */
     int master;
     int slave;
@@ -3531,7 +3531,7 @@ static void handleOpenpty(viola$lang$global_resource_manager$Request *base) {
 static void handlePathconf(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *utf8 = viola$lang$string$toCharString(req->path);
-    /* 判据同handleFpathconf（errno==0才算成功）；失败上报见开发疑问记录
+    /* 判据同handleFpathconf（errno==0才算成功）；失败上报见.ai_changes/0.1/
        214二.14（CPython对无效name抛EINVAL、对缺失路径抛ENOENT）。 */
     errno = 0;
     long result = pathconf(utf8, req->name);
@@ -3552,7 +3552,7 @@ static void handlePipe(viola$lang$global_resource_manager$Request *base) {
         *req->resultInt = fds[0];
         *req->resultInt2 = fds[1];
     } else {
-        /* 失败上报（见开发疑问记录214二.14）：同Windows侧 */
+        /* 失败上报（见.ai_changes/0.1/214二.14）：同Windows侧 */
         req->errorNumber = errno;
         *req->resultInt = -1;
         *req->resultInt2 = -1;
@@ -3564,11 +3564,11 @@ static void handlePopen(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *command = viola$lang$string$toCharString(req->path);
     char *mode = viola$lang$string$toCharString(req->data);
-    /* 访问方向按模式串的首字符（"r"只读、"w"只写，见开发疑问记录207五.3）：
+    /* 访问方向按模式串的首字符（"r"只读、"w"只写，见.ai_changes/0.1/207五.3）：
        mode在下面即被释放，故先取出 */
     viola$lang$int32 modeChar = (viola$lang$int32)(unsigned char)(mode != NULL ? mode[0] : 'r');
     FILE *fp = popen(command, mode);
-    /* 失败即抛（同Windows侧，见开发疑问记录247的D2）：改前只写NULL、不置
+    /* 失败即抛（同Windows侧，见.ai_changes/0.1/247的D2）：改前只写NULL、不置
        errorNumber；模式非法已在入口按CPython的ValueError拒绝。 */
     int popenError = fp == NULL ? (errno != 0 ? errno : EINVAL) : 0;
     free(command);
@@ -3577,14 +3577,14 @@ static void handlePopen(viola$lang$global_resource_manager$Request *base) {
         req->errorNumber = popenError;
         *req->resultFile = NULL;
     } else {
-        /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+        /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
         viola$io$file *f = (viola$io$file *)viola$malloc(sizeof(viola$io$file));
         f->$refCount = 1;
         f->$parent = NULL;
         f->$$vtable = NULL;
         f->fp = fp;
         f->isPopen = 1;
-        /* 管道按调用方给出的模式串定方向（见开发疑问记录207五.3） */
+        /* 管道按调用方给出的模式串定方向（见.ai_changes/0.1/207五.3） */
         f->readable = modeChar == 'r';
         f->writable = modeChar != 'r';
         f->modeChar = modeChar;
@@ -3599,18 +3599,18 @@ static void handlePopen(viola$lang$global_resource_manager$Request *base) {
 }
 
 /* os.read：每个读到的字节映射为一个码元（latin-1口径，见newStringFromBytes），
-   与os.write的"每码元写一个字节"互为逆运算（见开发疑问记录206二）。
-   POSIX上没有文本模式，ensureBinaryStdio是空操作（见开发疑问记录206一）。 */
+   与os.write的"每码元写一个字节"互为逆运算（见.ai_changes/0.1/206二）。
+   POSIX上没有文本模式，ensureBinaryStdio是空操作（见.ai_changes/0.1/206一）。 */
 static void handleRead(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     viola$io$print$ensureBinaryStdio();
     size_t nbyte = req->nbyte;
     /* 分配走OOM助手：紧随其后read写入（nbyte为0时也要有可读的1字节，
-       故取nbyte>0?nbyte:1），无回退（见开发疑问记录207五.2） */
+       故取nbyte>0?nbyte:1），无回退（见.ai_changes/0.1/207五.2） */
     unsigned char *buffer = (unsigned char *)viola$malloc(nbyte > 0 ? nbyte : 1);
     ssize_t readSize = read(req->fd, buffer, nbyte);
     if (readSize < 0) {
-        /* 失败上报（见开发疑问记录214二.14）：置errorNumber，入口据此抛异常。
+        /* 失败上报（见.ai_changes/0.1/214二.14）：置errorNumber，入口据此抛异常。
            Linux上read(-1, buf, 0)同样给EBADF（实测），与CPython一致——
            CPython在此不特判长度。result槽位仍是旧口径的空串。 */
         req->errorNumber = errno;
@@ -3628,7 +3628,7 @@ static void handleReadlink(viola$lang$global_resource_manager$Request *base) {
     ssize_t len = readlink(utf8, buffer, sizeof(buffer) - 1);
     free(utf8);
     if (len < 0) {
-        /* 失败上报（见开发疑问记录214二.14）：改前静默给空串，路径不存在时
+        /* 失败上报（见.ai_changes/0.1/214二.14）：改前静默给空串，路径不存在时
            调用方无从与"符号链接目标为空"区分（CPython的os.readlink抛
            FileNotFoundError）。result槽位仍是旧口径的空串。注意路径**不是**
            符号链接时Linux给EINVAL（CPython同样抛OSError(EINVAL)）。 */
@@ -3644,7 +3644,7 @@ static void handleReadlink(viola$lang$global_resource_manager$Request *base) {
 static void handleRemove(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *utf8 = viola$lang$string$toCharString(req->path);
-    /* unlink(2)而不是remove(3)（见开发疑问记录226二.10(d)）：C的remove(3)在
+    /* unlink(2)而不是remove(3)（见.ai_changes/0.1/226二.10(d)）：C的remove(3)在
        POSIX上对空目录调用rmdir(2)、**真的会把空目录删掉**，而CPython的
        os.remove/os.unlink对目录一律抛IsADirectoryError（errno=21）——实测
        3.14.4：os.remove("空目录")/os.unlink("空目录")都是IsADirectoryError，
@@ -3652,7 +3652,7 @@ static void handleRemove(viola$lang$global_resource_manager$Request *base) {
        EISDIR（内核行为），文件与符号链接的语义不变（remove(3)对文件本来就
        等价于unlink(2)）；Windows侧改前改后都是_wremove、对目录恒失败
        （CRT给EACCES，CPython在Windows上给PermissionError(errno=13)，一致）。
-       失败时立即取走errno（见开发疑问记录209二.6）。本处理器同时供
+       失败时立即取走errno（见.ai_changes/0.1/209二.6）。本处理器同时供
        viola$os$remove与viola$os$unlink使用，两者都检查errorNumber并
        上报（unlink原先静默，自213二.5起与remove一致）。 */
     if (unlink(utf8) != 0) {
@@ -3666,7 +3666,7 @@ static void handleRemove(viola$lang$global_resource_manager$Request *base) {
    （删除失败）即停止（os.vla第170行"递归删除空目录（自底向上，遇到非空目录
    停止）"，语义同Python的os.removedirs）。
    原先从最后一个分隔符处截断后rmdir，叶目录本身不删：不带尾随分隔符时
-   整个调用没有任何效果（见开发疑问记录204五）。
+   整个调用没有任何效果（见.ai_changes/0.1/204五）。
    删除失败自213二.5起不再静默：叶目录删除失败时把errno交给入口上报
    （CPython的os.removedirs对叶目录的rmdir失败同样抛OSError）；上溯父目录
    时的失败仍按"遇到非空目录即停止"静默break（CPython的removedirs把那一段
@@ -3685,14 +3685,14 @@ static void handleRemovedirs(viola$lang$global_resource_manager$Request *base) {
     }
     /* 叶目录删除失败（不存在或非空）时不再上溯父目录 */
     if (len > 0 && rmdir(path) == 0) {
-        /* 分配走OOM助手：紧随其后memcpy写入，无回退（见开发疑问记录207五.2） */
+        /* 分配走OOM助手：紧随其后memcpy写入，无回退（见.ai_changes/0.1/207五.2） */
         char *tmp = (char *)viola$malloc(len + 1);
         memcpy(tmp, path, len + 1);
         /* 自底向上逐个删除父目录。连续分隔符（`a//b`）按一个看待：原先逐个
            分隔符往前截断，遇到`//`时先得到以分隔符结尾的前缀（rmdir可能成功）、
            再得到`a//`，真正的父目录`a`从未被尝试——`removedirs("...\\rd2\\\\a\\\\b")`
            因而留下`rd2`，与CPython（其内部用dirname，会折叠连续分隔符）不一致
-           （见开发疑问记录265五·D49）。截断时把整段连续分隔符一并折叠。 */
+           （见.ai_changes/0.1/265五·D49）。截断时把整段连续分隔符一并折叠。 */
         size_t i = len;
         while (i > 0) {
             if (tmp[i - 1] != '/') {
@@ -3727,7 +3727,7 @@ static void handleRename(viola$lang$global_resource_manager$Request *base) {
     char *oldPath = viola$lang$string$toCharString(req->path);
     char *newPath = viola$lang$string$toCharString(req->path2);
     if (rename(oldPath, newPath) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6） */
         req->errorNumber = errno;
     }
     free(oldPath);
@@ -3735,7 +3735,7 @@ static void handleRename(viola$lang$global_resource_manager$Request *base) {
     req->done = 1;
 }
 
-/* os.replace（第267轮新增，见开发疑问记录71.txt二.9的答复"可以"）：
+/* os.replace（第267轮新增，见.ai_changes/0.1/266.txt二.9的答复"可以"）：
    POSIX的rename(2)本身就是"目标已存在时静默替换"的语义（同CPython的
    os.replace在POSIX上的实现），故与handleRename同一实现。 */
 static void handleReplace(viola$lang$global_resource_manager$Request *base) {
@@ -3780,9 +3780,9 @@ static void handleRenames(viola$lang$global_resource_manager$Request *base) {
     char *newPath = viola$lang$string$toCharString(req->path2);
     /* 确保目标各级父目录存在（语义同Python的os.renames）：自顶向下创建，
        原先自底向上mkdir，目标路径上缺多级目录时一级都建不出来
-       （见开发疑问记录205）。已存在时mkdir失败，按sq约定忽略。 */
+       （见.ai_changes/0.1/205）。已存在时mkdir失败，按sq约定忽略。 */
     size_t len = strlen(newPath);
-    /* 分配走OOM助手：紧随其后memcpy写入，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后memcpy写入，无回退（见.ai_changes/0.1/207五.2） */
     char *tmp = (char *)viola$malloc(len + 1);
     memcpy(tmp, newPath, len + 1);
     for (size_t i = 1; i < len; i++) {
@@ -3793,7 +3793,7 @@ static void handleRenames(viola$lang$global_resource_manager$Request *base) {
             tmp[i] = saved;
         }
     }
-    /* 失败不再静默（见开发疑问记录212第5条）；与_WIN32分支保持一致 */
+    /* 失败不再静默（见.ai_changes/0.1/212第5条）；与_WIN32分支保持一致 */
     if (rename(oldPath, newPath) != 0) {
         req->errorNumber = errno;
     } else {
@@ -3811,14 +3811,14 @@ static void handleRmdir(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *utf8 = viola$lang$string$toCharString(req->path);
     if (rmdir(utf8) != 0) {
-        /* 不存在（ENOENT）与非空（ENOTEMPTY）都上报（见开发疑问记录209二.6） */
+        /* 不存在（ENOENT）与非空（ENOTEMPTY）都上报（见.ai_changes/0.1/209二.6） */
         req->errorNumber = errno;
     }
     free(utf8);
     req->done = 1;
 }
 
-/* 递归删除目录树（viola.os.rmtree，见开发疑问记录226二.15；CPython的对位是
+/* 递归删除目录树（viola.os.rmtree，见.ai_changes/0.1/226二.15；CPython的对位是
    shutil.rmtree，不在os里）。与只删空目录链的handleRemovedirs不同：这里删的
    是**整棵树**，自底向上——先删目录里的每一项（子目录先递归、其余unlink(2)），
    最后rmdir(2)删目录本身。
@@ -3843,7 +3843,7 @@ static int removeTreePosix(const char *path, viola$lang$bool ignoreErrors) {
         }
         size_t nameLen = strlen(entry->d_name);
         /* child = "<path>/<name>"：分配走OOM助手，随后snprintf写入，无回退
-           （见开发疑问记录207五.2） */
+           （见.ai_changes/0.1/207五.2） */
         size_t childLen = pathLen + (needsSep ? 1 : 0) + nameLen;
         char *child = (char *)viola$malloc(childLen + 1);
         if (needsSep) {
@@ -3920,8 +3920,8 @@ static void handleStat(viola$lang$global_resource_manager$Request *base) {
     char *utf8 = viola$lang$string$toCharString(req->path);
     struct stat st;
     if (stat(utf8, &st) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6）。lstat有本分支自己的
-           处理器（handleLstat），自开发疑问记录210五.22起与stat同口径上报。 */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6）。lstat有本分支自己的
+           处理器（handleLstat），自.ai_changes/0.1/210五.22起与stat同口径上报。 */
         req->errorNumber = errno;
     } else {
         s->st_mode = (viola$lang$uint32)st.st_mode;
@@ -3957,7 +3957,7 @@ static void handleStatVfs(viola$lang$global_resource_manager$Request *base) {
         s->f_flag = (viola$lang$uint64)st.f_flag;
         s->f_namemax = (viola$lang$uint64)st.f_namemax;
     } else {
-        /* 失败时立即取走errno（见开发疑问记录209二.6、213二.5）：原先失败
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6、213二.5）：原先失败
            静默返回全零StatVFS，调用方无从与"容量为0"区分。 */
         req->errorNumber = errno;
     }
@@ -3968,7 +3968,7 @@ static void handleStatVfs(viola$lang$global_resource_manager$Request *base) {
 
 static void handleTcgetpgrp(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    /* 判据同handleFpathconf（errno==0才算成功）；失败上报见开发疑问记录
+    /* 判据同handleFpathconf（errno==0才算成功）；失败上报见.ai_changes/0.1/
        214二.14（CPython的os.tcgetpgrp(999)抛OSError(EBADF)、对非终端抛ENOTTY）。
        result槽位仍是旧口径的-1。 */
     errno = 0;
@@ -3988,7 +3988,7 @@ static void handleTcsetpgrp(viola$lang$global_resource_manager$Request *base) {
     req->done = 1;
 }
 
-/* POSIX的os.truncate（路径版，见开发疑问记录216——20.txt五.3"其余结论"的
+/* POSIX的os.truncate（路径版，见.ai_changes/0.1/216——215.txt五.3"其余结论"的
    第1条：改前本库没有这个接口，CPython两边都有）。
    走truncate(2)：跟随符号链接、不需要写打开（与CPython一致，CPython的
    posix_truncate就是这一句）。形状：缺失->ENOENT、目录->EISDIR、
@@ -3999,7 +3999,7 @@ static void handleTruncate(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     char *utf8 = viola$lang$string$toCharString(req->path);
     if (truncate(utf8, (off_t)req->length) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6） */
         req->errorNumber = errno;
     }
     free(utf8);
@@ -4008,7 +4008,7 @@ static void handleTruncate(viola$lang$global_resource_manager$Request *base) {
 
 static void handleTtyname(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
-    /* 失败上报（见开发疑问记录214二.14）：改前静默给空串（CPython的
+    /* 失败上报（见.ai_changes/0.1/214二.14）：改前静默给空串（CPython的
        os.ttyname抛OSError——无效描述符EBADF、非终端ENOTTY；实测glibc在这两种
        情况下都置errno）。result槽位仍是旧口径的空串。
        注：Windows侧的同名处理器不走这里（那个平台上的ttyname恒给空串，
@@ -4031,7 +4031,7 @@ static void handleUtime(viola$lang$global_resource_manager$Request *base) {
     times.actime = (time_t)req->atime;
     times.modtime = (time_t)req->mtime;
     if (utime(utf8, &times) != 0) {
-        /* 失败时立即取走errno（见开发疑问记录209二.6） */
+        /* 失败时立即取走errno（见.ai_changes/0.1/209二.6） */
         req->errorNumber = errno;
     }
     free(utf8);
@@ -4041,7 +4041,7 @@ static void handleUtime(viola$lang$global_resource_manager$Request *base) {
 static void handleWrite(viola$lang$global_resource_manager$Request *base) {
     viola$os$OsRequest *req = (viola$os$OsRequest *)base;
     /* 描述符可能是继承来的标准描述符：与Windows用同一口径（POSIX上没有文本模式，
-       ensureBinaryStdio是空操作，见开发疑问记录206一、二） */
+       ensureBinaryStdio是空操作，见.ai_changes/0.1/206一、二） */
     viola$io$print$ensureBinaryStdio();
     *req->resultU32 = writeStringAsBytes(req->fd, req->data, &req->errorNumber);
     req->done = 1;
@@ -4093,16 +4093,16 @@ void viola$os$registerOsHandlers(void) {
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_CHFLAGS, handleNoop);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_CHOWN, handleNoop);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_CHROOT, handleNoop);
-    /* fchdir在Windows上抛可捕获异常（见开发疑问记录214二.15）：该平台没有
+    /* fchdir在Windows上抛可捕获异常（见.ai_changes/0.1/214二.15）：该平台没有
        fchdir，CPython 3.14.7在那里也没有os.fchdir */
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_FCHDIR, handleFchdirUnsupported);
-    /* fchmod在Windows上是真实现（见开发疑问记录215：CPython 3.14.7在该平台上有
+    /* fchmod在Windows上是真实现（见.ai_changes/0.1/215：CPython 3.14.7在该平台上有
        可用的os.fchmod，改前这里的handleNoop是静默失败） */
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_FCHMOD, handleFchmod);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_FCHOWN, handleNoop);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_FPATHCONF, handleUnsupported);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_LCHFLAGS, handleNoop);
-    /* lchmod在Windows上**不是**no-op（见开发疑问记录215）：CPython 3.14.7在该平台上
+    /* lchmod在Windows上**不是**no-op（见.ai_changes/0.1/215）：CPython 3.14.7在该平台上
        有可用的os.lchmod——实测它真的改文件（只读属性）、路径不存在时抛
        FileNotFoundError（`os.lchmod('missing', 0o444)`→FileNotFoundError(WinError 2)）。
        故这里走与chmod同一条实现（`_wchmod`）而不是handleNoop：改前是静默no-op，
@@ -4112,7 +4112,7 @@ void viola$os$registerOsHandlers(void) {
        模式/管理员权限，这一差别已在os.vla写明。 */
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_LCHMOD, handleChmod);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_LCHOWN, handleNoop);
-    /* lstat在Windows上走stat的同一处理器（见开发疑问记录216、215）：
+    /* lstat在Windows上走stat的同一处理器（见.ai_changes/0.1/216、215）：
        · 改前它与stat**完全**共享处理（先GetFileAttributesExW、再_wstat64），
          重解析点被跟随，拿不到链接自身的信息；
        · 改后handleStat按req->followLink分流，lstat置false走
@@ -4125,7 +4125,7 @@ void viola$os$registerOsHandlers(void) {
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_MKNOD, handleNoop);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_OPENPTY, handleUnsupported);
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_PATHCONF, handleUnsupported);
-    /* readlink在Windows上**不是**handleUnsupported（见开发疑问记录215）：CPython
+    /* readlink在Windows上**不是**handleUnsupported（见.ai_changes/0.1/215）：CPython
        3.14.7在该平台上有真实实现（对junction返回"\\?\..."形式的substitute name、
        缺失路径抛FileNotFoundError），改前静默给空串属"静默失败"。 */
     viola$lang$global_resource_manager$registerHandler(VIOLA_OS_REQUEST_READLINK, handleReadlink);
@@ -4190,7 +4190,7 @@ void viola$os$StatVFS$__del__$_0(viola$os$StatVFS *_this, viola$threads$Listener
 void viola$os$access(viola$lang$string *path, viola$lang$uint32 mode, viola$lang$bool *result,
                      viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8）：含NUL的路径只会作用在截断后的
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8）：含NUL的路径只会作用在截断后的
        路径上，故上报异常并写回哨兵值（access的"不可访问"结果为false）。 */
     if (rejectNulPath(listener, "access", "cannot access", path)) {
         *result = false;
@@ -4206,7 +4206,7 @@ void viola$os$access(viola$lang$string *path, viola$lang$uint32 mode, viola$lang
 
 void viola$os$chdir(viola$lang$string *path, viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "chdir", "cannot change directory to", path)) {
         return;
     }
@@ -4214,11 +4214,11 @@ void viola$os$chdir(viola$lang$string *path, viola$threads$Listener *listener) {
     req->path = path;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录212二.22）：原先_wchdir的返回值
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/212二.22）：原先_wchdir的返回值
            被丢弃，chdir("不存在的目录")与chdir("")都静默"成功"返回，调用方以为
            切换成功了（CPython分别抛FileNotFoundError与OSError(EINVAL)）。
            refinePathError把CRT折叠掉的两种形状（"把文件当目录用"、过长路径）
-           识别成ENOTDIR/ENAMETOOLONG（见开发疑问记录212二.9）。 */
+           识别成ENOTDIR/ENAMETOOLONG（见.ai_changes/0.1/212二.9）。 */
         raisePathError(listener, "chdir", "cannot change directory to", path,
                        refinePathError(path, req->errorNumber, true, false));
     }
@@ -4228,7 +4228,7 @@ void viola$os$chdir(viola$lang$string *path, viola$threads$Listener *listener) {
 void viola$os$chflags(viola$lang$string *path, viola$lang$uint32 flags,
                       viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "chflags", "cannot set flags of", path)) {
         return;
     }
@@ -4242,7 +4242,7 @@ void viola$os$chflags(viola$lang$string *path, viola$lang$uint32 flags,
 void viola$os$chmod(viola$lang$string *path, viola$lang$uint32 mode,
                     viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "chmod", "cannot change mode of", path)) {
         return;
     }
@@ -4251,7 +4251,7 @@ void viola$os$chmod(viola$lang$string *path, viola$lang$uint32 mode,
     req->mode = mode;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录209二.6；形状识别见212二.9） */
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/209二.6；形状识别见212二.9） */
         raisePathError(listener, "chmod", "cannot change mode of", path,
                        refinePathError(path, req->errorNumber, false, true));
     }
@@ -4261,7 +4261,7 @@ void viola$os$chmod(viola$lang$string *path, viola$lang$uint32 mode,
 void viola$os$chown(viola$lang$string *path, viola$lang$uint32 uid, viola$lang$uint32 gid,
                     viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "chown", "cannot change owner of", path)) {
         return;
     }
@@ -4271,7 +4271,7 @@ void viola$os$chown(viola$lang$string *path, viola$lang$uint32 uid, viola$lang$u
     req->gid = gid;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：改前丢弃chown的
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：改前丢弃chown的
            返回值，路径不存在时静默"成功"（CPython抛FileNotFoundError）。
            本平台差异：Windows上注册的是handleNoop，errorNumber恒为0、不上报。 */
         raisePathError(listener, "chown", "cannot change owner of", path,
@@ -4282,7 +4282,7 @@ void viola$os$chown(viola$lang$string *path, viola$lang$uint32 uid, viola$lang$u
 
 void viola$os$chroot(viola$lang$string *path, viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "chroot", "cannot change root to", path)) {
         return;
     }
@@ -4290,7 +4290,7 @@ void viola$os$chroot(viola$lang$string *path, viola$threads$Listener *listener) 
     req->path = path;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：同chown。
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：同chown。
            Windows上注册的是handleNoop，不上报。 */
         raisePathError(listener, "chroot", "cannot change root to", path,
                        refinePathError(path, req->errorNumber, false, false));
@@ -4303,7 +4303,7 @@ void viola$os$close(viola$lang$int32 fd, viola$threads$Listener *listener) {
     req->fd = fd;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录213二.5）：原先_close的返回值被
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/213二.5）：原先_close的返回值被
            丢弃，close(无效描述符)与"关闭成功"无从区分（CPython抛OSError(EBADF)）。 */
         raiseFdError(listener, "close", "cannot close file descriptor", fd,
                      req->errorNumber);
@@ -4351,7 +4351,7 @@ void viola$os$dup(viola$lang$int32 fd, viola$lang$int32 *result,
     req->resultInt = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录213二.5）：原先失败返回-1，
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/213二.5）：原先失败返回-1，
            与"描述符0被复制成0"无从区分（CPython抛OSError(EBADF)）。
            result槽位保持处理器写入的-1——异常路径上生成的代码不会用它。 */
         raiseFdError(listener, "dup", "cannot duplicate file descriptor", fd,
@@ -4368,7 +4368,7 @@ void viola$os$dup2(viola$lang$int32 fd1, viola$lang$int32 fd2, viola$lang$int32 
     req->resultInt = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：原先不看返回值，
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：原先不看返回值，
            失败静默给-1、与"复制成功但新描述符恰好是-1"无从区分
            （CPython的os.dup2(999, 4)抛OSError(EBADF)）。
            result槽位保持处理器写入的-1——异常路径上生成的代码不会用它。 */
@@ -4380,7 +4380,7 @@ void viola$os$dup2(viola$lang$int32 fd1, viola$lang$int32 fd2, viola$lang$int32 
 
 void viola$os$fchdir(viola$lang$int32 fd, viola$threads$Listener *listener) {
 #ifndef _WIN32
-    /* 负描述符在提交请求之前就上报（见开发疑问记录214二.15与
+    /* 负描述符在提交请求之前就上报（见.ai_changes/0.1/214二.15与
        raiseNegativeFdError的注释）：CPython在POSIX上对os.fchdir(-1)抛
        ValueError("file descriptor cannot be a negative integer (-1)")，
        而裸fchdir(-1)只给EBADF，文本对不上。Windows上不做这个检查——该平台
@@ -4396,9 +4396,9 @@ void viola$os$fchdir(viola$lang$int32 fd, viola$threads$Listener *listener) {
     req->fd = fd;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录213二.5）：原先fchdir的返回值被
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/213二.5）：原先fchdir的返回值被
            丢弃，无效描述符静默"成功"（CPython在POSIX上抛OSError(EBADF)/ENOTDIR）。
-           Windows上**也上报**（见开发疑问记录214二.15）：该平台没有fchdir、
+           Windows上**也上报**（见.ai_changes/0.1/214二.15）：该平台没有fchdir、
            CPython 3.14.7在那里也没有os.fchdir，故处理器置ENOSYS、这里改抛
            "not supported on this platform"（改前是静默no-op）。 */
 #ifdef _WIN32
@@ -4420,7 +4420,7 @@ void viola$os$fchmod(viola$lang$int32 fd, viola$lang$uint32 mode,
     req->mode = mode;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：改前丢弃返回值，
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：改前丢弃返回值，
            无效描述符静默"成功"（CPython的os.fchmod(999)抛OSError(EBADF)）。
            本平台差异：Windows上注册的是handleNoop（CPython在Windows上确实有
            os.fchmod，但那属于"本平台未实现的接口"清单），不上报。 */
@@ -4438,7 +4438,7 @@ void viola$os$fchown(viola$lang$int32 fd, viola$lang$uint32 uid, viola$lang$uint
     req->gid = gid;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：同fchmod。 */
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：同fchmod。 */
         raiseFdError(listener, "fchown", "cannot change owner of file descriptor", fd,
                      req->errorNumber);
     }
@@ -4450,7 +4450,7 @@ void viola$os$fdatasync(viola$lang$int32 fd, viola$threads$Listener *listener) {
     req->fd = fd;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：改前丢弃返回值，
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：改前丢弃返回值，
            无效描述符静默"成功"（CPython在POSIX上抛OSError(EBADF)）。
            Windows上本库真的调用_commit，其真实失败在那边也上报（见handleFdatasync），
            故这里两个平台共用同一条上报路径——用户清单把fdatasync列为"仅POSIX的"，
@@ -4466,7 +4466,7 @@ void viola$os$fdopen(viola$lang$int32 fd, viola$lang$string *mode,
     viola$os$FdopenMode parsedMode;
     viola$os$FdopenModeStatus modeStatus;
     mode = VIOLA_STRING_NONNULL(mode);
-    /* mode校验（见开发疑问记录52二.7）：顺序与CPython 3.14.7逐项实测一致——
+    /* mode校验（见.ai_changes/0.1/52二.7）：顺序与CPython 3.14.7逐项实测一致——
        非法/重复字符、b与t并存、主模式字符多于一个都**先于**负描述符检查
        （实测os.fdopen(-1, "zzz")报invalid mode、os.fdopen(-1, "rw")报must have
        exactly one…）；"没有任何主模式字符"排在负描述符之后（os.fdopen(-1, "")
@@ -4477,12 +4477,12 @@ void viola$os$fdopen(viola$lang$int32 fd, viola$lang$string *mode,
         *result = NULL;
         return;
     }
-    /* 负描述符在提交请求之前就拒绝（见开发疑问记录247的D1）：CPython 3.14.7
+    /* 负描述符在提交请求之前就拒绝（见.ai_changes/0.1/247的D1）：CPython 3.14.7
        的os.fdopen(-1)抛ValueError("negative file descriptor")，而不是OSError
        （参数值本身不合法，与214二.14的"fd为负"同口径）。 */
     if (fd < 0) {
         /* 文本与CPython 3.14.7逐字一致：ValueError("negative file descriptor")
-           （开发疑问记录247的D1与手册"校验文本逐字对齐"；探针agStd262/p09
+           （.ai_changes/0.1/247的D1与手册"校验文本逐字对齐"；探针agStd262/p09
            实测原先多带了`fdopen failed: cannot wrap file descriptor -1: `前缀） */
         raiseOsError(listener, VIOLA$EXC_VALUE_ERROR, "negative file descriptor");
         *result = NULL;
@@ -4501,7 +4501,7 @@ void viola$os$fdopen(viola$lang$int32 fd, viola$lang$string *mode,
     req->resultFile = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 无效/已关闭的描述符：_fdopen全失败并置errno=EBADF（见开发疑问记录
+        /* 无效/已关闭的描述符：_fdopen全失败并置errno=EBADF（见.ai_changes/0.1/
            247的D1）。entry在此当场上报OSError，不再把NULL句柄交给调用方。 */
         raiseFdError(listener, "fdopen", "cannot wrap file descriptor", fd,
                      req->errorNumber);
@@ -4517,7 +4517,7 @@ void viola$os$fpathconf(viola$lang$int32 fd, viola$lang$int32 name, viola$lang$i
     req->resultInt = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：改前静默给-1
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：改前静默给-1
            （CPython对无效name抛OSError(EINVAL)、对无效描述符抛EBADF）。
            result槽位保持处理器写入的-1。本平台差异：Windows上注册的是
            handleUnsupported（CPython在Windows上没有os.fpathconf），不上报。 */
@@ -4534,7 +4534,7 @@ void viola$os$fstat(viola$lang$int32 fd, viola$os$Stat **result,
     req->resultStat = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录213二.5）：原先失败返回全零Stat，
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/213二.5）：原先失败返回全零Stat，
            与"空文件"无从区分（CPython抛OSError(EBADF)）。result槽位仍是全零Stat
            （不是NULL）——异常路径上生成的代码不会用它。 */
         raiseFdError(listener, "fstat", "cannot stat file descriptor", fd,
@@ -4550,7 +4550,7 @@ void viola$os$ftruncate(viola$lang$int32 fd, viola$lang$int64 size,
     req->size = size;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录213二.5）：原先_chsize/ftruncate的
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/213二.5）：原先_chsize/ftruncate的
            返回值被丢弃，无效描述符静默"成功"（CPython抛OSError(EBADF)）。 */
         raiseFdError(listener, "ftruncate", "cannot truncate file descriptor", fd,
                      req->errorNumber);
@@ -4563,7 +4563,7 @@ void viola$os$getcwd(viola$lang$string **result, viola$threads$Listener *listene
     req->resultString = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录213二.5）：原先失败返回空串，
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/213二.5）：原先失败返回空串，
            与"当前目录是空串"无从区分（CPython抛OSError）。
            result槽位仍是空串（不是NULL）——异常路径上生成的代码不会用它。 */
         raisePlainError(listener, "getcwd", "cannot get current directory",
@@ -4616,7 +4616,7 @@ void viola$os$isatty(viola$lang$int32 fd, viola$lang$bool *result,
 void viola$os$lchflags(viola$lang$string *path, viola$lang$uint32 flags,
                        viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "lchflags", "cannot set flags of", path)) {
         return;
     }
@@ -4630,7 +4630,7 @@ void viola$os$lchflags(viola$lang$string *path, viola$lang$uint32 flags,
 void viola$os$lchmod(viola$lang$string *path, viola$lang$uint32 mode,
                      viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "lchmod", "cannot change mode of", path)) {
         return;
     }
@@ -4639,7 +4639,7 @@ void viola$os$lchmod(viola$lang$string *path, viola$lang$uint32 mode,
     req->mode = mode;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：Linux上处理器恒给
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：Linux上处理器恒给
            ENOTSUP，故这里抛出带"(not supported on this platform)"的文本
            （CPython在Linux上根本没有os.lchmod，抛的是AttributeError；用户在
            "统一为抛出"的清单里点了lchmod，故不保留静默no-op）。
@@ -4659,7 +4659,7 @@ void viola$os$lchmod(viola$lang$string *path, viola$lang$uint32 mode,
 void viola$os$lchown(viola$lang$string *path, viola$lang$uint32 uid, viola$lang$uint32 gid,
                      viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "lchown", "cannot change owner of", path)) {
         return;
     }
@@ -4669,7 +4669,7 @@ void viola$os$lchown(viola$lang$string *path, viola$lang$uint32 uid, viola$lang$
     req->gid = gid;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：同chown
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：同chown
            （CPython抛FileNotFoundError）。Windows上是handleNoop，不上报。 */
         raisePathError(listener, "lchown", "cannot change owner of", path,
                        refinePathError(path, req->errorNumber, false, false));
@@ -4681,7 +4681,7 @@ void viola$os$link(viola$lang$string *path, viola$lang$string *newPath,
                    viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
     newPath = VIOLA_STRING_NONNULL(newPath);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；两条路径都查，无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；两条路径都查，无结果槽） */
     if (rejectNulTwoPath(listener, "link", "cannot link", path, newPath)) {
         return;
     }
@@ -4690,7 +4690,7 @@ void viola$os$link(viola$lang$string *path, viola$lang$string *newPath,
     req->path2 = newPath;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录212第5条）：原先CreateHardLinkW/
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/212第5条）：原先CreateHardLinkW/
            link的返回值被丢弃，源不存在时link静默无操作而调用方以为链接已建好
            （CPython抛FileNotFoundError）。 */
         raiseTwoPathError(listener, "link", "cannot link", path, newPath, req->errorNumber);
@@ -4698,7 +4698,7 @@ void viola$os$link(viola$lang$string *path, viola$lang$string *newPath,
     free(req);
 }
 
-/* 创建符号链接（见开发疑问记录226二.10(a)；CPython两平台都有os.symlink）：
+/* 创建符号链接（见.ai_changes/0.1/226二.10(a)；CPython两平台都有os.symlink）：
    src是链接指向的目标、dst是要创建的链接本身（与CPython的
    os.symlink(src, dst, target_is_directory=False)同序同名）。平台差异：
      · Windows：CreateSymbolicLinkW(dst, src, 目录位|允许非特权位)。权限要求
@@ -4718,7 +4718,7 @@ void viola$os$symlink(viola$lang$string *src, viola$lang$string *dst,
                       viola$lang$bool targetIsDirectory, viola$threads$Listener *listener) {
     src = VIOLA_STRING_NONNULL(src);
     dst = VIOLA_STRING_NONNULL(dst);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；两条路径都查，无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；两条路径都查，无结果槽） */
     if (rejectNulTwoPath(listener, "symlink", "cannot create symbolic link", src, dst)) {
         return;
     }
@@ -4749,7 +4749,7 @@ void viola$os$symlink(viola$lang$string *src, viola$lang$string *dst,
 void viola$os$listdir(viola$lang$string *path, viola$lang$string$$array **result,
                       viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8）：哨兵值是"空数组"——与
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8）：哨兵值是"空数组"——与
        "路径不存在"的结果同形。 */
     if (rejectNulPath(listener, "listdir", "cannot list directory", path)) {
         *result = newEmptyStringArray();
@@ -4759,7 +4759,7 @@ void viola$os$listdir(viola$lang$string *path, viola$lang$string$$array **result
     req->path = path;
     req->resultStringArray = result;
     submitOrRun(req, listener);
-    /* 失败一律上报（见开发疑问记录213二.5）：原先FindFirstFileW/opendir的失败被
+    /* 失败一律上报（见.ai_changes/0.1/213二.5）：原先FindFirstFileW/opendir的失败被
        丢弃，listdir对"不可读的目录"静默返回空数组、与"空目录"无从区分；212轮
        把ENOENT单独留作"正常否定"（空数组），213二.5起ENOENT也上报——
        CPython的os.listdir(不存在的路径)/os.listdir("")同样抛FileNotFoundError。
@@ -4774,7 +4774,7 @@ void viola$os$listdir(viola$lang$string *path, viola$lang$string$$array **result
     free(req);
 }
 
-/* scandir的原生入口（见开发疑问记录269）：一次取齐目录项的名字、完整路径与
+/* scandir的原生入口（见.ai_changes/0.1/269）：一次取齐目录项的名字、完整路径与
    类型位（与CPython的os.scandir对位；本库没有生成器，Viola侧的scandir把
    结果包装成DirEntry[]）。三个结果数组同长；kinds的类型位
    1=目录 2=普通文件 4=符号链接，目录/文件位按"跟随符号链接"给出（悬空链接
@@ -4788,7 +4788,7 @@ void viola$os$scandirNative(viola$lang$string *path,
                             viola$lang$uint8$$array **kinds,
                             viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8）：哨兵值是三个空数组 */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8）：哨兵值是三个空数组 */
     if (rejectNulPath(listener, "scandir", "cannot list directory", path)) {
         *names = newEmptyStringArray();
         *paths = newEmptyStringArray();
@@ -4801,7 +4801,7 @@ void viola$os$scandirNative(viola$lang$string *path,
     req->resultStringArray2 = paths;
     req->resultUint8Array = kinds;
     submitOrRun(req, listener);
-    /* 失败一律上报（同listdir，见开发疑问记录213二.5与269）：ENOENT/ENOTDIR/
+    /* 失败一律上报（同listdir，见.ai_changes/0.1/213二.5与269）：ENOENT/ENOTDIR/
        ENAMETOOLONG等按errno分族（FileNotFoundError/NotADirectoryError等） */
     {
         int refined = refinePathError(path, req->errorNumber, true, false);
@@ -4821,7 +4821,7 @@ void viola$os$lseek(viola$lang$int32 fd, viola$lang$int64 offset, viola$lang$int
     req->resultInt64 = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：改前不看返回值，
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：改前不看返回值，
            无效描述符静默给-1（CPython的os.lseek(999, 0, 0)抛OSError(EBADF)）。
            result槽位保持处理器写入的-1——异常路径上生成的代码不会用它。 */
         raiseFdError(listener, "lseek", "cannot seek file descriptor", fd,
@@ -4833,7 +4833,7 @@ void viola$os$lseek(viola$lang$int32 fd, viola$lang$int64 offset, viola$lang$int
 void viola$os$lstat(viola$lang$string *path, viola$os$Stat **result,
                     viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8）：哨兵值是与失败路径同口径的
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8）：哨兵值是与失败路径同口径的
        全零Stat（见下面的说明）。 */
     if (rejectNulPath(listener, "lstat", "cannot stat", path)) {
         *result = newStat();
@@ -4844,7 +4844,7 @@ void viola$os$lstat(viola$lang$string *path, viola$os$Stat **result,
     req->resultStat = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录210五.22：lstat改为与stat同口径，
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/210五.22：lstat改为与stat同口径，
            不再静默返回全零Stat；CPython的os.lstat也抛OSError）。
            result槽位仍是原口径的零Stat（不是NULL）：异常路径上生成的代码不会用它，
            而成功路径的值与改动前逐字节相同。形状识别见212二.9。 */
@@ -4877,7 +4877,7 @@ void viola$os$makedev(viola$lang$uint32 major, viola$lang$uint32 minor,
 void viola$os$makedirs(viola$lang$string *path, viola$lang$uint32 mode,
                        viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "makedirs", "cannot create directory", path)) {
         return;
     }
@@ -4886,7 +4886,7 @@ void viola$os$makedirs(viola$lang$string *path, viola$lang$uint32 mode,
     req->mode = mode;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录209二.6）。目标已存在且是目录时
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/209二.6）。目标已存在且是目录时
            处理器不上报（CPython的makedirs口径），故这里只处理真正的失败。
            形状识别见212二.9。 */
         raisePathError(listener, "makedirs", "cannot create directory", path,
@@ -4908,7 +4908,7 @@ void viola$os$minor(viola$lang$uint32 dev, viola$lang$uint32 *result,
 void viola$os$mkdir(viola$lang$string *path, viola$lang$uint32 mode,
                     viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "mkdir", "cannot create directory", path)) {
         return;
     }
@@ -4917,7 +4917,7 @@ void viola$os$mkdir(viola$lang$string *path, viola$lang$uint32 mode,
     req->mode = mode;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录209二.6；已存在时CPython为
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/209二.6；已存在时CPython为
            FileExistsError，父目录不存在时为FileNotFoundError）。形状识别见212二.9。 */
         raisePathError(listener, "mkdir", "cannot create directory", path,
                        refinePathError(path, req->errorNumber, false, false));
@@ -4928,7 +4928,7 @@ void viola$os$mkdir(viola$lang$string *path, viola$lang$uint32 mode,
 void viola$os$mkfifo(viola$lang$string *path, viola$lang$uint32 mode,
                      viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "mkfifo", "cannot create fifo", path)) {
         return;
     }
@@ -4942,7 +4942,7 @@ void viola$os$mkfifo(viola$lang$string *path, viola$lang$uint32 mode,
 void viola$os$mknod(viola$lang$string *path, viola$lang$uint32 mode, viola$lang$uint32 dev,
                     viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "mknod", "cannot create node", path)) {
         return;
     }
@@ -4957,7 +4957,7 @@ void viola$os$mknod(viola$lang$string *path, viola$lang$uint32 mode, viola$lang$
 void viola$os$open(viola$lang$string *path, viola$lang$uint32 flags, viola$lang$uint32 mode,
                    viola$lang$int32 *fd, viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8）：哨兵值-1与_wopen失败一致。 */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8）：哨兵值-1与_wopen失败一致。 */
     if (rejectNulPath(listener, "open", "cannot open", path)) {
         *fd = -1;
         return;
@@ -4969,7 +4969,7 @@ void viola$os$open(viola$lang$string *path, viola$lang$uint32 flags, viola$lang$
     req->resultInt = fd;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录213二.5）：原先失败静默返回-1
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/213二.5）：原先失败静默返回-1
            （0.1的既有口径，212轮保留），与"打开的正是描述符-1"无从区分；
            用户已明确要求统一为抛出（CPython抛FileNotFoundError/OSError）。
            fd槽位保持处理器写入的-1——异常路径上生成的代码不会用它。 */
@@ -4984,7 +4984,7 @@ void viola$os$openpty(viola$lang$int32 *result, viola$threads$Listener *listener
     req->resultInt = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：改前静默给-1
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：改前静默给-1
            （CPython的os.openpty失败时抛OSError）。result槽位保持-1。
            本平台差异：Windows上注册的是handleUnsupported（CPython在Windows上
            没有os.openpty），不上报。 */
@@ -4997,7 +4997,7 @@ void viola$os$openpty(viola$lang$int32 *result, viola$threads$Listener *listener
 void viola$os$pathconf(viola$lang$string *path, viola$lang$int32 name, viola$lang$int32 *result,
                        viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8）：哨兵值-1与pathconf失败一致。 */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8）：哨兵值-1与pathconf失败一致。 */
     if (rejectNulPath(listener, "pathconf", "cannot query", path)) {
         *result = -1;
         return;
@@ -5008,7 +5008,7 @@ void viola$os$pathconf(viola$lang$string *path, viola$lang$int32 name, viola$lan
     req->resultInt = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：改前静默给-1
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：改前静默给-1
            （CPython对无效name抛OSError(EINVAL)、对缺失路径抛ENOENT）。
            result槽位保持处理器写入的-1。Windows上是handleUnsupported，不上报。 */
         raisePathError(listener, "pathconf", "cannot query", path, req->errorNumber);
@@ -5023,7 +5023,7 @@ void viola$os$pipe(viola$lang$int32 *readFd, viola$lang$int32 *writeFd,
     req->resultInt2 = writeFd;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：改前两个槽都静默给-1
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：改前两个槽都静默给-1
            （CPython的os.pipe失败时抛OSError）。两个槽位保持-1。 */
         raisePlainError(listener, "pipe", "cannot create pipe", req->errorNumber);
     }
@@ -5034,7 +5034,7 @@ void viola$os$popen(viola$lang$string *command, viola$lang$string *mode,
                     viola$io$file **result, viola$threads$Listener *listener) {
     command = VIOLA_STRING_NONNULL(command);
     mode = VIOLA_STRING_NONNULL(mode);
-    /* 模式只接受"r"/"w"（见开发疑问记录247的D2）：CPython 3.14.7对
+    /* 模式只接受"r"/"w"（见.ai_changes/0.1/247的D2）：CPython 3.14.7对
        "rb"/"wb"/"r+"/"w+"/空串/"q"等一律抛ValueError("invalid mode '<m>'")。
        校验放在NUL命令行检查之前，与CPython的os.popen（先校验模式）同序。 */
     if (mode->length != 1 || (mode->data[0] != (viola$lang$uint16)'r' &&
@@ -5043,7 +5043,7 @@ void viola$os$popen(viola$lang$string *command, viola$lang$string *mode,
         *result = NULL;
         return;
     }
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8）：命令行里的NUL会被命令外壳
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8）：命令行里的NUL会被命令外壳
        截断，执行的将是**另一条**命令（CPython的os.popen对含NUL的命令抛
        ValueError）。哨兵值与popen失败一致（NULL）。 */
     if (rejectNulPath(listener, "popen", "cannot run command", command)) {
@@ -5056,7 +5056,7 @@ void viola$os$popen(viola$lang$string *command, viola$lang$string *mode,
     req->resultFile = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 管道创建失败（见开发疑问记录247的D2）：改前静默返回NULL句柄；
+        /* 管道创建失败（见.ai_changes/0.1/247的D2）：改前静默返回NULL句柄；
            现在与其它os入口一致，按errno上报可捕获异常。 */
         raisePlainError(listener, "popen", "cannot run command", req->errorNumber);
     }
@@ -5071,7 +5071,7 @@ void viola$os$read(viola$lang$int32 fd, viola$lang$uint32 nbyte, viola$lang$stri
     req->resultString = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：改前静默给空串
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：改前静默给空串
            （CPython的os.read(999, 4)抛OSError(EBADF)；**长度0也不特判**——
            实测两平台的read(-1/999, buf, 0)都返回-1+EBADF）。
            result槽位保持处理器写入的空串（部分读到的数据不交给调用方，
@@ -5085,7 +5085,7 @@ void viola$os$read(viola$lang$int32 fd, viola$lang$uint32 nbyte, viola$lang$stri
 void viola$os$readlink(viola$lang$string *path, viola$lang$string **result,
                        viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8）：哨兵值是空串（readlink失败
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8）：哨兵值是空串（readlink失败
        时的原口径）。 */
     if (rejectNulPath(listener, "readlink", "cannot read link", path)) {
         *result = viola$lang$string$fromCharString("");
@@ -5096,7 +5096,7 @@ void viola$os$readlink(viola$lang$string *path, viola$lang$string **result,
     req->resultString = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：改前静默给空串
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：改前静默给空串
            （CPython的os.readlink对缺失路径抛FileNotFoundError）。
            result槽位保持处理器写入的空串。
            Windows上自215轮起也上报（CPython 3.14.7在该平台上有真实实现，见
@@ -5112,7 +5112,7 @@ void viola$os$readlink(viola$lang$string *path, viola$lang$string **result,
 
 void viola$os$remove(viola$lang$string *path, viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "remove", "cannot remove", path)) {
         return;
     }
@@ -5120,7 +5120,7 @@ void viola$os$remove(viola$lang$string *path, viola$threads$Listener *listener) 
     req->path = path;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录209二.6；路径不存在时CPython为
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/209二.6；路径不存在时CPython为
            FileNotFoundError）。形状识别见212二.9。 */
         raisePathError(listener, "remove", "cannot remove", path,
                        refinePathError(path, req->errorNumber, false, true));
@@ -5130,7 +5130,7 @@ void viola$os$remove(viola$lang$string *path, viola$threads$Listener *listener) 
 
 void viola$os$removedirs(viola$lang$string *path, viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽）。 */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽）。 */
     if (rejectNulPath(listener, "removedirs", "cannot remove directory", path)) {
         return;
     }
@@ -5138,7 +5138,7 @@ void viola$os$removedirs(viola$lang$string *path, viola$threads$Listener *listen
     req->path = path;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录213二.5）：原先叶目录删除失败被
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/213二.5）：原先叶目录删除失败被
            静默忽略（212轮按sq约定保留），调用方以为整条目录链都删掉了
            （CPython的os.removedirs对叶目录失败抛FileNotFoundError等）。
            注：上溯父目录时的"遇到非空目录即停止"仍不算失败、不上报
@@ -5153,7 +5153,7 @@ void viola$os$rename(viola$lang$string *oldPath, viola$lang$string *newPath,
                      viola$threads$Listener *listener) {
     oldPath = VIOLA_STRING_NONNULL(oldPath);
     newPath = VIOLA_STRING_NONNULL(newPath);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；两条路径都查） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；两条路径都查） */
     if (rejectNulTwoPath(listener, "rename", "cannot rename", oldPath, newPath)) {
         return;
     }
@@ -5162,7 +5162,7 @@ void viola$os$rename(viola$lang$string *oldPath, viola$lang$string *newPath,
     req->path2 = newPath;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录209二.6；源路径不存在时CPython为
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/209二.6；源路径不存在时CPython为
            FileNotFoundError）。形状识别只针对源路径（见212二.9）。 */
         raiseTwoPathError(listener, "rename", "cannot rename", oldPath, newPath,
                           refinePathError(oldPath, req->errorNumber, false, true));
@@ -5174,7 +5174,7 @@ void viola$os$renames(viola$lang$string *oldPath, viola$lang$string *newPath,
                       viola$threads$Listener *listener) {
     oldPath = VIOLA_STRING_NONNULL(oldPath);
     newPath = VIOLA_STRING_NONNULL(newPath);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；两条路径都查） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；两条路径都查） */
     if (rejectNulTwoPath(listener, "renames", "cannot rename", oldPath, newPath)) {
         return;
     }
@@ -5183,7 +5183,7 @@ void viola$os$renames(viola$lang$string *oldPath, viola$lang$string *newPath,
     req->path2 = newPath;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录212第5条）：原先_wrename/rename的
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/212第5条）：原先_wrename/rename的
            返回值被丢弃，源不存在时renames只把目标各级父目录建出来、静默返回，
            调用方以为已经搬完（CPython的os.renames抛FileNotFoundError）。 */
         raiseTwoPathError(listener, "renames", "cannot rename", oldPath, newPath,
@@ -5196,7 +5196,7 @@ void viola$os$replace(viola$lang$string *oldPath, viola$lang$string *newPath,
                       viola$threads$Listener *listener) {
     oldPath = VIOLA_STRING_NONNULL(oldPath);
     newPath = VIOLA_STRING_NONNULL(newPath);
-    /* 入口级内嵌NUL检查（与rename同一口径，见开发疑问记录212二.8） */
+    /* 入口级内嵌NUL检查（与rename同一口径，见.ai_changes/0.1/212二.8） */
     if (rejectNulTwoPath(listener, "replace", "cannot replace", oldPath, newPath)) {
         return;
     }
@@ -5205,7 +5205,7 @@ void viola$os$replace(viola$lang$string *oldPath, viola$lang$string *newPath,
     req->path2 = newPath;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（第267轮新增，见开发疑问记录71.txt二.9）。
+        /* 失败上报为可捕获异常（第267轮新增，见.ai_changes/0.1/266.txt二.9）。
            形状识别只针对源路径，与rename同一口径（见212二.9）；尾随分隔符
            指向文件时CPython给NotADirectoryError（同rename，见256五·D1）。 */
         raiseTwoPathError(listener, "replace", "cannot replace", oldPath, newPath,
@@ -5216,7 +5216,7 @@ void viola$os$replace(viola$lang$string *oldPath, viola$lang$string *newPath,
 
 void viola$os$rmdir(viola$lang$string *path, viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "rmdir", "cannot remove directory", path)) {
         return;
     }
@@ -5224,7 +5224,7 @@ void viola$os$rmdir(viola$lang$string *path, viola$threads$Listener *listener) {
     req->path = path;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录209二.6；路径不存在时CPython为
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/209二.6；路径不存在时CPython为
            FileNotFoundError，目录非空时为OSError(ENOTEMPTY)）。目标不是目录时
            CRT给EINVAL（实测），refinePathError识别成ENOTDIR——CPython这里也是
            NotADirectoryError(errno=20)（见212二.9）。 */
@@ -5234,7 +5234,7 @@ void viola$os$rmdir(viola$lang$string *path, viola$threads$Listener *listener) {
     free(req);
 }
 
-/* 递归删除目录树（见开发疑问记录226二.15；CPython的对位是shutil.rmtree，不在
+/* 递归删除目录树（见.ai_changes/0.1/226二.15；CPython的对位是shutil.rmtree，不在
    os里，语义取自它）。形状（两平台实测对照见报告）：
      · 路径不存在（含空串）-> FileNotFoundError语义的文本（ENOENT）；
      · 路径存在但不是目录 -> NotADirectoryError语义的文本（ENOTDIR）；
@@ -5246,7 +5246,7 @@ void viola$os$rmdir(viola$lang$string *path, viola$threads$Listener *listener) {
 void viola$os$rmtree(viola$lang$string *path, viola$lang$bool ignoreErrors,
                      viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "rmtree", "cannot remove directory", path)) {
         return;
     }
@@ -5272,7 +5272,7 @@ void viola$os$rmtree(viola$lang$string *path, viola$lang$bool ignoreErrors,
 void viola$os$stat(viola$lang$string *path, viola$os$Stat **result,
                    viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8）：哨兵值是与失败路径同口径的
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8）：哨兵值是与失败路径同口径的
        全零Stat（见下面的说明）。 */
     if (rejectNulPath(listener, "stat", "cannot stat", path)) {
         *result = newStat();
@@ -5281,14 +5281,14 @@ void viola$os$stat(viola$lang$string *path, viola$os$Stat **result,
     viola$os$OsRequest *req = newRequest(VIOLA_OS_REQUEST_STAT);
     req->path = path;
     req->resultStat = result;
-    /* 跟随重解析点（见开发疑问记录216）：CPython的os.stat在Windows上跟随
+    /* 跟随重解析点（见.ai_changes/0.1/216）：CPython的os.stat在Windows上跟随
        符号链接/junction（stat得到目标的信息），os.lstat不跟随。
        改前两者共用一个"按路径"的实现，都跟随——所以这里要显式置true，
        而viola$os$lstat保持newRequest清零的false。 */
     req->followLink = true;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录209二.6；CPython为FileNotFoundError）。
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/209二.6；CPython为FileNotFoundError）。
            result槽位仍是原口径的零Stat（不是NULL）：异常路径上生成的代码不会用它，
            而成功路径的值与改动前逐字节相同。形状识别见212二.9。 */
         raisePathError(listener, "stat", "cannot stat", path,
@@ -5306,7 +5306,7 @@ void viola$os$stat_float_times(viola$lang$bool useFloat, viola$threads$Listener 
 void viola$os$statvfs(viola$lang$string *path, viola$os$StatVFS **result,
                       viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8）：哨兵值是与失败路径同口径的
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8）：哨兵值是与失败路径同口径的
        全零StatVFS。 */
     if (rejectNulPath(listener, "statvfs", "cannot stat filesystem", path)) {
         *result = newStatVFS();
@@ -5317,7 +5317,7 @@ void viola$os$statvfs(viola$lang$string *path, viola$os$StatVFS **result,
     req->resultStatVFS = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录213二.5）：原先失败静默返回全零
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/213二.5）：原先失败静默返回全零
            StatVFS，与"容量为0"无从区分。result槽位仍是全零StatVFS（不是NULL）
            ——异常路径上生成的代码不会用它。形状识别见212二.9。 */
         raisePathError(listener, "statvfs", "cannot stat filesystem", path,
@@ -5333,7 +5333,7 @@ void viola$os$tcgetpgrp(viola$lang$int32 fd, viola$lang$int32 *result,
     req->resultInt = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：改前静默给-1
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：改前静默给-1
            （CPython的os.tcgetpgrp(999)抛OSError(EBADF)、非终端抛ENOTTY）。
            result槽位保持处理器写入的-1。Windows上是handleUnsupported，不上报。 */
         raiseFdError(listener, "tcgetpgrp",
@@ -5355,7 +5355,7 @@ void viola$os$tcsetpgrp(viola$lang$int32 fd, viola$lang$int32 pgid,
 void viola$os$truncate(viola$lang$string *path, viola$lang$int64 length,
                        viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽）。CPython这里是
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽）。CPython这里是
        ValueError（os.truncate('\0', 0)->ValueError），口径同stat（见216）。
        注：负长度**不**在这里拦——CPython在Windows上打开文件后什么都不做、
        在POSIX上由truncate(2)给EINVAL，两平台形状不同，故由处理器分流。 */
@@ -5367,7 +5367,7 @@ void viola$os$truncate(viola$lang$string *path, viola$lang$int64 length,
     req->length = length;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录216；CPython为
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/216；CPython为
            FileNotFoundError/PermissionError/OSError，形状识别见212二.9）。 */
         raisePathError(listener, "truncate", "cannot truncate", path,
                        refinePathError(path, req->errorNumber, false, false));
@@ -5382,7 +5382,7 @@ void viola$os$ttyname(viola$lang$int32 fd, viola$lang$string **result,
     req->resultString = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录214二.14）：改前静默给空串
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/214二.14）：改前静默给空串
            （CPython的os.ttyname(999)抛OSError(EBADF)、非终端抛ENOTTY）。
            result槽位保持处理器写入的空串。本平台差异：Windows侧的
            handleTtyname恒给空串、不置errorNumber，故那边仍是静默的
@@ -5395,7 +5395,7 @@ void viola$os$ttyname(viola$lang$int32 fd, viola$lang$string **result,
 
 void viola$os$unlink(viola$lang$string *path, viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽）。 */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽）。 */
     if (rejectNulPath(listener, "unlink", "cannot remove", path)) {
         return;
     }
@@ -5403,7 +5403,7 @@ void viola$os$unlink(viola$lang$string *path, viola$threads$Listener *listener) 
     req->path = path;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录213二.5）：原先unlink的入口不检查
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/213二.5）：原先unlink的入口不检查
            errorNumber（本处理器与remove共用），删除不存在的文件静默无操作
            （CPython抛FileNotFoundError）。形状识别见212二.9。 */
         raisePathError(listener, "unlink", "cannot remove", path,
@@ -5415,7 +5415,7 @@ void viola$os$unlink(viola$lang$string *path, viola$threads$Listener *listener) 
 void viola$os$utime(viola$lang$string *path, viola$lang$uint32 atime, viola$lang$uint32 mtime,
                     viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8；无结果槽） */
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8；无结果槽） */
     if (rejectNulPath(listener, "utime", "cannot set times of", path)) {
         return;
     }
@@ -5425,7 +5425,7 @@ void viola$os$utime(viola$lang$string *path, viola$lang$uint32 atime, viola$lang
     req->mtime = mtime;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录209二.6；路径不存在时CPython为
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/209二.6；路径不存在时CPython为
            FileNotFoundError）。形状识别见212二.9。 */
         raisePathError(listener, "utime", "cannot set times of", path,
                        refinePathError(path, req->errorNumber, false, false));
@@ -5442,7 +5442,7 @@ void viola$os$write(viola$lang$int32 fd, viola$lang$string *data, viola$lang$uin
     req->resultU32 = result;
     submitOrRun(req, listener);
     if (req->errorNumber != 0) {
-        /* 失败上报为可捕获异常（见开发疑问记录209二.6）：原先失败与"成功写0字节"
+        /* 失败上报为可捕获异常（见.ai_changes/0.1/209二.6）：原先失败与"成功写0字节"
            都返回0，用户无从区分；现在一个字节都没写出去就失败时抛异常，空串
            （成功写0字节）仍返回0。
            result槽位保持处理器写入的0——异常路径上生成的代码不会用它。 */
@@ -5471,7 +5471,7 @@ void viola$os$exit(viola$lang$int32 code, viola$threads$Listener *listener) {
 void viola$os$getEnv(viola$lang$string *name, viola$lang$string **result,
                      viola$threads$Listener *listener) {
     name = VIOLA_STRING_NONNULL(name);
-    /* 入口级内嵌NUL检查（见开发疑问记录213二.11）：变量名含内嵌NUL时，转成
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/213二.11）：变量名含内嵌NUL时，转成
        宽/窄字符串会被截断，于是**另一个**变量名的值会被返回（实测
        getEnv("PATH\0junk")在旧口径下取到PATH自身的值）。212轮曾按"CPython的
        os.getenv对含NUL的名字返回None"而返回空串（见os.vla的例外说明），
@@ -5485,11 +5485,11 @@ void viola$os$getEnv(viola$lang$string *name, viola$lang$string **result,
 #ifdef _WIN32
     /* 用宽字符接口：原先走ANSI版getenv，非ASCII变量名在ANSI代码页下匹配不到
        （返回空字符串），非ASCII的值会按ANSI字节被当成UTF-8解码而成为乱码
-       （见开发疑问记录205）。
+       （见.ai_changes/0.1/205）。
        现改用GetEnvironmentVariableW（经readEnvironmentWide）：与os.environ的
        set/unset（SetEnvironmentVariableW）读写同一份进程环境块。改用_wgetenv
        时，environ.unset之后getEnv仍会返回被删除变量的旧值（CRT保留了副本），
-       两者口径不一致（见开发疑问记录72.txt的环境变量一节）。失败与不存在
+       两者口径不一致（见.ai_changes/0.1/267.txt的环境变量一节）。失败与不存在
        都按本函数原有口径给空串、不上报。 */
     wchar_t *wideName = toWide(name);
     viola$lang$bool found = false;
@@ -5730,7 +5730,7 @@ void viola$os$time(viola$lang$uint64 *result, viola$threads$Listener *listener) 
 #ifdef _WIN32
     /* 返回Unix时间戳（毫秒），与os.vla第204行的注释一致。
        原先用GetTickCount64（自系统启动以来的毫秒数，不是Unix时间戳），
-       与POSIX分支及文档都不符（见开发疑问记录205）。 */
+       与POSIX分支及文档都不符（见.ai_changes/0.1/205）。 */
     FILETIME ft;
     ULARGE_INTEGER li;
     GetSystemTimeAsFileTime(&ft);
@@ -5748,7 +5748,7 @@ void viola$os$time(viola$lang$uint64 *result, viola$threads$Listener *listener) 
 void viola$os$system(viola$lang$string *command, viola$lang$int32 *result,
                      viola$threads$Listener *listener) {
     command = VIOLA_STRING_NONNULL(command);
-    /* 入口级内嵌NUL检查（见开发疑问记录212二.8）：命令行里的NUL会被命令外壳
+    /* 入口级内嵌NUL检查（见.ai_changes/0.1/212二.8）：命令行里的NUL会被命令外壳
        截断，执行的将是**另一条**命令（CPython的os.system对含NUL的命令抛
        ValueError）。哨兵值与system失败一致（-1）。 */
     if (rejectNulPath(listener, "system", "cannot run command", command)) {

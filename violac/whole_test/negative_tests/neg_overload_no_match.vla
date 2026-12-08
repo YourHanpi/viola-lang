@@ -1,4 +1,4 @@
-// 自由函数重载"0个候选"的报错（见开发疑问记录230一.33/五.12）：
+// 自由函数重载"0个候选"的报错（见.ai_changes/0.1/230一.33/五.12）：
 // 名字存在、但没有一个重载接受这组实参时，原先报`Name amb is not defined.`
 // （名字明明存在，用户会去查拼写与import）；现在列出全部同名重载。
 // 期望报错：No matching overload: amb(string) (candidates: amb(int32), amb(float64))

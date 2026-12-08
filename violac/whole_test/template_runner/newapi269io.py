@@ -1,5 +1,5 @@
 """第269轮 file.truncate/fileno 与文本模式通用换行翻译的回归模板填充器
-（见开发疑问记录269，73.txt二.7与二.8答复"可以"）。
+（见.ai_changes/0.1/269，268.txt二.7与二.8答复"可以"）。
 
 Usage:
     python newapi269io.py <project_id>

@@ -1,4 +1,4 @@
-// `::<...>`不能是空列表（见开发疑问记录203一.10）：
+// `::<...>`不能是空列表（见.ai_changes/0.1/203一.10）：
 // 空表在语法上即可判定，原先报出的是与真实原因无关的"Unexpected token: >"。
 // 期望报错：Type arguments should not be empty
 from viola.io import *;

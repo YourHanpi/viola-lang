@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """平台口径核对工具（build_tools/lib_tools/check_platform_conformance.py）的单元测试。
 
-背景（见开发疑问记录216二.8与20.txt五.3）：215轮的平台口径审计发现本库Windows平台
+背景（见.ai_changes/0.1/216二.8与215.txt五.3）：215轮的平台口径审计发现本库Windows平台
 清单里"CPython在该平台上没有该接口"的**三条**判断是错的（lchmod/readlink/fchmod），
 根因是这些判断当初按印象写、没有实测。该工具把"按印象写"这条路径自动化：在本机枚举
 CPython的真实属性表（os与os.path里不以"_"开头的名字），与本库os.vla/os.path.vla声明的
@@ -14,7 +14,7 @@ CPython的真实属性表（os与os.path里不以"_"开头的名字），与本�
      能报出该差异——两个方向各验一次（删掉一个CPython有、本库也有的名字；
      加一个本库有、CPython没有的名字）。
 
-解释器不是3.14.x时工具按20.txt二.8的答复"只报告、不判定"，此时只断言输出文本里有
+解释器不是3.14.x时工具按215.txt二.8的答复"只报告、不判定"，此时只断言输出文本里有
 FAIL行、不断言退出码（WSL的python3是3.14.4，仍属3.14.x，故正常路径两侧都会跑）。
 """
 
@@ -83,7 +83,7 @@ class PlatformConformanceTest(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
     @unittest.skipUnless(sys.version_info[:2] == (3, 14),
-                         "对照基准是CPython 3.14.x（见20.txt二.8的答复）")
+                         "对照基准是CPython 3.14.x（见215.txt二.8的答复）")
     def test_current_tree_has_no_undocumented_diff(self) -> None:
         """正向：当前声明树在本机必须没有"未写明的差异"。"""
         code, text = self._run()

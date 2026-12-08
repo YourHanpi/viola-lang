@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""核对「本库的平台口径判断」与「CPython 在该平台上的真实属性表」（见开发疑问记录216二.8）。
+"""核对「本库的平台口径判断」与「CPython 在该平台上的真实属性表」（见.ai_changes/0.1/216二.8）。
 
-背景（20.txt五.3）：215 轮的平台口径审计发现，本库的 Windows 平台清单里
+背景（215.txt五.3）：215 轮的平台口径审计发现，本库的 Windows 平台清单里
 "CPython 在该平台上没有该接口"的**三条**判断是错的（lchmod/readlink/fchmod），
 根因是这些判断当初是按印象写的、没有实测过。本脚本把"按印象写"这条路径自动化：
 
@@ -10,7 +10,7 @@
   **双向**对照，输出差异清单：
 
     · CPython 有、本库没有  —— 两种可能：一是本库确实漏了该接口（缺陷，
-      如 20.txt五.3 记的路径版 `truncate`）；二是 0.1 的覆盖范围本就不含它
+      如 215.txt五.3 记的路径版 `truncate`）；二是 0.1 的覆盖范围本就不含它
       （进程/信号/终端/遍历/环境族等）。
     · 本库有、CPython 没有  —— 本库的"平台判断"：这些名字要么是既定偏离
       （no-op/约定值/抛"not supported on this platform"），要么是命名或形态上
@@ -20,11 +20,11 @@
 差异的分类（判据一律"以 CPython 的实现为准"，见 os.vla 文件头）：
 
   ① 已写明的刻意偏离——本文件里的 `DOCUMENTED` 表（逐名字带理由，理由取自
-     20.txt五.3 与 os.vla 的注释），这类**只打印、不判失败**；
+     215.txt五.3 与 os.vla 的注释），这类**只打印、不判失败**；
   ② 可疑（需处理）——不在该表里的差异，逐个打印 FAIL 并以非零码退出
      （这就是"按印象写的平台判断"下次被自动发现的地方）。
 
-解释器版本门槛（20.txt二.8 的答复）：本机的对照物是 CPython 3.14.7
+解释器版本门槛（215.txt二.8 的答复）：本机的对照物是 CPython 3.14.7
 （Windows 的 C:\\Python314；WSL 的 python3 是 3.14.4，有补丁号差）。若当前
 解释器不是 3.14.x，属性表可能因版本而异，此时工具**只报告、不判定**（打印
 NOTICE 后以 0 退出），避免版本噪声。另外 WSL 与 Windows 的平台期望表不同
@@ -74,7 +74,7 @@ ALIASES: dict[str, dict[str, str]] = {
 CPYTHON_EXCLUDED: frozenset[str] = frozenset({"ALLOW_MISSING"})
 
 # ================= 已写明的刻意偏离（名字 -> 理由） =================
-# 理由文本里的编号指开发疑问记录（20.txt五.3＝215轮的平台口径审计结论）。
+# 理由文本里的编号指.ai_changes/0.1/（215.txt五.3＝215轮的平台口径审计结论）。
 _R_SCOPE = "0.1范围外：CPython有该接口，本库0.1未实现（覆盖范围见os.vla文件头）"
 _R_ABSENT = ("平台判断正确：CPython在该平台上确实没有该接口（215轮实测），"
              "本库按os.vla的平台清单保留no-op/约定值/抛\"not supported on this platform\"")
@@ -205,9 +205,9 @@ _SCOPE_OS_POSIX: list[str] = _names("""
 _SCOPE_PATH_WIN: list[str] = _names("""
     isdevdrive isreserved lexists
     samestat splitroot supports_unicode_filenames
-    # 注：`normcase`/`expanduser`/`expandvars` 自241轮起已实现（见开发疑问记录
-    #     45.txt二.4的答复"应当补充实现"）；`splitdrive` 自267轮起已实现
-    #     （见71.txt二.9的答复"可以"），故都已从本表移除——留在表里会被判为
+    # 注：`normcase`/`expanduser`/`expandvars` 自241轮起已实现（见.ai_changes/0.1/
+    #     240.txt二.4的答复"应当补充实现"）；`splitdrive` 自267轮起已实现
+    #     （见266.txt二.9的答复"可以"），故都已从本表移除——留在表里会被判为
     #     "表项已过期"（工具会打印提示，不判失败）。`relpath` 自第268轮起已实现
     #     （见path.vla的声明处）。
 """)
@@ -339,7 +339,7 @@ _CLASS_START = re.compile(
     r"^(?:wrapper\s+)?class\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{$")
 # 带函数体的模块级函数声明（sq/fn）：collect_decls只覆盖分号结尾的原生声明，
 # 而scandir/walk与其递归工具函数自第269轮起在os.vla里以Viola源码实现（带函数体，
-# 见开发疑问记录269）——它们也是"本库声明的名字"，否则scandir/walk会被误报为
+# 见.ai_changes/0.1/269）——它们也是"本库声明的名字"，否则scandir/walk会被误报为
 # "CPython有/本库没有"。名字重复（原生声明也匹配）不影响结果（set去重）。
 _FUNC_WITH_BODY = re.compile(
     r"^(?:public\s+)?(?:sq|fn)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:::|\()")
@@ -352,7 +352,7 @@ def library_names(decl_path: str) -> list[str]:
     os.environ对位）；类体内的字段与方法**都不**算（它们是类的成员，不是模块级
     名字——CPython侧的`stat_result.st_mode`同理）。方法由gen_async_wrappers.
     collect_decls一并返回（它同时服务于check_runtime_decls：wrapper类体内的
-    原生方法也要有C实现），故此处按FuncDecl.is_method排除（见开发疑问记录218二.4）。
+    原生方法也要有C实现），故此处按FuncDecl.is_method排除（见.ai_changes/0.1/218二.4）。
     """
     names: set[str] = set()
     for decl in collect_decls([decl_path], LIBS_ROOT):
@@ -473,7 +473,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         for module_name, direction, name in suspicious:
             print(f"      {module_name}.{name}  [{direction}]")
         if not version_ok:
-            print("（解释器版本非基准版本：按 20.txt二.8 的答复只报告、不判定）")
+            print("（解释器版本非基准版本：按 215.txt二.8 的答复只报告、不判定）")
             return 0
         return 1
     print("PASS：没有未写明的差异。")

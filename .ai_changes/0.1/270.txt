@@ -1,0 +1,372 @@
+Viola 0.1 当前仍存在的开发疑问（第270条汇总）
+
+来源：269.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实或评估——
+  二.1 内建 dict/set（"哈希表仍保持数据不可变、做到O(1)查询时间；解释两个
+        疑问；当前实现若O(1)则用它实现dict/set；不可原地写入"）：
+        **本轮已落地**——viola.util.hashmap 的内部结构整体升级为持久化
+        HAMT trie，查询与插入都是O(1)（put≈14µs、get≈6µs、曲线与规模
+        无关；旧实现20000次put要5.8s、新实现20662次put+全量get共0.41s），
+        公开API与函数式/不可变语义不变；两个疑问的解释见二.1。见三.1。
+  二.2 序列化（"按推荐路线进行"+七个裁量答复）：
+        **第一期已落地**——viola.util.json（JsonValue类族 + parse/dumps +
+        C最短往返浮点助手），纯标准库、零编译器语义改动；第二期
+        （编译器为每个类生成$serialize/$deserialize）口径已按答复固定
+        （$type标签/枚举按值/私有字段参与/ptr拒绝/JSON-only），见三.2。
+汇总日期：2026-11-28（本地master；仅本地，未推送远程）。
+本轮改动清单见文末"附"；带语义决定的改动见"三"；缺陷清单见"五"；
+本轮测试结果见"四"（含本机首次全量Windows套件与WSL ASan电池）。
+（探针目录 scratch_*、scratch_work 均不入库。）
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接 269.txt 一与本轮新记录）
+
+269.txt 一的条目中，本轮**状态有变化**的是：
+  - T61 hashmap 墓碑性能口径：随trie改造**整体失效（已解决）**——新实现
+    没有墓碑、没有重建，put/remove沿哈希路径复制节点，O(1)；见三.1。
+  - T62 os.scandir 的 Windows 侧未经编译验证：**已验证**——本轮在本机
+    （Windows + zig cc）首次跑通了含 os.c Windows 分支（FindFirstFileW/
+    GetFileAttributesW/junction口径）与 file.c Windows 分支（_chsize_s等，
+    T64同此）的全量套件，stdlib/os/io 各族在 Windows 下编译运行通过
+    （本机无gcc，此前只能WSL验证POSIX侧）。见四。
+  - T64 file.truncate 的 Windows 分支（_chsize_s）：同上，已随全量套件
+    在 Windows 编译运行验证。
+
+269.txt 一列举的其余条目（T31–T60中未点名者、T63、T65、T66、38一.*、
+41一.*、42一、43–47一、新·24x–新·267 各条）本轮**无状态变化**，按原文
+保留。与本轮直接相关的另注：
+  - T63 os.walk 无TCO的深树栈上限：不变（0.2）。
+  - T66 四个"Windows语义族"（concurrency_hunt/stdlib_hunt/stdlib_edge/
+    regress267 在POSIX必败、其余族在Windows下正常）：本轮的全量套件改在
+    **Windows**跑（见四），白名单口径不变。
+
+本轮新记录（观察/待定）：
+  T67【中·编译器】模块级函数的签名引用"尚未声明"的类时，**导入该模块的
+      另一工程**报 `Type X not found`（位置行号0）：模块内把
+      `fn f(JsonValue[] vs, ...) -> (...)` 写在 `class JsonValue` 之前，
+      库内编译正常、导入方报错。规避：类定义在前、类类型签名的函数在后
+      （viola.util.json 已按此排序）。疑似模块符号表的导出对"前向引用"
+      的解析时机有缺口（前向调用数据流的既有缺口新·254·A/新·255·B 的
+      近亲）。本轮零改动，仅记录与规避。
+      ↑确认。
+  T68【中·编译器/文档】`fn` 体内调用的 `sq` 函数抛出的异常**绕过调用方的
+      try/catch 直接终止进程**（`fn` 体按需执行/副作用裁剪的实现边界）：
+      `fn f() -> (...)` 里调用会 throw 的 `sq`，其异常不被调用点的 catch
+      接住（实测打印 `viola: ...` 后 rc=1）。规避（已写进库代码注释）：
+      需要异常传播的路径不得经过 `fn`。建议：要么在编译期拒绝"fn体内
+      调用sq"（现按什么口径放行的？待查），要么手册明确该边界；0.2裁决。
+      ↑考虑在手册明确边界。
+  T69【中·编译器】两个模块文件声明**同名类** + 其一有模块级 `sq` 重载时，
+      方法解析报 `Method not found: Base.toJson()`（复合触发：单独任一
+      要素都正常）。疑似模块级重载的符号表登记按"裸名"而非"模块+名"
+      入表、跨模块同名类互相遮蔽。最小复现保留在本轮探针目录
+      （scratch_270probe/dupsym，不入库）。viola.util.json 已规避
+      （dumps双载所在模块无同名类冲突）。0.2裁决。
+      ↑考虑模块级重载符号改为“模块+名”。
+  T70【低·编译器·疑似缓存陈旧】开发过程中观察到：库文件被快速连续改写时，
+      出现稳定复现的 `Type trieNode::<K,V>[] not found`（报错位置落在
+      **导入方**模块、行号0或超出文件长度的假行号），换模块名/清缓存/
+      重写文件后消失；最终内容在多工程、多模块名下稳定编译。疑似模块
+      符号表缓存的陈旧解析被复用（缓存键=路径sha1，有效性判定疑似
+      mtime+size，对"同秒内改写且size凑巧相同"不设防）。建议下轮复查
+      file_marks的缓存有效性判定。本轮零改动。
+      ↑确认。
+  T71【低·测试工具·磁盘】zig cc 的全局缓存把**链接结果**也按输入缓存，
+      反复跑全套件时每次重链接都产生新缓存条目——本轮实测一轮套件
+      （688工程×6分片、含重试）可把缓存写到 **56GB**，把系统盘写满
+      （曾致跑板全线失败）。处置（已做）：跑板时用 ZIG_GLOBAL_CACHE_DIR
+      把缓存指到临时目录、跑完即删；scratch跑板副本（不入库）补了
+      "每工程跑完即删输出目录"。run_full_test.py 的常规分片如果也反复
+      全量跑，同样建议加这两个卫生措施（未改入库跑板——它是入库文件，
+      改动待裁量）。
+      ↑可以。
+  T72【低·测试工具·平台】`violac/whole_test/template_projects` **不入库**
+      （.gitignore第8行），生成形状按**生成时的平台**定型（stdlib_hunt等
+      族的期望值按运行平台生成：Windows生成ntpath形状、POSIX生成
+      posixpath形状，见template_runner的PATH_MOD切换，46一.6的答复）。
+      跨平台复用上一轮的生成产物会**必然误报**：本轮Windows套件首跑时
+      直接复用了269轮WSL生成的工程，stdlib_hunt_2的"normpath folds a
+      long path"用例以posix形状期望对照Windows正确输出（反斜杠）而挂——
+      属陈旧生成产物问题、非缺陷。**跑全套件前必须先用generate_test.py
+      在本平台重新生成**（269轮的"分片生成+套件两步"纪律的本机版）。
+      建议：generate_test.py/跑板在套件启动时自动校验"生成平台与运行
+      平台一致"（如在template_projects下落一个平台标记文件并在跑板里
+      校验），未做、待裁量。
+      ↑可以。
+  T73【低·测试工具·并发】**同一工程目录被两个编译会话并发编译**（哪怕
+      跨平台/跨VIOLA_RT_CACHE_TAG）时，工作区级符号表缓存
+      （<工程>/__viola_cache__/，跑板的缓存隔离标签只隔离输出目录、
+      不隔离它）会被互相践踏，产生**幻影报错**：本轮WSL ASan电池与
+      Windows分片并发编译os_test_0时，WSL侧稳定复现
+      "Module viola.os is not imported"（源文件第51行明明有import）；
+      单独重跑即消失。与T70疑似同根（缓存读写的并发/竞态缺口）——
+      若并发编译是合法场景，工作区缓存也应纳入会话隔离（未做，记录）。
+      ↑确认。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+二.1 269.txt 二.1 两个"没看明白"的解释（已按要求解释，此处留档）
+
+  1. "自定义__eq__与默认身份hash的契约问题"：哈希表正确性的唯一前提是
+     哈希/相等契约——`a == b` 蕴含 `hasher(a) == hasher(b)`。它不是自动
+     成立的，把 `==` 的语义与 hasher 的算法绑在一起：
+     - 现状（库dict，hasher由调用方传入）：契约由人保证（文件头写明"相等
+       的键必须给出相等的哈希"）。标准哈希函数都按**值**算，与语言内置
+       `==`（字符串按内容、数值按值）一致，用标准工厂时契约自动成立。
+       陷阱只在自定义类：类类型默认 `==` 是引用相等，此时按字段内容算
+       哈希或按地址算哈希都自洽；但若该类定义了 `__eq__`（按内容判等）
+       而传入的hasher仍按引用/地址算，两个"内容相等"的键会得到不同哈希
+       ——放入表后 `get` 按内容传入的相等新键落在别的槽位，查找/删除
+       **静默失败**（表不报错，只是找不到）。编译器没有任何机制能校验
+       "用户给的hasher与该类自定义的__eq__相容"。
+     - 若做成编译器内建dict：编译器必须为每种K**自动**提供默认hash
+       （用户不再传hasher），默认hash按什么算？按身份（地址）→对所有
+       定义了`__eq__`的类直接违约；按内容→编译器要为每个类自动生成
+       逐字段内容哈希，字段可能是容器/接口/函数值/不可哈希的ptr，
+       需要一整套Hashable体系（0.2计划的Hashable接口+SipHash-2-4正是
+       为此）；禁止自定义`__eq__`的类作键→能落地但语义突兀。
+     - 本轮落点：0.1的dict/set保持"hasher由调用方传入"的库形态（契约
+       显式、标准工厂自动成立）；内建化与Hashable体系留给0.2，届时
+       默认哈希与`__eq__`的相容性靠"自定义`__eq__`的类必须同时实现
+       hash"（Hashable接口）约束。
+    ↑考虑按内容哈希。具体而言，整数、浮点数等基本数据类型直接取本身的值作为哈希键；
+    数组或者字符串默认使用SipHash-2-4。对于未实现Hashable的类类型，考虑拒绝。这可能
+    意味着，泛型特化需要提前做。
+  2. "对占位模板做特判"：`dict::<K,V>` 若成为**编译器内建**泛型类型，
+     泛型实例化机器（backend/symbol.py 的 `_parse_type_name` →
+     `_cls_instance_getter` → get_cls_instance 一路）目前只会做一件事：
+     找到**用户代码里定义的**泛型类模板（ClassDef），替换类型实参、生成
+     特化类（布局/方法表/虚表/逐字段RC/相等性/析构全按"用户类"机器走）。
+     数组不是先例——数组是带全套专用机制的原语类型，从未经过泛型实例化
+     路径。内建dict则是"占位模板"：符号表里**没有**它的ClassDef，至少
+     四处要开特判：(1) 类型名解析（_cls_instance_getter只认ClassName
+     模板，内建名要先行拦截改道）；(2) 实例化（布局/析构/相等性生成
+     按ClassDef.ordered_properties驱动，内建dict的槽位表是运行期结构、
+     没有静态字段表可走）；(3) 方法表（put/get/...要注册成内建方法而
+     不是按用户类方法表生成）；(4) 重名迁移（现有 viola.util.hashmap.dict
+     与内建`dict`同名，导入规则/限定名解析/报错文案要定口径）。
+     库形态（本轮落地）什么都不用动：dict/set就是普通泛型类，上述机器
+     原样工作——这是当时"内建推迟到0.2、0.1先用库"的第三个理由。
+     ↑我看了一下`viola.util.hashmap.dict`的源代码。我认为，如果想要实现完整的
+     `dict`和`set`，重点在于实现泛型特化。如果有条件，考虑尽快实现特化，否则0.2
+     可能任务太重。
+
+
+二.2 需要裁量的新疑问（本轮新增，均不阻断）
+
+  1. 【json·语义】`asFloat()` 对 `JsonInt` 不做隐式转换（按类别严格
+     判别，类别不符抛ValueError）。CPython用户可能期望数值互通
+     （json.loads的int/float本就分型，取用时Python不区分）。
+     本轮按"严格判别"实现并记录；若要放宽（asFloat把JsonInt转float64
+     返回），改一处即可。待裁量。
+     ↑可以放宽。
+  2. 【json·语义】`dumps(v, "")`（indent为空串）等价紧凑输出；CPython的
+     `indent=""` 仍按层换行。已作为有意偏离记录在手册；如要改成CPython
+     形状，删掉dumps里的空串分支即可。待裁量。
+     ↑可以先保持现状。
+  3. 【json·语义】大整数字面量（超int64）回退JsonFloat后，dumps给指数
+     形状（`9223372036854775808`→`9.223372036854776e+18`），与CPython的
+     任意精度整数写出不同——既定决定（269.txt二.2答复前已定）已记录；
+     0.2若引入大整数再重审。
+     ↑估计0.2不会引入大整数，保持现状即可。
+  4. 【json·语义】解析深度上限200目前是 `JsonValue.MAX_DEPTH` 静态属性
+     （解析器读同一处，运行期改它即生效）；未文档化为公共调节口。
+     是否扶正为文档化参数？待裁量。
+     ↑可以。
+  5. 【json·语义】`JsonObject.get` 缺失键抛LookupError（文案
+     `json: key not found: 'k'`，对齐CPython `dict["k"]`→KeyError 的族
+     关系）；是否补 `get(key, default)` 重载待定——因T69的重载缺陷
+     暂未用重载形态（同模块内sq双载没问题，跨类方法双载也正常，
+     这里是"想避开一切重载形态"的保守选择）。待裁量。
+     ↑如果T69修复，则尽可能使用重载形态。
+  6. 【hashmap·语义】`grow()` 保留但改为原样返回this（trie没有"扩容
+     重建"概念）；`capacity` 形参保留但忽略（构造/fromPairs不再按容量
+     预算建表）。源代码兼容，但"显式调grow控性能"的代码不再有意义。
+     已写入文件头与手册。若认为该直接删方法/删形参（0.1尚在alpha、
+     源兼容不是硬约束），下轮处理。
+     ↑可以删方法和形参。
+  7. 【hashmap·语义】`keys()`/`values()`/`toString()` 的顺序变为trie
+     深度优先遍历序（位图位升序+碰撞列表内部序）——实现相关、不保证
+     插入序、同trie同序确定（与旧"槽位顺序"同为"不保证插入序"，
+     具体顺序不同）。已写入文件头与手册；模板断言全部不依赖具体顺序。
+     若希望提供"插入序"或"排序序"的可选遍历，0.2与内建容器一并定。
+     ↑保持现状即可。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+1. 【hashmap】viola.util.hashmap 内部结构升级为持久化HAMT trie（269.txt
+   二.1答复"如果当前实现已经能做到O(1)的查询和插入时间，则考虑利用当前
+   的hashmap实现dict和set"——旧实现插入O(capacity)、n次O(n²)，不满足
+   前提，故先改内部结构）：节点三态（分支=位图uint32+紧凑kids数组
+   （长度=popcount，子节点下标=低位段1的个数）；叶子=完整哈希+单键值对；
+   碰撞列表=完整哈希相同的键值平行数组线性扫`==`）；5位/层、第d层用位
+   [5d,5d+4)、第12层只用位60..63、**depth==13处不再取分段**（严禁
+   `hash>>65`的越界移位），落入碰撞列表；put/remove沿哈希路径复制节点
+   （≤13层×每层O(32)常数→单次最坏O(1)），未涉及子树结构共享；浅层碰撞
+   列表（前缀分段相同、完整哈希不同的键）摊开成分支节点再下探；恒0
+   哈希器全员同哈希→永远不摊开、退化为线性（口径记录）。函数式/不可变
+   语义与公开API不变（不可原地写入，更新用`=> {}`/update产生新对象——
+   269.txt二.1答复的备注原样成立）。
+2. 【hashmap】`grow()` 语义：保留方法、改为返回this（见二.2.6）。
+   `capacity` 形参保留忽略（同上）。
+3. 【hashmap】遍历序：keys()/values()/toString() 按trie深度优先序
+   （见二.2.7）。
+4. 【json·第一期落地】viola.util.json（见三.9前的完整清单于"附"）：
+   - JsonValue抽象基类（KIND_*常量、MAX_DEPTH=200、kind()/toJson()/
+     toJsonPretty(indent,depth)抽象、isNull()、六个个性化访问器
+     asBool/asInt/asFloat/asString/asArray/asObject（类别不符抛
+     ValueError：`json: expected JsonString, got JsonInt`）、深度值相等
+     的__eq__（NaN不等、±0相等））；七个具体子类公开携带载荷
+     （JsonBool.b/JsonInt.i/JsonFloat.f/JsonString.s/JsonArray.values/
+     JsonObject.keys+values（平行数组、保插入序））；JsonObject另有
+     has/get/put（get缺失抛LookupError）。
+   - parse：严格RFC 8259 + CPython兼容扩展（接受NaN/Infinity/-Infinity、
+     接受孤立代理转义——与本库UTF-16串能力一致、往返保真）；对象重复键
+     后值覆盖前值（CPython口径）；顶层任意值；拒绝BOM与尾部多余内容
+     （Extra data文案）；错误一律ValueError族（理由：CPython的
+     json.JSONDecodeError就是ValueError子类），文案与CPython 3.14逐条
+     对齐（Expecting value/Expecting ':' delimiter/... 全部带
+     `line L column C (char N)`，char按码元计——已知偏离；尾逗号锚在
+     逗号、\uXXXX错误锚在u、短转义锚在反斜杠，按CPython实测校准）；
+     嵌套深度上限200（超出报ValueError——语言无RecursionError，这是
+     防C栈击穿的保护，偏离已记录）。
+   - dumps：紧凑与pretty（indent前缀）；字符串ensure_ascii口径（非ASCII
+     转\uXXXX、非BMP代理对、控制字符短转义、孤立代理单写）；int64十进制；
+     float64用**最短往返repr**（C助手：p=1..17用snprintf("%.*e")生成、
+     strtod回读相等即最短，再转CPython repr形状——整值浮点带".0"、
+     指数阈值与CPython一致、-0.0给"-0.0"）；NaN→`NaN`、inf→`Infinity`
+     （CPython allow_nan=True口径，偏离严格JSON，记录）。
+   - 第二期既定口径（269.txt二.2的七个答复，已写入手册）：接口/静态类型
+     字段带`$type`标签；枚举按**值**序列化（值未必是整数）；浮点按原本
+     类型的精度；ptr不参与（序列化层面拒绝）；私有字段**参与**；
+     反序列化错误族沿用ValueError（本期决定，理由同上）；只做JSON。
+5. 【io·语义修订】限长readline与"\r\n"的交互：`size`恰好截在`\r`上时
+   **照常判定行结束**（peek随后的流字节）——是"\r\n"就合并折成一个'\n'
+   （返回的行长度不变：'\r'换成了'\n'），是孤立'\r'就立即译出；**不会**
+   把一行拆成"ab"与"\n"两行（269轮原口径把'\n'留给下一读，与CPython的
+   `readline(3)`对`"ab\r\n"`给`"ab\n"`不符——本轮CPython实测后修订，
+   属"显然与预期不符的语义直接修改并记录"的授权范围）。为判定合并
+   从流上**多消费**的字节（至多1个码元）不计入返回长度；返回的行长度
+   （按字节计）仍不超过size。read(length)（无行语义）的末尾'\r'暂存
+   机制不变（跨读取边界的"\r\n"仍合并成一个'\n'）。io.vla与手册已同步。
+6. 【编码】Windows显示名匹配的歧义拒绝：命中不再按枚举序取第一个——
+   要求**恰有一个**系统代码页能产生该写法，歧义名（"ansi"/"oem"/
+   "japanese"等被多个代码页共享的通用词）一律按未知编码LookupError
+   （原先静默接受且映射随枚举序漂移，同一机器内确定、跨机器可能不同；
+   CPython对这些名字同样抛LookupError）。
+7. 【编码】补`euc-jp`/`eucjp`/`ujis`/`u-jis`→代码页51932的Windows静态
+   别名（与POSIX的iconv侧对齐；CPython的euc_jp在Windows对应51932）。
+   注意51932是"仅转换"代码页：解码方向可用、编码方向
+   WideCharToMultiByte一律不支持（实测连'a'都报character maps to
+   <undefined>）——未安装51932的Windows上两方向都按未知编码拒绝。
+   CPython自带codec无此限制，属OS库方案的已知偏离（手册已记）。
+8. 【编译器配套（非语义）】RUNTIME_SOURCES两处清单加 viola/util/json.c
+   （runtime_cache.py与run_full_test.py）；check_runtime_decls.py 的
+   DECL_FILES 加 viola/util/json.vla；native_async.c 重生成（335条声明，
+   净增2条：formatFloat/fromUnit）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+- 基线（master ba5e931，Windows+zig cc）：runtime_test_project PASS；
+  newapi269io/newapi269codec 两族修复后 10/10、9/9 PASS；unit 9/9；
+  negative 331/331（无期望更新）。
+- 首轮分片的两个失败经查均为**测试方法问题**、非缺陷（详见T72/T73）：
+  stdlib_hunt_2=陈旧的WSL生成产物（posix形状期望）在Windows下误报；
+  concurrency_hunt_1=与ASan电池并发编译同工程目录的缓存践踏（单跑
+  3/3 PASS）。全套件在generate_test.py全量重生成后复跑（下行）。
+- 合并后master（5090ce4，Windows+zig cc，VIOLA_RT_CACHE_TAG=m270，
+  --O0、6分片并行、模板工程已在本平台全量重生成704工程）：**全套件
+  705/705 PASS（704模板工程+runtime_test_project，六分片全部0失败）**
+  ——含两个新族（json270basic、hashmap270trie）与此前"只在WSL绿"的
+  四个平台族（stdlib_hunt/stdlib_edge在Windows本就应绿——首轮误报系
+  复用了269轮WSL生成的工程，重生成后全绿，见一·T72；concurrency_hunt
+  全绿；regress267全绿）。本机首次全量Windows套件绿：T62/T64的Windows
+  侧代码（os.c的FindFirstFileW/scandir与file.c的_chsize_s/truncate）随
+  本套件完成编译与运行验证。
+- WSL ASan/LSan电池（gcc 15.2，-fsanitize=address、detect_leaks=1:
+  exitcode=99；14工程=269轮电池去掉stdlib_edge_0（ntpath期望、POSIX按
+  白名单必败）与runtime_test_project（另行单测，见下行），加入两个新族
+  json270basic_0与hashmap270trie_0）：**14/14 PASS（RC=0、无泄漏、无
+  越界）**——trie路径复制与json解析/写出的内存面首次过sanitizer。
+- runtime_test_project 单项ASan/LSan（269-D4的发现现场）：**RC=0 无泄漏**
+  （fix270标签），含270轮io修复面与json.c/hashmap trie的链接运行。
+- w270-json（46256f5，分支内验证后随合并复验）：
+  - 模板族 json270basic 8/8 PASS（合并后master复跑 TOTAL 9/9 含
+    runtime_test_project）；unit 9/9；check_runtime_decls通过（335条
+    声明、native_async逐字节新鲜、ClassTypeInfo布局一致）；
+    check_platform_conformance PASS。
+  - CPython 3.14.7差分230例：221例完全一致（含全部错误文案与位置、
+    42例浮点最短往返：0.1、1e16、1e-5、2^53、-0.0、π、5e-324、
+    2.5e-323次正规、1.7976931348623157e308等）；9例分歧全部归类为已
+    记录偏离（bigint-float 5、depth-limit 1、char-offset 3——错误点前
+    有非BMP字符时char偏移差"代理对个数"，码元vs字符）。
+  - 探针抓出并修复本库一个真缺陷：intMag的uint64乘法回绕闸用`>`判界，
+    2^64曾解析为0（前缀*10+6恰好回绕），改`>=`（该闸不影响任何装得下
+    int64的值——其全部前缀≤9.2e17）。
+- w270-dictset（a9f5dd1，分支内验证后随合并复验）：
+  - 模板族 hashmap270trie 8/8 PASS（含不可变语义断言：旧对象全部观察点
+    在更新后不变+分叉互不影响；5000键扩容压力；恒0哈希器碰撞压力；
+    set族；async路径；≥2万键性能冒烟）。
+  - 性能对比（同机）：旧实现20000次put=5845ms；新实现20662次put+全量
+    get=411ms（put≈14µs、get≈6µs，1000/2000/4000/8000/20000曲线平坦，
+    与规模无关）——同规模约15倍、且差距随n扩大。
+  - runtime_test_project PASS；newapi268_0（format族，dict kwargs路径）
+    PASS；unit 9/9（库替换前后各一次）。
+- 换行语义修订探针（主会话，合并前master）：u8的readline(3)对
+  "ab\r\n"给"ab\n"、孤立'\r'截在size上立即译出、readline(128)恰逢
+  128字节无换行行（越界写回归点）、u16le的readline(6)折行、read(3)/
+  read(10)的暂存合并连续性——全部PASS（与CPython 3.14.7实测逐项一致）。
+
+────────────────────────────────────────────────────────────────────────────
+五、缺陷清单（270.x编号）
+
+270-D1【已修·前置缺陷】readLineBytes 的三处缓冲区余量判定不足，收尾
+    `buffer[used] = '\0'` 越界写1字节（**先于269轮就存在**——d119797^的
+    旧代码同构；审计269轮改动时发现的范围外缺陷）：(a)循环顶部的扩容
+    判定`used == capacity`在"limit判定先行"下，size恰好用满时循环在
+    used == capacity处break，收尾写'\0'越界（readline(128)恰逢128字节
+    无换行行即触发）；(b)单字节"\r\n"合并的判定同形（used == capacity-1
+    时'\n'恰好写满缓冲）；(c)UTF-16"\r\n"合并按used+2精确扩容、合并后
+    used == capacity同样越界。三处统一收紧：循环顶改`used + 1 >=
+    capacity`、单字节合并同、UTF-16合并改`used + 3 > capacity`
+    （capacity = used + 3）。任何出口都有used < capacity，收尾写'\0'
+    安全。
+270-D2【已修】限长readline的行边界语义（见三.5）：269轮的CR-peek守卫
+    （单字节`used < limit`、UTF-16`scanPos < limit`）把"\r\n"的'\n'
+    留给下一读，readline(size)恰截在'\r'上时把一行拆成"ab"与"\n"两行，
+    与CPython不符。改为限长下照常peek；顺带修复审计发现的UTF-16守卫
+    "scanPos < limit"只保证1字节余量、合并要写2字节的**多交1字节**问题
+    （现返回行长度恒≤size）。
+270-D3【已修·防御】暂存区（uint64 pendingBytes，LSB在前，上限8字节）
+    的两处越界风险：(a)stashPendingCR在"解码待续+crLength>8"时会移位
+    越出uint64（UB）——改为返回int、装不下时放弃暂存（'\r'按普通'\r'
+    路径立即折叠成'\n'交付）；(b)appendPushbackBytes在"待续+推回>8"时
+    同样移位越界——加防御、越界即报出并终止进程（按各编码最长不完整
+    序列实测≤4字节+'\r'≤2+推回≤2=8装得下，该分支按分析不可达，
+    宁可响失败也不静默丢流上字节）。
+270-D4【已修】encoding.c 的 iconv 编码缓冲区少1字节：按每码元6字节
+    上界分配、iconv恰好填满（E2BIG且outLeft==0）时收尾out[*outLength]
+    写到界外1字节（上界冗余下实际不可达，防御性修复：malloc +1）。
+270-D5【已修】Windows显示名匹配的歧义别名（见三.6）：先命中先返回使
+    映射随枚举序漂移——改为恰有一候选才接受。
+270-D6【已修·json库】intMag的uint64回绕闸`>`判界：2^64解析为0
+    （见四·w270-json条），改`>=`。
+270-D7【已修·注释】三处文档/注释与实现不符：(a)lang.vla的center说明
+    把奇数填充方向简化为"多出的一个给左侧"（实际取决于原长奇偶）；
+    (b)exception.c/.vla仍写"编码转换失败目前仍按ValueError上报"
+    （269轮换族已落地，改为过去时并指明方向映射）。
+270-X1【已知偏离·保留】json的char偏移按码元计（CPython按Unicode字符）；
+    大整数字面量回退JsonFloat；深度上限200（CPython无此上限，靠
+    RecursionError兜底）；dumps的NaN/Infinity（偏离严格JSON）；
+    dumps(v,"")等价紧凑——均已在手册记录（见二.2.3/二.2.4/二.2.2）。
+270-X2【已知偏离·保留】hashmap的toString/keys/values顺序为trie遍历序、
+    toString的逐段拼接仍O(n²)（无join/string builder原语，269轮口径
+    延续）；碰撞列表线性扫在劣质哈希器下整体线性（正确性不受影响）——
+    文件头已记录。
+
+【统一验证链发现的缺陷：270-D1/D2/D3/D4/D5均在本轮全量套件启动前修复，
+   探针与两族模板复跑确认；全量套件（705/705）与ASan电池（14/14+RTP
+   RC=0）即是对修复面的回归验证。270-D6在json分支内修复并经分支内
+   套件确认。】

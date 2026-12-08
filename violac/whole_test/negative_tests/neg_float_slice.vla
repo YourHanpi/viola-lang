@@ -1,4 +1,4 @@
-// 浮点切片边界（见开发疑问记录224五.12）：`a[0.5:2.0]`原先抛
+// 浮点切片边界（见.ai_changes/0.1/224五.12）：`a[0.5:2.0]`原先抛
 // InternalCompilerException（"内部错误，请上报：SliceRef start should be int"），
 // 现在与下标位置同口径报编译错误。
 // 期望报错：The slice start must be an integer, but float64 is given

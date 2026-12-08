@@ -1,5 +1,5 @@
 // 元组下标必须是非负常量：负数下标不是"从末尾计数"（与数组/字符串不同，
-// 见开发疑问记录205与manual_zh.md的"元组"一节）：
+// 见.ai_changes/0.1/205与manual_zh.md的"元组"一节）：
 // 期望报错：Tuple index -1 is out of range
 from viola.io import *;
 

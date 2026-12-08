@@ -7,17 +7,17 @@ import viola.lang.exception;
 // 本模板的检查一律写成"自身断言"：通过时进程退出码0，任一失败打印 FAILED 并以
 // 退出码1结束（run_full_test.py 按退出码判定该工程PASS/FAIL）。
 //
-// 新增一节（开发疑问记录212二.17 / 一.33 / 五.31）：写失败、关闭失败、路径含内嵌NUL
+// 新增一节（.ai_changes/0.1/212二.17 / 一.33 / 五.31）：写失败、关闭失败、路径含内嵌NUL
 // 必须抛**可被 catch 捕获**的异常。原先这几种失败是静默丢弃（fwrite/fflush/fclose
 // 的返回值被丢弃、NUL按"之前那段"打开），故本节是新语义的回归断言。
 //
-// 本轮再新增一节（开发疑问记录214二.7 / 二.8 / 二.9 / 二.10）：
+// 本轮再新增一节（.ai_changes/0.1/214二.7 / 二.8 / 二.9 / 二.10）：
 //  二.7  readWithCount：与read同口径，多一个"本次读走的**字节数**"返回槽count；
 //  二.8  length==0 不碰流，故底层fd已关闭时它仍给确定空结果、不报错（见(g0)）；
 //  二.9  读失败时**已读到的部分数据先写进接收变量、随后才抛异常**（catch处理程序
 //        里因此能保住这部分，见(l)(m)(n)）；EOF空读不是失败；
 //  二.10/215二.3 句柄析构处的close失败与正在传播的读失败同时出现时，按"后抛优先 +
-//        上下文链"（开发疑问记录215二.3的答复）报出：后抛的close失败成为主异常、
+//        上下文链"（.ai_changes/0.1/215二.3的答复）报出：后抛的close失败成为主异常、
 //        先抛的read failed作为上下文挂在它后面（$suppressed链），两条文本都不丢；
 //        单独出现时照旧是主异常（见(o)(p)）。
 //
@@ -35,12 +35,12 @@ string ioPipeWriteOutcome;
 string ioPipeWriteBytesOutcome;
 // 底层fd已关闭时写入的结果（同上）
 string ioClosedFdWriteOutcome;
-// 底层fd已关闭时读取的结果（同上；开发疑问记录213二.4：原先读路径静默）
+// 底层fd已关闭时读取的结果（同上；.ai_changes/0.1/213二.4：原先读路径静默）
 string ioClosedFdReadOutcome;
 string ioClosedFdReadBytesOutcome;
 // 只给"读到的内容"的原始结果（不套"value:"前缀），供分段读的拼接断言用
 string ioRawReadError;
-// 读失败时"已读到的部分"是否交给调用方（开发疑问记录214二.9）：先把3字节读进流的
+// 读失败时"已读到的部分"是否交给调用方（.ai_changes/0.1/214二.9）：先把3字节读进流的
 // 内建缓冲区、再在背后关掉底层fd，之后再读一次——fread先交付缓冲区里已有的字节、
 // 同时置ferror，"读到一半才失败"于是稳定复现（两个平台一致，见（l)(m)(n)）
 string ioPartialReadHead;    // read 形状：第一次读（3字节）的内容
@@ -53,7 +53,7 @@ string ioPartialRwcHead;     // readWithCount 形状：第一次读（3字节）
 string ioPartialRwcValue;    // readWithCount 形状：失败时result里的部分数据
 int64 ioPartialRwcCount;     // readWithCount 形状：失败时count给出的字节数
 string ioPartialRwcError;    // readWithCount 形状：捕获到的异常文本
-// 未捕获的读取失败 + 句柄析构处的close失败（开发疑问记录214二.10）
+// 未捕获的读取失败 + 句柄析构处的close失败（.ai_changes/0.1/214二.10）
 string ioPriorityHead;       // 析构前那3字节（让该读"被使用"）
 string ioPriorityPartial;    // 未捕获路径上read的接收变量（异常传播前已写入）
 
@@ -224,7 +224,7 @@ sq ioClosedFdReadCloseOutcome(int32 fd, int64 length) -> (string r) {
     }
 }
 
-// ===== readWithCount（开发疑问记录214二.7）：多一个"读走多少字节"的返回槽 =====
+// ===== readWithCount（.ai_changes/0.1/214二.7）：多一个"读走多少字节"的返回槽 =====
 // 成功/失败都用"value:count=<n>:<内容>"或"raised:<异常文本>"表示
 sq ioReadWithCountOutcome(file h, int64 length) -> (string r) {
     try {
@@ -235,7 +235,7 @@ sq ioReadWithCountOutcome(file h, int64 length) -> (string r) {
     }
 }
 
-// ===== 零值（NULL）句柄的探针（开发疑问记录244二.5） =====
+// ===== 零值（NULL）句柄的探针（.ai_changes/0.1/244二.5） =====
 // 空句柄由"返回槽位在某条路径上未被写入"产生（file是wrapper类，零值即NULL）
 fn ioMaybeFile(bool ok, string path) -> (file r) {
     if (ok) {
@@ -243,7 +243,7 @@ fn ioMaybeFile(bool ok, string path) -> (file r) {
     }
 }
 
-// ===== 读失败时"已读到的部分"是否交给调用方（开发疑问记录214二.9） =====
+// ===== 读失败时"已读到的部分"是否交给调用方（.ai_changes/0.1/214二.9） =====
 // 三个形状各自独立（各用一个新fd）：先把整个文件读进流的内建缓冲区（读3字节），再在
 // 背后关掉底层fd，然后再读一次——fread先交付缓冲区里已有的那33字节、同时置ferror，
 // "读到一半才失败"于是稳定复现（与 scratch_io214/partial_probe2.c 的实测形状一致）。
@@ -326,7 +326,7 @@ sq ioPartialOutcome(int32 fd, int32 which) -> (string r) {
     }
 }
 
-// ===== 未捕获的读取失败 + 句柄析构处的close失败（开发疑问记录214二.10、215二.3） =====
+// ===== 未捕获的读取失败 + 句柄析构处的close失败（.ai_changes/0.1/214二.10、215二.3） =====
 // 读失败不在此捕获、任其传播出本函数，句柄于是在清理路径上析构、fclose也失败；
 // 调用方看到的是"后抛的那条（close failed）"——按215二.3的答复（与CPython的
 // __context__一致），新抛出的那条成为主异常，先抛的read failed作为上下文挂在它后面
@@ -404,7 +404,7 @@ sq main() -> () {
     ioCheck(rawText.length() == 7, "非法UTF-8：解码后的码元数（surrogateescape）");
 
     // ===== 写失败/关闭失败/含内嵌NUL路径：必须抛可捕获异常 =====
-    // （开发疑问记录212二.17：原先 fwrite/fflush/fclose 的返回值被丢弃，这几种失败
+    // （.ai_changes/0.1/212二.17：原先 fwrite/fflush/fclose 的返回值被丢弃，这几种失败
     //   是静默的；一.33：路径含NUL时原先按"NUL之前那段"打开）
     print("io_template: 写失败/关闭失败/含NUL路径 的异常上报检查\n");
 
@@ -436,7 +436,7 @@ sq main() -> () {
     print("io_template: [记录] 句柄析构处的 fclose（本机不高频失败，不断言）\n");
 
     // (e) 路径含内嵌NUL：抛可捕获异常，文本与CPython 3.14逐字一致
-    //     （233轮前是本库形状"...(path contains a NUL character)"，见37.txt二.5）
+    //     （233轮前是本库形状"...(path contains a NUL character)"，见232.txt二.5）
     string nulOutcome = ioOpenOutcome("${OUTPUT_FILE}" + "\0tail", "r");
     print("io_template: [记录] io.open(真实路径+\"\\0tail\") -> " + nulOutcome + "\n");
     ioCheck(ioRaised(nulOutcome) == true,
@@ -445,7 +445,7 @@ sq main() -> () {
             "io.open NUL路径 异常文本与CPython一致");
 
     // (f) 打开失败（不存在）：文本为CPython的"[Errno 2] ...: '<路径>'"形状
-    //     （233轮统一，见37.txt二.5/一.41）
+    //     （233轮统一，见232.txt二.5/一.41）
     string missingOutcome = ioOpenOutcome("${OUTPUT_FILE}" + ".definitely_missing", "r");
     print("io_template: [记录] io.open(不存在的文件) -> " + missingOutcome + "\n");
     ioCheck(ioRaised(missingOutcome) == true, "io.open 不存在文件 抛可捕获异常");
@@ -476,7 +476,7 @@ sq main() -> () {
             "若干失败之后正常写入仍可用（内容与长度）");
 
     // ===== 读失败/长度参数/EOF边界：必须抛可捕获异常，EOF空读不得报错 =====
-    // （开发疑问记录213二.4：原先底层描述符已被关闭时 read/readBytes 静默给空串/空数组；
+    // （.ai_changes/0.1/213二.4：原先底层描述符已被关闭时 read/readBytes 静默给空串/空数组；
     //   长度参数为本轮新增，默认-1＝读到EOF，单位是**字节**；EOF与真失败靠ferror区分
     //   ——EOF只置feof，故EOF空读是合法语义、不报错）
     print("io_template: 读失败/长度参数/EOF边界 的检查\n");
@@ -570,7 +570,7 @@ sq main() -> () {
         ioCheck(ioReadOutcome(okHandle, -1) == "value:" + wholeContent, "若干读取失败之后正常读仍可用");
     }
 
-    // ===== (l) readWithCount：count返回槽的几种取值（开发疑问记录214二.7） =====
+    // ===== (l) readWithCount：count返回槽的几种取值（.ai_changes/0.1/214二.7） =====
     // 与read完全同口径（实现上read就是丢掉count槽的readWithCount），这里只看count：
     // 成功=实际读走的字节数、length==0与EOF空读=0；失败=已读到的部分（见(n)）。
     print("io_template: readWithCount（count返回槽）的检查\n");
@@ -691,7 +691,7 @@ sq main() -> () {
     //        readWithCount走的是同一处分支（read就是丢掉count槽的readWithCount），
     //        其length==0的count=0由(l)断言。
 
-    // ===== 零值（NULL）句柄上的操作报可捕获异常（开发疑问记录244二.5）=====
+    // ===== 零值（NULL）句柄上的操作报可捕获异常（.ai_changes/0.1/244二.5）=====
     // 改前这些调用静默当空文件成功：read给空串、write当作写完、readBytes给空数组。
     // 现在按"空接收者"同族的RuntimeException上报（报文带null receiver前缀），
     // 并给出该操作的确定结果（空串/空数组/不动作）。

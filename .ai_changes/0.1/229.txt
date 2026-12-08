@@ -1,0 +1,461 @@
+Viola 0.1 当前仍存在的开发疑问（第229条汇总）
+
+来源：228.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-10-01。
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录229"（即本文）。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接228.txt与本轮新记录）
+
+ 1. 【33一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2）。
+ 2. 【33一.2】线程相关、0.1已接受的语义：(b)`retireIdleTopOne`刻意不释放退役线程
+    对象（未动）；(c)`reportPendingExceptions`的等待仍无上限（未动）。
+ 3. 【33一.3】tuple/数组的其它类型检查缺口（开发疑问记录158）未动。
+ 4. 【33一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发，未动。
+ 5. 【33一.5·已更新】zig缓存命中时不回放C诊断、`zig cc`手工调用路径报
+    `CacheCheckFailed`：环境备忘。`CACHE_VERSION`本轮递增到
+    `viola-0.1-alpha2-cache-31`。**`C:\Users\muche\AppData\Local\zig`（33二.3
+    记的59.9GB全局缓存）本轮复查时已经不存在**（`zig env`仍把该路径当作
+    global_cache_dir，但目录本身已被删除）——33二.3的清理请求已经达成，
+    本轮未再删除任何zig产物。
+ 6. 【33一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+ 7. 【33一.7】跨模块类登记表的**只增不减**：本轮未动。
+ 8. 【33一.8】"使用未赋值的变量"检查的**判据边界**（路径不敏感等）：219.txt二.8
+    答复"可以不做"。
+ 9. 【33一.9】**编译器的嵌套深度上限**仍未消除（写产物阶段的C栈预算，每层约2.9kB）：
+    用户答复"不启用`_prop()`、也不降上限"，本轮未动。
+10. 【33一.10】数组字面量/数组类型的体积限制：未做代码处理（手册已写明）。
+11. 【33一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+12. 【33一.12】`unsafe`类的**局部变量**永不被析构（216.txt二.1答复"认可"）。
+13. 【33一.13·已探明】**"函数类型外套一层括号"的两种写法本轮都试过了**：
+    `((int32) -> (int32)) g = square;` 得到的是**一元元组类型**（原样报
+    `cannot be assigned to ((int32) -> (int32))`）；33的↑建议尝试的
+    `*((int32) -> (int32)) g = square;` 在**解析期**即被拒绝：
+    `Unexpected token: *: this is not a type name. ...`（探针
+    `scratch_M229/main/t9_fntypeptr`）。**要不要支持？**支持它意味着声明位置的
+    `((T) -> (R))` 重新解析为函数类型，那与219起的一元元组类型
+    （`(T,)`与`(T)`同型，`((int32) -> (int32))`是"元素为函数类型的一元元组"）
+    直接冲突，属不兼容改动——本轮未动。
+14. 【33一.14】`viola.io.file`等标准库的API面小于CPython：属0.2的补全范围。
+15. 【33一.15】`_heapwalk`统计CRT活堆字节**不可用**：测量备忘。
+16. 【33一.16】`type_is_fully_concrete(None)`仍返回True（说明写在文档里）。
+17. 【33一.17】尾递归的析构体：仍按216口径（`suppress_body_jump_marks`）。
+18. 【33一.18】析构体里"重抛的正是进入时那条异常"时多持有一份引用：未动。
+19. 【33一.19】标准库API面清单：0.2范围。
+20. 【33一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+21. 【33一.21】构造函数的隐式成员槽位清理范围：未逐一构造用例。
+22. 【33一.22】接口元素/`ptr`元素的元组`toString`：维持原样（明确报错、不静默）。
+23. 【33一.24】锁"持有者存活但锁记录无取得时刻"的mtime兜底依赖"锁文件写出后不再被
+    修改"：外部工具改写mtime会推迟接管时点（未动）。
+24. 【33一.25】异步"捕获闭包"的UAF已修（224）；"若日后把具名函数的直接调用也改成
+    按结构体传递，需要同步加上持有"这一条备忘仍在。
+25. 【33一.26】异步变量必须被取用（否则进程退出时挂起）：不加编译期警告/运行期报告，
+    维持现状。
+26. 【33一.27】**异步**多返回值调用的**单目标**形状仍不支持：`async (A, B) t = f();`
+    报"目标个数少于返回值个数"（同步版本已支持）。
+27. 【33一.29】路径字符串仍按WTF-8（`toCharString`）；`print`/`perror`的**写出**已按
+    surrogateescape（227），路径那条路未动。
+28. 【33一.30】`math.min`/`max`的**相等口径**：两个操作数相等（含`±0`）时返回
+    **第二个**操作数（本库取glibc口径并写进注释）。
+29. 【33一.33/34/35】`os.rmtree`顶层reparse的判据比CPython宽（拒任何
+    `FILE_ATTRIBUTE_REPARSE_POINT`）；POSIX侧顶层符号链接的异常文本与CPython不同；
+    Windows上文件操作族不带`(WinError n)`后缀（`errnoFromWindowsError`的default仍是
+    EIO）。本轮均未动。
+30. 【33一.36】用户`#include`写在**函数体内**的`cpart`块里时，`st_atime`等宏的
+    `#undef`覆盖不到（属statement.py的范围）。
+31. 【33一.32·更新】**保留类名的可见性**：33的↑写的是"考虑改为仅当用户import相关
+    命名空间时，这些类名才可见"。本轮**未动**，原因见二.3——这条改动会与
+    "保留类名的判定在编译器的**全局**类型注册表里、且跨模块只增不减"
+    （见一.7）正面冲突：`class TypeError {}` 是否允许要取决于**当前模块**是否
+    import过`viola.lang.exception`，而注册表是进程级的、随编译顺序累积，
+    改起来要先给注册表加上"按模块可见性"的维度。**要不要做**？
+32. 【33一.33·环境】`viola_libs/`目录曾在227.txt记录的时段整目录消失（原因未定位）。
+    本轮未再发生；恢复方式仍是`git checkout HEAD -- viola_libs/`。
+33. 【新·探索测试发现】**自由函数的"无候选"重载解析失败仍报
+    `Name <名> is not defined.`**：`sq amb(int64)`/`sq amb(double)` 调 `amb(某string)`
+    时（0个候选），报的是"名字未定义"——名字明明存在，用户会去查拼写与import。
+    本轮只修了"**多个**候选"那一半（见三.6）；0候选的这一半**没修**，因为
+    `compiler_vm`那处调用点分不出"这个名字根本不存在"与"名字存在但没有一个重载
+    接受这组实参"（`find_functions`只按实参类型过滤）。要修得再查一次符号表
+    （按裸名找同名`FunctionName`），或者让`find_functions`回传"未过滤的同名集合"。
+    探针：`scratch_M229/agExp229/n12_multi_nomatch`（实测仍是旧文本）、
+    `n4_nomatch`（单候选，文本正确）。
+34. 【新·探索测试发现】**`Ambiguous method call`的候选表此前打内部限定名**：
+    已修（见三.7）。此处仅备案"同一类内部名残留可能还有别处"——建议日后加一条
+    "报错文本里不出现`viola.lang.`/`main.`前缀"的负向用例扫描（本轮未做）。
+35. 【新·环境】`AppData\Local\Temp\nx11pzln`（4.5GB，Visual Studio安装器的下载
+    缓存）**又出现了**（227轮删过一次）。与本项目无关，且C:盘本轮有约62GB空闲，
+    故未删。`AppData\Local\zig`已不存在（见一.5）。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1. 【主会话·文本】两条实参错误的报文已按CPython对齐（见三.2），但**名字取的是
+    "调用点写下的被调表达式"**而不是被调函数自己的名字：函数值的C结构体
+    （`viola$lang$function$Function`）只有`argNames`/`argTypes`，没有名字字段，
+    运行库给不出CPython那样的`f()`。例如
+    `(int,string) -> (int) fa = typed; fa(count = "x", ...)` 报的是
+    `fa() argument 'count' must be int32, not string`——CPython会报`typed()`。
+    **要不要给`Function`结构体加一个名字字段**（编译器在封装函数值处写入源码名，
+    代价是每个函数值多一个指针、以及该字段的初始化点要覆盖所有封装处）？
+    不加以现状为准（被调表达式是变量时名字就是变量名，通常也能读）。
+    ↑暂时不需要。反射机制将在未来版本加入。
+ 2. 【主会话·语义】catch体内`throw`的上下文链现在会让**被处理的异常多活一段**：
+    `raiseWithContext`为链retain一次，被处理异常的引用计数因此要到**新异常析构**
+    才归零（原先catch子句一结束就归零）。这与CPython一致（`__context__`持有
+    旧异常），但意味着"抛→捕→再抛→再捕"的长链会同时持有链上所有异常。
+    **接受吗**？（实测t1_catchctx的13条断言、template/exceptions新增(8)节10条
+    断言均通过，WSL+ASan无内存错误。）
+    ↑接受。
+ 3. 【主会话·语义】一.31的"保留类名改为按import可见"要不要做（代价见该条）。
+    ↑请尽量完成。如果方式恰当，这可以避免一些类似的遗留问题，例如：
+    某模块导入了外部函数a，但是没有导入外部函数b，而a调用了b，则
+    b现在需要被隐式import到当前模块中。考虑到此时一般不希望b在此模块中可见，
+    此时就应当隐藏b。如果这一点难以做到，可能说明当前的模块系统存在问题。
+ 4. 【主会话·备案】`p35_update_throw_obj`的异常路径（更新项的值表达式在写入前
+    抛出）本轮随对象更新泄漏一并修好（48B/次→0），但**机制不同**：主修复只覆盖
+    "覆盖时归还副本持有的旧成员那份计数"，异常路径靠的是"副本自身的析构释放成员"。
+    两条路现在都对得上；若日后改动 `_copy_lines` 的retain判据，必须同时核对
+    `UpdateExpr.front_text` 的归还判据（两处必须成对，已在注释里写明）。
+    ↑确认。
+ 5. 【主会话·构建】`native_async.c`的**新鲜度检查**已加入
+    `check_runtime_decls.py`（见三.4）。注意它比对的是生成器docstring给出的
+    **8文件清单与顺序**，改动那8个`.vla`后要按docstring的命令重跑生成器。
+    **要不要把这条检查也接进 `violac/unit_test`**（现在它在
+    `check_runtime_decls.py` 里，而该脚本已经接进了单元测试？
+    ——本轮确认它已随单元测试一起跑，故此处只是备案）。
+    ↑可以。
+ 6. 【主会话·环境】本轮为"探索子会话并行跑探针"占用了较多CPU，4分片跑板
+    与此并行时明显变慢。下一轮若要并行探索，建议先跑完跑板再启动探索会话
+    （或给探索会话限定单分片）。**本轮实测：2小时（4分片，缓存版本递增后冷启动）
+    + 一个探索会话并行跑探针。**
+    ↑可以。
+ 7. 【主会话·范围】"不使用`re`"的**边界**：本轮的清理只覆盖**编译器本体**
+    （`violac/src/**`，现在`import re`为0处）。`build_tools/`下还有4个文件、
+    `violac/whole_test/`下的测试脚本还有6个文件在用`re`。这些是**开发工具/
+    测试跑板**、不是被自举的对象，故未动。**要不要一并清理？**
+    （`gen_async_wrappers.py`与`check_runtime_decls.py`是产出**提交物**的构建工具
+    ——若自举的构建流程也要跑它们，这两个优先级最高。）
+    ↑测试性的程序没必要强制要求不使用`re`库。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定（含228.txt答复的落实）
+
+ 1. **`catch`体内抛出的新异常带上"正在处理的异常"作为上下文**
+    （33一.34的答复"在catch体内应当保留正在处理的异常作为上下文"）：
+    - 新增运行库入口 `viola$lang$exception$raiseWithContext(listener, exc, context)`
+      （`lang/exception.c`）：与`raise`同款（把exc装为listener上的主异常），
+      区别只在`context`是**借来的**——需要挂链时由本函数自己retain一次，
+      调用方（catch变量）不必为它增减计数。`raise`抽出共用的
+      `attachContext(exc, context, borrow)`（含"自环/已在链上则不挂"的防御），
+      行为逐字不变（`borrow=0` = 槽位那一份引用随槽位改指转交）。
+    - 编译器侧新增**渲染期的"正在处理的异常"栈**
+      （`backend/statement.py`的`handled_exception_name`/`push_handled_exception`/
+      `pop_handled_exception`，`threading.local`，因为不同模块的编译是不同任务、
+      可能并发渲染）：`CatchStmt._inner_text`在渲染子句体之前把catch变量的C名
+      压栈（`try/finally`保证成对弹栈），`ThrowStmt._inner_text`读栈顶——
+      在catch体内时把`listener->exception = $$thrown;` 换成
+      `raiseWithContext(listener, $$thrown, <catch变量>)`。嵌套catch自然取到
+      最内层（渲染是嵌套的同步调用）。
+    - 语义要点：**嵌套时是整条链**（CPython 3.14实测
+      `deep.__context__`是`mid`、`mid.__context__`是`outer`，本库现在一致）；
+      **重抛同一条不成自环**（`raiseWithContext`按"context==exc"跳过）；
+      体内调用会抛的函数不受影响（链走调用点）；`$$thrown == NULL`
+      （抛出表达式的求值自身失败）时与改前逐字一致（把槽位置空）。
+    - `finally`体那条路**不改**：它在进入时就暂存了正在传播的异常，链本来就是
+      完整的（33记的"throw在finally体里时链是完整的"得到确认）。
+    - 实测：`scratch_M229/main/t1_catchctx`（13条断言：基本形状/三层链/
+      catch变量仍可用/重抛不自环/体内调用抛出/内层try吞掉后仍可读/嵌套取最内层）、
+      `template/exceptions`新增(8)节10条断言（含三层链与重抛），
+      WSL（gcc 15）同探针PASS。
+ 2. **两条实参错误的报文对齐CPython**（33二.1的答复"可以"）：
+    - `keywordNameError(functionName, name, listener)`：
+      `<名字>() got an unexpected keyword argument '<名>'`；
+    - `argumentTypeError(functionName, argumentName, actual_tag, formal_tag, listener)`：
+      `<名字>() argument '<名>' must be <形参类型>, not <实参类型>`。
+      `functionName`为**调用点写下的被调表达式**（`VariableRef.source_name` /
+      `AttrOp.attribute_name`，见`expression.function_value_display_name`；
+      取不到时为`NULL`，运行库用占位说法`<function value>`）；
+      `argumentName`为关键字名（走到该分支的前提是它等于被匹配到的形参名）；
+      `actual_tag`取实参的**静态**类型标签（运行库拿不到"这次实际传了什么"）。
+      类型名按本库口径给源码写法（`int64`/`string`，CPython是`int`/`str`）。
+    - 实测：`scratch_M229/main/t3_typeerrtext`（未知关键字名/类型不符/合法调用照常）、
+      `template/async_dispatch`的文本断言改口径后PASS、负向165条全过、
+      WSL同探针PASS。
+ 3. **同步函数值关键字调用的泄漏修复**（探索测试发现的33五.16）：
+    - `ClosureCallArgs`的关键字名临时变量改为**函数作用域**：名字在**建立时一次
+      取定**（`_name_temps`）而不是渲染现场现取，声明进`head_decl`、赋值在
+      `front_text`、释放进`release_text`（`LocalVariableName(...).free_text`）。
+      改前它们只在`front_text`里当场声明、且**从不释放**——每个关键字实参每次
+      调用泄漏一个堆字符串；而且`front_text`渲染两次会取两批名字，释放文本会
+      引用到从未输出的名字（生成的C无法编译）。
+    - `CallOp.front_text`的同步关键字调用分支在调用之后（**含被异常守卫跳过的
+      路径**——元组与名字在守卫之前就已分配，跳过时同样要归还）输出
+      `release_text`。异步调用由等待点的`deferred_release_text`覆盖（原先只释放
+      元组、不释放名字串）。
+    - 实测：`scratch_M229/main/t2_fvkwleak`（tt_live判据；修复前每次调用
+      元组+2个名字串共162B、2000次调用线性增长，修复后三轮测得54B/18446744073709551386
+      即噪声）；**去锁负向对照**——把同步释放文本临时改回`None`重建同一探针，
+      断言立即失败。`template/arg_owner`新增"函数值调用+关键字实参"一节
+      （同一tt_live判据，随跑板跑8个变体）。
+ 4. **`native_async.c`的生成器修复与"最新性"检查**（33一.35/一.36/一.37、
+  二.2的答复"可以"）：
+    - `gen_async_wrappers.parse_wrapper_class_line` 原先要求类名之后直接是`{`，
+      带`extends`的声明整段被跳过。**这不只是潜在缺陷**：修复后多出22个包装体
+      （11个异常子类 × `__new__`/`__del__`），而`runtime.h`/`exception.c`早就为
+      这些子类实现了C函数——也就是说改前 `async LookupError e = LookupError("x");`
+      会**链接失败**（`undefined symbol: viola$lang$exception$LookupError$__new__$_0$async`）。
+      派生wrapper类不再做"运行时结构体布局"检查（它们的C结构体是运行库
+      `VIOLA_EXCEPTION_SUBCLASS_STRUCT`的镜像），声明字段时报明确的`ValueError`。
+    - 元组typedef与数组typedef改为**按名字排序**输出（改前按解析顺序），
+      生成结果稳定：连续两次生成逐字节相同（`md5`一致，换`PYTHONHASHSEED`也一致）。
+    - `check_runtime_decls.py`新增`check_native_async_fresh`：用**同一批已解析的
+      声明**（8个文件，含`viola/lang/exception.vla`）渲染一遍到临时文件，与提交的
+      `native_async.c`**逐字节**比较（CRLF归一），不一致时退出码1并给出
+      `[过期] ...（第N行起不同：生成X行，提交Y行）...在.vla里新增/改名原生函数后
+      请重跑...`。临时文件在`finally`里删除。
+    - 声明数因此从257增至**279**（其中52条由宏批量生成）。
+ 5. **对象更新式覆盖对象成员时的泄漏修复**（本轮探索测试发现，见五.1）：
+    `UpdateExpr.front_text`的属性分支原先只"写入+retain"，不归还副本此前持有的
+    旧成员那一份计数（`_copy_lines`对每个对象成员retain过一次），每次更新泄漏
+    一份旧值（字面量串48B、堆串的结构体+数据区一起漏，实测完全线性）。
+    现在：先把旧值存进一个**按项序号派生**的暂存变量
+    （`<结果临时变量>$$_old<项序号>`，名字稳定，声明在`head_text`、赋值与归还
+    在`front_text`），赋值完成后再`release`它；值表达式可能读副本自己的这个成员
+    （`.a = .a + "x"`），故必须"先存后还"而不是"先还后写"。
+    归还判据与`_copy_lines`的retain判据**逐字一致**（只看`type_holds_object`，
+    不看`unsafe`），两处必须成对。
+ 6. **自由函数重载"多候选"的报错**（本轮探索测试发现，见五.3）：
+    `compiler_vm`里`find_functions`返回多个候选时原先与"名字未定义"共用
+    `Name <名> is not defined.`，现在报
+    `Ambiguous call: <名>(...) (candidates: <候选表>)`（候选按源码写法给出）。
+    0候选的那一半未动，理由见一.33。
+ 7. **`Ambiguous method call`的候选表不再打内部限定名**（本轮探索测试发现，
+    见五.4）：`expression.py`调用`SymbolTable._ambiguous_method_message`时漏传
+    `symbol_table=self._symbol_table`，类型名因而退回`source_name`
+    （`viola.lang.int32`、`main.P`）。补上后与同一条消息里的类名（短名）一致：
+    `Host.m(int32) (candidates: m(int64), m(double))`。
+ 8. **编译器源码不再使用`re`模块**（33一.31的答复"请不要使用`re`库，因为在自举时
+    此功能较难实现"）：`backend/definition.py`的宏名判据改为手写扫描
+    `is_valid_macro_name`；`backend/symbol.py`的`cpart`函数定义识别改为
+    `_c_part_line_function_name`（逐行扫描），限定名取末段改为
+    `rfind("$")`/`rfind(".")`。两处`import re`删除。
+    等价性用差分测试验证：29组对抗用例（`char *foo(`、`int **foo(`、
+    `for (int i = 0; ...)`、`#define`、行首调用语句、缩进、`$`名等）
+    + `viola_libs`下25个真实文件，新旧实现**逐例输出相同**。
+ 9. **异常子类析构释放"被抑制的异常链"**（本轮WSL+LSan发现，见五.7）：
+    新增运行库入口 `viola$lang$exception$releaseSuppressedChain(_this)`
+    （把`exceptionDelete`里的内联循环抽出来，语义逐字不变），编译器为
+    **继承自`Exception`的类**生成的析构在`free`对象之前调用它
+    （`definition.py`的`_suppressed_chain_release_texts`，沿`parent`链上溯到
+    `ExceptionTypeName`为止，非异常类不生成）。
+ 10. **catch体内`throw`的context实参补显式C转换**（WSL拦下的编译错误）：
+    catch变量可能是异常**子类**（`catch (LookupError e)`），而`raiseWithContext`
+    的context形参按基类`Exception *`声明——gcc 14+对隐式传入子类指针是
+    **错误**（`-Wincompatible-pointer-types`），clang/zig cc只告警，故Windows跑板
+    不报、WSL才拦下。现按`implicit_cast_prefix`补`(viola$lang$exception$Exception *)`
+    转换（与`CatchStmt._inner_text`的`catch_cast`同一手法）。
+    渲染期上下文栈因此存`(C名, 静态类型)`二元组而不是只有C名。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果（明细见文末"附：测试结果明细"）
+
+ 1. 整体测试（viola → C → C编译器 → 运行）：`cd violac/whole_test && python generate_test.py`
+    （**67个模板族×8＝536个模板工程** + `runtime_test_project`＝**537**），
+    再按 `python scratch_runner.py --suite --shard=i/4 --O0`（4分片并行、
+    `VIOLA_RT_CACHE_TAG=main`）：**537 PASS / 0 FAIL**，分片
+    **123+2重跑 / 141 / 131 / 138+2重跑**（日志 `scratch_M229/main/finalD{0,1,2,3}.log`）。
+    唯一的两条失败（4个工程）是 `type_info_{0,3,5,7}` 的
+    `array-formal-name-is-source-form`——它断言的是**旧**的TypeError文本
+    （`... expects viola.lang.int32[]`）；本轮的文本对齐改了这句话，断言随之更新为
+    `... must be viola.lang.int32[], not string`（被检查的性质不变：类型名仍是
+    源码形式的元素名+`[]`、不是内部C名）。更新后**8个变体全部重跑通过**。
+    `CACHE_VERSION` 本轮递增到 `viola-0.1-alpha2-cache-32`。
+ 2. 负向测试：`python run_negative_test.py` → **165/165 PASS**（`neg229c.log`，
+    在全部改动冻结之后跑的一轮；`neg229a/b.log`是中间轮次）。
+ 3. 编译器单元测试：`python violac/unit_test/run_test.py` → **7/7 PASS**。
+ 4. 增量编译回归：`python run_incremental_test.py` → **PASS**（含"async wrapper tuple"
+    一条，覆盖重新生成的`native_async.c`）。
+ 5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py` →
+    **279条声明、0 error**（258→279：`releaseSuppressedChain`一条 + 生成器会话
+    带来的22条异常子类`$async`包装体声明），并新增
+    "`native_async.c`新鲜度检查通过：与生成器输出逐字节一致"。
+ 6. WSL（POSIX/glibc）端到端：探针 t1_catchctx / t2_fvkwleak / t3_typeerrtext /
+    t10_chainleak / t11_userexc，模板 exceptions_{0,5}、arg_owner_{0,5}、
+    async_dispatch_0、kw_args_0、object_update_0、destructors_1、functions_values_2
+    ——**全部PASS**（t10_chainleak本身刻意让异常逃出进程，其"运行失败"是探针形状
+    所限，结论以t1_catchctx的LSan退出码为准）。gcc 15下12个运行库C文件零诊断。
+ 7. WSL + AddressSanitizer/LeakSanitizer：t2_fvkwleak（实参元组+关键字名串）、
+    t3_typeerrtext、t11_userexc（最小用户异常throw/catch）、arg_owner_0
+    **退出码0（无泄漏）**；t1_catchctx在链释放修复前是99（有泄漏）→ 修复后**0**；
+    exceptions_0仍有3处48B的既有泄漏（见五.11，与本轮改动无关）。
+ 8. 逐条与CPython 3.14的差分：catch体内throw的上下文链（嵌套时整条链、重抛不自环）、
+    两条TypeError文本的形状、`IndexError -> LookupError -> Exception`的MRO，
+    均与CPython一致（类型名用本库的源码写法，CPython是`int`/`str`）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录229"/229）
+
+**已修（按严重度排序）**
+
+ 1. 【探索会话发现，已修·高】**对象更新式覆盖对象成员，每次泄漏一份旧成员值**：
+    `obj => { .成员 = 值 }`的**属性项**只写不归还——副本在`_copy_lines`里对每个
+    对象成员retain过一次（"副本持有其成员"），覆盖时那一份计数没人归还。
+    Windows（`_heapwalk`）实测：字面量串48B/次、一次更新两个string成员96B/次、
+    被更新成员是类类型80B/次，**完全线性**；只构造不更新为0、成员为int32的更新
+    为0（即"纯静默泄漏"，语义正确）。异常路径（值表达式在写入前抛出）同样
+    48B/次。修法见三.5。实测修复后：`agExp229/p16_update_leak_min`（0/0/0）、
+    `p17_update_shape`（四行全0）、`p17c_update_data`、`p32_attr_sem`（语义不变）、
+    `p35_update_throw_obj`（throw路径也归0）全PASS；回归钉子
+    `template/arg_owner`新增一节（8个变体随跑板跑）。
+ 2. 【探索会话发现，已修·中】**同步函数值关键字调用每次泄漏元组与关键字名串**
+    （33五.16的落实）：见三.3。修复前每次调用162B（WSL+LSan/Windows+_heapwalk
+    实测），修复后为噪声级（54B/0，负值亦出现，即净增为0）。
+    回归钉子`scratch_M229/main/t2_fvkwleak` + `template/arg_owner`新增一节。
+ 3. 【探索会话发现，已修·中】**自由函数重载"多候选"报`Name X is not defined.`**：
+    `sq amb(int64)`/`sq amb(double)` 调 `amb(int32变量)` 时报"名字未定义"，
+    用户会去查拼写。方法早就有`Ambiguous method call: ...(candidates: ...)`。
+    修法见三.6。实测：`agExp229/n1_ambig` → `Ambiguous call: amb(...)
+    (candidates: amb(int64), amb(double))`；`n5_ambig_arity`（三候选）、
+    `n8_ambig_iface`同样给出候选；单候选的`n4_nomatch`文本不变。
+    0候选的那一半未修（见一.33）。
+ 4. 【探索会话发现，已修·低】**`Ambiguous method call`的候选表打内部限定名**：
+    修法见三.7。实测`agExp229/n10_meth_ambig` →
+    `Ambiguous method call: Host.m(P) (candidates: m(IA), m(IB))`（改前是
+    `main.P`/`main.IA`）、`n11_meth_num_ambig` → `Host.m(int32) (candidates:
+    m(int64), m(double))`（改前是`viola.lang.int32`）。
+ 5. 【生成器会话发现，已修·中高】**`native_async.c`陈旧 + 生成器不认`extends`**：
+    见三.4。改前`async LookupError e = LookupError("x");`链接失败
+    （`undefined symbol: viola$lang$exception$LookupError$__new__$_0$async`），
+    改后同探针PASS。回归钉子：`scratch_M229/genagent/probe_subclass_async`。
+ 6. 【探索会话发现，已修·低】**`p35_update_throw_obj`的异常路径泄漏**：
+    随第1条一并修好（48B/次→0）；机制不同（异常路径靠副本自身析构释放成员），
+    已写进`UpdateExpr`的注释（两处判据必须成对）。
+ 7. 【主会话WSL+LSan发现，已修·中】**异常子类析构漏释放"被抑制的异常链"**：
+    挂链的异常由链持有一份计数，而**编译器生成的**异常子类析构只释放`message`
+    就`free`对象（运行库自己的`exceptionDelete`才会释放链）——链上的异常连同其
+    message一并泄漏。**这是既有缺陷**：不含本轮catch体内throw的探针
+    `scratch_M229/main/t10_chainleak`（只在`finally`体里`throw`，走既有的
+    `suppress`路径）改前就漏72B；本轮的上下文链让它变得常见。
+    修法见三.9。实测：`t1_catchctx`的LSan退出码 99（有泄漏）→ **0**；
+    `t1_userexc`（最小用户异常throw/catch）本就为0。
+ 8. 【主会话WSL发现，已修·中】**`raiseWithContext`的子类实参在gcc下是编译错误**：
+    见三.10。Windows（clang/zig cc）只告警，WSL（gcc 15）报
+    `passing argument 3 of 'viola$lang$exception$raiseWithContext' from incompatible
+    pointer type` 并**编译失败**（`template/exceptions_*` 8个变体全中）。
+    回归钉子：WSL跑`exceptions_0`/`exceptions_5`/`t1_catchctx`。
+ 9. 【主会话，自引入又修掉】**新模板断言里的`check(x >= 0)`触发gcc的
+    `-Wtype-limits`**（`int32`在C层是无符号，"比较恒为真"）。改为直接写调用语句
+    （该分支不可达），告警消失，`${FAM_IGNORED}`占位符一并删除。
+10. 【主会话，流程教训】**不要在跑板进行中编辑编译器**：第二轮跑板期间我改
+    `statement.py`（`push_handled_exception`先加形参、后改调用点），处在两次编辑
+    之间的两个工程（`grm_test_2`、`functions_values_3`）拿到了**半成品编译器**，
+    以`TypeError: push_handled_exception() missing 1 required positional argument`
+    失败——两个都不是真实缺陷，重跑即过。下一轮要么冻结后再跑，要么接受重跑。
+
+**未修（按严重度排序）**
+
+11. 【新·WSL+LSan发现，低·既有】**`template/exceptions`的`${DIVIDE_FUNC}`（safeDivide）
+    路径每次泄漏48B的消息串**：LSan实测`exceptions_0`有3处直接泄漏，全部是
+    `viola$lang$string$fromStaticData`（48B，只有字符串结构体、无数据区），
+    分配点都在该模板自己的`safeDivide_*`里。**与本轮改动无关**（两次泄漏修复
+    前后条数完全相同：3处/144B），且最小探针`t11_userexc`（用户异常类throw/catch）
+    为0——需要单独定位是哪个调用形状。未修。
+12. 【见一.33】**自由函数重载"0候选"仍报`Name X is not defined.`**：
+    `compiler_vm`那处调用点分不出"名字不存在"与"名字存在但无重载匹配"。
+13. 【见一.31】"保留类名改为按import可见"未做（与跨模块注册表冲突，需要先加
+    "按模块可见性"的维度）。
+14. 【见一.13】"函数类型外套一层括号"的两种写法都不成立；支持它是不兼容改动
+    （与一元元组类型冲突）。
+15. 【见二.1】TypeError文本里的名字取"被调表达式"而非被调函数名（Function结构体
+    不带名字）。要把名字写进结构体才能完全对齐。
+16. 【见一.34】`Ambiguous method call`之外是否还有别处打内部限定名：未系统扫描。
+17. 【见一.5】zig缓存已不存在，但"缓存命中时不回放C诊断"这条环境性质仍在。
+18. 【见一.7】跨模块登记表的只增不减——一.31的可见性改动要先解决它。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：删除`import re`；`_C_PART_FUNCTION_DEF`正则与`re.split`改为
+  手写扫描（`_is_c_identifier_start`/`_is_c_identifier_char`/
+  `_c_part_line_function_name`，限定名取末段用`rfind`）；新增
+  `RAISE_WITH_CONTEXT_EXC_FUNC`与`RELEASE_SUPPRESSED_CHAIN_FUNC`。
+- backend/definition.py：删除`import re`；`_MACRO_NAME_PATTERN`改为
+  `is_valid_macro_name`（手写）；新增`_suppressed_chain_release_texts`
+  （异常子类析构在free前释放被抑制链，见三.9），`_member_free_text`接入。
+- backend/statement.py：新增渲染期"正在处理的异常"上下文栈
+  （`_HANDLED_EXCEPTION_LOCAL`/`handled_exception_name`/`push_handled_exception`/
+  `pop_handled_exception`）；`CatchStmt._inner_text`压/弹栈；`ThrowStmt._inner_text`
+  在catch体内走`raiseWithContext`。
+- backend/expression.py：`ClosureCallArgs._name_temps`一次取定 + `head_decl`声明 +
+  `release_text`释放；`CallOp.front_text`同步关键字调用分支输出释放文本；
+  `function_value_display_name`/`VariableRef.source_name`/`AttrOp.attribute_name`；
+  两条TypeError调用补名字/实参名/实参类型标签；`UpdateExpr`的旧成员值归还
+  （`_attr_old_name`/`_attr_update_type`/`_needs_attr_old_temp` + `head_text`声明）；
+  `_ambiguous_method_message`补`symbol_table=`。
+- backend/compiler_vm.py：自由函数重载多候选报
+  `Ambiguous call: ...(candidates: ...)`。
+- utils/file_marks.py：`CACHE_VERSION` → `viola-0.1-alpha2-cache-32`。
+
+标准库（viola_libs）
+- viola/runtime.h：`raiseWithContext`与`releaseSuppressedChain`的声明；
+  `keywordNameError`/`argumentTypeError`的新签名。
+- viola/lang/exception.c：`attachContext`（抽出）+ `raiseWithContext`实现；
+  `releaseSuppressedChain`（从`exceptionDelete`里抽出的链释放，供编译器生成的
+  异常子类析构调用）；两条TypeError文本按CPython口径（`functionName`可为NULL）。
+- viola/native_async.c：按生成器docstring的8文件清单重新生成
+  （+22个异常子类的`__new__`/`__del__`包装体、元组typedef按名排序）。
+
+构建工具（build_tools/lib_tools）
+- gen_async_wrappers.py：`parse_wrapper_class_line`接受`extends <限定名>`；
+  `iter_wrapper_class_bodies`回传parent；派生wrapper类不做结构体布局检查、
+  声明字段时报错；`render_output`/`generate_text`；元组/数组typedef按名排序；
+  所有读写改`newline=""`。
+- check_runtime_decls.py：`check_native_async_fresh`（逐字节比对提交的
+  `native_async.c`）。
+
+测试与手册
+- template/exceptions：新增(8)节10条断言（catch体内throw的上下文链：基本形状/
+  三层链/重抛不自环/体内调用抛出）；template_runner/exceptions.py的占位符。
+- template/arg_owner：新增两节——"函数值调用+关键字实参"（tt_live无泄漏判据）与
+  "对象更新式覆盖对象成员"（tt_live无泄漏判据）；template_runner/arg_owner.py
+  的`FV_KW_EXPECT`/`UPD_EXPECT`。
+- template/async_dispatch：关键字文本断言改为CPython口径。
+- template/type_info：`array-formal-name-is-source-form`的断言改为新文本
+  （`must be viola.lang.int32[], not string`；被检查的性质不变——类型名仍是源码
+  形式的元素名+`[]`）。这是本轮**唯一**需要跟着改的既有断言（负向用例无一受影响）。
+- manual_zh.md：新增"第229轮（2026-10-01）的口径变更"一节；"异常处理"的
+  与CPython差异段、函数值调用的运行期检查段、异常链叙述段同步更新。
+- 探针（未纳入版本控制）：`violac/whole_test/scratch_M229/main/`下的
+  t1_catchctx、t2_fvkwleak、t3_typeerrtext、t9_fntypeptr、t10_chainleak、
+  t11_userexc，以及 `_evidence/asana_probe.sh`（WSL ASan/LSan 构建脚本）；
+  `scratch_M229/genagent/`（生成器探针）；
+  `scratch_M229/agExp229/`（探索会话的p1~p35/n1~n13，本轮缺陷来源）。
+
+────────────────────────────────────────────────────────────────────────────
+附：测试结果明细
+
+（本轮各步的原始日志与证据路径）
+- 跑板：`violac/whole_test/scratch_M229/main/finalD{0,1,2,3}.log`（最终一轮，
+  533通过 + 4个`type_info`因旧断言失败后重跑通过 = 537/537）；`generate3.log`
+  （模板生成）。此前两轮被"跑板期间改编译器"作废的日志是
+  `shardD{0,1,2,3}.log`（见五.10）。
+- 负向：`scratch_M229/main/neg229a.log`（第一遍，165/165）、`neg229b.log`
+  （TypeError文本改后）、`neg229c.log`（最终代码，165/165）。
+- 单元/增量/声明检查：见"四"的第3~5条（无独立日志，输出在会话记录里）。
+- WSL：`scratch_M229/main/_evidence/asan_probe.sh`（ASan/LSan构建脚本）、
+  `_evidence/asan_scratch_wsl229/`（`t1_catchctx_asan.txt`的99→0、
+  `t2_fvkwleak_asan.txt`、`t11_userexc_asan.txt`、`exceptions_0_asan.txt`的
+  3处既有泄漏、`rt_warnings.txt`空）。
+- 主会话探针：`scratch_M229/main/t1_catchctx`（13条断言）、`t2_fvkwleak`、
+  `t3_typeerrtext`、`t9_fntypeptr`（33一.13两种括号写法）、`t10_chainleak`
+  （链泄漏的既有性证明）、`t11_userexc`。
+- 探索会话探针：`scratch_M229/agExp229/`（p1~p35、n1~n13）。
+- 生成器会话探针：`scratch_M229/genagent/`。
+- 环境：`AppData\Local\zig`（33二.3记的59.9GB zig全局缓存）本轮复查时**已不存在**；
+  `AppData\Local\Temp\nx11pzln`（4.5GB，VS安装器下载缓存）又出现，与本项目无关，
+  因C:盘有约55GB空闲故未删。

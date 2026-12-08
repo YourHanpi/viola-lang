@@ -1,5 +1,5 @@
 // 279轮审计负向：auto返回槽的值来自"返回类型不一致"的重载调用（实参含T）——
-// 模板上无法确定结果类型，报定向文案提示写显式返回类型（开发疑问记录84）。
+// 模板上无法确定结果类型，报定向文案提示写显式返回类型（.ai_changes/0.1/84）。
 // 期望报错：The auto return slot of this closure can not be resolved at template time
 fn h(int64 v) -> (uint64 result) {
     result = 2u64;

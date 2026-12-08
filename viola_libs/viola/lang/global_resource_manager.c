@@ -21,7 +21,7 @@ static pthread_mutex_t s_mutex = PTHREAD_MUTEX_INITIALIZER;
 /* 初始化状态机：0=未初始化，1=初始化中，2=已初始化。
    init()会经initListener()回调到threads.ensureRuntime()，后者又会
    回调init()，形成相互递归；以状态机保证幂等，递归重入时直接返回，
-   避免重复分配与泄漏（见开发疑问记录#100）。 */
+   避免重复分配与泄漏（见.ai_changes/0.1/#100）。 */
 static int s_initState = 0;
 
 /* 0.1新增：以Viola函数注册的请求处理器表（按request_id索引） */
@@ -31,7 +31,7 @@ static uint32_t s_violaHandlerCapacity = 0;
 static viola$threads$Listener s_handlerListener;
 
 /* 请求处理器登记表与其分发入口（handlerVector）的锁
-   （见开发疑问记录210二.7："加锁即可"）。
+   （见.ai_changes/0.1/210二.7："加锁即可"）。
 
    保护对象：
    - s_violaHandlers / s_violaHandlerCapacity（Viola级处理器表）；
@@ -97,14 +97,14 @@ static pthread_mutex_t s_violaHandlerLock = PTHREAD_MUTEX_INITIALIZER;
    （viola$threads$reportUncaught）：它写一行`viola: <消息>`到stderr并释放异常。
    本处原先自带一套报告（取消息文本、fprintf、各自析构），文案是
    "unhandled request handler exception: %s\n"——与另外两处报告点（程序入口、
-   reportPendingExceptions的兜底路径）不同形（见开发疑问记录221二.9的答复
+   reportPendingExceptions的兜底路径）不同形（见.ai_changes/0.1/221二.9的答复
    "可以统一。直接由所有者修改即可"）。统一后三处同形，被catch的异常仍不写
    stderr（219口径不变：只有"最终未被catch"的异常才经报告点）。
    listener传本分发监听器（**非NULL**）：报告点的销毁据此按对象的实际类型虚分派
    （见lang/exception.c的转发前缀），子类的析构体得以执行——传NULL时只做基类释放。
    派发**前后各清一次**：前一次保证处理器从干净状态进入，后一次报告本次处理器
    留下的异常。报告过程中析构体若又抛出，新异常留在同一个监听器上，由下一次
-   派发的前置清理报告（故本函数自身不会再递归报告）。见开发疑问记录209与221。 */
+   派发的前置清理报告（故本函数自身不会再递归报告）。见.ai_changes/0.1/209与221。 */
 static void reportHandlerException(void) {
     viola$lang$exception$Exception *exception = s_handlerListener.exception;
     if (exception == NULL) {
@@ -141,7 +141,7 @@ void viola$lang$global_resource_manager$init(void) {
     }
     s_initState = 1;
     /* 分配一律走OOM助手：失败时打印诊断并立即终止，不留空指针
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$lang$global_resource_manager$handlerVector =
         (viola$lang$global_resource_manager$RequestHandlerVector *)viola$malloc(
             sizeof(viola$lang$global_resource_manager$RequestHandlerVector));
@@ -176,7 +176,7 @@ void viola$lang$global_resource_manager$handleRequest(
     /* 未初始化、未注册处理器或类型越界时静默丢弃。
        handlerVector->handler的realloc新增区间未清零，size以外的槽位
        是垃圾值；注册表未初始化（未调用init）时handlerVector为NULL
-       （见开发疑问记录#100）。
+       （见.ai_changes/0.1/#100）。
        读取在s_violaHandlerLock内取快照（数组可能正被别的线程经
        register_request_handler扩容/改写，见该锁的说明），出锁后再调用。 */
     if (request == NULL) {
@@ -210,13 +210,13 @@ void viola$lang$global_resource_manager$registerHandler(
             newCapacity *= 2;
         }
         /* 扩容无回退：失败后紧随的handler[type]写入即解引用空指针，
-           故用viola$realloc（见开发疑问记录207五.2） */
+           故用viola$realloc（见.ai_changes/0.1/207五.2） */
         viola$lang$global_resource_manager$handlerVector->handler =
             (void (**)(viola$lang$global_resource_manager$Request *))viola$realloc(
                 viola$lang$global_resource_manager$handlerVector->handler,
                 sizeof(void (*)(viola$lang$global_resource_manager$Request *)) *
                     (size_t)newCapacity);
-        /* 新增区间清零（见开发疑问记录210五）：未登记的槽位必须是NULL。
+        /* 新增区间清零（见.ai_changes/0.1/210五）：未登记的槽位必须是NULL。
            不清零时它们是realloc刚拿到的垃圾值，而handleRequest只用
            "type >= size"与"handler == NULL"判定可否派发——一个"号小于size但
            从未登记"的请求（例如用户登记了请求号1000，则size=1001，而7..999
@@ -240,7 +240,7 @@ void viola$lang$global_resource_manager$enqueueRequest(
     if (viola$lang$global_resource_manager$queue->size >=
         viola$lang$global_resource_manager$queue->capacity) {
         uint32_t newCapacity = viola$lang$global_resource_manager$queue->capacity * 2;
-        /* 新队列无回退（失败后循环立即向空指针复制），见开发疑问记录207五.2 */
+        /* 新队列无回退（失败后循环立即向空指针复制），见.ai_changes/0.1/207五.2 */
         viola$lang$global_resource_manager$Request **newQueue =
             (viola$lang$global_resource_manager$Request **)viola$mallocArray(
                 newCapacity, sizeof(viola$lang$global_resource_manager$Request *));
@@ -285,7 +285,7 @@ void viola$lang$global_resource_manager$drainRequests(void) {
            必须在执行处理器之前读取并递减：处理器末尾会置done=1，提交方
            （等待中的工作线程）随即可能释放该请求，之后再访问它即为
            释放后使用——读到已回收内存中的非零值会对该内存递减，
-           并可能再次free，造成堆破坏（见开发疑问记录126）。 */
+           并可能再次free，造成堆破坏（见.ai_changes/0.1/126）。 */
         viola$lang$uint32 refCount = viola$lang$refcount_get(&request->$refCount);
         if (refCount > 0) {
             viola$lang$refcount_dec(&request->$refCount);
@@ -299,7 +299,7 @@ void viola$lang$global_resource_manager$drainRequests(void) {
 
 /* 0.1新增：以Viola函数注册请求处理器。
    全过程（表分配/扩容/写入 + 分发入口登记）持s_violaHandlerLock：本函数可被任意
-   线程调用，而主线程可能正在派发（见该锁的说明；用户答复见开发疑问记录210二.7）。 */
+   线程调用，而主线程可能正在派发（见该锁的说明；用户答复见.ai_changes/0.1/210二.7）。 */
 void viola$lang$global_resource_manager$register_request_handler(
         viola$lang$uint32 request_id, viola$lang$function$Function *handler,
         viola$threads$Listener *listener) {
@@ -312,7 +312,7 @@ void viola$lang$global_resource_manager$register_request_handler(
         /* 先分配、后发布capacity：反过来（改前的顺序）会让派发侧读到
            "capacity已就位而数组仍为NULL"，见s_violaHandlerLock的说明(a)。 */
         uint32_t initialCapacity = 16;
-        /* 零初始化用viola$calloc（见开发疑问记录207五.2） */
+        /* 零初始化用viola$calloc（见.ai_changes/0.1/207五.2） */
         viola$lang$function$Function **table =
             (viola$lang$function$Function **)viola$calloc(
                 (size_t)initialCapacity, sizeof(viola$lang$function$Function *));
@@ -334,7 +334,7 @@ void viola$lang$global_resource_manager$register_request_handler(
     }
     /* 处理器表长期持有该函数值：计一次数，否则调用方释放自己的实参槽位后
        表中留下悬空指针（派发时读取$syncPtr即释放后使用）。
-       本表不释放条目，故此计数不与之配对（随进程存续，见开发疑问记录190）。
+       本表不释放条目，故此计数不与之配对（随进程存续，见.ai_changes/0.1/190）。
        计数在**发布表项之前**完成：派发侧只在锁内读表项，出锁时该函数值必然
        已被表持有（快照出锁后可安全使用，见s_violaHandlerLock的说明）。 */
     viola$lang$refcount_inc(&handler->$refCount);

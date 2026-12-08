@@ -1,0 +1,215 @@
+Viola 0.1 开发疑问记录（第278条续记）
+
+承接：开发疑问记录/277.txt（原文件保留）。
+记录日期：2026-12-05。本地 master；未提交、未推送远程。
+本文件记录第278轮修复、剩余未决项与测试结果；277.txt及更早记录保持原文。
+本轮目标（用户指示原文）："本轮考虑实现泛型特化，以便实现不需要手动传入
+哈希函数的哈希表，以及dict和set字面量（{}视为空dict）。对于不打算开放给
+外部模块使用的类和函数，考虑在符号前加protected——在模块级表示仅模块内
+可访问（默认public）。"
+
+────────────────────────────────────────────────────────────────────────────
+一、本轮修复与语义决定
+
+1.【0.2·泛型特化】模板体内的**按名重载调用**按类型实参特化（276.txt二.2
+   "Hashable/泛型虚分派"的承接，273.txt二.2同源）：
+   - 判据与推迟：模板体（泛型类/泛型函数）里对自由函数重载名的调用，实参
+     类型含**模板期占位**时不在模板上解析。原实现两条失败路径：(a)多候选
+     报与真实原因无关的`Ambiguous call`（占位泛型参数对任何形参类型都按
+     可转换放行，见GenericArgument.convertible_to的既有口径）；(b)单候选
+     （符号表"无类型"默认键）直接绑定，每个实例都静默落到同一条重载上
+     （K=string的实例调到h(int64)，靠隐式转换掩盖了错误的特化）。
+   - 机制（三处挂钩）：compiler_vm.__make_variable_ref的被调方位置在重载
+     解析前判"实参含模板占位→推迟"——占位引用同一名字下的第一条声明、
+     附`deferred_overload_call_name`标记入栈；CallOp.set_func识别标记后只
+     记名字、不绑定（_func/_func_expr保持None，与_deferred_generic_receiver
+     的"模板上只登记"同一形状）；CallOp.instantiation在实参实例化成具体
+     类型后由新方法_resolve_deferred_overload_call按与调用点同一套规则
+     （find_functions，visible_only=True，精确匹配优先）重解析，恰一条才
+     绑定；0/多候选按调用点既有文案（No matching overload/Ambiguous call，
+     候选表同形）报出，报错位置是模板里的调用处（实例副本的src_info）。
+   - 模板期形态：return_type给DeferredTypeName占位（赋值/实参检查按它
+     一律放行，与推迟接收者同一口径）；validate/optimize/used_variables/
+     as_async等对"被调方未绑定"的调用全部容忍（optimize跳过被调方递归，
+     实参照常优化；异步调用的实参元组按表达式类型建立、实例化副本刷新）。
+   - 判据谓词：新增symbol.type_contains_template_placeholder——与
+     type_is_fully_concrete族的差别是**空数组占位不算**：空数组字面量的
+     元素类型由目标形参在调用点就地给出、没有实例化参与，按它推迟会把
+     `f(x, [])`这类普通调用也推迟（普通函数没有实例化步骤，推迟的调用
+     永远不会重解析；实测os.walk的walkIterate调用因此被误推迟，双目标
+     解包报`Too many variables for unpacking`，全量首跑即暴露，见三）。
+     判据覆盖裸泛型参数、DeferredTypeName、未推断auto、伪实例、未展开壳、
+     数组方法类占位及其嵌套形态。
+   - 单声明函数的默认键路径同样挂钩（第二处）：`hashOf`只有一个重载时
+     走默认键、不经异常分支，若不挂钩模板上仍会直接绑定（探针
+     closure_probe曾报`Argument 1 (v) of hashOf: string cannot be converted
+     to int64`——K=string实例把闭包体里的hashOf(key)绑到int64重载上）。
+   - 谓词求值对**未解出的实参占位**（DeferredOverloadRef）读不到类型：
+     try/except按"不含模板占位"处理，那种实参由set_func开头的占位解析按
+     被调方声明形参类型处理（负向neg_protected_overload_arg首轮失败后
+     修正；见二.5的G1补查）。
+
+2.【0.2·自动哈希哈希表】hashmap不需要手动传入哈希函数（dict/set字面量
+   落在其上）：
+   - hashOf重载组（protected，六类键）：string→hashString（SipHash）、
+     int64→hashInt64、int32→hashInt32、uint32→hashUint32、uint64→hashUint64、
+     bool→hashBool。**protected**即本轮模块级修饰符的运行库实例：只服务
+     本模块的自动哈希派发，外部模块不能调用（neg_protected_hashof_cross_
+     module固化）。
+   - 派发闭包的落点：`fn autoHasherOf::<K>() -> ((K) -> (uint64) result)`
+     ——体内`auto dispatch = sq(K key) -> (uint64 result) { result =
+     hashOf(key); };`（B9的声明语句形式；闭包在**表达式位置**仍被拒），
+     闭包体内的hashOf(key)走1的推迟机制、实例化后按K绑定。**关键约束**：
+     派发闭包不能放进类的`__new__`——类实例会生成**全部**方法，自定义
+     键类型的实例（包括显式哈希器构造）也会被迫解析hashOf(自定义类型)
+     并在实例化期报错；自由函数按需实例化，autoDict/autoSet不被调用就
+     不会实例化，显式构造完全不受影响（探针brace_custom验证：
+     `dict::<Point, int64>(hashPoint)`与短lambda哈希器
+     `set::<Point>((Point p) -> (hashPoint(p)))`照常工作）。
+   - 新工厂：`fn autoDict::<K, V>() -> (dict::<K, V> result)`＝
+     `dict::<K, V>(autoHasherOf::<K>())`；`fn autoSet::<E>()`同形。
+     dict/set类保持单一`__new__(hasher)`构造（0参自动构造曾尝试后撤回，
+     同上约束）。
+   - 字面量展开升级（statement.expand_brace_literal）：275轮的
+     _BRACE_KEY_FACTORIES按键类型挑工厂的硬编码映射退役，统一展开为
+     `autoDict::<K, V>()`/`autoSet::<E>()`+链式put/add；键类型白名单
+     _BRACE_DEFAULT_HASH_KEYS保留（含**空字面量**：autoDict/autoSet的
+     哈希闭包随工厂调用一起实例化，键类型必须能派发到hashOf重载——
+     `dict::<float64, int64> d = {};`曾报实例化期
+     `Ambiguous call: hashOf(...)`（float64隐式转换命中全部数值重载），
+     白名单预检把报错提前到字面量处并保持可操作文案）；期望类型实参仍
+     含泛型参数（模板体内）的字面量定向报错（伪实例没有对应的工厂实例）；
+     `viola.util.hashmap.`前缀的工厂符号查表（导入校验）沿用275轮口径。
+
+3.【模块级protected/private强制——类与函数】前端自B20（264轮）起已接受
+   前缀、后端_read_func_decl/_read_class_decl已解析modifier（__get_modifier
+   统一解析与互斥校验），检查挂接（check_module_access）在值引用/类型
+   引用/函数值/被调重载四条路径此前已在（263轮起），本轮核对并**补齐两
+   条漏检路径**：
+   - G1：expression.DeferredOverloadRef.resolve_to——实参位置/赋值位置的
+     重载名占位按被调方声明形参类型解出具体重载时补查模块访问（探针：
+     `takeIt(protOv)`，protOv(int32)受protected时改前可经此路径跨模块取用）。
+   - G2：expression.CallOp._resolve_generic_function_overload——同名多泛型
+     候选经显式类型实参+值实参选出具体候选时补查（探针：protGen::<int32>，
+     两个protected泛型重载）。
+   - 运行库无模块级protected/private声明（本轮grep核对），强制检查不
+     引入回归；hashmap的hashOf组成为首个protected运行库实例。
+   - 文档：grammar_zh.md修饰符表补"第278轮起模块级protected/private对类
+     与函数同样强制"段；manual_zh.md"访问修饰符"节同步（含报错文案、
+     覆盖路径与hashOf用例）。
+
+4.【0.2·{}视为空dict】花括号字面量`{}`在期望类型是`dict::<K, V>`/`set::<E>`
+   时展开为纯工厂调用（0对put/0项add）——`dict::<uint64, bool> empty = {};`
+   与`set::<int64> emptySet = {};`为空容器。auto声明下的`{}`仍不支持
+   （无期望类型可下推，维持275轮口径）。
+
+5.【负向与模板】新增负向用例7个（neg_protected_cross_module_fn/class、
+   neg_protected_hashof_cross_module、neg_protected_overload_arg、
+   neg_protected_generic_overload、neg_generic_dispatch_no_overload、
+   neg_brace_literal_generic_body）+ 助手模块helper_mods/prot_mod.vla
+   （protected函数/类/混合可见性重载/泛型重载）；新增generic_dispatch
+   模板族（template/generic_dispatch/main.vla + lib_dispatch.vla +
+   template_runner/generic_dispatch.py，8变体：模板方法体/泛型自由函数体
+   的重载特化、autoDict/autoSet、字面量4形态、自定义键显式哈希器两形、
+   旧工厂回归、protected经public包装的模块内正向使用）。全量工程数
+   768（WSL侧96组×8；Windows侧97组×8=776、os_walk_deep 8个按277.txt
+   口径移出后同为768）。
+
+────────────────────────────────────────────────────────────────────────────
+二、仍未解决/需谨慎观察
+
+1.【特化报错的位置】推迟重载在特化后无候选时报错位置是**模板里的调用
+   处**（hashmap.vla的put/闭包体行），不是用户实例化触发处；文案含具体
+   类型名可定位。候选改进：实例化请求链上带用户调用点位置（涉及实例化
+   元数据传递，未动）。
+   ↑可接受，但尽快改进。
+
+2.【自定义键的自动哈希】hashOf重载组是hashmap模块protected的，用户模块
+   不能添加重载；自定义键类型只能显式传哈希器（或等Hashable接口）。公开
+   的"哈希器注册/Hashable接口"属0.2后续（versions_dev_plan_zh.md已标注
+   本轮先行的底座与uint32/uint64宽度口径待统一）。
+   ↑确认，属预期。
+
+3.【花括号字面量在模板体内】暂不支持（定向报错）。伪实例的工厂实例化
+   机制（get_generic_func_instance对伪实参）与autoHasherOf::<T>的推迟链
+   理论上可行，留待有实际用例时放开。
+   ↑尽早放开。
+
+4.【异步×特化组合】模板体内`async h(x)`（h为按名重载、实参含T）的推迟
+   路径在模板期按表达式类型建异步实参元组、实例化副本刷新求值序/物化
+   成员；返回元组类型的重建口径与推迟接收者的既有行为一致，未单独构造
+   深度用例（本轮scratch与模板族未覆盖async+泛型重载）。
+   ↑下一轮可补探针。
+
+5.【G1/G2与protected的private】补查口径与protected相同（private更严），
+   但private的模块级自由函数**跨模块重载解析选中**的场景未见既有探针；
+   本轮neg用例用protected固化，private路径同码（__get_modifier单测由
+   既有negative用例覆盖声明互斥）。
+   ↑保持现状。
+
+6.【满载超时预算】277.txt二.3的既有现象不变（WSL侧hashmap巨型工程片
+   触及工具上限、Windows侧viola-timeout/瞬态失败低载复验），本轮新增
+   generic_dispatch_0..7后片数+1，预算口径不变，见三的实测。
+   ↑确认。
+
+7.【模板默认参数×重载名】泛型函数的默认形参值为**重载名**
+   （`fn f::<T>((T) -> (uint64) g = hashOf)`）时，默认值表达式在模板上
+   是DeferredOverloadRef占位、声明类型含T解不出，实例化副本的默认参数
+   声明文本生成是否重解析未经探针验证（DeferredOverloadRef.instantiation
+   委托_value()、未解出时抛既有定向文案——该形状在本轮之前也不可用，
+   非本轮引入）。hashmap与标准库未用此形状。
+   ↑候选下轮探针确认。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮测试结果与状态
+
+- 泛型特化scratch探针（violac/scratch_test/generic_overload）：模板方法体
+  （Box::<T>.tag）与泛型自由函数体（tagOf::<T>）双形状各2实例输出"21"
+  ——int64→describe(int64)=2、string→describe(string)=1，各自特化正确；
+  单重载默认键路径的推迟（closure_probe：autoBox=11/explicit=7/
+  autoBox2=11输出"11711"）与闭包体推迟同验。
+- hashmap探针：auto_hashmap（autoDict::<string,int64>/autoDict::<int32,
+  string>/autoSet::<uint32>输出"1{b: 2, a: 1}seven{3, 4}2"）、brace_literal
+  （4形态+空dict/空set+直调工厂输出"{a: 1, b: 2}2seven{x, y}00nine"）、
+  brace_custom（自定义键显式哈希器+短lambda，输出"421"；Point补__eq__，
+  键的==约束按文件头口径）、hashmap_regress（旧工厂/newIntSet/fromPairs
+  输出"512"；protected hashOf跨模块负向单验报错正确）。
+- 负向测试：TOTAL 358，PASS 358，FAIL []（含本轮新增7项；首轮
+  neg_protected_overload_arg失败暴露谓词对未解出占位的抢报，修正后复验）。
+- WSL/POSIX CPython 3.14单元测试：19/19脚本全部通过（run_test.py需从
+  仓库根运行，test_global_parser.py的__main__按`./violac/unit_test`chdir）。
+- Windows CPython 3.14（.venv）单元测试：19/19脚本全部通过。
+- Windows CPython 3.14（.venv）负向测试：358/358通过。
+- 严格增量编译重放：通过（incremental test finished；含跨跳过模块的
+  tuple/async wrapper/toString用例）。
+- 清理：WSL /tmp的探针输出与分片日志、两端test_compiled与__log__、
+  全部__viola_cache__/__log__（含270/269轮scratch_work遗留缓存）、
+  zig共享缓存、os_walk_deep_win_backup；跑板脚本
+  run_shards_win.ps1/run_shards_wsl.sh移至build_tools/test_tools/
+  （本轮发现的Windows zig路径口径记录在脚本头注释：VIOLA_CC须用
+  正斜杠完整路径）；无残留编译锁；测试源文件保留（scratch探针8个：
+  generic_overload/closure_probe/auto_hashmap/brace_literal/brace_min/
+  brace_custom/hashmap_regress/protected_access）。
+- WSL/GCC模板套件：按WSL宿主重新生成（98 runner中97个在WSL生成、
+  concurrency系列除外→96组×8=768目录，含新generic_dispatch 8个）→
+  **768/768全部通过**（3路并行分片26片、每片30工程；sh_240分片日志
+  空但exit=0，单跑复验30/30全过；runtime_test_project单独
+  --runtime-only通过）。generic_dispatch_0..7全片在列。
+- Windows/zig 0.17.1模板套件：按Windows宿主重新生成（97组×8=776目录，
+  os_walk_deep_0..7按277.txt口径移出备份后删除）→ **768/768全部通过**
+  （2路并行分片26片、每片30工程；a360-390片因4小时工具上限被截、
+  单跑复验30/30全过；VIOLA_CC用**正斜杠**zig完整路径——反斜杠路径被
+  run_full_test.py的shlex.split当转义符拆坏，FileNotFoundError，
+  探针单跑后修正）；runtime_test_project单独--runtime-only通过
+  （zig共享缓存VIOLA_ZIG_SHARED_CACHE=1，结束清理）。
+  generic_dispatch_0..7全片在列。
+- 运行库声明检查（hashmap.vla本轮有改动：hashOf组/autoHasherOf/
+  autoDict/autoSet与文件头注释；C侧无改动）：WSL侧
+  check_runtime_decls.py通过（337条原生函数声明、native_async.c新鲜度、
+  ClassTypeInfo布局均通过）；check_platform_conformance.py通过。
+- 本轮修改Python文件py_compile通过；本轮文件git diff --check通过
+  （工作树里newapi269*等既有未提交改动的行尾提示非本轮引入）。
+- template_projects当前为Windows宿主生成（win32标记，含concurrency
+  系列、不含os_walk_deep；776目录中os_walk_deep_0..7已移出删除）：
+  WSL下轮跑板前按既有流程重新执行generate_test.py。
+- 273.txt至277.txt未修改；仅本地修改，未提交、未推送。

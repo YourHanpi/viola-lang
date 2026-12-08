@@ -9,14 +9,14 @@ import ${MODULE_1} as ${MODULE_ALIAS};
 
 // 泛型函数体内以模块别名调用泛型函数：限定名与泛型实参同时出现时，
 // 调用点的C名必须与定义处一致（原实现重复拼接命名空间，链接失败，
-// 见开发疑问记录195）
+// 见.ai_changes/0.1/195）
 fn callViaModuleAlias::<T>(T[] values) -> (size_t result) {
     T[] local = values;
     int[] nums = [1, 2, 3];
     result = ${MODULE_ALIAS}.${GENERIC_FUNC}::<int>(nums, local.length());
 }
 
-// 显式限定名不被内层同名绑定劫持（252二.4，开发疑问记录252）：泛型参数名与
+// 显式限定名不被内层同名绑定劫持（252二.4，.ai_changes/0.1/252）：泛型参数名与
 // 导入类同名，而参数类型显式写成"模块别名.类名"——按字面解析为导入的类，
 // 不因同名的泛型参数而改变（改前后端按限定名末段做遮蔽，类型被解析成泛型
 // 参数，声明处报`Symbol qualifiedShadowProbe not found`；探针agExpl251B/g05b）。
@@ -25,7 +25,7 @@ fn qualifiedShadowProbe::<${CLASS_1}>(${MODULE_ALIAS}.${CLASS_1} boxed) -> (int3
 }
 
 // 通配/别名导入的"源码名 -> C名"映射宏不影响同名形参/局部量（253二.4，
-// 开发疑问记录253）：`from 模块 import 类 as 别名;`同样会在头文件里发出
+// .ai_changes/0.1/253）：`from 模块 import 类 as 别名;`同样会在头文件里发出
 // `#define 类 模块$类`（宏名是**原名**）。253前，函数里名为该类的形参/局部量
 // 被宏改写成C类型名，同一函数体内对`模块$类`类型的引用随即被这个同名形参
 // 遮蔽，生成的C报`must use 'struct' tag to refer to type '...'`或
@@ -46,7 +46,7 @@ sq macroNameCpart(int32 ${CLASS_1}) -> (int32 result) {
     }
 }
 
-// 实例字段名与导入名映射宏的跨模块错配（253二.1的答复(a)，开发疑问记录
+// 实例字段名与导入名映射宏的跨模块错配（253二.1的答复(a)，.ai_changes/0.1/
 // 253二.1/二.16）：编译器生成布局的类，实例字段C名带`$f`后缀，导入名宏
 // （宏名来自不含`$`的源码标识符）改写不到成员访问与结构体定义；cpart里按
 // 源码名写的`_this->字段`由块内的`#define 字段 字段$f`衔接。字段名与导入
@@ -110,7 +110,7 @@ sq main() -> () {
         print("alias-generic-FAIL");
     }
 
-    // 表达式位置的限定类型名（见开发疑问记录232五D1）：泛型实参与`(as T)`
+    // 表达式位置的限定类型名（见.ai_changes/0.1/232五D1）：泛型实参与`(as T)`
     // 原先只接受单个标识符，写成`模块名.类名`会在点号处报`Unexpected token: .`。
     // 两处都与声明位置同一口径：允许模块全名或模块别名限定。
     ${CLASS_ALIAS}[] objs = [${CLASS_ALIAS}(${VALUE_1})];
@@ -127,7 +127,7 @@ sq main() -> () {
         print("qualified-cast-FAIL");
     }
 
-    // 声明位置的**嵌套**泛型类型实参（见开发疑问记录239二.12）：内层
+    // 声明位置的**嵌套**泛型类型实参（见.ai_changes/0.1/239二.12）：内层
     // `${MODULE_ALIAS}.${CLASS_1}Box`原先未按导入映射改写为限定名，后端按
     // `...::<${MODULE_ALIAS}.${CLASS_1}Box::<int32>>`原名查找而报Type not found。
     // 值由模块里的工厂函数构造（表达式位置的限定名与泛型实参已由238轮修好）
@@ -137,7 +137,7 @@ sq main() -> () {
     } else {
         print("alias-nested-generic-FAIL");
     }
-    // 表达式位置的三层嵌套泛型构造（见开发疑问记录239五：`>>>`的闭合记数把
+    // 表达式位置的三层嵌套泛型构造（见.ai_changes/0.1/239五：`>>>`的闭合记数把
     // 外层的一层也吃掉，报`Unexpected token: (`）与含泛型成员的元组裸声明
     // （__skip_type_shape不认`::<...>`，落在操作语句报`Unexpected token`）
     ${MODULE_ALIAS}.${CLASS_1}Box::<${MODULE_ALIAS}.${CLASS_1}Box::<int32>> deepBox =

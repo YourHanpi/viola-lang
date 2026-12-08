@@ -1,4 +1,4 @@
-// auto 在类型位置有专门含义，不能作别名名（开发疑问记录265五·D50）。
+// auto 在类型位置有专门含义，不能作别名名（.ai_changes/0.1/265五·D50）。
 // 期望报错：The type name 'auto' can not be used as an alias name
 using auto = int32;
 

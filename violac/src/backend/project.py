@@ -25,14 +25,14 @@ from typing import Callable, Optional
 # 下面这段注释同时写进生成文件，向读生成代码的人说明抑制的边界。
 # 每个生成单元的顶部开一块（BEGIN）；`.h`在末尾以END闭合——它会被`.c`包含
 # （也可能被单独编译），只push不pop会让包含它的`.c`里cpart的pop还原成"抑制"，
-# 用户手写的C就又被压掉了（见开发疑问记录12二.7）。
+# 用户手写的C就又被压掉了（见.ai_changes/0.1/12二.7）。
 # cpart文本自身前后另有END/BEGIN一对（见CStmt._inner_text）：用户手写的C
 # 按用户自己的编译选项诊断，抑制只覆盖生成代码段。
 DIAGNOSTIC_SUPPRESSION_COMMENT_TEXT: str = "\n".join([
     "/* 以下三类告警是生成代码的固有噪声，由编译器的生成规则统一抑制",
-    "   （见开发疑问记录206二.9(c)）：未用到的固定形参、没有跳转来源的异常/",
+    "   （见.ai_changes/0.1/206二.9(c)）：未用到的固定形参、没有跳转来源的异常/",
     "   清理标签、没有异常路径时未被读取的异常槽位。其余告警保持可见。",
-    "   源码里`cpart`手写的C不受本块抑制（见开发疑问记录12二.7）：",
+    "   源码里`cpart`手写的C不受本块抑制（见.ai_changes/0.1/12二.7）：",
     "   本块只覆盖生成代码段。 */",
     "",
 ])
@@ -43,7 +43,7 @@ def _collect_class_type_names(t: TypeName, result: list[ClassName]) -> None:
 
     复合类型（数组/元组/函数值）里的类类型同样要计入：`T[]`的元素、元组成员与
     函数签名的形参/返回值都会被生成的C代码解引用（如释放时的`->$refCount`），
-    都要完整的结构体布局（见开发疑问记录226二.8）。
+    都要完整的结构体布局（见.ai_changes/0.1/226二.8）。
     """
     if isinstance(t, ArrayTypeName):
         _collect_class_type_names(t.element_type, result)
@@ -57,7 +57,7 @@ def _collect_class_type_names(t: TypeName, result: list[ClassName]) -> None:
             _collect_class_type_names(e, result)
 
 
-# 生成单元中取消glibc给struct stat的时间戳定义的同名宏（见开发疑问记录226二.11）。
+# 生成单元中取消glibc给struct stat的时间戳定义的同名宏（见.ai_changes/0.1/226二.11）。
 #
 # glibc把st_atime/st_mtime/st_ctime定义成宏（展开到st_atim.tv_sec等），而viola侧
 # wrapper class Stat（viola.os）的成员就叫这三个名字（其C结构体定义在运行库
@@ -65,7 +65,7 @@ def _collect_class_type_names(t: TypeName, result: list[ClassName]) -> None:
 # `#include <sys/stat.h>`，此后**生成的代码**里`st.st_mtime`就被展开成
 # `st.st_mtim.tv_sec`，C阶段报"'viola$os$Stat' has no member named 'st_mtim'"
 # （WSL/gcc实测）。运行库viola_libs/viola/os.c早已在系统头文件之后#undef这三个宏
-# （见那里的注释与开发疑问记录213二.15），生成的TU此处对齐。
+# （见那里的注释与.ai_changes/0.1/213二.15），生成的TU此处对齐。
 #
 # 放两处，缺一不可：
 #   (a) 生成的头文件（含`import cpart <...>;`引入的系统头）之后、用户C之前：
@@ -74,14 +74,14 @@ def _collect_class_type_names(t: TypeName, result: list[ClassName]) -> None:
 #       各函数定义之前：宏是include时定义的，用户在模块级cpart里写的
 #       `#include <sys/stat.h>`会把(a)那一份取消掉，故必须在它**之后**再来一次，
 #       其后的生成代码（函数体里的成员读写）才不受宏影响。
-# 函数体内cpart块里的include仍在两处之后，不在覆盖范围内（见开发疑问记录226的
+# 函数体内cpart块里的include仍在两处之后，不在覆盖范围内（见.ai_changes/0.1/226的
 # 已知残留：那需要按语句位置重发，属statement.py的范围）。
 #
 # #ifdef守卫与os.c一致：Windows的_stat64上这三个名字是真实成员、不是宏，守卫为假、
 # 行为与改动前完全相同。
 SYS_STAT_TIME_UNDEF_TEXT: str = "\n".join([
     "/* glibc将st_atime/st_mtime/st_ctime定义成宏，与本语言wrapper class Stat的",
-    "   同名字段相撞（见开发疑问记录226二.11与运行库viola/os.c的同名处理）：",
+    "   同名字段相撞（见.ai_changes/0.1/226二.11与运行库viola/os.c的同名处理）：",
     "   此处取消它们，使用户`#include <sys/stat.h>`后生成的成员读写仍按字段名展开。 */",
     "#ifdef st_atime",
     "#undef st_atime",
@@ -114,7 +114,7 @@ def _iter_compiling_children(value: object) -> list[object]:
 
 
 def _iter_compiling_items(root: object) -> list[Statement | CallOp]:
-    """按对象属性遍历语句/表达式子树，收集其中的CallOp（开发疑问记录250二.8）。
+    """按对象属性遍历语句/表达式子树，收集其中的CallOp（.ai_changes/0.1/250二.8）。
 
     模块级async的"间接读取"要沿调用点下探到被调方函数/方法体。后端没有通用
     的表达式遍历器（各类表达式字段各异），故按__dict__逐字段下探：
@@ -171,20 +171,20 @@ class SourceFile(CompilingItem):
         self._global_stmt: list[CStmt] = []
         # 模块初始化CStmt -> 生成它的定义（见add_def与
         # _insert_module_async_waits）：模块级async变量的"首次使用处等待"要按
-        # 源码顺序把等待插到真正使用它的那段初始化文本之前（开发疑问记录249
+        # 源码顺序把等待插到真正使用它的那段初始化文本之前（.ai_changes/0.1/249
         # 二.1）；除ConstDef语句外，类静态属性/默认值（ClassDef）与函数默认
         # 参数（SqDef）的初始化文本同样可能在模块初始化期读取async变量（五·D2/D3）。
         self._global_stmt_defs: dict[int, list[Definition]] = {}
         # 首次使用处已经等待过的监听器（见_insert_module_async_waits）：
-        # 模块末尾的兜底等待不再重复等待它们（开发疑问记录249二.1/二.7）。
+        # 模块末尾的兜底等待不再重复等待它们（.ai_changes/0.1/249二.1/二.7）。
         self._module_waited_listeners: set[str] = set()
         # 模块级async变量表（变量C名 -> (监听器, 等待后返回值复制文本)）：
         # 泛型实例的延迟初始化文本在Project不动点迭代里追加到模块初始化末尾
         # （refresh_generic_instances的add_extra_body_text），它们读取模块级
-        # async变量时等待要插到那段文本之前（开发疑问记录250二.1）。
+        # async变量时等待要插到那段文本之前（.ai_changes/0.1/250二.1）。
         self._module_async_listeners: dict[str, tuple[str, list[str], list[str], list[str]]] = {}
         # 本模块定义的函数/方法（C名 -> 定义）与按裸方法名分组的表：模块级
-        # 语句的"间接读取"分析用（开发疑问记录250二.8）。
+        # 语句的"间接读取"分析用（.ai_changes/0.1/250二.8）。
         self._callable_defs_by_name: dict[str, list[Definition]] = {}
         self._methods_by_bare_name: dict[str, list[Definition]] = {}
         # 定义 -> (模块初始化期读取的变量集合, 是否存在无法解析的被调方)：
@@ -194,7 +194,7 @@ class SourceFile(CompilingItem):
         self._call_registry_ready: bool = False
         # 类关系判定缓存（(子类C名, 基类C名) -> 是否相同/派生/实现，见
         # _class_is_or_derives）。方法调用的裸名候选按类关系过滤，避免把
-        # 无关类的同名方法算成本次调用的读取（开发疑问记录250五的p27/p28）。
+        # 无关类的同名方法算成本次调用的读取（.ai_changes/0.1/250五的p27/p28）。
         self._class_relation_cache: dict[tuple[str, str], bool] = {}
         self._namespace: list[NamespaceName] = namespace
         self._is_finished: bool = False
@@ -221,7 +221,7 @@ class SourceFile(CompilingItem):
             else:
                 global_stmt = CStmt(VIOLA_INIT, self._symbol_table, self._var_states)
                 # 编译器生成的全局初始化语句（见statement._GENERATED_STMT_TYPES
-                # 与开发疑问记录209）
+                # 与.ai_changes/0.1/209）
                 global_stmt._is_generated = True
                 global_stmt.add_text(definition.global_init_text)
                 self._global_stmt.append(global_stmt)
@@ -238,22 +238,22 @@ class SourceFile(CompilingItem):
         # 且泛型定义自身的初始化文本被移除
         self._initialize_all_symbols()
         # 模块级async变量的监听器表（见refresh_generic_instances的延迟初始化
-        # 文本等待，开发疑问记录250二.1）与调用登记表（间接读取分析，
+        # 文本等待，.ai_changes/0.1/250二.1）与调用登记表（间接读取分析，
         # 250二.8）要在等待插入之前建好
         self._collect_module_async_listeners()
         self._ensure_call_registry()
         # 模块级初始化期不得调用"本模块声明在本处之后"的函数（见方法说明与
-        # 开发疑问记录252二.5）：间接调用在这里判，直接调用在调用点判
+        # .ai_changes/0.1/252二.5）：间接调用在这里判，直接调用在调用点判
         self._check_module_forward_calls()
         # 模块级async变量的等待点放在它**首次被使用的模块级语句之前**
-        # （开发疑问记录249二.1：52二.1的"初始化最后"改为"首次使用处"）。
+        # （.ai_changes/0.1/249二.1：52二.1的"初始化最后"改为"首次使用处"）。
         # 必须在把_global_stmt交给GlobalDef之前插入等待语句：块会按语句顺序
         # 生成"上一条失败就跳到清理"的分发，等待因而在失败时自动被跳过。
         self._insert_module_async_waits()
         global_sq: GlobalDef = GlobalDef(self._src_info, self._symbol_table, self._var_states, self._namespace)
         for stmt in self._global_stmt:
             global_sq.add_stmt(stmt)
-        # 模块级语句的临时变量声明提到函数体开头（开发疑问记录248的探索缺陷F1）：
+        # 模块级语句的临时变量声明提到函数体开头（.ai_changes/0.1/248的探索缺陷F1）：
         # 见ConstDef.global_init_head_text。声明先于全部语句输出，异常分发
         # （`if ($$exc) goto 语句末`)不会再跳过它们；末尾的模块级async等待点
         # 因而总能读到已初始化（NULL）的监听器/调用结构体/返回元组。
@@ -275,7 +275,7 @@ class SourceFile(CompilingItem):
                 global_sq.add_front_body_text("\n".join(unique_lines))
         # 没有被任何模块级语句使用（或语句形式的异步调用没有返回值目标）的
         # 监听器仍在模块初始化末尾兜底等待：函数/其它模块读到的是已取回的值。
-        # 首次使用处已经等待过的监听器不再重复等待（开发疑问记录249二.1）。
+        # 首次使用处已经等待过的监听器不再重复等待（.ai_changes/0.1/249二.1）。
         # 等待文本整体以"模块初始化尚未失败"为条件（249二.7）：前面的模块级
         # 语句抛出后`$$exc`非空，此时不再等待——任务异常由进程退出的
         # "未等待任务"兜底报告，不与正在传播的初始化异常合并。
@@ -305,7 +305,7 @@ class SourceFile(CompilingItem):
         self._is_finished = True
 
     def _collect_module_async_listeners(self) -> None:
-        """收集模块级async变量 -> 监听器/返回值复制文本（开发疑问记录250二.1）。
+        """收集模块级async变量 -> 监听器/返回值复制文本（.ai_changes/0.1/250二.1）。
 
         泛型实例的延迟初始化文本在Project不动点迭代里才产生并追加到模块初始化
         末尾，那时已经没有"语句之间"可插等待（见refresh_generic_instances），
@@ -328,7 +328,7 @@ class SourceFile(CompilingItem):
                     success_listeners.get(listener, []))
 
     def _ensure_call_registry(self) -> None:
-        """建立本模块函数/方法的查找表（间接读取分析用，开发疑问记录250二.8）。"""
+        """建立本模块函数/方法的查找表（间接读取分析用，.ai_changes/0.1/250二.8）。"""
         if self._call_registry_ready:
             return
         self._call_registry_ready = True
@@ -357,7 +357,7 @@ class SourceFile(CompilingItem):
                 bucket.append(definition)
 
     def _module_closure_variables(self) -> dict[str, list[SqDef]]:
-        """收集本模块的"模块级闭包变量"→ 闭包定义（开发疑问记录253二.1(b)）。
+        """收集本模块的"模块级闭包变量"→ 闭包定义（.ai_changes/0.1/253二.1(b)）。
 
         识别模块级变量初始化为闭包字面量的形状：`auto F = sq() -> (...) {...};`
         （DeclStmt + Closure）。前端目前只允许`auto F = sq...`这一种闭包字面量
@@ -365,7 +365,7 @@ class SourceFile(CompilingItem):
         一次**，故不存在"先声明、后赋闭包"或"闭包变量被改写成非闭包值"的模块级
         形状；这里的实现按语句的value_expression/new_variables_ordered统一处理，
         AssignStmt形状只是防御性的（简单数据流取并集：某名字在本模块出现过闭包
-        字面量就按闭包检查，见开发疑问记录253二.1(b)的保守方向）。
+        字面量就按闭包检查，见.ai_changes/0.1/253二.1(b)的保守方向）。
         返回值按变量的C名（GlobalVariableName.name）索引：调用点的VariableRef
         解析到同一符号；函数体内同名局部量的C名带唯一序号，不会误命中。
         """
@@ -388,7 +388,7 @@ class SourceFile(CompilingItem):
                 bucket: list[SqDef] = result.setdefault(var.name, [])
                 if all(item is not sq_def for item in bucket):
                     bucket.append(sq_def)
-        # 简单数据流的别名传播（57.txt二.1(b)"需简单的数据流分析"）：
+        # 简单数据流的别名传播（252.txt二.1(b)"需简单的数据流分析"）：
         # `auto G = F;`（模块级变量以另一个模块级闭包变量初始化）后 `G();`
         # 同样能确定被调闭包。模块级变量只允许赋值一次，故按定义顺序做一遍
         # 定点迭代即可；更远的形状（作为实参传给本模块函数再由形参调用、
@@ -434,7 +434,7 @@ class SourceFile(CompilingItem):
             cls = origin
         if getattr(cls, "is_foreign", False):
             # 导入模块声明的类：初始化由导入模块完成；其src_info指向本模块的
-            # 共享SourceInfo，行号不可信（开发疑问记录258五·258.6）
+            # 共享SourceInfo，行号不可信（.ai_changes/0.1/258五·258.6）
             return None
         return getattr(cls, "src_info", None)
 
@@ -470,7 +470,7 @@ class SourceFile(CompilingItem):
         return True
 
     def _collect_closure_bindings(self, root: object) -> dict[str, list[SqDef]]:
-        """收集一段语句子树里"变量名 -> 闭包定义"的绑定（开发疑问记录253二.3）。
+        """收集一段语句子树里"变量名 -> 闭包定义"的绑定（.ai_changes/0.1/253二.3）。
 
         覆盖此前未检查的形状：模块级嵌套块（`if (true) { auto F = ...; }`）与
         被调函数体里的闭包声明——它们不在`_module_closure_variables`的模块级
@@ -499,7 +499,7 @@ class SourceFile(CompilingItem):
                     # 具名函数值（`(int32)->(int32) FP = late;`）：变量直接绑定到
                     # 函数的定义。函数值调用没有`_func`（_call_struct），原先整条
                     # 形状不检；绑定后由_resolved_callable_targets按具名函数处理
-                    # （行号判据与直接调用相同，见开发疑问记录253二.3）
+                    # （行号判据与直接调用相同，见.ai_changes/0.1/253二.3）
                     if isinstance(source_var, symbol.FunctionName):
                         for target in self._callable_defs_by_name.get(source_var.name, []):
                             if isinstance(target, SqDef):
@@ -558,13 +558,13 @@ class SourceFile(CompilingItem):
 
     def _resolved_callable_targets(self, call: CallOp,
                                    env: dict[str, list[SqDef]]) -> list[tuple[SqDef, Optional[object]]]:
-        """解析函数值/方法值调用可能落到的本模块定义（开发疑问记录253二.3）。
+        """解析函数值/方法值调用可能落到的本模块定义（.ai_changes/0.1/253二.3）。
 
         返回(定义, 静态解析到的方法或None)。覆盖：
           - 闭包字面量（含括号包裹的立即调用）；
           - 变量：形参/局部绑定（环境表）、模块级闭包变量、具名函数值；
           - 方法值变量与经AttrOp取到的方法值（resolved_method_value）。
-        数组/元组元素、对象成员里存的值仍无法静态解析（见开发疑问记录253
+        数组/元组元素、对象成员里存的值仍无法静态解析（见.ai_changes/0.1/253
         二.3的记录）。
         """
         func_expr: Optional[object] = getattr(call, "_func_expr", None)
@@ -671,7 +671,7 @@ class SourceFile(CompilingItem):
 
     def _check_forward_member_class(self, method_decl: object, line: int,
                                     root_info: SourceInfo) -> None:
-        """构造/静态方法的"类声明行号"判据（开发疑问记录253二.1(a)的答复）。
+        """构造/静态方法的"类声明行号"判据（.ai_changes/0.1/253二.1(a)的答复）。
 
         模块级初始化事件（行号line）调用本模块声明在本处之后的类的构造
         （`__new__`）或静态方法时拒绝；实例方法不在此列（调用方已按
@@ -709,7 +709,7 @@ class SourceFile(CompilingItem):
     def _check_module_forward_calls(self) -> None:
         """拒绝模块级初始化期对"本模块声明在本处之后"的函数/类成员的调用。
 
-        开发疑问记录252二.5（自由函数）与二.1(a)(b)（用户答复"可以按(a)(b)进行"）：
+        .ai_changes/0.1/252二.5（自由函数）与二.1(a)(b)（用户答复"可以按(a)(b)进行"）：
         模块级语句（以及类静态初值、函数默认形参初值）在`__global__`里按源码
         顺序求值，而函数的默认形参初始化文本插在**声明所在位置**（250口径）：
         模块级语句调用声明在本处之后的函数时，被调方读到默认参数存储的零值
@@ -745,7 +745,7 @@ class SourceFile(CompilingItem):
             elif isinstance(definition, SqDef) and \
                     getattr(definition, "_method_decl", None) is None:
                 # 函数默认形参的初值在函数声明位置求值（方法默认值的时序另计，
-                # 见开发疑问记录252二.5的记录）
+                # 见.ai_changes/0.1/252二.5的记录）
                 for expression in definition.module_init_expressions:
                     roots.append((expression, definition.src_info))
         closure_variables: dict[str, list[SqDef]] = self._module_closure_variables()
@@ -814,7 +814,7 @@ class SourceFile(CompilingItem):
                 targets, unknown = self._call_targets(call)
                 if unknown:
                     # 函数值/闭包/方法值调用：按环境与绑定表解析可能的被调方
-                    # （开发疑问记录253二.3的扩展：闭包作为实参传给本模块函数
+                    # （.ai_changes/0.1/253二.3的扩展：闭包作为实参传给本模块函数
                     # 再由形参调用、方法值、嵌套块里的闭包声明、具名函数值）
                     for callee_def, resolved_method in self._resolved_callable_targets(call, env):
                         key: tuple = (id(callee_def), self._forward_env_signature(env))
@@ -955,7 +955,7 @@ class SourceFile(CompilingItem):
 
         直接读取取module_init_used_variables（类静态属性/默认参数）与SqDef的
         used_variables（函数体读取的模块级变量）；再沿两处表达式/语句里的调用点
-        下探（开发疑问记录250二.8："应当包含间接读取"，把模块想象成函数体）。
+        下探（.ai_changes/0.1/250二.8："应当包含间接读取"，把模块想象成函数体）。
         返回值第二项为"存在无法解析的被调方"，调用方据此对该语句保守地等待
         全部待等待变量（函数值/闭包调用的目标运行期才确定）。
         """
@@ -1043,7 +1043,7 @@ class SourceFile(CompilingItem):
 
     def _place_try_indirect_waits(self, try_stmt: TryStmt, var: VariableName,
                                   make_wait: Callable[[], Statement]) -> bool:
-        """把间接读取的等待放进try各段的首个可能使用之前（54.txt二.2+二.8）。
+        """把间接读取的等待放进try各段的首个可能使用之前（249.txt二.2+二.8）。
 
         模块级语句调用函数、函数体内部读取模块级async变量时，语句树里没有
         "使用该变量的语句"可供place_listener_wait定位。逐段按源码顺序扫描
@@ -1088,7 +1088,7 @@ class SourceFile(CompilingItem):
         return placed
 
     def _late_instance_wait_text(self, inst: Definition) -> str:
-        """为泛型实例的延迟初始化文本生成前置等待（开发疑问记录250二.1）。
+        """为泛型实例的延迟初始化文本生成前置等待（.ai_changes/0.1/250二.1）。
 
         这段文本在Project不动点迭代里追加到模块初始化末尾（extra body），此时
         已无"模块级语句之间"可插等待；实例的静态属性/默认值若读取模块级async
@@ -1118,26 +1118,26 @@ class SourceFile(CompilingItem):
 
     def _module_wait_stmt(self, listener: str, restores: list[str],
                           releases: list[str], successes: list[str]) -> CStmt:
-        """为模块级语句内部（try体/子句）生成一条等待语句（开发疑问记录250二.2）。"""
+        """为模块级语句内部（try体/子句）生成一条等待语句（.ai_changes/0.1/250二.2）。"""
         wait_stmt = CStmt(VIOLA_INIT, self._symbol_table, self._var_states)
         wait_stmt._is_generated = True
         wait_stmt.set_text(module_async_wait_text([(listener, restores, releases, successes)]))
         return wait_stmt
 
     def _insert_module_async_waits(self) -> None:
-        """把模块级async变量的等待插到它的首次使用语句之前（开发疑问记录249二.1）。
+        """把模块级async变量的等待插到它的首次使用语句之前（.ai_changes/0.1/249二.1）。
 
         52二.1原先把全部模块级监听器的等待放在模块初始化的最后，因而同一模块
         中"async声明之后、初始化末尾之前"的模块级语句读到的是0。用户答复改为
         "首次使用处等待"：与函数体内的口径一致，等待发生在**使用该变量的第一条
         模块级语句执行之前**。250轮按答复补两处：
           - 模块级语句本身是try时，等待用TryStmt.place_listener_wait放进它首次
-            使用所在的try体/catch/finally体（54.txt二.2："可以"），取回的任务
+            使用所在的try体/catch/finally体（249.txt二.2："可以"），取回的任务
             异常因而能被该try捕获；语句内的if/elif/else分支同样下探
-            （56.txt二.1："可以"），各分支体在首次使用处等待；放进条件性区域
+            （251-196.txt二.1："可以"），各分支体在首次使用处等待；放进条件性区域
             时不消费待等待表，其后的语句各自再等待（守卫使重复等待为空操作），
             模块末尾的兜底等待照旧；
-          - "使用"包含被调方内部的间接读取（54.txt二.8）：按本模块函数/方法
+          - "使用"包含被调方内部的间接读取（249.txt二.8）：按本模块函数/方法
             的调用图求传递闭包；函数值/闭包调用等无法解析的被调方保守地等待
             全部待等待变量。
 
@@ -1163,8 +1163,8 @@ class SourceFile(CompilingItem):
                 unknown_callee: bool = False
                 for definition in definitions:
                     # 类静态属性/默认值、函数默认参数的初始化文本也在模块初始化
-                    # 期求值（开发疑问记录249五·D2/D3）：它们的读取同样要先等待。
-                    # 250起一并计入被调方内部的间接读取（54.txt二.8）。
+                    # 期求值（.ai_changes/0.1/249五·D2/D3）：它们的读取同样要先等待。
+                    # 250起一并计入被调方内部的间接读取（249.txt二.8）。
                     used_variables |= definition.module_init_used_variables
                     reads, unknown = self._transitive_reads(definition)
                     used_variables |= reads
@@ -1191,7 +1191,7 @@ class SourceFile(CompilingItem):
                     used_variables |= set(pending.keys())
                 # 本语句自己能否承载等待：单条模块级语句内的try/if等（见下方
                 # place_listener_wait）。原先只认顶层try，if里的try仍把等待放在
-                # 整条if之前，内层catch捕不到任务异常（56.txt二.1的答复"可以改"；
+                # 整条if之前，内层catch捕不到任务异常（251-196.txt二.1的答复"可以改"；
                 # 函数体同步下探，见statement.IfStmt.place_listener_wait）
                 # 只有"体内含语句块"的语句能承载等待（try及其子句、if分支）；
                 # 普通语句的等待由下方兜底放在它之前，且**不重渲染**它的文本
@@ -1206,13 +1206,13 @@ class SourceFile(CompilingItem):
                 consumed_listeners: list[str] = []
                 # 按pending的插入顺序遍历（而不是遍历used_variables集合）：生成的
                 # 等待语句顺序必须与源码中变量的声明顺序一致，集合的迭代顺序会
-                # 随对象哈希（地址）变化（与开发疑问记录117同一理由）
+                # 随对象哈希（地址）变化（与.ai_changes/0.1/117同一理由）
                 for var, (listener, restores, releases, successes) in pending.items():
                     if var not in used_variables or listener in emitted_listeners:
                         continue
                     if placement_definition is not None:
-                        # 放进本语句内首次使用所在的try体/子句（54.txt二.2），
-                        # 或if/elif/else各分支体内（56.txt二.1）：任务异常因而
+                        # 放进本语句内首次使用所在的try体/子句（249.txt二.2），
+                        # 或if/elif/else各分支体内（251-196.txt二.1）：任务异常因而
                         # 由包围该使用的try捕获，与函数体内的首次使用定位一致
                         define_stmt: Statement = placement_definition.define_stmt
                         make_wait = lambda l=listener, r=restores, rl=releases, \
@@ -1284,7 +1284,7 @@ class SourceFile(CompilingItem):
         instance_sources: list[str] = [x.source for x in self._instances]
         # 收集定义文本须用字节码循环而非map/filter：经C层的回调在整条递归下降
         # 路径上一直占着C栈帧，每层语句块消耗数kB，上千层即耗尽CPython的C栈预算
-        # 而抛RecursionError（见开发疑问记录213）
+        # 而抛RecursionError（见.ai_changes/0.1/213）
         outer_texts: list[str] = []
         for definition in self._definitions + self._instances:
             text: Optional[str] = definition.outer_text
@@ -1292,7 +1292,7 @@ class SourceFile(CompilingItem):
                 outer_texts.append(text)
         sources: list[str] = instance_sources + [x.source for x in self._definitions]
         # 绑定到"本模块模块级cpart块里以 static 定义的C函数"的Viola函数（见
-        # 开发疑问记录247五·D9）：头文件不再输出它的同步原型。C里"先非static
+        # .ai_changes/0.1/247五·D9）：头文件不再输出它的同步原型。C里"先非static
         # 声明、后static定义"是链接属性冲突（error: static declaration ...
         # follows non-static declaration）；static定义本身在文件作用域、先于
         # 各函数定义出现（见上方 code_text 的 outer_texts），本模块调用点无需
@@ -1315,7 +1315,7 @@ class SourceFile(CompilingItem):
                     except AttributeError:
                         pass
         # 按被引用的类型补齐本模块各类的导入条件：必须在取header文本之前完成
-        # （见_apply_nested_type_guards与开发疑问记录226二.8）
+        # （见_apply_nested_type_guards与.ai_changes/0.1/226二.8）
         self._apply_nested_type_guards()
         headers: list[str] = [x.header for x in self._definitions + self._instances]
         # 元组与数组类型的结构体定义（带include guard，确定性文本，可安全地出现在所有模块头文件中）
@@ -1328,14 +1328,14 @@ class SourceFile(CompilingItem):
             for line in class_forward_decl_text(name)
         ]
         # 依赖顺序：数组 -> 同步函数指针 -> 元组（成员可能引用同步函数指针） -> 异步函数指针（引用元组）。
-        # 顺序由type_def_texts()统一保证确定且被引用者在前（见开发疑问记录117）
+        # 顺序由type_def_texts()统一保证确定且被引用者在前（见.ai_changes/0.1/117）
         type_defs: list[str] = forward_decls + SymbolTable.type_def_texts()
         if not os.path.exists(os.path.dirname(self._dst_code_path)):
             os.makedirs(os.path.dirname(self._dst_code_path), exist_ok=True)
         # 实例的代码在本模块生成、而它的类型实参是别的模块的类时，那个类的完整
         # 定义（结构体定义与其方法声明）在它自己模块的头文件里，而本模块与那个
         # 模块之间没有import关系（循环import是编译错误）：按"该模块被import *"
-        # 补上#include（见开发疑问记录216缺陷4）。类的完整定义与其方法声明都在
+        # 补上#include（见.ai_changes/0.1/216缺陷4）。类的完整定义与其方法声明都在
         # 该头文件的import条件之内（见ClassDef.header_no_wrap），故一并定义
         # $__all__宏；只写进.c——类与元组/数组的成员都是指针，头文件里只需前向
         # 声明，故头文件之间的包含关系不因此改变
@@ -1352,7 +1352,7 @@ class SourceFile(CompilingItem):
             + SYS_STAT_TIME_UNDEF_TEXT \
             + "\n\n".join(sources)
         with open(self._dst_code_path, "w", encoding=COMPILER_PARAMS["encoding"]) as f:
-            # 调试标记的占位名按本编译单元统一重编号（见开发疑问记录123）
+            # 调试标记的占位名按本编译单元统一重编号（见.ai_changes/0.1/123）
             # 结尾补换行：C99要求源文件以换行结束（-pedantic下缺结尾换行报
             # -Wnewline-eof）
             f.write(renumber_marks(code_text) + "\n")
@@ -1364,7 +1364,7 @@ class SourceFile(CompilingItem):
                     + "\n\n".join(type_defs + headers) + "\n" + DIAGNOSTIC_SUPPRESSION_END_TEXT + "\n")
 
     def _apply_nested_type_guards(self) -> None:
-        """按"被引用的类型"给本模块各类补导入条件（见开发疑问记录226二.8）。
+        """按"被引用的类型"给本模块各类补导入条件（见.ai_changes/0.1/226二.8）。
 
         问题：本模块的类X用它自己的另一个类D作成员（或方法签名中的类型）时，
         D的结构体定义与X的在同一个头文件里、但按**各自的**按名导入宏分别守卫。
@@ -1470,7 +1470,7 @@ class SourceFile(CompilingItem):
                     known.add(name)
                 changed = True
                 # 新实例的函数/方法同样登记进调用表：本模块模块级语句可能已经
-                # 调用它们，间接读取分析要能解析到（开发疑问记录250二.8）
+                # 调用它们，间接读取分析要能解析到（.ai_changes/0.1/250二.8）
                 if isinstance(inst, ClassDef):
                     for method in inst._methods.values():
                         self._register_callable(method)
@@ -1479,12 +1479,12 @@ class SourceFile(CompilingItem):
                 inst_init: Optional[str] = inst.global_init_text
                 if inst_init:
                     # 延迟初始化文本读取模块级async变量时，等待要前置到这段文本
-                    # 之前（开发疑问记录250二.1：这些文本在finish之后才产生，
+                    # 之前（.ai_changes/0.1/250二.1：这些文本在finish之后才产生，
                     # 没有"语句之间"可插；以模块初始化尚未失败为条件，与末尾
                     # 兜底等待同一口径——249二.7）
                     late_wait: str = self._late_instance_wait_text(inst)
                     inst_stmt = CStmt(VIOLA_INIT, self._symbol_table, self._var_states)
-                    # 编译器生成的全局初始化语句（见开发疑问记录209）
+                    # 编译器生成的全局初始化语句（见.ai_changes/0.1/209）
                     inst_stmt._is_generated = True
                     inst_stmt.add_text(inst_init)
                     self._global_stmt.append(inst_stmt)
@@ -1493,13 +1493,13 @@ class SourceFile(CompilingItem):
                     # 模块里，而初始化入口只有__global__一处，不补就永远不执行，
                     # 该实例的虚函数表保持全NULL，调用其方法时按$vfunc分派会解引用
                     # 空指针（实测runtime_test_project在跨模块泛型实例上崩溃，
-                    # 见开发疑问记录197一.5）
+                    # 见.ai_changes/0.1/197一.5）
                     global_def: Optional[GlobalDef] = next(
                         (d for d in self._definitions if isinstance(d, GlobalDef)), None)
                     if global_def is not None:
                         # 类的$$vtable初始化必须插到函数体开头（模块级语句可以直接
                         # 构造该实例并调用其方法，而按$vfunc分派要求虚函数表已就绪，
-                        # 见开发疑问记录219五与add_front_body_text）；静态属性与
+                        # 见.ai_changes/0.1/219五与add_front_body_text）；静态属性与
                         # 函数默认值的初始化仍在末尾
                         vtable_init: str = getattr(inst, "vtable_init_text", "")
                         statics_init: str = getattr(inst, "statics_init_text", "")
@@ -1530,12 +1530,12 @@ class SourceFile(CompilingItem):
             # 实例的初始化文本插回该处（见下），使泛型类的静态属性与虚函数表在
             # 源码顺序上求值——与普通类一致（普通类的初始化文本由add_def加在类
             # 声明处）。若整段追加在末尾，模块级语句读泛型实例的静态属性会读到
-            # 零值（`Holder::<int>.kind`在模块级给0，见开发疑问记录219五）。
+            # 零值（`Holder::<int>.kind`在模块级给0，见.ai_changes/0.1/219五）。
             g_init: Optional[str] = g.global_init_text
             index: int = -1
             if g_init:
                 # 收集子语句文本须用字节码循环而非map/filter：经C层的回调在递归
-                # 下降路径上占着C栈帧（见开发疑问记录213）
+                # 下降路径上占着C栈帧（见.ai_changes/0.1/213）
                 remaining_stmts: list[Statement] = []
                 for i, global_stmt in enumerate(self._global_stmt):
                     if global_stmt._inner_text != g_init:
@@ -1559,12 +1559,12 @@ class SourceFile(CompilingItem):
                         # "声明之后、初始化末尾之前"的模块级调用读到0（控制探针
                         # agExpl250A/p25：同步模块变量同样读到0）——对齐声明位置的
                         # 口径，与普通函数一致。声明之前的模块级调用仍读到0
-                        # （与普通函数同一限制，见55.txt）。
+                        # （与普通函数同一限制，见250.txt）。
                         inst_stmt = self._generated_global_stmt(inst_init)
                         inst_stmts.append(inst_stmt)
                     # 实例的初始化文本在模块初始化期求值，其静态属性/默认值可能
                     # 读取模块级async变量：登记定义，使_insert_module_async_waits
-                    # 把等待插到这段文本之前（开发疑问记录250二.1；改前这些
+                    # 把等待插到这段文本之前（.ai_changes/0.1/250二.1；改前这些
                     # 生成的CStmt不在映射表里，读到的仍是0）。
                     self._global_stmt_defs.setdefault(id(inst_stmt), []).append(inst)
             if len(inst_stmts) > 0:
@@ -1575,7 +1575,7 @@ class SourceFile(CompilingItem):
                 self._global_stmt[index:index] = inst_stmts
 
     def _generated_global_stmt(self, text: str) -> CStmt:
-        """把编译器生成的全局初始化文本包成一条语句（见开发疑问记录209）。"""
+        """把编译器生成的全局初始化文本包成一条语句（见.ai_changes/0.1/209）。"""
         stmt = CStmt(VIOLA_INIT, self._symbol_table, self._var_states)
         stmt._is_generated = True
         stmt.add_text(text)
@@ -1594,7 +1594,7 @@ class ImportDef(FromImportDef):
         :param root_path: 项目根路径。
         :param module_path: 模块路径。
         :param implicit: 是否是编译器注入的隐式导入（见FromImportDef与
-            开发疑问记录230二.3）：隐式导入不登记源码可见性。
+            .ai_changes/0.1/230二.3）：隐式导入不登记源码可见性。
         """
         super().__init__(src_info, symbol_table, root_path, module_path, ["__module__"], implicit)
 
@@ -1655,12 +1655,12 @@ class _MainFile:
         依赖由Project从各模块的命令流/导入缓存/定义表收集后传入，见
         Project._collect_module_dependencies。值是**按import书写顺序**排列的
         依赖表（去重、保留首次出现），供深度优先遍历确定同级模块的顺序
-        （开发疑问记录248二.2的答复"可以"）。
+        （.ai_changes/0.1/248二.2的答复"可以"）。
         """
         self._module_deps = dependencies
 
     def _ordered_global_calls(self) -> list[str]:
-        """按CPython的导入语义返回$__global__调用顺序（开发疑问记录248二.2）。
+        """按CPython的导入语义返回$__global__调用顺序（.ai_changes/0.1/248二.2）。
 
         口径：CPython的import是"按import语句顺序深度优先、被导入者先完成
         初始化"——先执行入口的第一条import，其依赖闭包全部初始化完才继续下一条。
@@ -1725,7 +1725,7 @@ class _MainFile:
             f"{argv_array_type.c_calling_name} argvArray = ({argv_array_type.c_calling_name})viola$malloc(sizeof({argv_array_type.c_alloc_name}));",
             "argvArray->$refCount = 1;",
             "argvArray->$parent = NULL;",
-            # 偏移16的运行期类型信息（见开发疑问记录216）：本数组是string[]
+            # 偏移16的运行期类型信息（见.ai_changes/0.1/216）：本数组是string[]
             # （运行库自建的数组类型，常量定义在runtime.c）
             f"argvArray->$$vtable = (viola$lang$ptr)"
             f"{runtime_type_tag_expression(argv_array_type, None)};",
@@ -1748,9 +1748,9 @@ class _MainFile:
         main_body: list[str] = [
             # 向"无读者的管道/已断开的套接字"写入时，POSIX默认发SIGPIPE、进程被直接
             # 杀死（默认动作），Windows没有该信号（写调用以EPIPE失败）。本语言的
-            # 写入失败语义是"抛可捕获的语言异常"（见开发疑问记录212二.17与213），
+            # 写入失败语义是"抛可捕获的语言异常"（见.ai_changes/0.1/212二.17与213），
             # 故启动时忽略SIGPIPE，让写调用按错误返回、交给运行库上报。Windows上
-            # 没有SIGPIPE，`#ifdef`跳过（见开发疑问记录213五.6：WSL上io模板
+            # 没有SIGPIPE，`#ifdef`跳过（见.ai_changes/0.1/213五.6：WSL上io模板
             # 实测rc=-13=SIGPIPE，忽略后与Windows同形）。
             "#ifdef SIGPIPE",
             "signal(SIGPIPE, SIG_IGN);",
@@ -1760,8 +1760,8 @@ class _MainFile:
             *argv_setting_text,
             # 全局初始化调用按导入依赖的拓扑序生成（同层按名称排序）：被导入模块
             # 先初始化，入口模块最后；依赖图与登记顺序无关，故main函数体不随
-            # 并行编译的调度变化（见开发疑问记录117与_ordered_global_calls）。
-            # 每个调用都带"槽位为空"守卫（开发疑问记录248的探索缺陷：模块初始化
+            # 并行编译的调度变化（见.ai_changes/0.1/117与_ordered_global_calls）。
+            # 每个调用都带"槽位为空"守卫（.ai_changes/0.1/248的探索缺陷：模块初始化
             # 期未捕获的异常原先不阻止后续模块初始化与入口main执行——main在
             # 零值全局变量上照常运行，CPython则导入失败即中止）。被catch捕获的
             # 模块级异常在catch入口已清空槽位，不会误跳过。
@@ -1770,17 +1770,17 @@ class _MainFile:
             f"if (listener->exception == NULL) {{ {self._entry_call} }}",
             # 取回入口函数未捕获的异常并报告：异步任务抛出的异常由等待方取回后
             # 交给catch块，被catch捕获者不再报告（"异常被处理"指最终被catch块
-            # 捕获，见开发疑问记录197一.4）；未被捕获者此前无人报告（原先只有
+            # 捕获，见.ai_changes/0.1/197一.4）；未被捕获者此前无人报告（原先只有
             # 异步包装体往stderr打印，且已被catch者也照样打印，同一异常被报告
             # 两次）。
             # 入口用waitListenerKeep：**不释放**listener，下面的reportUncaught还要
-            # 拿它做异常析构的虚分派（见开发疑问记录261五·D261-1：原先入口用
+            # 拿它做异常析构的虚分派（见.ai_changes/0.1/261五·D261-1：原先入口用
             # waitListener，它返回前已free掉listener，报告路径上的what()/析构体
             # 实际在已释放的块上读写——ASan每次未捕获异常退出都报heap-use-after-free，
             # 自第235轮起预存在）。报告完成后由freeListener释放。
             "viola$lang$exception$Exception *$$uncaught = viola$threads$waitListenerKeep(listener);",
             # 退出码：顶层未捕获异常使进程以1（C的EXIT_FAILURE，见stdlib.h的惯例）
-            # 退出，其余为0（见开发疑问记录197二.8）
+            # 退出，其余为0（见.ai_changes/0.1/197二.8）
             "int $$exitCode = 0;",
             "if ($$uncaught != NULL) {",
             # 报告与释放都交给运行库的报告点（声明见threads.h）：它把消息写成
@@ -1788,22 +1788,22 @@ class _MainFile:
             # 槽位新记的那一份，见lang/exception.c）。原先这里是自己拼的：
             # perror既无前缀也无换行——多条未捕获异常的消息挤在同一行上，也与
             # 运行库其它诊断的`viola: `前缀不一致；同一形态现在由
-            # reportPendingExceptions的兜底路径共用（见开发疑问记录220二.7）。
+            # reportPendingExceptions的兜底路径共用（见.ai_changes/0.1/220二.7）。
             # 报告后$$uncaught已被释放，故置NULL（避免后续路径再碰它）。
             "\tviola$threads$reportUncaught($$uncaught, listener);",
             "\t$$uncaught = NULL;",
             "\t$$exitCode = 1;",
             "}",
-            # 从未被等待的监听器中的任务异常在此报告（兜底，见开发疑问记录197二.9）
+            # 从未被等待的监听器中的任务异常在此报告（兜底，见.ai_changes/0.1/197二.9）
             "viola$threads$reportPendingExceptions();",
             # 入口监听器的释放：waitListenerKeep把它留到了报告路径完成之后
-            # （见开发疑问记录261五·D261-1）。waitListenerKeep已注销登记，
+            # （见.ai_changes/0.1/261五·D261-1）。waitListenerKeep已注销登记，
             # 这里只free；此后的清理（argv数组释放）沿用listener=NULL。
             "viola$threads$freeListener(listener);",
-            # 释放入口帧自建的argv数组（见开发疑问记录223二.11）：它与其data数组、
+            # 释放入口帧自建的argv数组（见.ai_changes/0.1/223二.11）：它与其data数组、
             # 每个元素的解码字符串都是入口在C堆上建的（见上面的argv_setting_text），
             # 原先到进程结束都不释放——正常退出每进程固定泄漏2条/48B、未捕获异常
-            # 退出4条/184B（WSL+LSan实测，见开发疑问记录222一.33），每进程固定量、
+            # 退出4条/184B（WSL+LSan实测，见.ai_changes/0.1/222一.33），每进程固定量、
             # 非增长型，但让"没有任何异步调用的helloworld"在ASan/LSan下也报泄漏。
             # 释放走数组自己的析构入口（与生成代码释放局部数组变量同一路径）：
             # 它按引用计数决定是否真的释放，元素按引用计数归还——用户代码若另持有
@@ -1851,7 +1851,7 @@ class _MainFile:
         self._entry_module = entry
         # __main__.c还会调用各模块的$__global__（含入口模块自身），故除入口函数外
         # 还要按$__module__引入该模块的头文件：否则入口模块的$__global__声明不会
-        # 输出，调用成为隐式声明（gcc仅告警，clang/C99视为错误，见开发疑问记录197）
+        # 输出，调用成为隐式声明（gcc仅告警，clang/C99视为错误，见.ai_changes/0.1/197）
         self._entry_include = f"#define _VIOLA_IMPORT_{entry}$main 1\n" \
                               f"#define _VIOLA_IMPORT_{entry}$__module__ 1\n" \
                               f"#include \"{entry}.vla.h\""
@@ -1861,7 +1861,7 @@ class _MainFile:
         if self._text == "":
             raise InternalCompilerException("Main file is not finished", self._src_info)
         with open(self._dst_path, "w", encoding=COMPILER_PARAMS["encoding"]) as f:
-            # 主入口也是一个编译单元，同样按本单元重编号调试标记（见开发疑问记录123）；
+            # 主入口也是一个编译单元，同样按本单元重编号调试标记（见.ai_changes/0.1/123）；
             # 结尾补换行（C99要求，见SourceFile.write）
             f.write(renumber_marks(self._text) + "\n")
 
@@ -1890,7 +1890,7 @@ class Project:
         self._main_file: _MainFile = _MainFile(self._src_info, output_path)
         self._main_file.set_entry(self._entry_namespace)
         # 生成产物的写出开关：两趟编译的第一趟（发现趟）只登记泛型实例化请求与
-        # 复合类型、据此定出实例C名序号，不写出.c/.h（见开发疑问记录200一.2）
+        # 复合类型、据此定出实例C名序号，不写出.c/.h（见.ai_changes/0.1/200一.2）
         self._write_outputs: bool = True
 
     def set_write_outputs(self, enabled: bool) -> None:
@@ -1920,7 +1920,7 @@ class Project:
         跳过的模块同样要进入主入口文件的全局初始化调用与头文件引入：__main__.c
         每次编译都重新生成，若只登记真正编译过的模块，它便不再包含被跳过模块的
         头文件与$__global__调用，模块级初始化（静态属性、虚函数表）不会执行
-        （实测第二次不带--clear-cache的编译即如此，见开发疑问记录200二.7）。
+        （实测第二次不带--clear-cache的编译即如此，见.ai_changes/0.1/200二.7）。
         被跳过的模块同样要登记进依赖图：它的导入关系从缓存中的命令流/导入表
         恢复（见_collect_module_dependencies），否则依赖拓扑序会在增量编译时
         退化。
@@ -1929,7 +1929,7 @@ class Project:
         self._main_file.add_global_call(self._get_namespace(src_path))
 
     def _check_entry_function(self) -> None:
-        """校验入口模块的main（见开发疑问记录223二.15）：入口必须是`sq main() -> ()`。
+        """校验入口模块的main（见.ai_changes/0.1/223二.15）：入口必须是`sq main() -> ()`。
 
         入口调用由set_entry拼成`<入口命名空间>$main$_0(listener)`，而`fn`的函数体
         只保留返回值计算所需的语句——`fn main()`的体会被整条丢空，程序编译链接运行、
@@ -1941,7 +1941,7 @@ class Project:
         模块不进_source_files（见add_skipped_module），增量编译命中解析缓存时本检查
         不跑；缓存版本已随本轮递增，实际会重建。
 
-        入口缺失同样要拒绝（269-D5，见开发疑问记录74.txt五）：入口文件里一个main
+        入口缺失同样要拒绝（269-D5，见.ai_changes/0.1/269.txt五）：入口文件里一个main
         都没有时，顶层语句被编进模块初始化（__global__），而__main__.c仍照常拼出
         `<入口命名空间>$main$_0(listener)`——该函数不存在，原先直到C编译才报
         implicit declaration/undefined reference。改前本检查直接放行。
@@ -1974,11 +1974,11 @@ class Project:
 
     def finish(self) -> None:
         """完成项目构建，完成主入口文件的生成。"""
-        # 入口函数的形状校验（见开发疑问记录223二.15）：入口必须是`sq main() -> ()`
+        # 入口函数的形状校验（见.ai_changes/0.1/223二.15）：入口必须是`sq main() -> ()`
         self._check_entry_function()
         # 按源文件路径排序遍历：字典的插入顺序取决于并行编译的线程交错，
         # 而泛型实例的C名序号按“谁先请求谁先编号”分配，遍历顺序不同会使
-        # 同一实例得到不同的C名，进而使生成产物随调度变化（见开发疑问记录117）
+        # 同一实例得到不同的C名，进而使生成产物随调度变化（见.ai_changes/0.1/117）
         source_files: list[SourceFile] = [self._source_files[k] for k in sorted(self._source_files)]
         # 全部模块编译完成后，合并各模块发起的泛型实例化请求并重写输出。
         # 实例化可能产生新的实例化请求（泛型函数体调用其他泛型函数，
@@ -1988,7 +1988,7 @@ class Project:
             for source_file in source_files:
                 # 刷新期间登记的复合类型归属被刷新的模块：实例化会在本模块的
                 # 上下文里构造类型（如字段T[]在实例化后成为int[]），这些类型
-                # 由本模块的注册记录负责恢复（见开发疑问记录200二.7）
+                # 由本模块的注册记录负责恢复（见.ai_changes/0.1/200二.7）
                 symbol.begin_module_registration(self._cache_path_of(source_file.src_path))
                 try:
                     if source_file.refresh_generic_instances():
@@ -1998,7 +1998,7 @@ class Project:
             if not changed:
                 break
         # 登记本趟各模块定义的类与它们自己声明的虚方法（跨模块"方法被重写"判据用，
-        # 见开发疑问记录212二.1）：必须在泛型实例化成形之后、写出之前——注册记录里
+        # 见.ai_changes/0.1/212二.1）：必须在泛型实例化成形之后、写出之前——注册记录里
         # 的类登记行（K|/O|）由下面的flush_module_record取出，故本循环在前
         for source_file in source_files:
             symbol.register_class_facts(self._cache_path_of(source_file.src_path),
@@ -2007,10 +2007,10 @@ class Project:
         for source_file in source_files:
             if self._write_outputs:
                 source_file.write()
-                # 模块的注册记录与产物一同写出（见开发疑问记录200二.7）
+                # 模块的注册记录与产物一同写出（见.ai_changes/0.1/200二.7）
                 symbol.flush_module_record(self._cache_path_of(source_file.src_path), source_file.src_path)
         # 结算：本趟新出现的事实可能让某些模块的本次产物失效，把它们标记为必须
-        # 重编译并报告需要第二趟（见开发疑问记录212二.1）
+        # 重编译并报告需要第二趟（见.ai_changes/0.1/212二.1）
         symbol.finish_class_facts_pass()
         # 按导入依赖拓扑序生成$__global__调用（见_MainFile._ordered_global_calls）：
         # 依赖要从每个模块（含被跳过的模块）的缓存命令流/导入表与定义表恢复
@@ -2086,7 +2086,7 @@ class Project:
            也覆盖缓存命令流不可读的极端情况）；
         3. 本趟编译的SourceFile定义表里的导入定义：命令流与导入表都不可读时
            的兜底。
-        列表按**import语句的书写顺序**排列、去重且保留首次出现（开发疑问记录
+        列表按**import语句的书写顺序**排列、去重且保留首次出现（.ai_changes
         248二.2）：同级模块的初始化顺序取它，不再按模块名排序。命令流本身即
         源码顺序；导入表/定义表只在命令流不可读时提供顺序。
         依赖图只保留本趟登记的模块：未登记的模块不会出现在__main__.c调用表里。

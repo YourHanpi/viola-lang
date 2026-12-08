@@ -1,4 +1,4 @@
-// 值后面跟空下标再接成员（`arr[].m`，见开发疑问记录245二.6的答复"可以"）：
+// 值后面跟空下标再接成员（`arr[].m`，见.ai_changes/0.1/245二.6的答复"可以"）：
 // 空下标只能用在**类型名**上（`T[].方法名`），改前报笼统的`TypeRef is not a type`
 // （值后面的空下标更早是静默丢掉`[]`、当作`arr.m`），现在报定向报文。
 // 期望报错：is not a type: an empty subscript '[]' can only be written on a type name

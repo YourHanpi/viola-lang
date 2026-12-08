@@ -1,0 +1,549 @@
+Viola 0.1 当前仍存在的开发疑问（第261条汇总）
+
+来源：260.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实或评估——
+  二.1 "确认"（删除等待期间代做队列任务默认仍为0）：无代码改动，维持
+       VIOLA_THREADS_REMOVE_WAIT_STEAL=0；
+  二.2 "确认"（模块级/导入名与生成代码固定名同名时的宏保护范围）：无代码改动，
+       维持"生成代码正确性优先、cpart 里请写限定名/别名"的口径；
+  二.3 "确认。如果可能，考虑尽快加入"（数组与元组的值相等比较）：**本轮已加入**，
+       见三.1、五·D6..D9与本文件的二·1..二·5；
+  二.4 "确认"（bool参与算术的静态类型按实现改正）：无代码改动（手册已在第260轮
+       按实现改正）；
+  二.5 "确认"（listener 作模块级变量时头文件原型形参名的宏改写）：无代码改动；
+  二.6 "确认"（工作线程收敛点服务默认开）：无代码改动；
+  二.7 "确认"（tlsServicingInbox 防重入的边界）：无代码改动。
+汇总日期：2026-11-23（本地master提交：eb3cd0b；仅本地，未推送远程）。
+本轮改动清单见文末"附：本轮改动清单"；带语义决定的改动见"三"；
+本轮探索与覆盖测试发现的缺陷清单见"五"，代码注释中指向该清单的引用写作
+"开发疑问记录261五·N"。
+（261-196.txt与本轮探针目录均不入库：开发疑问记录/与violac/whole_test/scratch_*/
+都在.gitignore里。）
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接260.txt一与本轮新记录）
+
+260.txt一的条目中，本轮**状态有变化**的是：
+  - 65二.3 数组/元组的**值相等比较**（0.2的API面）：**本轮已实现**（`==`/`!=`
+    按元素/成员逐个比较，见三.1）；原负向用例neg_array_eq随之退役。
+  - 65一中的其余条目：状态见下（未变的原样保留）。
+  - 本轮新记录（探索发现并已修）：D1 散落catch/finally崩编译器（Python回溯）、
+    D2 泛型实例协变的裸指针转换（静默错值/越界读堆内存）、D3 泛型体内函数值
+    成员调用被误当方法、D4 泛型函数默认形参`T[] = []`的内部错误、D5 接口多继承
+    （只继承首个父接口、漏实现被接受、经父接口分派执行了别的方法）。
+    细节见五·D1..D5。
+  - 本轮新记录（观察/待定）：O1 接口元素的值相等不支持、O2 模块级cpart块
+    受导入名改名宏影响、O3 数组`toString()`的默认形态、O4 `math.min/max`与
+    INT64_MIN字面量的重载选择、O5 泛型实例协变的表示限制口径。见五·O与二。
+
+其余条目原样保留（细节见260.txt一，及其转引的64/63/62/61/60/59/58/57/56/55/249.txt一）：
+  - 38一.1 `viola.io.open`的`encoding`未生效（0.2）。
+  - 38一.2 线程退役对象不释放；等待有代做、停滞诊断与有界阻塞。
+  - 38一.5/38一.26 异步变量必须被取用，否则进程退出时挂起（不加诊断）。
+  - 38一.6 跨模块类登记表只增不减。
+  - 38一.7 "使用未赋值变量"检查路径不敏感（219.txt二.8"可以不做"）。
+  - 38一.8 编译器嵌套深度上限（写产物阶段C栈预算）。
+  - 38一.9 数组字面量/数组类型体积限制（手册已写明）。
+  - 38一.10 析构异常文本带句柄创建位置：搁置。
+  - 38一.11 `unsafe`类局部变量永不析构（216.txt二.1"认可"）。
+  - 38一.12 函数类型外套括号的两种写法不支持（不兼容改动）。
+  - 38一.13 `_heapwalk`统计CRT活堆字节不可用：测量备忘。
+  - 38一.15 `type_is_fully_concrete(None)`返回True（文档已说明）。
+  - 38一.16 尾递归析构体按216口径（`suppress_body_jump_marks`）。
+  - 38一.17 析构体重抛进入时那条异常时多持有一份引用。
+  - 38一.18 标准库API面清单：0.2。
+  - 38一.19 `viola.stat`在Windows上组/其他权限位等于用户位。
+  - 38一.20 构造函数的隐式成员槽位清理范围未逐一构造用例。
+  - 38一.21 接口元素/`ptr`元素的元组`toString`：维持明确报错。
+  - 38一.24 锁"持有者存活但无取得时刻"的mtime兜底。
+  - 38一.25 异步捕获闭包UAF已修；"具名函数直接调用改按结构体传递需加持有"备忘。
+  - 38一.29 路径字符串仍按WTF-8（`toCharString`），`print`/`perror`已按surrogateescape。
+  - 38一.30 `math.min`/`max`相等（含±0）时返回第二个。
+  - 38一.32 `viola_libs/`曾在227.txt时段整目录消失（原因未定位；近几轮未再发生）。
+  - 38一.33/34/35 Windows reparse三条与`cpart sq`提前return缺口。
+  - 38一.36 默认形参值在模块初始化期急切物化（232.txt二.2"暂不需要"改）。
+  - 38一.38 折叠期不可判定的浮点常量转换保持运行期助手。
+  - 38一.40 `cpart`手写C转换不受检查。
+  - 38一.43 NUL路径文本按Windows CPython的`embedded null character`。
+  - 38一.47/41一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41一.44 `fn`函数体内的子句体仍是按需执行的块。
+  - 41一.45 `a[i] == v;`等运算符表达式语句被接受（238.txt二.4"不需要"警告）。
+  - 41二 NULL数组的失败口径与NULL分隔符同空串口径：维持。
+  - 42一 主线程卡在不经过收敛点的长`cpart`调用时，工作线程资源请求仍等待。
+  - 新·243 具名元组的复合元素类型仍不可写（46二.7(b)"暂时不需要"）。
+  - 47一.30 函数值/方法值调用不补默认值（到0.2）。
+  - 47一.42 差分电池缺口：真符号链接、POSIX系统级逐项CPython对照、
+    `os.scandir`/`walk`/`environ`/`cpu_count`等0.2面。
+  - 47一.43 函数值`$managed`覆盖不到"按关键字传的接口/具体类静态类型实参"。
+  - 47一.44 深度嵌套类型的编译代价超线性（深度200约38s、400约197s，247口径）；
+    2MB字符串字面量、约1e4项拼接、98KB单个类未重测。
+  - 47二.8 `viola_libs/viola/runtime.h`的`ClassTypeInfo.$flags`新增常量须同步置位。
+  - 新·246 `isUnsafeManagedObject`/`function$isManaged`移入runtime.h后
+    `check_runtime_decls.py`不再提示这两个名字。
+  - 新·246 实参物化范围：纯变量读也物化（51二.1"接受现状"）。
+  - 新·246 函数值/闭包调用实参物化按值自身类型声明临时量（51二.2"暂时不需要"）。
+  - 新·246 `_struct_arg_temps`按表达式身份（`id()`）作键（51二.4"未来再改"）。
+  - 新·246 `fn`体间接写unsafe成员仍允许（手册已写明）。
+  - 新·247 增量编译保守化（52三.17，未改）。
+  - 新·247 生成C的闭包清理块`if ($$exc) goto $$cleanup;`可能跳过局部量初始化
+    （52二.10"可以按后者处理"，仍未修）。
+  - 新·249 三个及以上通配来源的歧义报文只点名两个（用户答复"暂时不需要"）。
+  - 新·249 同一类不能实现同一泛型接口的两个"仅返回类型不同"的实例（重载规则）。
+  - 新·249 `__get_parent_class`对未解析的**点分**父类名报`Unexpected character .`
+    （预存在）；`__get_interface`已归一为`$`后按类型解析；两者口径可统一。
+  - 新·249 运行库`viola$threads$currentThreadId`不在`.vla`声明面（检查提示类）。
+  - 新·249 `-DVIOLA_FLOAT_INT_CONVERT_CHECK=0`时成员转换的写回守卫仍生成
+    （助手退化为纯C转换、守卫恒真，只增加代码体积）。
+  - 新·249 模块级**单条**长左结合表达式链的编译代价超线性（24项>90s、32项>120s；
+    与async无关）；250未重测，留给0.2。
+  - 新·250 traceback计数器优化未实施（二.9"确认"）。
+  - 新·252 泛型参数遮蔽导入名时，作值使用的报错文本显示内部限定名
+    （`Type name 'helper.Foo' ...`）而不是用户写的`Foo`（预存在，见252.txt五·195）。
+  - 新·252 闭包写外层局部量的报错位置：部分形状指向闭包定义处而不是赋值处
+    （252.txt五·190的次要记录）。
+  - 新·252 模块级前向调用的静态判据会拒绝永不执行的分支里的调用
+    （`if (false) { late(); }`，252.txt五·196的保守性记录）。
+  - 新·254·A（59二.4）前向调用数据流仍未覆盖：函数值存入对象成员/数组后
+    经`obj.f(...)`/`fs[i](...)`调用、经导入模块/方法回调（0.2）；另有5个相邻
+    漏报形状（254.txt新·255·B）。
+  - 新·254·B cpart字段映射与用户原始C声明的交互：256按接收者静态类型收窄、
+    257确认口径（三.6），仍有"接收者类型不可知/被C局部量遮蔽"的边界，见62二·3。
+  - 新·254·C 返回槽位的"路径敏感"填充检查未做（0.2）。
+  - 新·255·B 前向调用数据流的5个漏报形状（D7-D11，未修，归0.2）。
+  - 新·255·C `async string s = f();`（f只返回string）不在声明处串行化：维持现状。
+  - 新·255·D 跨模块泛型类用导入方模块定义的类型作类型实参（0.2按(a)处理）。
+  - 新·255·F 对象更新块缺`}`且其后还有语句时仍报裸的`Unexpected EOF`。
+  - 新·255·G `functools.reduce`小reduceSize的时间复杂度（0.2分块合并）。
+  - 新·255·H 标准库API面缺口（0.2尽可能全部纳入；260复核见65五·O1，
+    261复核见本文件五·O1）。
+  - 新·256·B cpart字段宏"接收者类型不可知/被C局部量遮蔽"边界：已知边界。
+  - 新·256·D 空元组解包：按IndexError处理（256三.10）；确认。
+  - 新·258·A 线程所有权的残留口径：由"代为执行"回答，残余见65二·1..二·5。
+  - 新·258·B `unsafe`成员赋值不retain：维持（63二·3的答复(a)）。
+  - 新·258·C cpart类/固定布局类不跟踪所有权：维持。
+  - 新·258·D 跨线程释放时析构体的方法调用：在所有者线程执行，所有者不可用
+    时就地执行（见65二·5）。
+  - 新·258·E 原始C与静态方法里的字段写入不受检查：维持。
+  - 新·259·B 接口变量重新赋值不归还旧值（预存在，见65五·259.7）。
+  - 新·259·C 抽象方法的空C体（预存在）。
+  - 新·260·F1 删除等待取活干默认关闭（确认，维持）。
+  - 新·261·O1 接口元素的数组/元组值相等不支持（待答复，见二·1）。
+  - 新·261·O2 模块级cpart块受导入名改名宏影响（待答复，见二·2）。
+  - 新·261·O3 数组`toString()`的默认形态（待答复，见二·3）。
+  - 新·261·O4 `math.min/max`与INT64_MIN字面量的重载选择（待答复，见二·4）。
+  - 新·261·O5 泛型实例协变的表示限制口径（待答复，见二·5）。
+  - 新·261·O6 容器`!=`是`__eq__`取反、不调用元素`__ne__`（待答复，见二·6）。
+  - 新·261·O7 自比较的同一性短路（待答复，见二·7）。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1.【低·API】接口元素的数组/元组值相等**不支持**：即使接口里声明了
+    `fn __eq__(object other) -> (bool r)`，`HasEq[] == HasEq[]`仍报
+    `Method HasEq[].__eq__(HasEq[] other) is not defined.`（负向用例
+    neg_array_eq_interface固定当前行为）。原因：接口方法要按接口的TypeInfo经
+    `viola$lang$interfaceVfunc`做虚分派，与接口方法值/接口元素`toString`的既有
+    取舍（不按接口做虚分派）一致。是否列入0.2？
+    ↑可以。
+ 2.【低·观察】**模块级cpart块受导入名改名宏影响**：`from viola.os import exit;`
+    之后，模块级`cpart { ... exit(1); }`里的`exit`被文件作用域的
+    `#define exit viola$os$exit`改写成Viola的exit（C阶段"too few arguments"）。
+    按65二.2的"cpart里请写限定名/别名"口径这属于既有边界（本轮模板改用
+    `abort()`绕开）；是否列入0.2的cpart宏保护？
+    ↑请不要改写cpart中的代码。
+ 3.【低·文档】**数组的`toString()`是类的默认转换**：`a.toString()`给出
+    `(viola.lang.int32[]@<地址>)`，不是元素列表（元组才有按成员的`toString`）。
+    手册原先只写"数组的默认toString恢复支持"、未规定格式。本轮已在手册写明；
+    是否要在0.2改为`[1, 2, 3]`形态（与CPython的list repr一致）？
+    ↑可以。
+ 4.【低·观察】**`math.min/max`与INT64_MIN字面量的重载选择**：
+    `-9223372036854775808`按字面量规则是"uint64的2^63取负、仍为uint64"，
+    `min(-9223372036854775808, 9223372036854775807)`因此走uint64重载、给出
+    `9223372036854775807`。C实现自身的`x<y?x:y`正确，不是stdlib缺陷；本轮已在
+    手册补"先把INT64_MIN赋给int64变量再传"。确认维持（不特判字面量）？
+    ↑可以。
+ 5.【低·口径】**泛型实例协变要求类型实参的C表示相同**（本轮修复D2的口径）：
+    `Box::<int32>`不再能赋给`Box::<int64>`、`Box::<int32[]>`不再能赋给
+    `Box::<int64[]>`；`Box::<Derived>`→`Box::<Base>`、`Box::<string>`→
+    `Box::<object>`、`Box::<int>`→`Box::<int32>`（同一类型的不同写法）仍允许。
+    原先的规则（"实参逐个可转换即可"）在C层是裸指针转换，目标实例按错误布局读
+    成员——实测静默读出4294967291、`Box::<int32[]>`按`Box::<int64[]>`越界读
+    堆内存。替代方案是"物化一个逐成员转换的新实例"（工作量大，属0.2）。确认
+    当前的"表示相同才允许"口径？
+    ↑可以。
+ 6.【低·口径】**容器`!=`是`__eq__`的取反，不调用元素的`__ne__`**：
+    `[a] != [b]`先做逐元素`==`再整体取反。CPython的list `!=`逐元素用`Py_NE`，
+    当元素的`__eq__`/`__ne__`不一致时结果可能不同。当前口径更简单可预测；
+    确认，或改为逐元素`__ne__`？
+    ↑改为逐元素`__ne__`。
+ 7.【低·口径】**自比较的同一性短路**：`a == a`（同一个数组/元组对象）直接为真、
+    不做逐元素比较——与CPython list比较的同一性短路一致（含NaN元素的数组因此
+    自比较为真；不同数组之间NaN元素仍不等，probe_nan与equality模板有断言）。
+    确认维持？
+    ↑可以。
+ 8.【低·口径】**元素类`__eq__`的可用性判据**：public、非泛型方法、形参表恰为
+    `(本类 other)`（继承来的方法其接收者可为父类）、恰一个`bool`返回值；
+    protected/private的不参与容器相等（生成的比较实体在`__main__.c`，没有类自身/
+    模块语境）。重载时优先"形参类型恰为本类"、其次`object`形参，仍不唯一则
+    容器不可比较（调用点报方法未定义）。确认这个判据？
+    ↑可以。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **数组与元组的值相等比较**（65二.3的答复"确认。如果可能，考虑尽快加入"）：
+    `==`/`!=`现在可用于数组与元组，按元素/成员逐个比较：
+      - 数组：长度不同即不等；长度相同时逐个元素按"元素自己的==语义"比较——
+        基本类型/枚举按C比较（浮点NaN不等于自身）、字符串按**内容**
+        （`viola$lang$string$equals`，NULL字符串元素与空串同义）、嵌套数组/元组
+        递归、类元素调用其`__eq__`（虚方法按**左**元素的实际类型经`$$vtable`
+        分派；NULL类元素按同一性：都空为真、一侧空为假）。
+      - 元组：按成员逐个比较（比较方式同上）；两边类型相同或成员可逐个转换
+        （转换由调用点的既有机制完成，生成临时元组/数组）。
+      - `!=`恒为`==`的取反；元素`__eq__`抛出的异常经容器比较传播，`!=`在比较中
+        产生异常时不取反。比较只读：不retain/release。
+      - **同一对象自比较短路**：`_this == other`（指针相同）直接为真（见二·7）。
+      - 实现方式：数组的`__eq__`/`__ne__`进入`_array_method_descs`方法表（声明、
+        实现、`$async`包装同源；元素相关实体由`_array_equality_body_lines`
+        生成），元素不可比较时由`ArrayTypeName.has_method/methods`与
+        `_array_emitted_descs`过滤掉（重载序号稳定、`_check_method_names`按全部
+        注册项校验）；元组的按元素类型单态化生成（与`toString`同一机制：
+        `_TUPLE_EQ_METHODS`/`_TUPLE_NE_METHODS`缓存、`tuple_type_impl_texts`
+        输出声明+同步实现+`$async`包装，`_ensure_array_element_tuple_equality`
+        为数组元素里出现的元组补出方法）。
+      - **可用性判据**见二·8；不可比较时调用点报
+        `Method Foo[].__eq__(Foo[] other) is not defined.`（报文去重沿用260轮）。
+      - 新增模板`equality`（8变体）与负向用例
+        neg_array_eq_no_eq_class/neg_array_eq_cpart/neg_array_eq_interface/
+        neg_tuple_eq_function_value；原`neg_array_eq`因该写法变为合法而退役。
+      - 探针：probe_eq1..9、probe_eqx/eq3m/eqa/eq6/eqfin/nan/emptylit（scratch，
+        不入库）；WSL/gcc 15下11个探针+equality_0全部PASS。
+ 2. **空数组字面量参与比较时的元素类型推断**（探索发现，见五·D7）：
+    `a == []`/`[] == a`按另一侧的具体数组类型推断字面量的元素类型；两侧都是
+    `[]`时无处推断，报编译错误
+    `The element type of an empty array literal can not be inferred here ...`
+    （原先`[] == []`编译通过、生成的C按指针比较两个空数组字面量、恒为false）。
+    新负向用例neg_empty_array_literal_eq。
+ 3. **散落catch/finally的定向报错**（五·D1）：`_validate_try_catch_mode`只在
+    **紧邻的**最后一条语句确实是TryStmt时依附子句；否则报
+    `Except statement and finally statement should be after a try statement.`
+    （原先以AttributeError/Python回溯崩在编译器里）。
+ 4. **泛型实例协变要求类型实参的C表示相同**（五·D2，口径见二·5）：
+    `ClassName.convertible_to`的泛型协变分支增加
+    `type_representation_compatible(a, b)`（基本类型/枚举按C类型名；类按指针；
+    同一模板的实例递归实参；数组/元组递归成分；函数值按签名）。手册"函数"一节
+    的隐式转换说明与"口径变更"已同步。
+ 5. **泛型体内函数值成员的调用**（五·D3）：`CallOp.instantiation`在
+    `_call_struct`为真时不再把被调方按方法重绑定（函数值成员不是方法）。
+ 6. **泛型函数默认形参`T[] = []`**（五·D4）：泛型**模板**的默认值不再渲染
+    （模板定义在模块完成时被剥离、其默认值存储不生成）；各实例按实例化后的
+    形参类型各自渲染。
+ 7. **接口多继承与抽象类实现接口**（五·D5）：
+      - 接口`extends`列表里**首个之后的**父接口的抽象方法并入本接口的方法表
+        （`_read_class_decl`；虚槽位随之生成），`c.b()`经C可解析；
+      - 类的**直接**`impl`接口的方法并入方法表作为抽象声明（抽象类里
+        `this.area()`可解析并按虚分派；具体实现/声明存在时按虚方法身份去重）；
+        `drop_shadowed_interface_method_copies`去掉被本类/本接口自己声明遮蔽的
+        接口副本（避免同名同形的"Ambiguous method call"）：按**裸方法名+不含
+        接收者的形参类型**分组（方法表的键是带类前缀的C名），在
+        `_read_method_decl`每次登记后调用，并在`SymbolTable.read_from`末尾对
+        全部类对象补跑一次（方法条目在CLASS条目之后读入；见五·D11）。按名查找
+        方法声明时本类自己声明的方法优先于接口副本。
+      - `_check_interface_implementations`对**具体类**要求整条接口继承链上的
+        方法都有实现（原先只看"直接impl"的接口）；抽象类可以把这些方法留给
+        具体子类（子类检查时继承来的抽象声明不算实现）。
+      - 运行库`viola$lang$interfaceVfunc`改为**两遍查找**：先找精确条目，再按
+        "可转换为目标"兜底（原先单遍先到者胜，查询父接口B时先命中子接口C的
+        槽位数组，执行了别的方法）。
+ 8. **手册**：表达式一节补"数组与元组不写魔术方法也能用==/!="、"数组与元组的
+    值相等"新小节（含空数组字面量推断、NaN自比较、接口元素不支持）；"函数"
+    一节的隐式转换补"泛型实例协变要求C表示相同"；"接口"一节补"必须实现接口
+    继承来的父接口方法、抽象类可留给子类"；"数组"一节的map/filter之后补
+    "数组toString是默认形态"；math.min/max补INT64_MIN字面量注记；
+    `viola_libs/viola/math.vla`的gamma注释按异常分族改正（原写"没有ValueError
+    族"是分族之前的说法）；"口径变更"新增"第261轮"一节。
+ 9. **CACHE_VERSION → viola-0.1-alpha2-cache-64**（前端接受/拒绝与生成C文本
+    均有改动）。
+ 10. **入口未捕获异常的报告不再使用已释放的Listener**（五·D10）：运行库新增
+     `viola$threads$waitListenerKeep`（等待/取异常/注销但不释放）与
+     `viola$threads$freeListener`；`waitListener` = Keep + freeListener；生成的
+     程序入口改用Keep，`reportUncaught`与`reportPendingExceptions`之后才释放。
+     （入口文本改变，故CACHE_VERSION同轮内从中途值改为最终值，无兼容问题。）
+ 11. **测试面**：新模板`equality`（8变体）与`regress261`（8变体，覆盖D3/D4/
+     D5与D2的合法侧）；negative_tests新增neg_array_eq_cpart/
+     neg_array_eq_interface/neg_array_eq_no_eq_class/neg_tuple_eq_function_value/
+     neg_empty_array_literal_eq/neg_stray_catch_after_try/
+     neg_stray_finally_after_try/neg_generic_covariant_repr/
+     neg_iface_multi_missing，删除neg_array_eq；incremental_test_project的
+     helper.vla/main.vla加入跨模块元组值相等用例（验证跳过路径重放后元组
+     `__eq__`的实现仍在）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+1. 单元：`python violac/unit_test/run_test.py` → **8/8 PASS**（全部修改完成后；
+   scratch_M261/unit_final261.log）。
+2. 声明一致性：`python build_tools/lib_tools/check_runtime_decls.py` → 282条原生
+   声明一致、native_async.c新鲜度通过、ClassTypeInfo布局通过（D10新增的
+   threads函数不在.vla声明面，属既有"提示"类）。
+3. 增量：`python run_incremental_test.py` → **PASS**（最终代码上的一次；跳过19个
+   模块；新增"跨模块元组值相等在跳过路径上"用例，两次编译输出相同；
+   scratch_M261/incremental_final2_261.log，修复前为incremental_final261.log）。
+4. 负向：`python run_negative_test.py` → **275/275 PASS**（最终代码上的一次全量
+   run；D11修复不影响任何诊断，修复前另有两次275/275）（270 + 新增5：
+   neg_stray_catch_after_try/neg_stray_finally_after_try/
+   neg_generic_covariant_repr/neg_iface_multi_missing/
+   neg_empty_array_literal_eq；删除neg_array_eq；
+   scratch_M261/negative_final2_261.log；另有修复前的negative_final261.log）。
+5. 新模板与主会话探针（Windows；--O0 与默认-O2各跑过）：
+   - `template/equality` 8变体：**8/8 PASS**（--O0 与 -O2 的equality_0均PASS）；
+   - `template/regress261` 8变体：**8/8 PASS**（--O0 与 -O2 的regress261_0均PASS）；
+   - 探针probe_eq1..9、probe_eqx/eq3m/eqa/eq6/eqfin/nan/emptylit/nan/cov/
+     ifacex/giface/absmiss：全部PASS；负向形状（接口元素/cpart元素/无__eq__类/
+     函数值成员元组/`[] == []`/协变表示不同/接口漏实现/散落catch）均给出带源
+     位置的编译错误；
+   - 回归抽查：arrays_0、tuple_value_0、feature_matrix_0、interfaces_0、
+     inheritance_0、cpart_scope_0..7（D11修复前8/8编不过，修复后8/8 PASS）、
+     cpart_hunt_0、polymorphism_0、method_value_0 全部PASS；
+     probe_ifdup（`interface C extends A, B`且A、B声明同一签名的方法、类实现一次）
+     输出正确（经C与经A/B分派均为实现值）。
+6. 编译器对抗代理（agComp261，约90个探针）：D1..D5修复后复跑3/3；generics/
+   async/闭包与函数值/OOP/cpart/模块/字面量与运算符/诊断健壮性各面除D1..D5外
+   无新缺陷。
+7. 标准库差分代理（agStd261，约3752个差分断言）：3675个逐值一致，其余全部属于
+   手册已记录口径或探针口径问题；**未发现新的标准库缺陷**（见五·O4/O8/O10）。
+8. 运行时代理（agRt261，59个探针）：除D10外全部PASS；Windows堆增量探针
+   m01/m02/m03的delta均为0；ASan/LSan见下。
+9. WSL/gcc 15.2 端到端（tag wsl261；scratch_M261/wsl_e2e261_final.log）：
+   template/equality的5个变体、regress261的3个变体、probe_eq1/eq3/eq4/eq5/
+   eq8/eqx/eqfin、agComp261的d03_abs_iface_decl/o01_inherit_chain/
+   q03_gen_arr_default/q08_genfn_fnmember/q09_iface_multi_visibility/
+   q14_iface_two_direct、interfaces_0、inheritance_0 → **23/23 PASS**；
+   另有probe_emptylit的负向形状（`[] == []`）按预期给出带位置的编译错误
+   （该探针文件当时为负向形状，日志中按FAIL记；恢复正向形状后在Windows PASS）。
+   D10的入口路径由第10项的ASan电池以最终编译器/运行库专门验证；D11修复后
+   另跑 interfaces_0、inheritance_0、probe_ifsub、probe_ifdup → **4/4 PASS**
+   （gcc 15.2；scratch_M261/wsl_e2e261_d11.log）。
+10. WSL+ASan/LSan（gcc 15.2，detect_leaks=1；scratch_M261/wsl_asan261*.log）：
+   equality_0、regress261_0、probe_eq3、probe_eq5 **CLEAN**；D10的
+   u01_uncaught_uaf/u02_init_throw/u03_async_uncaught/a19_statement_boom/
+   a24_exit_exc_members 修复后**均无AddressSanitizer/LeakSanitizer报告**
+   （修复前ASan在上述形状上每次未捕获异常退出必现heap-use-after-free；这些
+    探针按设计以退出码1结束，脚本归类为RUN-FAIL，日志中无`ASAN-ISSUE`）。
+10b. WSL+TSan（gcc 15.2，-fsanitize=thread）：probe_eq4（异步相等调用）与
+   thread_owner_0 **CLEAN**（无ThreadSanitizer报告）；u01_uncaught_uaf 按设计
+   以退出码1结束、同样无ThreadSanitizer报告（日志
+   scratch_M261/wsl_tsan261_final.log）。
+11. 整体套件（617工程 = 77族×8 + runtime_test_project；8分片，tag M261suite，
+    --O0）：8分片 **74/80/70/83/65/85/86/74（合计617）**，**617 PASS / 0 FAIL**
+    （日志 scratch_M261/suite/shard0..7.log；跑的是D11修复后的最终编译器）。
+12. 运行库C告警：runtime.c、threads.c 在 zig cc `-Wall -Wextra -O2` 下无告警。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索与覆盖测试发现的缺陷清单（编号"261.x"与D/S/O）
+
+**已修（编译器/运行库）**
+ D1【高·崩溃】`try{}catch{}`之后再写普通语句、其后又跟`catch`/`finally`时，
+    编译器以`AttributeError: 'OpStmt' object has no attribute 'add_except_stmt'`
+    （finally形状为`set_finally_stmt`）崩在`_validate_try_catch_mode`里——该模式
+    在普通语句后不复位，且取`self._stmt[-1]`当作TryStmt。现在按"最后一条语句
+    确实是TryStmt"判定，散落子句得到与开头位置相同的定向报错。探针
+    agComp261/d05_catch_after_try、d15_finally_after_try（复跑3/3）。
+    负向用例neg_stray_catch_after_try/neg_stray_finally_after_try。
+ D2【严重·静默错值/越界读】泛型实例之间的协变是**裸C指针转换**：
+    `Box::<int32> b = a;`（a为`Box::<int32>`）生成的`b = (Box__5 *)a;`让目标实例
+    按`int64`读源对象的`int32`成员——实测`-5`读成`4294967291`、`3`读成
+    `1.48e-323`；`Box::<int32[]>`→`Box::<int64[]>`按8字节越界读4字节元素的堆内存；
+    实参传递与数组元素目标转换同样中招。修复：协变要求类型实参的C表示相同
+    （`type_representation_compatible`），不允许时按普通类型错误拒绝。探针
+    agComp261/q05_gen_covariant_scalars、q01_gen_reinterpret、q11_gen_cov_arg
+    （现均为带位置的编译错误）；合法侧探针probe_cov与regress261模板的(5)。
+    负向用例neg_generic_covariant_repr。
+ D3【高·合法程序编不过】泛型模板体内调用**函数值成员**（`h.op(5)`、`this.op(x)`）
+    在实例化时被`CallOp.instantiation`按方法重绑定，报
+    `Method not found: Holder.op(int32)`（泛型函数与泛型类方法都中招；泛型体外
+    同一写法可用）。修复：`_call_struct`为真时跳过`_bind_method`。探针
+    agComp261/q08_genfn_fnmember、q06、q07、q02、q12；regress261模板的(1)。
+ D4【高·内部错误】泛型函数的默认形参`T[] ys = []`：
+    `InternalCompilerException: Array type T$$array is not fully instantiated`
+    ——**模板**的默认值也被渲染，空数组字面量按模板形参`T[]`推断后请求
+    `T$$array`的析构函数。修复：泛型模板的默认值不渲染（各实例自行渲染）。
+    探针agComp261/q03_gen_arr_default、g07_gen_default_generic（打印0/2）；
+    regress261模板的(2)。非泛型类的泛型方法里的同类默认值（q13）不受影响。
+ D5【严重·分派错误/漏拒绝】`interface C extends A, B`只把首个父接口放进父链：
+    `C.b()`报`Method not found`；`class Impl impl C`漏写`b()`被接受；经`B`调用时
+    运行库`interfaceVfunc`按"`C`可转换为`B`"先命中`C`的槽位数组、执行了别的方法
+    （实测`B b = c; b.b()`打印`a()`的值）；抽象类即使写`abstract fn area()`也被
+    拒。修复：其余父接口的抽象方法并入接口方法表（虚槽位随之生成）、类的直接
+    接口方法作为抽象声明并入方法表（抽象类体内可解析、按虚分派）并在类体读完后
+    去掉被自己声明遮蔽的副本、按名查找方法声明时本类声明优先；接口实现检查对
+    具体类覆盖整条接口继承链、抽象类可留给子类；运行库接口分派改为精确优先的
+    两遍查找。探针agComp261/q09_iface_multi_visibility（a=1/c=3/b=2/a2=1）、
+    q10_iface_multi_missing（定向拒绝）、o03_iface_multi、o01_inherit_chain、
+    d03_abs_iface_decl（36）、d04_abs_iface_impl、q14_iface_two_direct，
+    跨模块probe_ifacex（含增量跳过路径：第二次编译跳过16个模块后输出不变）、
+    泛型接口多继承probe_giface、缺失实现probe_absmiss（定向拒绝）；
+    regress261模板的(3)(4)。负向用例neg_iface_multi_missing。
+ D6【中·静默错值】`[] == []`编译通过：空数组字面量的元素类型无处推断，
+    `_set_call_op`因`type_is_fully_concrete`为假进入"泛型推迟"分支且不会实例化，
+    生成的C按指针比较两个空数组字面量（恒false）；`a == []`同理恒true。修复：
+    比较的一侧是空数组字面量时按另一侧的具体数组类型推断；两侧都空时
+    validate报定向错误（见三.2）。探针probe_emptylit（含`a == []`/`[] == a`/
+    嵌套类型）；负向用例neg_empty_array_literal_eq。
+ D7【中·编译失败】数组/元组相等第一次实现后的自查缺陷：`isinstance(t,
+    StringTypeName)`把单例当类（TypeError）；虚分派调用对 final 类/父类形参
+    产生incompatible-pointer-types（clang只警告、gcc 14+错误）——实参按方法
+    声明的形参类型显式转换（WSL/gcc 15下probe_eq8 PASS）。属实现过程记录。
+ D8【低·文档】`viola_libs/viola/math.vla`的gamma注释称"本库没有ValueError族、
+    域错误抛基类Exception"——227轮分族后实际抛`ValueError`（探针
+    agStd261/famdeep的gamma.pole）。注释已改正。
+ D9【低·文档】手册未规定数组`toString()`的形态（默认`(类型名@地址)`），
+    已补说明（见二·3）。
+ D10【高·内存安全/UAF】程序入口报告"未捕获异常"时对**已free的Listener**解引用
+    （agRt261的D261-1）：生成的入口是
+    `$$uncaught = waitListener(listener); ... reportUncaught($$uncaught,
+    listener);`，而`waitListener`（第235轮起）在返回前`unregister`并
+    `free(listener)`——报告路径上的`what()`打印与异常析构（含用户异常子类的
+    析构体、子类成员释放）都在已释放的16字节块上读写。ASan在每次顶层未捕获异常
+    退出时必现`heap-use-after-free`（READ of size 8，栈顶
+    `RuntimeException$__del__$_0$$_impl`读`listener->currentThreadId`）；
+    Windows CRT不检测，简单形状侥幸正常，但消息缓冲复用该块后可能把主线程的
+    A栈标记压到"别的线程号"上。自第235轮起预存在（约26轮）。修复：运行库新增
+    `viola$threads$waitListenerKeep`（核心等待/取异常/注销，但不free）与
+    `viola$threads$freeListener`；`waitListener`改为"Keep+free"；程序入口改用
+    Keep，报告与`reportPendingExceptions`完成后再`freeListener`。探针
+    agRt261/u01_uncaught_uaf、u02_init_throw、u03_async_uncaught、
+    a19_statement_boom、a24_exit_exc_members（WSL gcc 15 ASan复跑CLEAN）。
+
+ D11【中·本轮D5修复的收尾，套件发现】接口抽象方法副本与实现者声明**同时**
+    存在时的去重时机与键：方法条目（METHOD）在CLASS条目**之后**才逐个读入
+    （`_read_class_decl`的类体循环只处理属性），原先把去重放在类体循环之后是
+    过早的——cpart_scope模板的`impl_obj.cp_scope_get`因此同时看到接口副本与
+    cpart实现、报"has multiple overloads"。且方法表的键是各方法自己的C名
+    （带所在类的C前缀），接口副本与实现者的C名不同，按C名分组也去不掉。
+    修复：`drop_shadowed_interface_method_copies`按**裸方法名
+    （`MethodName.bare_name`）+不含接收者的形参类型**分组；在`_read_method_decl`
+    每次登记后调用一次，并在`SymbolTable.read_from`末尾对全部类对象补跑一次
+    （覆盖"本类没有任何方法条目、实现由祖先提供"的形状）。探针
+    template_projects/cpart_scope_0..7（修复前8/8编不过）、probe_ifsub
+    （`class Sub extends Base impl I {}`无自有方法、`auto f = s.b`取值）；
+    接口的其余探针/模板（q09/q10/o01/d03/d04/q14/probe_ifacex/probe_giface/
+    probe_absmiss/interfaces/inheritance/polymorphism/method_value/cpart_hunt）
+    复跑不变。
+**观察/记录（不修）**
+ O1【低·API】接口元素的数组/元组值相等不支持（待答复，见二·1；负向用例
+    neg_array_eq_interface）。
+ O2【低·观察】模块级cpart块受导入名改名宏影响（待答复，见二·2）。
+ O3【低·文档】数组`toString()`的默认形态（待答复，见二·3；手册已补说明）。
+ O4【低·观察】`math.min/max`与INT64_MIN字面量的重载选择（待答复，见二·4；
+    手册已补注记）。
+ O5【低·口径】泛型实例协变的表示限制（D2修复后的口径，待确认，见二·5）。
+ O6【低·口径】容器`!=`是`__eq__`的取反、不调用元素`__ne__`（待答复，见二·6；
+    手册已写明）。
+ O7【低·口径】自比较的同一性短路（待答复，见二·7；手册已写明）。
+ O8【低·API面】标准库相对CPython 3.14.7的复核（agStd261，约3752个差分断言、
+    3675个逐值一致）：**未发现新缺陷**。缺口与口径同260五·O1：`os.path`的
+    sep/altsep/curdir/pardir/extsep/devnull/relpath/splitdrive/splitroot/lexists；
+    `os`的getpid/getppid/urandom/environ/replace/walk/scandir与SEEK_*；
+    `math`的copysign/fsum/prod/isqrt/nextafter/ulp/expm1/exp2/cbrt/fma；
+    string的format/center/casefold/encode。归0.2（承接255·H）。
+ O9 `viola.os.path.commonpath`跨盘符/有根无根混合返回`""`（CPython抛
+    ValueError，手册已记录）；`os.makedirs`目标已存在且是目录时不抛
+    （手册已记录）。
+ O10 差分探针自身的口径问题（非库缺陷，探针侧已注明）：mathdeep的
+    `mm.i64.min/max`按int64假定（见二·4）；iodeep半程的用例被拆开、漏调用
+    setup；statdeep的S_IFMT oracle误取Python函数对象；tostrdeep的空数组字面量
+    `[].toString()`改为先赋给`int32[]`变量。
+ O11 编译代价：agStd261的iodeep/osdeep整程编译超过跑板900秒上限（已知的
+    编译代价超线性问题，非stdlib）。
+ O12 探针目录（不入库）：scratch_M261/agComp261（约90个探针，D1..D5与大量
+    正/负例）、scratch_M261/agStd261（15个差分探针+生成器）、agRt261（见下），
+    以及主会话的probe_eq*/probe_cov/probe_emptylit/probe_eqfin/probe_nan/
+    probe_ifacex/probe_giface/probe_absmiss/wsl_*.sh。结论与复跑命令见各目录的
+    脚本/日志；报告文本记录了探针路径。
+ O13【低·文档】手册"多态"一节原写"泛型类实例的方法不参与虚分派"——实测
+    **参与**（`class Derived::<T> extends Base::<T>`覆写的方法经`Base::<int32>`
+    类型的变量调用时执行派生实例的实现；探针agComp261/p02_gen_inherit打印
+    `derived:9`、o08_ext_generic_base打印`der:5/2`）。已按实测更正手册
+    （第261轮）。
+ O14 agRt261的观察（均不修）：(a) `try`体以尾递归调用结尾且其中async变量未被
+    使用时，块末等待被回跳省略，任务异常改由函数退出/进程退出兜底报告
+    （手册允许、不挂死）；(b) 所有"抛出+捕获"探针stderr为0字节（219/227口径，
+    被catch的异常不打印）；(c) LSan对线程增删探针报的泄漏全部落在
+    `createStackA/createThread/addWorker`（退役线程对象/栈不释放，已知接受）；
+    (d) worker上`viola.os.exit(0)`从工作线程终止整个进程（rc=0、不挂死）；
+    (e) 入口/抑制链路径上析构抛出的更深层异常按语义被抑制或只报一层（有界、
+    无挂死）——入口那部分与D10相关，修复后不再有悬空引用。
+ O15 agRt261的覆盖（59个自检探针）：异步异常/等待点（a01,a02,a04,a10,a13,a17,
+    a26/a23）、异步形态（a03,a05,a11,a12,a21,a22,a27）、闭包/所有权/引用计数
+    （a06,o01..o04,t05,t10）、线程（t01..t11,d05，含8线程×50行print逐行校验）、
+    析构（d01..d04）、文件/OS（f01,f02,a08,a14）、堆增量（m01 7形状×400轮、
+    m02 500轮、m03 1200轮跨线程委托，delta均为0）、未捕获异常退出
+    （u01,u02,u03,a19,a24,a25,a25b,a27b/c/d,u05）全部PASS（除D10）。
+    ASan/LSan：第一轮23探针中a01-a12、o01-o03、d01、d02 CLEAN；t01/t02只报
+    已知退役线程泄漏；第三轮a20-a23 CLEAN。TSan本轮未跑（WSL被主会话e2e占用）。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：
+    数组值相等（`_array_method_descs`的`__eq__$_0`/`__ne__$_0`、
+    `array_equality_supported`、`ARRAY_EQUALITY_SUFFIXES`、`_array_emitted_descs`、
+    `_elem_equality_lines`、`type_supports_equality`、`_class_equality_method`、
+    `_tuple_can_eq`、`ArrayTypeName.has_method`/`methods`/`_check_method_names`、
+    `_array_equality_body_lines`、`_array_method_body_text`的分派）；
+    元组值相等（`_TUPLE_EQ_METHODS`/`_TUPLE_NE_METHODS`、`TUPLE_EQ_SUFFIX`/
+    `TUPLE_NE_SUFFIX`、`tuple_eq_name`/`tuple_ne_name`/`tuple_eq_async_name`、
+    `_tuple_equality_method_cached`/`_get_tuple_equality_method`/`_get_tuple_eq_method`/
+    `_get_tuple_ne_method`、`TupleTypeName.has_method`/`methods`/`c_typedef_text`、
+    `_tuple_equality_decl_texts`/`_tuple_equality_impl_text`/
+    `_tuple_equality_async_impl_text`/`_tuple_equality_methods`/
+    `_ensure_tuple_equality_for_type`/`_ensure_array_element_tuple_equality`、
+    `tuple_type_impl_texts`）；
+    `type_representation_compatible`与`ClassName.convertible_to`的协变限制（D2）；
+    接口多继承（`_read_class_decl`的接口/类的接口方法并入、
+    `ClassName.drop_shadowed_interface_method_copies`、`_lookup_symbol`的
+    "本类声明优先"）（D5）。
+- backend/expression.py：`BinaryMathOp._infer_empty_array_operands`（空数组
+  字面量按另一侧推断）与`validate`的"两侧都空"报错（D6）；`CallOp.instantiation`
+  对`_call_struct`跳过`_bind_method`（D3）。
+- backend/definition.py：`SqDef._get_default_params_init`对泛型模板返回空（D4）；
+  `ClassDef._check_interface_implementations`按"具体类覆盖整条接口继承链、
+  抽象类留给子类"改写（D5）。
+- backend/statement.py：`BlockStmt._validate_try_catch_mode`按"紧邻的TryStmt"
+  判定（D1）。
+- backend/project.py：入口文本改用`waitListenerKeep`并在报告后
+  `freeListener`（D10）。
+- utils/file_marks.py：CACHE_VERSION → viola-0.1-alpha2-cache-64。
+
+运行库（viola_libs）
+- viola/runtime.c：`viola$lang$interfaceVfunc`改为精确优先的两遍查找（D5）。
+- viola/threads.c/.h：`waitListener`的核心抽为`waitListenerCore`；新增
+  `viola$threads$waitListenerKeep`与`viola$threads$freeListener`（D10）。
+- viola/math.vla：gamma的异常分族注释改正（D8）。
+
+模板与负向用例
+- template/equality + template_runner/equality.py（新，8变体）；
+- template/regress261 + template_runner/regress261.py（新，8变体）；
+- negative_tests：新增neg_array_eq_cpart/neg_array_eq_interface/
+  neg_array_eq_no_eq_class/neg_tuple_eq_function_value/
+  neg_empty_array_literal_eq/neg_stray_catch_after_try/
+  neg_stray_finally_after_try/neg_generic_covariant_repr/
+  neg_iface_multi_missing；删除neg_array_eq。
+- incremental_test_project：helper.vla新增compare_pairs、main.vla新增断言
+  （跨模块元组值相等在跳过路径上的回归）。
+
+手册
+- manual_zh.md：表达式一节的数组/元组`==`说明；"数组与元组的值相等"新小节
+  （含空数组字面量推断、NaN自比较、接口元素不支持）；"函数"一节的泛型实例
+  协变口径；"接口"一节的接口继承实现要求与抽象类；"数组"一节的toString形态；
+  math.min/max的INT64_MIN注记；"口径变更"第261轮。
+
+探针与证据（不入库）
+- violac/whole_test/scratch_M261/（probe_eq1..9、probe_eqx/eq3m/eqa/eq6/eqfin/
+  nan/emptylit/cov/ifacex/giface/absmiss、wsl_e2e261.sh、wsl_asan261.sh、
+  wsl_tsan261.sh、wsl_pre261.log、negative_final261.log、agComp261/*、
+  agStd261/*、agRt261/*、suite/shard*.log）。
+
+提交
+- 本轮提交：eb3cd0b（仅本地master，未推送远程）。

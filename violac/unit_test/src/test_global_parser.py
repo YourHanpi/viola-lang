@@ -359,7 +359,7 @@ class TestGlobalParserIdListParsing(unittest.TestCase):
 
 
 class TestGlobalParserAssignTargetDetection(unittest.TestCase):
-    """Tests for __starts_with_assign_target/__top_level_assign_pos (开发疑问记录206).
+    """Tests for __starts_with_assign_target/__top_level_assign_pos (.ai_changes/0.1/206).
 
     语句分派只把"名称列表之后紧跟`=`"的this开头的语句当作成员赋值（this.成员 = 值;），
     其余（语句形态的成员方法调用this.方法(...);、this.成员.方法(...)等）交给操作语句
@@ -515,7 +515,7 @@ class TestGlobalParserGetImportPrefix(unittest.TestCase):
         result = self.parser._get_import_prefix(["foo", "bar"])
         self.assertEqual(len(result), 2)
         source, qualified = split_rewritten_name(result[0])
-        # 改写名带原裸名标记：后端只对改写名做内层遮蔽（见开发疑问记录252二.4）
+        # 改写名带原裸名标记：后端只对改写名做内层遮蔽（见.ai_changes/0.1/252二.4）
         self.assertNotEqual(result[0], qualified)
         self.assertEqual(source, "foo")
         self.assertEqual(qualified, "pkg.foo")
@@ -525,7 +525,7 @@ class TestGlobalParserGetImportPrefix(unittest.TestCase):
         """Should use the longest matching prefix.
 
         匹配到前两段（`foo.bar`）说明用户写的是多段限定名：不是"裸名改写"，
-        不加标记（内层绑定不得劫持显式限定名，见开发疑问记录252二.4）。
+        不加标记（内层绑定不得劫持显式限定名，见.ai_changes/0.1/252二.4）。
         """
         self.parser._imports["foo"] = "pkg.foo"
         self.parser._imports["foo.bar"] = "pkg.foo.bar"
@@ -545,7 +545,7 @@ class TestGlobalParserGetImportPrefix(unittest.TestCase):
         """A name registered as pointing to itself is explicit, not a rewrite."""
         self.parser._imports["foo.bar"] = "foo.bar"
         result = self.parser._get_import_prefix(["foo", "bar"])
-        # 显式限定名：不加改写标记（开发疑问记录252二.4）
+        # 显式限定名：不加改写标记（.ai_changes/0.1/252二.4）
         self.assertEqual(result, ["foo.bar"])
 
 
@@ -703,7 +703,7 @@ class TestGlobalParserParseFromFile(unittest.TestCase):
     @patch("frontend.global_parser.GlobalParser._set_file_lock")
     @patch("frontend.global_parser.GlobalParser._remove_file_lock")
     # 记号缓存的读取改走TokenStreamIO.try_read（读不到/内容不完整按缓存未命中，
-    # 见开发疑问记录211五.16）：补丁点随之改名，mock_read.return_value = []不变
+    # 见.ai_changes/0.1/211五.16）：补丁点随之改名，mock_read.return_value = []不变
     @patch("frontend.utils.TokenStreamIO.try_read")
     # 与test_parse_to_file_success同理：os.path.exists被置真时隐式导入
     # （viola.lang.exception）会去读该模块的符号类型表（其判据还要一对getmtime
@@ -714,7 +714,7 @@ class TestGlobalParserParseFromFile(unittest.TestCase):
                                          mock_getmtime):
         """When token file exists, should parse it."""
         mock_exists.return_value = True
-        # 缓存判据（见开发疑问记录210二.1/三）：先查记号缓存是否比源文件新
+        # 缓存判据（见.ai_changes/0.1/210二.1/三）：先查记号缓存是否比源文件新
         # （200 >= 150：记号新鲜、不重词法），再查符号表是否比源文件新
         # （100 < 150：重新解析）。顺序与调用顺序一致。
         mock_getmtime.side_effect = [200, 150, 100, 150]
@@ -737,19 +737,19 @@ class TestGlobalParserParseToFile(unittest.TestCase):
     # 目录：本测试的源文件在工作区之外（./test/src 对 ./test/workspace 而言是
     # ".."），缓存路径落在工作区的__viola_cache__/__external__下，而该目录在真实
     # 流程中由_set_file_lock（os.makedirs）创建——本测试把它连同os.makedirs一并
-    # mock掉了，目录因此不存在，写出报FileNotFoundError（见开发疑问记录143）。
+    # mock掉了，目录因此不存在，写出报FileNotFoundError（见.ai_changes/0.1/143）。
     # 与ParsingResult.write同理，此处不需要真正写文件，故一并mock。
     # 缓存文件的原子写出改走write_text_atomic_resilient（对"缓存目录刚被并发清空"
-    # 容错，见开发疑问记录211五.16）：补丁点随之改名，mock语义不变
+    # 容错，见.ai_changes/0.1/211五.16）：补丁点随之改名，mock语义不变
     @patch("frontend.global_parser.write_text_atomic_resilient")
     @patch("os.path.exists")
     @patch("os.makedirs")
     @patch("frontend.global_parser.GlobalParser._set_file_lock")
     @patch("frontend.global_parser.GlobalParser._remove_file_lock")
     # 与test_parse_from_file_with_tokens同理：记号缓存的读取改走TokenStreamIO.try_read
-    # （读不到/内容不完整按缓存未命中，见开发疑问记录211五.16）
+    # （读不到/内容不完整按缓存未命中，见.ai_changes/0.1/211五.16）
     @patch("frontend.utils.TokenStreamIO.try_read")
-    # 隐式导入（viola.lang.exception，见开发疑问记录205一.3(b)）会读写该模块的
+    # 隐式导入（viola.lang.exception，见.ai_changes/0.1/205一.3(b)）会读写该模块的
     # 缓存文件，绕过本测试对文件系统的mock（它mock的是GlobalParser的加锁方法，
     # 而_cache_read_lock用的是utils.file_marks.set_file_lock）：os.path.exists被
     # 置真时这些"存在"的缓存文件其实没有内容可读。本测试只验证parse_to_file的
@@ -759,7 +759,7 @@ class TestGlobalParserParseToFile(unittest.TestCase):
                                    mock_exists, mock_write_atomic, mock_write, mock_getmtime):
         """Should return SUCCESS when parsing succeeds."""
         mock_exists.return_value = True
-        # 缓存判据（见开发疑问记录210二.1/三）：先查记号缓存是否比源文件新
+        # 缓存判据（见.ai_changes/0.1/210二.1/三）：先查记号缓存是否比源文件新
         # （200 >= 150：记号新鲜、不重词法），再查符号表是否比源文件新
         # （100 < 150：重新解析）。顺序与调用顺序一致。
         mock_getmtime.side_effect = [200, 150, 100, 150]
@@ -770,7 +770,7 @@ class TestGlobalParserParseToFile(unittest.TestCase):
 
 
 class TestGlobalParserCollectUntilNesting(unittest.TestCase):
-    """_collect_until的track_nesting参数（见开发疑问记录205、207五.6）。
+    """_collect_until的track_nesting参数（见.ai_changes/0.1/205、207五.6）。
 
     语句一级收集记号（如声明的初始化表达式）原先不跟踪括号嵌套，块内出现的
     分号（对象更新块`a => { [1] = 10; }`）与逗号（默认实参`f(a(1, 2))`）会让
@@ -820,7 +820,7 @@ class TestGlobalParserCollectUntilNesting(unittest.TestCase):
         self.assertEqual(collected[-1].text, "}")
 
     def test_track_nesting_skips_inner_comma(self):
-        """跟踪嵌套时，括号内的逗号不终止收集（默认实参，见开发疑问记录205）。"""
+        """跟踪嵌套时，括号内的逗号不终止收集（默认实参，见.ai_changes/0.1/205）。"""
         tokens = [
             _make_id_token("Marker", 1),
             _make_id_token("m", 8),
@@ -860,9 +860,9 @@ class TestGlobalParserCollectUntilNesting(unittest.TestCase):
 
 
 class TestUpdateBlockExpression(unittest.TestCase):
-    """对象更新块`src => { ... }`的表达式解析（见开发疑问记录207五.6、256二.9）。
+    """对象更新块`src => { ... }`的表达式解析（见.ai_changes/0.1/207五.6、256二.9）。
 
-    第256轮起更新项**只允许分号分隔**（60.txt二.9的答复"考虑严格化为只允许
+    第256轮起更新项**只允许分号分隔**（255.txt二.9的答复"考虑严格化为只允许
     分号形式"）：最后一项后可不写分隔符，尾随分号合法，空块`{}`合法；
     逗号、前导分号与连续分号都是编译错误。
     """
@@ -1020,7 +1020,7 @@ class TestUpdateBlockExpression(unittest.TestCase):
 
 
 class TestFrontendTightening264(unittest.TestCase):
-    """开发疑问记录264二.7的前端收紧（B5/B6/B7/B12/B13/B18/B19/B20/B24）。
+    """.ai_changes/0.1/264二.7的前端收紧（B5/B6/B7/B12/B13/B18/B19/B20/B24）。
 
     每个B条目都给出拒绝用例（断言定向报错文本）与合法写法的接受用例，
     确保收紧没有误拒文档化的语法。
@@ -1089,7 +1089,7 @@ class TestFrontendTightening264(unittest.TestCase):
                                      "unit must be the only item of a return type list")
 
     def test_unit_named_return_item_accepted(self):
-        """第268轮起`unit`/`()`可以作**有名**返回项（72.txt二.2）。
+        """第268轮起`unit`/`()`可以作**有名**返回项（267.txt二.2）。
 
         `unit r`是普通的空元组返回槽，与其它返回项并存也合法；"没有返回值"
         仍只能写成不带名字的`-> (unit)`/`-> ()`。
@@ -1386,7 +1386,7 @@ class TestFrontendTightening264(unittest.TestCase):
 
 
 class TestTypeShapeAndRecovery(unittest.TestCase):
-    """类型形状判定与错误恢复（见开发疑问记录266二.3、二.8）。"""
+    """类型形状判定与错误恢复（见.ai_changes/0.1/266二.3、二.8）。"""
 
     def setUp(self):
         self.parser = GlobalParser("/test/workspace")
@@ -1486,7 +1486,7 @@ class TestTypeShapeAndRecovery(unittest.TestCase):
         self.assertEqual(self.parser._get_current().text, "sq")
 
     def test_class_multiple_parents_error_skips_body(self):
-        """多父类报错后同样跳过类体（见开发疑问记录266二.8）。"""
+        """多父类报错后同样跳过类体（见.ai_changes/0.1/266二.8）。"""
         tokens = self._tokens(
             "class C extends A, B { public fn f() -> (int32 r) { r = 1; } } sq main() { }")
         self._load(tokens, 0)
@@ -1496,7 +1496,7 @@ class TestTypeShapeAndRecovery(unittest.TestCase):
 
     def test_class_header_recovery_stops_at_update_expression(self):
         """畸形类没有类体时，后续模块级更新式的`{...}`不被当类体吞掉
-        （72.txt二.9的答复"尽可能收紧"）。"""
+        （267.txt二.9的答复"尽可能收紧"）。"""
         tokens = self._tokens("class C v => { .v = 1; }; sq main() { }")
         index = next(i for i, t in enumerate(tokens) if t.text == "v")
         self._load(tokens, index)
@@ -1515,7 +1515,7 @@ class TestTypeShapeAndRecovery(unittest.TestCase):
 
     def test_class_header_recovery_stops_at_literals(self):
         """残缺类头后接模块级字面量（数组/元组/字符串/布尔）时停在字面量上，
-        不再把后面的`{...}`当类体吞掉（73.txt二.11的答复"尽可能这么做"）。"""
+        不再把后面的`{...}`当类体吞掉（268.txt二.11的答复"尽可能这么做"）。"""
         cases = [
             ("class C [1, 2]; sq main() { }", "INT32"),      # 数组字面量
             ("class C (1, 2); sq main() { }", "INT32"),      # 元组字面量

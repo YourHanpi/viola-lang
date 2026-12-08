@@ -1,4 +1,4 @@
-// 构造函数里把`this`当值用（见开发疑问记录244二.6的答复"可以给出报错"）：
+// 构造函数里把`this`当值用（见.ai_changes/0.1/244二.6的答复"可以给出报错"）：
 // 改前要等到C阶段报`use of undeclared identifier '_this'`（与源码位置无关），
 // 现在在解析期按源码位置报定向错误。
 // 期望报错：'this' can not be used as a value in a constructor

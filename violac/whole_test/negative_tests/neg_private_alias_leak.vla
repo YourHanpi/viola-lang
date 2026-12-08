@@ -1,5 +1,5 @@
 // 私有类型别名不能被**其他模块**（mid.vla）写进它自己的 public 别名：
-// 引用方是 mid，不是别名定义模块 inner（开发疑问记录263五·D14）。
+// 引用方是 mid，不是别名定义模块 inner（.ai_changes/0.1/263五·D14）。
 // 期望报错：Can not access private member
 import neg_alias_helpers.mid;
 

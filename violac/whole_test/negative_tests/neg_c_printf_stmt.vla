@@ -1,7 +1,7 @@
 // C习惯写法的`printf(...)`（语句形式）必须报错，且报错要指出Viola里该用什么。
 // Viola没有C的`printf`：`printf("hello");`本来就编译不过，但后端把函数名读成了
 // 类型名、报出"Type printf not found"，用户既看不出该用`viola.io`的`print`，
-// 也不知道C调用应当写进`cpart { ... }`块（见开发疑问记录209五.22）。
+// 也不知道C调用应当写进`cpart { ... }`块（见.ai_changes/0.1/209五.22）。
 //
 // 诊断只替换报错文本、不改变判定：只认语句起始处的`printf(`（点号限定的
 // `io.printf(...)`、声明与赋值里的`printf`都不提示）；`printf`是用户自己定义的

@@ -1,4 +1,4 @@
-// 折叠期可判定的浮点→整型越界（见开发疑问记录36二.3的答复"选(a)"）：
+// 折叠期可判定的浮点→整型越界（见.ai_changes/0.1/36二.3的答复"选(a)"）：
 // 运行期越界抛OverflowError（文本形如"float value out of range for int64"），
 // 而字面量1e300在编译期就超int64范围，故按**编译错误**报出。
 // 期望报错：float value out of range for int64

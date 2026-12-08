@@ -6,8 +6,8 @@
  * 等待方在waitListener中等待自己发起的任务时，会代做队列里的任务
  * （work-stealing，见stealOneTask）：被async调用的函数体内部再发起并等待一次
  * async调用时，执行外层任务的正是它自己，若它只顾等待，内层任务就永远没人执行
- * ——默认线程数（主线程 + 1个工作线程）下会自锁（见开发疑问记录204五）。
- * **主线程在"没有可领取任务的工作线程"时代做**（见开发疑问记录223二.9的答复
+ * ——默认线程数（主线程 + 1个工作线程）下会自锁（见.ai_changes/0.1/204五）。
+ * **主线程在"没有可领取任务的工作线程"时代做**（见.ai_changes/0.1/223二.9的答复
  * "考虑主线程代做任务"）：原先主线程不取队列任务，setThreadsNum(1)后"async取值"
  * 形状永久自旋（见stealOneTask）；现在这种情况下主线程与工作线程共用同一套领取
  * 逻辑，线程数与期望线程数的语义仍不受影响。有工作线程可领任务时主线程仍不取，
@@ -23,7 +23,7 @@
  * - 工作线程槽的增删与退役：s_workerMutex（见其说明）；
  * - 期望线程数：s_expectedNum（原子变量，见其说明；任何线程都可无锁读它）。
  *
- * 增删的并发语义（开发疑问记录203一.1的答复）：维护一个"期望线程数"，
+ * 增删的并发语义（.ai_changes/0.1/203一.1的答复）：维护一个"期望线程数"，
  * addThread/delThread/setThreadsNum收到请求就把该计数**立即**增减（或直接设置），
  * 实际线程数再向它收敛——这是"目标数/期望数 vs 实际数"的收敛式设计，
  * 单次请求不再直接对应一次创建/销毁，也不再相互撤销：
@@ -35,14 +35,14 @@
  *   实际线程数以getThreadsNum为准，期望线程数由getExpectedThreadsNum给出。
  *   删除保证"不打断正在执行的任务"，但不保证"队列里尚未被领取的任务会被执行"：
  *   任务队列是所有工作线程共享的，删到只剩主线程后，队列里剩下的异步任务就
- *   再也没人执行（既有行为，见开发疑问记录203一.1(f)与removeWorkers的说明）。
+ *   再也没人执行（既有行为，见.ai_changes/0.1/203一.1(f)与removeWorkers的说明）。
  *
  * 线程表的增删只由**主线程**执行（"增减线程的请求应当由主线程独立维护，
  * 而不是由其它线程直接操作"，见同一答复）：工作线程上的增删请求只把期望计数
  * 记账（这一步在请求方立即完成），实际收敛由主线程执行（见convergeThreadCount）；
  * 主线程在空闲等待（waitListener）期间还会补足欠下的增加（见convergeUp）。
  *
- * 兑现时机（见开发疑问记录209；修的是208五.4/13.txt二.8的"工作线程发出的请求
+ * 兑现时机（见.ai_changes/0.1/209；修的是208五.4/208.txt二.8的"工作线程发出的请求
  * 只在主线程再进入一次调度时才被兑现"）：请求记账时置一个待兑现标记
  * （见s_requestPending），主线程在**每一处"顺手兑现"点**都检查一次该标记并
  * 兑现（见convergeRequests）：五个线程接口（addThread/delThread/setThreadsNum
@@ -55,7 +55,7 @@
  * 的线程，兑现不了（顶端候选正在执行任务）的留待下一轮（冷却见
  * VIOLA_THREADS_REQUEST_RETRY_MS），故主线程不会被顺手兑现点拖住。
  *
- * 分配失败的策略是"报错后崩溃"（见开发疑问记录205与206）：没有回滚协议的分配点
+ * 分配失败的策略是"报错后崩溃"（见.ai_changes/0.1/205与206）：没有回滚协议的分配点
  * （任务队列及其扩容、线程对象与两个栈及其扩容收缩、待报告监听器表）失败时写到
  * stderr并abort()，绝不静默丢弃、也绝不带着空指针继续执行；只有"新增工作线程"的
  * 槽位分配保留既有的回滚协议（见viola$outOfMemory与addWorker）。
@@ -81,10 +81,10 @@
 
 /* 分配失败一律走运行库的统一助手viola$outOfMemory（实现见runtime.c，声明见
    runtime.h）——文案与"先打印后abort()"的处理都在那里，本文件不再自带一份
-   本地实现（见开发疑问记录206）。
+   本地实现（见.ai_changes/0.1/206）。
 
    用户对"任务队列扩容时malloc失败该怎么办"的答复是"可以报错后崩溃"（见开发
-   疑问记录205），随后要求把它统一到运行库并覆盖生成代码（见开发疑问记录206）。
+   疑问记录205），随后要求把它统一到运行库并覆盖生成代码（见.ai_changes/0.1/206）。
    本文件内所有**没有回滚协议**的分配点按同一策略处理：初始任务队列及其数组、
    线程对象与它的两个栈（含A栈/B栈的扩容与A栈的收缩）、待报告监听器表、
    任务队列的扩容路径。理由是：
@@ -140,7 +140,7 @@ typedef struct WorkerSlot {
        记的就是它；线程号会被复用、令牌不会，故所有权判定用它。主线程没有
        槽位、令牌恒为1。 */
     viola$lang$uint64 token;
-    /* 本线程的**收件箱**（见开发疑问记录63二·1的答复(c)与259三.1）：存放
+    /* 本线程的**收件箱**（见.ai_changes/0.1/63二·1的答复(c)与259三.1）：存放
        "必须由本线程完成"的代做调用（delegateCall/析构委托）。线程领取任务时
        **先查收件箱、再查公共任务队列**（见workerMain与stealOneTask）。
        收件箱只在s_queueMutex下存取（指针在addWorker里一次分配、此后不变）；
@@ -162,14 +162,14 @@ typedef struct WorkerSlot {
                                    访问一律用relaxed原子（__atomic_load_n/store_n）：
                                    它虽由s_queueMutex下的代码维护，却被
                                    noThreadCanProgress在s_workerMutex下读取（两把锁
-                                   不同），TSan把那条读报成数据竞争（见开发疑问记录
+                                   不同），TSan把那条读报成数据竞争（见.ai_changes/0.1/
                                    241的TSan复核）；位宽与对齐在两种平台上天然原子，
                                    显式relaxed只用来消掉竞争报告，协议本身仍由各自的
                                    锁保证。 */
     /* 收件箱里待执行的代做调用**个数**（原子计数，协议与主线程的
        s_mainInboxPending相同）：生成代码的收敛点（convergeRequests，每次函数
        调用/返回都会经过）在工作线程上也据此决定是否要服务自己的收件箱——
-       开发疑问记录64二·2的答复"可以"：工作线程在纯计算中也能在调用边界上
+       .ai_changes/0.1/64二·2的答复"可以"：工作线程在纯计算中也能在调用边界上
        执行别的线程委托给它的调用，不再只能等它到达任务边界/等待点。入队方
        在s_queueMutex下加一、取走方减一；为0时收敛点只多一次无锁读。
        收件箱本身只在s_queueMutex下增删，计数与增删在同一临界区内完成，故不会
@@ -209,7 +209,7 @@ static pthread_mutex_t s_workerMutex = PTHREAD_MUTEX_INITIALIZER;
    它是唯一"任何线程都可无锁读写其请求的那一半"的线程表状态：实际线程数仍在
    注册表读写锁内读取（见currentThreadsNum）。原子操作用编译器的内建
    （clang/gcc均提供；运行库以C99编译，不依赖C11的stdatomic.h）——
-   见开发疑问记录203一.1"如有必要，可以使用操作系统提供的原子变量类型保证
+   见.ai_changes/0.1/203一.1"如有必要，可以使用操作系统提供的原子变量类型保证
    getThreadsNum操作的原子性（按照设计，各子线程可以直接访问当前线程计数）"。
 
    不变量（**每一处写方都必须维持它**，共四处）：
@@ -285,14 +285,14 @@ static void subExpectedThreadsNum(viola$lang$uint32 delta, viola$lang$uint32 flo
    立即释放（见s_registryLock），不再需要"退役块留到进程结束"。 */
 static viola$lang$uint32 s_threadsCapacity = 0;
 
-/* "线程号 -> 线程对象"查找的读写锁（改造方向见开发疑问记录110的建议，
-   是否进行见开发疑问记录7一.1的答复）。
+/* "线程号 -> 线程对象"查找的读写锁（改造方向见.ai_changes/0.1/110的建议，
+   是否进行见.ai_changes/0.1/7一.1的答复）。
 
    viola$threads$threads的下标即线程号，两类线程会同时访问它：
    - 读方：运行中的工作线程在每次函数调用/返回时经pushStackA/popStackA等
      按下标取线程对象；它们原先完全不取锁，于是写方既不能释放被替换下来的
      数组块（读者会访问已释放内存），也不能把不再使用的槽位置为NULL
-     （读者会解引用空指针）。退役块清单（见开发疑问记录86）即为此而生。
+     （读者会解引用空指针）。退役块清单（见.ai_changes/0.1/86）即为此而生。
    - 写方：扩容数组块、安装/退役槽位、初始化时安装主线程槽位。增删线程的
      调用可能发生在工作线程上：异步任务体里的顺序调用语句由执行该任务的
      工作线程直接执行（已实测确认），故写路径必须对任意线程安全，
@@ -308,7 +308,7 @@ static viola$lang$uint32 s_threadsCapacity = 0;
    **本锁的读侧已被线程本地缓存接管**（见s_registryEpoch与lookupThread）：
    winpthreads的rwlock读锁一次约160ns（实测），而生成代码的每个尾递归迭代要
    经过~55次"线程号->线程对象"查找（每次函数调用/返回各四次压/弹栈，
-   见开发疑问记录241的实测），于是查找本身吃掉了几乎全部运行时间，且读锁在
+   见.ai_changes/0.1/241的实测），于是查找本身吃掉了几乎全部运行时间，且读锁在
    多线程下互相争用（4线程时单次涨到800ns以上）：计算量相同时"多任务并行"
    比同步执行还慢。现在常规情形（查找本线程自己的号，即生成代码的唯一用法）
    在TLS里直接命中、不取锁；只有在缓存未命中（线程号换过、或线程表刚变动过）
@@ -373,7 +373,7 @@ static VIOLA_THREAD_LOCAL int tlsThreadTokenKnown = 0;
 
 /* 本线程正在执行一个"从收件箱取出"的代做调用（见文件上方s_mainInboxPending附近的
    说明）：convergeRequests在收敛点服务收件箱（主线程的s_mainInbox与工作线程
-   自己的inbox，见开发疑问记录64二·2）时用它防重入——被执行的代做调用会再次
+   自己的inbox，见.ai_changes/0.1/64二·2）时用它防重入——被执行的代做调用会再次
    经过收敛点，若每次都取一个任务，C栈深度会随收件箱长度增长。注意它不挡
    **等待循环**里的服务（delegateCall的等待循环照旧服务自己的收件箱：委托链
    A->B->A依赖它）。 */
@@ -391,7 +391,7 @@ static VIOLA_THREAD_LOCAL WorkerSlot *tlsOwnWorkerSlot = NULL;
    任务若再委托，会在本层之上继续加一——这正是"每层都是C栈上的一帧"的度量。 */
 static VIOLA_THREAD_LOCAL int tlsDelegationDepth = 0;
 
-/* 尚未被等待的监听器登记表（见开发疑问记录197二.9）。
+/* 尚未被等待的监听器登记表（见.ai_changes/0.1/197二.9）。
 
    编译器为每个异步调用都在语句末尾、块的清理路径与退出路径上生成了等待，
    正常情况下不会有"从未被等待"的监听器；但等待仍可能被跳过。这类监听器既不会被
@@ -399,7 +399,7 @@ static VIOLA_THREAD_LOCAL int tlsDelegationDepth = 0;
    一处兜底：程序入口在返回前调用viola$threads$reportPendingExceptions把它们
    取出报告。
 
-   **纯Viola代码里目前构造不出"从未被等待的监听器"**（见开发疑问记录221一.32）：
+   **纯Viola代码里目前构造不出"从未被等待的监听器"**（见.ai_changes/0.1/221一.32）：
    本条原先举的例子是第6轮的"尾递归函数的循环回跳跳过了块末尾的等待语句"，但自
    197轮起编译器在**尾递归回跳**上也生成了等待，其余形状（语句尾、块清理、
    退出路径、try/finally、switch的break等）同样都有等待——219轮与221轮的探针
@@ -428,7 +428,7 @@ static void registerPendingListener(viola$threads$Listener *listener) {
     /* 扩容无回退：原先静默跳过登记。那会让这个监听器既不在表里（其任务异常
        不会经reportPendingExceptions兜底报告）、也不会被注销，属"静默丢弃"——
        与OOM策略冲突，故改走viola$realloc（失败即报错崩溃，见runtime.h与
-       开发疑问记录207五.2）。 */
+       .ai_changes/0.1/207五.2）。 */
     s_pendingListeners = (viola$threads$Listener **)viola$realloc(
         s_pendingListeners, sizeof(viola$threads$Listener *) * count);
     s_pendingListeners[s_pendingCount++] = listener;
@@ -451,7 +451,7 @@ static void unregisterPendingListener(viola$threads$Listener *listener) {
    判断“当前是否主线程”不能用listener->currentThreadId：工作线程执行任务时
    会把该字段改写为自己的线程号（见workerLoop），于是主线程在waitListener中
    会误判为自己不是主线程而不再处理全局资源请求，导致异步任务内同步调用
-   os/io等经资源管理器派发的原生函数时死锁（见开发疑问记录113）。 */
+   os/io等经资源管理器派发的原生函数时死锁（见.ai_changes/0.1/113）。 */
 static pthread_t s_mainThread;
 static int s_hasMainThread = 0;
 
@@ -469,7 +469,7 @@ static void reserveThreadSlots(viola$lang$uint32 newSize) {
             /* 新容量再翻倍就回绕成0：循环条件 0 < newSize 恒真 → 死循环。
                走到这里意味着要在2^31个槽（每个8字节，16GB起）之上再要一倍，
                任何分配都必然失败，故与分配失败同样处理：报错后崩溃
-               （见viola$outOfMemory与开发疑问记录205）。 */
+               （见viola$outOfMemory与.ai_changes/0.1/205）。 */
             viola$outOfMemory("viola$threads$reserveThreadSlots", "thread slot array",
                         (viola$lang$uint64)newCapacity * 2 * sizeof(viola$threads$Thread *));
         }
@@ -478,7 +478,7 @@ static void reserveThreadSlots(viola$lang$uint32 newSize) {
     /* 失败时线程表还没有被改动（调用方在注册表写锁下，本函数只在成功时置换），
        直接报错后崩溃：没有回滚可做，继续下去就是"线程表容量不足却要写槽位"。
        分配走viola$mallocArray（元素数组助手，失败即报错崩溃，不返回NULL；
-       见开发疑问记录207五.2）。 */
+       见.ai_changes/0.1/207五.2）。 */
     viola$threads$Thread **newArray = (viola$threads$Thread **)viola$mallocArray(
         newCapacity, sizeof(viola$threads$Thread *));
     for (viola$lang$uint32 i = 0; i < s_threadsCapacity; i++) {
@@ -492,10 +492,10 @@ static void reserveThreadSlots(viola$lang$uint32 newSize) {
 
 /* ================= 内部工具 ================= */
 
-/* 以下四个构造函数各自的两处分配都无回退（见viola$outOfMemory，开发疑问记录205）：
+/* 以下四个构造函数各自的两处分配都无回退（见viola$outOfMemory，.ai_changes/0.1/205）：
    它们只在ensureRuntime（首次进入运行时，没有可回退的状态）与addWorker里被调用，
    返回"半个对象"没有任何用处——原先不判NULL，失败即空指针写。故一律走
-   viola$malloc/viola$mallocArray（失败即报错崩溃，不返回NULL，见开发疑问记录
+   viola$malloc/viola$mallocArray（失败即报错崩溃，不返回NULL，见.ai_changes/0.1/
    207五.2）。初始容量均为64（任务队列的容量即队列里最多能排64个任务，
    满了在enqueue里扩容）。 */
 static viola$threads$TaskQueue *createQueue(void) {
@@ -574,7 +574,7 @@ static viola$threads$Thread *createThread(void) {
    代价有界且可数，换取的是陈旧线程号仍解析到有效内存（见retireIdleTopOne）。
    注：本设计下被删线程一定是"已空闲且已被join"的线程（见removeWorkers），
    故不存在"用着用着被回收"的对象；但线程号被再次使用时会在同一个下标上
-   新建对象，旧对象就此成为不可回收的垃圾（见开发疑问记录203一.1(g)）。 */
+   新建对象，旧对象就此成为不可回收的垃圾（见.ai_changes/0.1/203一.1(g)）。 */
 
 static void yieldCPU(void) {
 #ifdef _WIN32
@@ -591,7 +591,7 @@ static void yieldCPU(void) {
    允许用户在编译时用 -DVIOLA_THREADS_REMOVE_WAIT_MS=... 覆盖：
    等待越短，删除越"尽力而为"；等待越长，delThread/setThreadsNum越接近
    "删到目标为止"，但它们的调用方（可能是主线程）被拖住的时间也越长
-   （见开发疑问记录203一.1的答复"应当考虑设置一个等待时间上限
+   （见.ai_changes/0.1/203一.1的答复"应当考虑设置一个等待时间上限
    （考虑允许编译时由用户配置）"）。
    **最坏情况**：被删线程正在执行一个比本上限还长的任务时，主线程会在一次
    delThread/setThreadsNum里阻塞整个上限（默认1000毫秒，实测约993毫秒）——
@@ -640,7 +640,7 @@ static void sleepShort(void) {
 #endif
 }
 
-/* ================= 等待循环的阻塞等待（见开发疑问记录241） ================= */
+/* ================= 等待循环的阻塞等待（见.ai_changes/0.1/241） ================= */
 
 /* waitListener在"等待期间无事可做"时的阻塞上限（毫秒，编译期可覆盖）。
    0表示退回原先的纯自旋（yieldCPU）。见waitOnQueueCond的说明。
@@ -654,7 +654,7 @@ static void sleepShort(void) {
 #endif
 
 /* 工作线程是否在生成代码的收敛点（每次函数调用/返回）上服务**自己的**收件箱
-   （开发疑问记录64二·2的答复"可以"，见convergeRequests）。1=服务（默认）：
+   （.ai_changes/0.1/64二·2的答复"可以"，见convergeRequests）。1=服务（默认）：
    工作线程在纯计算中也能执行别的线程委托给它的调用，委托方不必等它算完整个
    任务；代价是插入执行点扩展到任意调用边界（与主线程的收敛点服务二·1同一
    语义，被执行的调用可能与本线程当前语句读写的状态交错）。0=退回第259轮的
@@ -665,12 +665,12 @@ static void sleepShort(void) {
 #endif
 
 /* 删除线程的等待期间（removeWorkers），主线程是否也去公共任务队列领取任务执行
-   （开发疑问记录64二·1的答复"在发生阻塞时，考虑让线程去任务队列中获取任务并
+   （.ai_changes/0.1/64二·1的答复"在发生阻塞时，考虑让线程去任务队列中获取任务并
    执行，以免空转"）。**默认0（不领取）**：删除等待是**有界**操作（等待上限
    VIOLA_THREADS_REMOVE_WAIT_MS，默认1000毫秒，是第203轮答复明确要求的承诺），
    而在等待里执行队列任务会让这个上限失效——被领取的任务可能执行任意久（实测
    20秒的队列任务让 setThreadsNum(1) 等了19999毫秒），甚至永不返回（任务等待
-   一个"删除返回之后"才置位的标志，形成自锁；见开发疑问记录260五·F1）。
+   一个"删除返回之后"才置位的标志，形成自锁；见.ai_changes/0.1/260五·F1）。
    置1=领取：候选线程已被暂停、没有别的可领取者时，队列里此刻存在的任务会在
    删除返回前由主线程推进；按stealOneTask的既有规则，有可领取的工作线程时主线程
    仍不取。该选项适合"宁可不守删除上限也要求队列任务尽快有人做"的调用方，
@@ -682,7 +682,7 @@ static void sleepShort(void) {
 /* 单线程上**嵌套委托**的深度上限（编译期可覆盖）。actor式委托是阻塞调用：
    委托A->B->A的每一轮都在两个线程各自的C栈上多叠一层
    `delegateCallCore`+适配函数+被调方法帧，环状/深链最终会把C栈耗尽
-   （实测双方互调到约1万轮（每侧深度约5000）时0xC00000FD；见开发疑问记录
+   （实测双方互调到约1万轮（每侧深度约5000）时0xC00000FD；见.ai_changes/0.1/
    259五·6）。到达上限时按**可捕获的RuntimeException**上报并放弃本次调用，
    而不是让进程静默栈溢出：报文说明"委托嵌套过深（调用链可能是环）"。
    取2048：约是实测崩溃深度（~5000）的40%，留出足够的栈余量；探测还验证了
@@ -797,7 +797,7 @@ static void wakeParkedMainThread(void) {
 /* 运行时初始化状态：0=未初始化，1=初始化中，2=已初始化。
    global_resource_manager.init()经initListener()回调到本函数，本函数
    又回调init()，形成相互递归；以状态机保证幂等，递归重入时直接返回，
-   避免一次性重复分配/泄漏（见开发疑问记录#100）。 */
+   避免一次性重复分配/泄漏（见.ai_changes/0.1/#100）。 */
 static int s_runtimeState = 0;
 
 /* 前向声明：增删线程的收敛逻辑（见convergeThreadCount）要按"线程号 -> 线程对象"
@@ -906,7 +906,7 @@ static void *workerMain(void *arg) {
         int exiting = 0;
         pthread_mutex_lock(&s_queueMutex);
         for (;;) {
-            /* **先查自己的收件箱、再查公共任务队列**（开发疑问记录63二·1的
+            /* **先查自己的收件箱、再查公共任务队列**（.ai_changes/0.1/63二·1的
                答复(c)与259三.1）：收件箱里是别的线程委托本线程（所有者）执行
                的调用，委托方正阻塞等待，必须优先完成。收件箱非空时即便本线程
                已被暂停/请求退出也照做——退役方只在"收件箱为空且空闲"时才置
@@ -961,7 +961,7 @@ static void *workerMain(void *arg) {
             call->listener->currentThreadId = slot->id;
             ((void (*)(void *, void *, viola$threads$Listener *))call->func)(
                 call->args, call->rets, call->listener);
-            /* 置done并唤醒等待者（见开发疑问记录241）：等待方现在会阻塞在
+            /* 置done并唤醒等待者（见.ai_changes/0.1/241）：等待方现在会阻塞在
                s_queueCond上（见waitListener），故置done与唤醒必须在**同一把
                队列锁**下做——否则"等待方检查done==0 → 本线程置done并广播 →
                等待方这才进入等待"的窗口里广播会丢掉，等待方要白等一次超时
@@ -969,7 +969,7 @@ static void *workerMain(void *arg) {
             pthread_mutex_lock(&s_queueMutex);
             /* done用release存储、等待方用acquire读（见waitListener）：
                等待方在循环外无锁读它，故这里是"我的任务副作用（异常等）已完成"
-               的发布点；x86上就是一条普通存储，无额外成本（见开发疑问记录241
+               的发布点；x86上就是一条普通存储，无额外成本（见.ai_changes/0.1/241
                的TSan复核）。 */
             __atomic_store_n(&call->listener->done, 1, __ATOMIC_RELEASE);
             pthread_cond_broadcast(&s_queueCond);
@@ -1070,7 +1070,7 @@ static int retireIdleTopOne(void) {
     return 1;
 }
 
-/* 尝试删除最多num个工作线程（开发疑问记录203一.1的答复）：
+/* 尝试删除最多num个工作线程（.ai_changes/0.1/203一.1的答复）：
      1. 先让最顶端的num个候选"暂时停止领取任务"（见pauseWorker）；
      2. 在有界时间（waitMs，见下）内等它们各自跑完手上正在执行的任务（完成手上
         的任务、进入空闲态）；顶端的候选一空闲就退役它（见retireIdleTopOne），
@@ -1095,7 +1095,7 @@ static int retireIdleTopOne(void) {
    - 只要还剩至少一个未被删除的工作线程，队列里的任务仍会被它领取执行（删除
      只是可能延后它们，不会丢）；
    - 若删除到只剩主线程，队列里尚未被领取的异步任务就再也没人执行（主线程不取
-     队列任务），等待方会一直等——这是既有行为，开发疑问记录203一.1(f)已接受。
+     队列任务），等待方会一直等——这是既有行为，.ai_changes/0.1/203一.1(f)已接受。
    要做到"删前先把队列排空"需要让候选线程继续领取任务直到队列为空，但队列由
    其它线程随时补充（生产者不受删除方控制），等待只能收窄窗口、无法给出保证，
    却会让"队列几乎不空"的程序每次删除都白等满等待上限、并让主线程在删除期间
@@ -1151,10 +1151,10 @@ static viola$lang$uint32 removeWorkers(viola$lang$uint32 num, viola$lang$uint64 
             if (__atomic_load_n(&s_mainInboxPending, __ATOMIC_RELAXED) > 0) {
                 takeOwnInboxTask(1, NULL);
             }
-            /* 删除等待是不是也该"去任务队列取活干"（开发疑问记录64二·1的答复）：
+            /* 删除等待是不是也该"去任务队列取活干"（.ai_changes/0.1/64二·1的答复）：
                默认**不取**——执行队列任务会让本函数的有界等待（waitMs）失效，
                任务可能长跑甚至永不返回（见VIOLA_THREADS_REMOVE_WAIT_STEAL的
-               说明与开发疑问记录260五·F1）。置位该宏（默认0）后，候选线程已
+               说明与.ai_changes/0.1/260五·F1）。置位该宏（默认0）后，候选线程已
                被暂停、没有别的可领取者时，主线程按stealOneTask的既有规则代做
                （有可领取的工作线程时不取）。只在本轮还要继续等（waitMs>0）时
                走到这里，故"顺手兑现"点（waitMs=0）永远不受影响。 */
@@ -1242,7 +1242,7 @@ static void convergeUp(void) {
     }
 }
 
-/* ================= 待兑现请求与"顺手兑现"（见开发疑问记录209） ================= */
+/* ================= 待兑现请求与"顺手兑现"（见.ai_changes/0.1/209） ================= */
 
 /* "有请求已记账、但尚未兑现"的标记。任何线程发出增删请求（addThread/delThread/
    setThreadsNum，见markThreadRequestPending）时置位；主线程在顺手兑现点兑现
@@ -1250,7 +1250,7 @@ static void convergeUp(void) {
    上先无锁读它，为0就直接返回，不取任何锁；实际是否还有请求要看"实际数 vs
    期望数"（见convergeRequests的收尾），故它不需要表达"恰好一次"。
 
-   可见性用seq_cst的原子（与s_expectedNum同一套理由与写法，见开发疑问记录203
+   可见性用seq_cst的原子（与s_expectedNum同一套理由与写法，见.ai_changes/0.1/203
    一.1的答复）：请求方先改期望数、后置本标记，兑现方先清本标记、后读期望数，
    两侧都是seq_cst，故"清标记时已置位的请求"必定能被随后的兑现看到——不存在
    "请求被漏掉"的窗口（见convergeRequests的说明）。 */
@@ -1371,7 +1371,7 @@ static void drainResourceRequests(void) {
    os/io请求也由此被及时处理，不再无限期推迟。 */
 static void convergeRequests(void) {
     if (!isMainThreadFast()) {
-        /* 工作线程也在收敛点上服务**自己的**收件箱（开发疑问记录64二·2的答复
+        /* 工作线程也在收敛点上服务**自己的**收件箱（.ai_changes/0.1/64二·2的答复
            "可以"）：本线程在纯计算中（不经过任何等待循环/任务边界）也能在每次
            函数调用/返回的边界上执行别的线程委托给它的调用，委托方不再必须等
            本线程算完整个任务。语义与主线程的收敛点服务相同（二·1的答复）：
@@ -1460,7 +1460,7 @@ static void fulfillRequestNow(void) {
    线程对象留在viola$threads$threads里**不释放**：可能已有别的线程按该线程号
    解析出了指针（见lookupThread），释放即访问已释放内存；下一次在同一线程号上
    创建线程时该槽位被覆盖，旧对象成为不可回收的垃圾——与退役路径同一取舍
-   （见retireIdleTopOne与开发疑问记录203一.1(g)）。
+   （见retireIdleTopOne与.ai_changes/0.1/203一.1(g)）。
    调用方是主线程，且不持有任何锁。 */
 static void rollbackNewThread(viola$lang$uint32 id) {
     pthread_rwlock_wrlock(&s_registryLock);
@@ -1478,10 +1478,10 @@ static void rollbackNewThread(viola$lang$uint32 id) {
    这条路径**不**崩溃：它是既有的"本次创建没成功"回滚协议（见addWorker），
    与viola$outOfMemory的"报错后崩溃"不同——"这次请求没兑现"本身是可恢复的：
    期望数不回退，实际线程数以getThreadsNum为准，下一次增删请求会再试。
-   但它同样不静默：失败原因写到stderr（见开发疑问记录205）。 */
+   但它同样不静默：失败原因写到stderr（见.ai_changes/0.1/205）。 */
 static int workerCreateFailed(const char *reason) {
     /* 写之前把stderr切到二进制模式（POSIX上是空操作）：Windows默认文本模式下
-       这里写的'\n'会落地成"\r\n"，诊断文本与其它平台不一致（见开发疑问记录206一） */
+       这里写的'\n'会落地成"\r\n"，诊断文本与其它平台不一致（见.ai_changes/0.1/206一） */
     viola$io$print$ensureBinaryStdio();
     fprintf(stderr, "viola: cannot create worker thread: %s\n", reason);
     s_createFailed = 1;
@@ -1497,7 +1497,7 @@ static int workerCreateFailed(const char *reason) {
    失败时置s_createFailed并写一条stderr，让自旋的等待路径不再重试（见
    workerCreateFailed/convergeUp）。
    注：本函数里另有**不**回滚的分配——线程对象与它的两个栈（见reserveThreadSlots
-   与createThread），它们失败即报错后崩溃（见viola$outOfMemory与开发疑问记录205），
+   与createThread），它们失败即报错后崩溃（见viola$outOfMemory与.ai_changes/0.1/205），
    因为"只建了半个线程"没有可用的状态可退；槽位分配（本函数的两处）则保留回滚，
    它的失败与pthread_create失败同级，是"这次创建没成功"而非"进程已无内存"。 */
 static int addWorker(void) {
@@ -1514,7 +1514,7 @@ static int addWorker(void) {
     pthread_rwlock_unlock(&s_registryLock);
     /* 2. 槽位单独分配，指针数组扩容不会移动已分配槽位。
        此处刻意不用viola$malloc/viola$realloc，因为失败有回退（保留既有语义：
-       失败即整体回滚，见开发疑问记录207五.2与下面的分支） */
+       失败即整体回滚，见.ai_changes/0.1/207五.2与下面的分支） */
     WorkerSlot **workers = (WorkerSlot **)realloc(s_workers,
                                                   sizeof(WorkerSlot *) * (s_workerNum + 1));
     WorkerSlot *slot = (WorkerSlot *)malloc(sizeof(WorkerSlot));
@@ -1664,7 +1664,7 @@ void viola$threads$discardListener(viola$threads$Listener *listener) {
     /* 注销登记：initListener已把监听器放进s_pendingListeners，而本函数的前提是
        它**从未入队**、无人等待（waitListener的注销与free不在此路径上）。
        不注销就free会让程序退出时的reportPendingExceptions（以及任何按表遍历的
-       路径）读到已释放的监听器——ASan实测heap-use-after-free（见开发疑问记录
+       路径）读到已释放的监听器——ASan实测heap-use-after-free（见.ai_changes/0.1/
        235五.2）。监听器上不可能有任务异常（任务从未入队），故不取、不报告。 */
     unregisterPendingListener(listener);
     free(listener);
@@ -1686,7 +1686,7 @@ void viola$threads$initListener(viola$threads$Listener *listener, viola$lang$uin
    - 前缀`viola: `与运行库其它诊断（"viola: out of memory in ..."、
      "viola: cannot create worker thread: ..."）一致；
    - 换行由本函数补上：原先入口调用的perror本身不写换行（writeStringToStream
-     只写内容），多条未捕获异常的消息会挤在同一行上（见开发疑问记录220二.7）。
+     只写内容），多条未捕获异常的消息会挤在同一行上（见.ai_changes/0.1/220二.7）。
    what()给的文本可能自带换行（抛出位置行、被抑制异常链，见exception.c），
    此时该条异常占多行——那是它自己的内容，本函数不改写。 */
 void viola$threads$reportUncaught(viola$lang$exception$Exception *exception,
@@ -1701,7 +1701,7 @@ void viola$threads$reportUncaught(viola$lang$exception$Exception *exception,
     text = message == NULL ? NULL : viola$lang$string$toCharString(message);
     if (text != NULL) {
         /* 写之前把stderr切到二进制模式（POSIX上是空操作）：Windows默认文本模式
-           下这里写的'\n'会落地成"\r\n"（见开发疑问记录206一） */
+           下这里写的'\n'会落地成"\r\n"（见.ai_changes/0.1/206一） */
         viola$io$print$ensureBinaryStdio();
         /* 消息里含NUL字节时toCharString的结果在此截断：stderr是C流，只能写到
            第一个NUL（与print/perror同一既有限制） */
@@ -1711,7 +1711,7 @@ void viola$threads$reportUncaught(viola$lang$exception$Exception *exception,
     /* 递减并判断归零后再调析构：Exception/string 的__del__约定"计数已归零"，
        直接调用时计数仍为1（what()返回的持有 + 异常成员的持有），两个析构都不会
        做事——异常对象与消息字符串双双泄漏。实测：每次报告净增88B（异常48B +
-       消息40B，见开发疑问记录209）。
+       消息40B，见.ai_changes/0.1/209）。
        消息这里只归还what()的那份持有（异常析构随后释放它作为成员持有的那份），
        故路径上两份都归零。 */
     if (message != NULL
@@ -1746,7 +1746,7 @@ static viola$lang$uint32 s_waitingThreads = 0;
 
 void viola$threads$reportPendingExceptions(void) {
     /* 取出全部未被等待的监听器：报告其中的任务异常（若有）并释放。
-       程序入口在返回前调用（见__main__.c与开发疑问记录197二.9）。 */
+       程序入口在返回前调用（见__main__.c与.ai_changes/0.1/197二.9）。 */
     viola$threads$Listener **pending = NULL;
     viola$lang$uint32 count = 0;
     pthread_mutex_lock(&s_queueMutex);
@@ -1766,7 +1766,7 @@ void viola$threads$reportPendingExceptions(void) {
            - 等待方代做队列里的任务（stealOneTask）：入口返回后若没有工作线程
              能领任务（被删到只剩主线程，或工作线程都停在自己的等待里），这个
              任务只有主线程自己能做（"主线程在无人可领时代做"的同一规则，见
-             stealOneTask与开发疑问记录223二.9的答复）——否则队列里的任务无人
+             stealOneTask与.ai_changes/0.1/223二.9的答复）——否则队列里的任务无人
              领取，这里会无声地永久自旋（实测：探针p08_pending在AG_VARIANT_B=1
              下挂死，45秒超时只见横幅）；
            - "没有任何线程能推进"时周期性写一条停滞诊断（见noThreadCanProgress），
@@ -1816,9 +1816,9 @@ void viola$threads$reportPendingExceptions(void) {
         /* 报告该监听器上的异常（若有）。循环而非单次：报告的销毁按对象的实际类型
            虚分派，运行**子类的析构体**——体是在此处执行的用户代码，它若抛出，新异常
            落在同一个监听器上（见exception.c的转发前缀与generatedDestructor的
-           合并文本），再报告一次（见开发疑问记录221二.10）。
+           合并文本），再报告一次（见.ai_changes/0.1/221二.10）。
            终止性：每一轮取走并释放一个对象，而"对象的析构体最多执行一次"
-           （见开发疑问记录170(a)的虚分派），故轮数不超过本监听器上先后产生的
+           （见.ai_changes/0.1/170(a)的虚分派），故轮数不超过本监听器上先后产生的
            异常对象个数。**唯一的例外**是"析构体每次都抛出"的类型（每轮都由用户的
            析构体体产生一个新对象，链可以无限延伸）——对这种病态代码，循环加一个
            上限以免在退出路径上挂死（超限即停止报告，剩余异常留在监听器上，
@@ -1830,7 +1830,7 @@ void viola$threads$reportPendingExceptions(void) {
            修改"的不变量（两个线程同时改同一个StackA会造成标记丢失，容量收缩时
            甚至是写入已释放内存）。报告前改成**实际报告线程**的线程号：任务已
            完成（上面的等待循环），该监听器此后只在本线程使用
-           （见开发疑问记录249五·D1）。 */
+           （见.ai_changes/0.1/249五·D1）。 */
         listener->currentThreadId = viola$threads$currentThreadId();
         viola$lang$uint32 reportGuard = 0;
         while (listener->exception != NULL && reportGuard < VIOLA_THREADS_REPORT_CHAIN_MAX) {
@@ -1838,7 +1838,7 @@ void viola$threads$reportPendingExceptions(void) {
             viola$lang$exception$Exception *exception = listener->exception;
             listener->exception = NULL;
             /* listener传本监听器（**非NULL**）：原先传NULL，于是只做基类释放、
-               子类析构体不执行（见开发疑问记录221二.10的答复"请尽可能析构子类"）。
+               子类析构体不执行（见.ai_changes/0.1/221二.10的答复"请尽可能析构子类"）。
                传给它即可让lang/exception.c的转发前缀按对象的$$vtable转交实际类型的
                析构入口——编译器生成的析构入口**始终读listener**（序言取
                listener->exception、退出处按listener->currentThreadId回弹A栈），
@@ -1853,7 +1853,7 @@ void viola$threads$reportPendingExceptions(void) {
         /* 不释放监听器自身：登记表里的监听器不全是堆分配的——全局资源管理器
            的处理监听器是静态存储（见global_resource_manager.c），free它会破坏
            堆。等待被跳过的堆监听器由此残留；这条路径本就异常，且只发生在
-           进程结束前，泄漏是可控的（见开发疑问记录197二.9）。 */
+           进程结束前，泄漏是可控的（见.ai_changes/0.1/197二.9）。 */
     }
     free(pending);
 }
@@ -1866,10 +1866,10 @@ void viola$threads$enqueue(viola$threads$FuncCall *call) {
        （见workerMain），这里的0是给"任务还没人做"准备的初值。 */
     __atomic_store_n(&call->listener->done, 0, __ATOMIC_RELAXED);
     pthread_mutex_lock(&s_queueMutex);
-    /* 队列满时的扩容与失败策略见queuePush（与开发疑问记录205一致：分配失败
+    /* 队列满时的扩容与失败策略见queuePush（与.ai_changes/0.1/205一致：分配失败
        即报错后崩溃，绝不丢弃任务——丢弃会让等待它的线程永久自旋）。 */
     queuePush(viola$threads$queue, call, "viola$threads$enqueue");
-    /* 广播而不是signal（见开发疑问记录241）：等待方可能正阻塞在s_queueCond上
+    /* 广播而不是signal（见.ai_changes/0.1/241）：等待方可能正阻塞在s_queueCond上
        （见waitListener），其中既有"等自己任务"的线程、也有"等队列里的活"的
        线程（work-stealing）；signal只叫醒一个，而叫醒的那个未必是本任务要
        唤醒的那个（它虽会顺手偷走任务执行，但"偷"只是它的顺手行为、不是它的
@@ -1895,7 +1895,7 @@ void viola$threads$executeInline(viola$threads$FuncCall *call) {
     __atomic_store_n(&call->listener->done, 1, __ATOMIC_RELEASE);
 }
 
-/* ================= 等待方代做任务（work-stealing，见开发疑问记录204五） ================= */
+/* ================= 等待方代做任务（work-stealing，见.ai_changes/0.1/204五） ================= */
 
 /* 取当前线程自己的WorkerSlot；不是工作线程（主线程、以及未知线程）时返回NULL。
    调用方不得持有s_workerMutex或s_queueMutex。
@@ -1940,13 +1940,13 @@ static int anyWorkerCanSteal(void) {
 /* 等待方代做任务：等待自己的异步任务时，若队列里还有待执行的任务，就自己领取并
    执行一个（与工作线程领取任务的做法完全一致，见workerMain）。
 
-   解决的问题（见开发疑问记录204五）：被async调用的函数体内部再发起并等待一次
+   解决的问题（见.ai_changes/0.1/204五）：被async调用的函数体内部再发起并等待一次
    async调用时，执行外层任务的那个工作线程在等一个"排在它自己后面的任务"——
    默认线程数（主线程 + 1个工作线程）下没有第二个线程能领取内层任务，等待方与
    被等待的任务互相等待，整个程序挂死。
 
-   **主线程在"无人可领取"时代做**（见开发疑问记录223二.9的答复"考虑主线程代做
-   任务"）：本函数原先对主线程直接返回0（主线程不取队列任务，见开发疑问记录203
+   **主线程在"无人可领取"时代做**（见.ai_changes/0.1/223二.9的答复"考虑主线程代做
+   任务"）：本函数原先对主线程直接返回0（主线程不取队列任务，见.ai_changes/0.1/203
    一.1(f)），于是 setThreadsNum(1) 之后 `async int v = twice(21); print(v)` 形状里
    队列中的任务无人领取，等待无上限、无任何诊断，永久自旋（实测15秒/40秒两次超时，
    探针p06_wait_no_worker）。现在：
@@ -1961,7 +1961,7 @@ static int anyWorkerCanSteal(void) {
      自己把队列里的活干了"，等待因此能收敛；
    - 随之修正的语义：删到只剩主线程后，**正在等待**的主线程会把队列里的任务做完
      （原先记录为"删到只剩主线程后队列里尚未被领取的任务不会被执行"，见
-     开发疑问记录203一.1(f)）——等待者本就无法继续，代做是唯一能不挂起的选择；
+     .ai_changes/0.1/203一.1(f)）——等待者本就无法继续，代做是唯一能不挂起的选择；
      不等待的主线程（或不发起异步调用的程序）行为不变。
 
    不变量（改动本函数时必须维持）：
@@ -1998,7 +1998,7 @@ static int stealOneTask(void) {
         }
         executorId = my->id;
     }
-    /* **先做自己收件箱里的代做调用**（开发疑问记录63二·1的答复(c)）：这些是
+    /* **先做自己收件箱里的代做调用**（.ai_changes/0.1/63二·1的答复(c)）：这些是
        别的线程正阻塞等待本线程完成的调用，任何情况下都优先于公共队列，也不受
        "主线程只在没人可代做时才取公共队列"的限制（收件箱是主线程**自己的**
        责任，别人替不了）。 */
@@ -2041,7 +2041,7 @@ static int stealOneTask(void) {
     return 1;
 }
 
-/* ================= 跨线程调用的代为执行（actor式委托，见开发疑问记录63二·1/二·2的答复与259三.1/三.2） ================= */
+/* ================= 跨线程调用的代为执行（actor式委托，见.ai_changes/0.1/63二·1/二·2的答复与259三.1/三.2） ================= */
 
 /* 一次在途的委托调用。放在**委托方线程的C栈**上（delegateCall是阻塞调用，
    等到done之前栈帧一直有效），故不需要堆分配、也不需要释放。
@@ -2247,7 +2247,7 @@ static void delegateCallCore(viola$lang$uint64 ownerToken,
         __atomic_add_fetch(&s_mainInboxPending, 1, __ATOMIC_RELAXED);
     } else {
         /* 工作线程的收件箱：同样记进计数，让它在**纯计算**的收敛点上也能看到
-           并执行（见WorkerSlot.inboxPending与开发疑问记录64二·2的答复）。 */
+           并执行（见WorkerSlot.inboxPending与.ai_changes/0.1/64二·2的答复）。 */
         __atomic_add_fetch(&slot->inboxPending, 1, __ATOMIC_RELAXED);
     }
     /* 唤醒可能正阻塞在条件变量上的所有者（workerMain/takeOwnInboxTask的等待方
@@ -2336,12 +2336,12 @@ void viola$threads$delegateDestructor(viola$lang$uint64 ownerToken,
     delegateCallCore(ownerToken, func, args, NULL, listener, what, file, line, 1);
 }
 
-/* ================= 等待循环的"停滞"诊断（见开发疑问记录223二.9的答复(c)） ================= */
+/* ================= 等待循环的"停滞"诊断（见.ai_changes/0.1/223二.9的答复(c)） ================= */
 
 /* 代做任务之后，仍然存在**真的无人领取**的形状：队列里的任务互相等待（任务A等
    任务B、任务B等任务A），或某个任务等待一个再也不会入队的任务——此时所有正在执行
    任务的线程都停在自己的等待里，谁也无法推进，程序静默死等（等待本身没有上限，
-   见开发疑问记录203一.1(f)/(c)）。本诊断不做语义干预（不超时终止、不改线程数），
+   见.ai_changes/0.1/203一.1(f)/(c)）。本诊断不做语义干预（不超时终止、不改线程数），
    只在"确认无任何线程能推进"时以周期性的warning把事实写到stderr，避免静默死等。
 
    **判据（无假阳性）**：任务队列为空，且**所有正在执行任务的线程**（主线程 +
@@ -2396,7 +2396,7 @@ static int noThreadCanProgress(void) {
 }
 
 /* 写一条"停滞"诊断。形态与运行库其它诊断一致（一行、`viola: `前缀，见
-   workerCreateFailed与开发疑问记录206一）。 */
+   workerCreateFailed与.ai_changes/0.1/206一）。 */
 static void reportWaitStall(viola$lang$uint64 waitedMs) {
     viola$io$print$ensureBinaryStdio();
     fprintf(stderr,
@@ -2472,7 +2472,7 @@ viola$lang$uint64 viola$threads$currentThreadToken(void) {
 /* waitListener的核心：等到done、取走未捕获的异常并注销登记，但**不释放**
    listener。两个公开入口见其后：waitListener释放、waitListenerKeep留给
    调用方释放（程序入口的报告路径要在销毁前用同一个listener做虚分派，
-   见开发疑问记录261五·D261-1）。 */
+   见.ai_changes/0.1/261五·D261-1）。 */
 static viola$lang$exception$Exception *waitListenerCore(viola$threads$Listener *listener) {
     viola$lang$uint64 waitStart = nowMillis();
     /* 下一次检查"是否无人能推进"的时刻（见noThreadCanProgress与reportWaitStall）：
@@ -2492,16 +2492,16 @@ static viola$lang$exception$Exception *waitListenerCore(viola$threads$Listener *
             convergeUp();
             /* 顺手兑现：等待异步任务期间正好把工作线程发出的**删除**请求
                （以及还没补足的添加）一并兑现——等待循环也是主线程的"顺手
-               兑现点"，删除不等待（见convergeRequests与开发疑问记录209），
+               兑现点"，删除不等待（见convergeRequests与.ai_changes/0.1/209），
                故不会把这次等待拖长。 */
             convergeRequests();
         }
         /* 等待方代做任务（主线程与工作线程**同一套**领取逻辑，见stealOneTask）：
            工作线程在等自己发起的任务时，若队列里还有待执行的任务就自己领取执行
            一个——否则嵌套的async等待（执行任务的线程等一个排在它自己后面的任务）
-           在默认线程数下无人可执行、整个程序挂死（见开发疑问记录204五）；
+           在默认线程数下无人可执行、整个程序挂死（见.ai_changes/0.1/204五）；
            主线程原先不代做，setThreadsNum(1)后"发起异步再取值"会永久自旋
-           （见开发疑问记录223二.9的答复，探针p06_wait_no_worker）。
+           （见.ai_changes/0.1/223二.9的答复，探针p06_wait_no_worker）。
            代做了一个任务=本线程刚刚做过实事：接下来大概率还有活（嵌套等待链、
            连续的小任务），故把"保持清醒"的截止时刻往后推，别马上睡过去
            （见waitOnQueueCond对延迟的说明）。 */
@@ -2511,7 +2511,7 @@ static viola$lang$exception$Exception *waitListenerCore(viola$threads$Listener *
                              __ATOMIC_RELEASE);
         }
         /* 停滞诊断：确认"没有任何线程能推进"时周期性warning，不静默死等
-           （见noThreadCanProgress与开发疑问记录223二.9的答复(c)）。 */
+           （见noThreadCanProgress与.ai_changes/0.1/223二.9的答复(c)）。 */
         viola$lang$uint64 now = nowMillis();
         if (now >= nextStallCheck) {
             if (noThreadCanProgress() && claimStallReportSlot(now)) {
@@ -2519,7 +2519,7 @@ static viola$lang$exception$Exception *waitListenerCore(viola$threads$Listener *
             }
             nextStallCheck = now + 1000;
         }
-        /* 让出CPU：长时间无事时阻塞等待（见waitOnQueueCond与开发疑问记录241）。
+        /* 让出CPU：长时间无事时阻塞等待（见waitOnQueueCond与.ai_changes/0.1/241）。
            判定"要不要阻塞"的两条：
            - 本线程不是主线程：工作线程的等待一定是"等自己发起的那个任务"，
              它没有任何别人依赖的职责（资源请求由主线程处理、增删兑现也是），
@@ -2572,7 +2572,7 @@ viola$lang$exception$Exception *viola$threads$waitListener(viola$threads$Listene
 /* 与waitListener相同，但**不释放**listener：调用方随后可以继续用它
    （程序入口在reportUncaught之前需要——报告路径要拿listener做异常析构的
    虚分派，waitListener返回时已把它free掉，再用就是堆-use-after-free，
-   见开发疑问记录261五·D261-1）。用完后调用viola$threads$freeListener。 */
+   见.ai_changes/0.1/261五·D261-1）。用完后调用viola$threads$freeListener。 */
 viola$lang$exception$Exception *viola$threads$waitListenerKeep(viola$threads$Listener *listener) {
     return waitListenerCore(listener);
 }
@@ -2616,14 +2616,14 @@ void viola$threads$pushStackA(viola$lang$uint32 threadId, viola$threads$Mark *ma
         }
         viola$lang$uint32 newCapacity = stack->capacity * 2;
         /* 走viola$realloc：成功时旧块已被释放、返回值是唯一有效的指针；
-           失败即报错崩溃（不返回NULL，见开发疑问记录207五.2）。 */
+           失败即报错崩溃（不返回NULL，见.ai_changes/0.1/207五.2）。 */
         stack->stack = (viola$threads$Mark **)viola$realloc(
             stack->stack, sizeof(viola$threads$Mark *) * newCapacity);
         stack->capacity = newCapacity;
     }
     stack->stack[stack->size++] = mark;
     /* 顺手兑现待处理的增删请求：本函数是生成代码**每次函数调用**都要经过的
-       路径（见开发疑问记录209），主线程只要在执行编译产物，工作线程发出的请求
+       路径（见.ai_changes/0.1/209），主线程只要在执行编译产物，工作线程发出的请求
        就会被兑现——不需要它"恰好再进入一次调度"。非主线程与"无待兑现请求"
        （常规情形）在这里只是一次无锁读（见convergeRequests）。 */
     convergeRequests();
@@ -2643,7 +2643,7 @@ void viola$threads$popStackA(viola$lang$uint32 threadId) {
     if (stack->size > 0) {
         stack->size--;
     }
-    /* 深度降到容量的1/4以下时收缩标记数组（见开发疑问记录203一.11：原先只减
+    /* 深度降到容量的1/4以下时收缩标记数组（见.ai_changes/0.1/203一.11：原先只减
        size、容量保持在峰值，深度抖动大的程序会一直持有峰值容量）。
        收缩到2倍当前深度（不低于初始容量）：既留出"涨回去也不用立刻重分配"的
        余量，又不会在深度回升时反复扩容（每次收缩后至少要再涨一倍深度才会
@@ -2663,23 +2663,23 @@ void viola$threads$popStackA(viola$lang$uint32 threadId) {
         if (newCapacity < VIOLA_THREADS_STACK_A_MIN_CAPACITY) {
             newCapacity = VIOLA_THREADS_STACK_A_MIN_CAPACITY;
         }
-        /* 失败即报错后崩溃（走viola$realloc，不返回NULL，见开发疑问记录207五.2）。
+        /* 失败即报错后崩溃（走viola$realloc，不返回NULL，见.ai_changes/0.1/207五.2）。
            原先这里是"维持原容量"（收缩是优化、不是必需），现按用户答复统一为
-           崩溃（见开发疑问记录206）：分配失败意味着进程已无内存，此后连标记都
+           崩溃（见.ai_changes/0.1/206）：分配失败意味着进程已无内存，此后连标记都
            压不进去，继续执行只是把失败推到下一次分配；且此处没有"降级运行"的
            含义——收缩本身是可选的，但"分配失败"这件事不可忽略。 */
         stack->stack = (viola$threads$Mark **)viola$realloc(
             stack->stack, sizeof(viola$threads$Mark *) * newCapacity);
         stack->capacity = newCapacity;
     }
-    /* 顺手兑现待处理的增删请求（见pushStackA的说明与开发疑问记录209）：
+    /* 顺手兑现待处理的增删请求（见pushStackA的说明与.ai_changes/0.1/209）：
        生成代码每次函数返回也经过本函数。 */
     convergeRequests();
 }
 
 /* 获取某线程的A栈（回溯标记栈）当前深度。尾递归函数在循环入口记下该深度，
    由循环回跳清理弹回该深度：循环回跳越过了若干语句的弹栈，若不补齐，每轮
-   迭代都会在该栈上多留下若干标记，长循环持续增长（见开发疑问记录203）。
+   迭代都会在该栈上多留下若干标记，长循环持续增长（见.ai_changes/0.1/203）。
    线程号不存在（已退役或运行时尚未初始化）时返回0。 */
 viola$lang$uint32 viola$threads$stackASize(viola$lang$uint32 threadId) {
     ensureRuntime();
@@ -2688,8 +2688,8 @@ viola$lang$uint32 viola$threads$stackASize(viola$lang$uint32 threadId) {
         return 0;
     }
     /* 顺手兑现待处理的增删请求：尾递归优化生成的循环在回跳时调用本函数取深度
-       （见开发疑问记录203），故"主线程只在做纯计算的循环里"也能兑现请求
-       （见convergeRequests与开发疑问记录209）。 */
+       （见.ai_changes/0.1/203），故"主线程只在做纯计算的循环里"也能兑现请求
+       （见convergeRequests与.ai_changes/0.1/209）。 */
     convergeRequests();
     return thread->stackA->size;
 }
@@ -2707,7 +2707,7 @@ void viola$threads$pushStackB(viola$lang$uint32 threadId) {
            旧块的情况下继续往下写（越界写）。原先这里是"丢弃本次压栈"（B栈存放的
            是线程切换用的ThreadInfo，丢弃一条只影响回溯信息，且没有任何读方按
            位置读它，见threads.h的说明），现按用户答复统一为崩溃（见
-           viola$outOfMemory与开发疑问记录206）：分配失败意味着进程已无内存，
+           viola$outOfMemory与.ai_changes/0.1/206）：分配失败意味着进程已无内存，
            静默丢弃一条会让B栈记录的线程切换现场与实际执行路径不符。 */
         if (stack->capacity > (viola$lang$uint32)0x7FFFFFFFu) {
             viola$outOfMemory("viola$threads$pushStackB", "thread B-stack array",
@@ -2715,7 +2715,7 @@ void viola$threads$pushStackB(viola$lang$uint32 threadId) {
         }
         viola$lang$uint32 newCapacity = stack->capacity * 2;
         /* 走viola$realloc：成功时旧块已被释放、返回值是唯一有效的指针；
-           失败即报错崩溃（不返回NULL，见开发疑问记录207五.2）。 */
+           失败即报错崩溃（不返回NULL，见.ai_changes/0.1/207五.2）。 */
         stack->stack = (viola$threads$ThreadInfo *)viola$realloc(
             stack->stack, sizeof(viola$threads$ThreadInfo) * newCapacity);
         stack->capacity = newCapacity;
@@ -2725,7 +2725,7 @@ void viola$threads$pushStackB(viola$lang$uint32 threadId) {
     info.targetThreadId = 0;
     info.stackASize = thread->stackA->size;
     stack->stack[stack->size++] = info;
-    /* 顺手兑现待处理的增删请求（见pushStackA的说明与开发疑问记录209）：
+    /* 顺手兑现待处理的增删请求（见pushStackA的说明与.ai_changes/0.1/209）：
        发起异步调用时也要经过本函数。 */
     convergeRequests();
 }
@@ -2740,7 +2740,7 @@ void viola$threads$popStackB(viola$lang$uint32 threadId) {
     if (stack->size > 0) {
         stack->size--;
     }
-    /* 顺手兑现待处理的增删请求（见pushStackA的说明与开发疑问记录209）：
+    /* 顺手兑现待处理的增删请求（见pushStackA的说明与.ai_changes/0.1/209）：
        异步调用返回时也要经过本函数。 */
     convergeRequests();
 }
@@ -2750,7 +2750,7 @@ void viola$threads$popStackB(viola$lang$uint32 threadId) {
    但实际创建线程只由主线程执行（见convergeThreadCount）——工作线程上的添加
    由主线程在**顺手兑现点**兑现（见convergeRequests：五个线程接口（含纯查询）、
    五个栈操作助手、等待循环；修的是"只在主线程再进入一次调度时才兑现"，
-   见开发疑问记录209）。
+   见.ai_changes/0.1/209）。
    边界：期望计数在UINT32_MAX处饱和（见addExpectedThreadsNum）；创建失败时
    本次收敛停止且期望数不回退，实际线程数以getThreadsNum为准。 */
 void viola$threads$addThread(viola$lang$uint32 num, viola$threads$Listener *listener) {
@@ -2785,7 +2785,7 @@ void viola$threads$delThread(viola$lang$uint32 num, viola$threads$Listener *list
    请求生效后的数量见getExpectedThreadsNum。
    **查询也顺手兑现**（见convergeRequests）：主线程调用本函数时，之前工作线程
    发出的增删请求会在这里被兑现，故"只用os.sleep加轮询观察"的主线程同样能看到
-   收敛（见开发疑问记录209）。删除不等待（见convergeRequests），本函数不会因为
+   收敛（见.ai_changes/0.1/209）。删除不等待（见convergeRequests），本函数不会因为
    兑现请求而被拖住（兑现不了的留待下一轮重试）。 */
 void viola$threads$getThreadsNum(viola$lang$uint32 *result, viola$threads$Listener *listener) {
     ensureRuntime();

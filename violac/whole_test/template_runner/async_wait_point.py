@@ -5,7 +5,7 @@ Usage:
 
 Generates: template_projects/async_wait_point_<project_id>/async_wait_point.vla
 
-见template/async_wait_point/async_wait_point.vla的文件头说明（开发疑问记录237：
+见template/async_wait_point/async_wait_point.vla的文件头说明（.ai_changes/0.1/237：
 等待点=变量的首次使用处，任务异常由包围该使用的try接住）。变体只影响两个随机
 取值（成功任务的返回值与分支条件），断言集合不随变体变化；8个变体都应PASS。
 """

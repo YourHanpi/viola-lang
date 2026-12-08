@@ -1,4 +1,4 @@
-// string的下标结果是string，不能赋给整数类型（见开发疑问记录205）：
+// string的下标结果是string，不能赋给整数类型（见.ai_changes/0.1/205）：
 // 期望报错：cannot be assigned to int32
 from viola.io import *;
 

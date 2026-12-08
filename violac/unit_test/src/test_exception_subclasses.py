@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""异常分族的编译器侧登记（见开发疑问记录269二.9的答复"考虑引入UnicodeError"）。
+"""异常分族的编译器侧登记（见.ai_changes/0.1/269二.9的答复"考虑引入UnicodeError"）。
 
 symbol.py的_register_exception_subclass把运行库提供的异常类登记为编译器内置类；
 本用例覆盖269轮新增的UnicodeError族的登记面：

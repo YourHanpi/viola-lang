@@ -1,4 +1,4 @@
-// fn方法体里的成员赋值（见开发疑问记录224二.4）：`this.成员 = 值;`原先在fn体的
+// fn方法体里的成员赋值（见.ai_changes/0.1/224二.4）：`this.成员 = 值;`原先在fn体的
 // 依赖排序里被整条静默丢弃（连警告都没有），同一条语句写在sq方法里是编译错误。
 // 现在与sq同口径报错。
 // 期望报错：Member assignment is only allowed in the constructor

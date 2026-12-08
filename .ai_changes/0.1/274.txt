@@ -1,0 +1,162 @@
+Viola 0.1 开发疑问记录（第274条续记）
+
+承接：开发疑问记录/273.txt（原文件保留）。
+记录日期：2026-12-02。本地 master；未提交、未推送远程。
+本文件记录第274轮修复、剩余未决项与测试结果；273.txt及更早记录保持原文。
+本轮起点：note.md（新增）指明本机工具（VS 2022、Zig、.venv的Python 3.14、
+局域网第二台机器NEURAL_NETWORK），并重申自举约束（不使用第三方库与re/regex）。
+
+────────────────────────────────────────────────────────────────────────────
+一、本轮修复与语义决定
+
+1.【T74·Windows原生C编译/运行全链路验证】78号记录的最大遗留证据缺口（本机
+   无Windows C编译器，Windows CNG分支与Windows原生模板套件无本机证据）在本轮
+   关闭。note.md列出的VS 2022与Zig落地情况：winget安装的zig 0.17.1可用但不在
+   PATH（C:\Users\muche\AppData\Local\Microsoft\WinGet\Packages\
+   zig.zig_Microsoft.Winget.Source_8wekyb3d8bbwe\zig-x86_64-windows-0.17.1\
+   zig.exe），以完整路径经VIOLA_CC使用；MSVC的cl存在但flag体系为gcc风格所需
+   翻译未做（见二.4）。zig首次cc调用需解包MinGW工具链（约2分钟，首次HashMap
+   白盒单测按120秒超时误判失败，预热后复验通过——该单测的120秒编译超时对
+   冷zig偏紧，已在记录中说明）。
+   Windows侧完成（全部首次本机证据）：
+   - HashMap C白盒：BCryptGenRandom(CNG)/InitOnce分支编译（-Werror）+运行
+     PASS，-lbcrypt在zig的windows-gnu目标下正常链接；
+   - 运行库综合工程（--runtime-only）：16个运行库C与生成C一起编译、链接、
+     运行，1/1通过；-lpthread在windows-gnu目标下可用（mingw的winpthread）；
+   - 模板套件按Windows宿主重新生成（94族×8=752个，POSIX-only的os_walk_deep
+     8个移出）后744/744全部通过（含os.stat/os.path/os.walk/stdlib_hunt的
+     Windows宿主期望值、regress268的Windows短路径分支首次真实激活、
+     thread_owner真实线程、tco_hunt深递归TCO、json280class自动序列化等）；
+   - 增量编译重放：跳过6模块、第二次产物输出一致；
+   - 负向测试339/339（编译器诊断在Windows与WSL行为一致）；
+   - Windows CPython单元测试19/19脚本（HashMap白盒带zig真跑）。
+   至此Windows侧与WSL侧同等的C链路证据已经齐备；78号记录中"本机无Windows
+   C编译器，故没有Windows原生C编译/运行的完整模板套件证据"一项关闭。
+
+2.【T75·移除re模块调用（0.1漏洞修复清单项）】violac/src最后一处re用法
+   （project.py收集cpart块内static定义的C函数名，247五·D9）改由
+   utils/text_utils.py新增的手写扫描器iter_cpart_static_function_names完成，
+   忠实复刻原模式r"\bstatic\b[^;{}]*?\b([A-Za-z_$][A-Za-z0-9_$]*)\s*\("的
+   语义：re的\b以ASCII字母数字下划线为单词字符（'$'不是——故static$foo(的
+   函数名含'$'、x$static后的static仍是独立词）；lazy区间不跨过';''{''}'；
+   匹配消费到左括号、非重叠继续；未命中的标识符按整词推进（等价性论证写在
+   docstring）。空白按C源码ASCII空白判断（Python的\s还匹配少量Unicode空白，
+   cpart里的C代码不会包含）。
+   验证：33个手造corner case+579,195个穷举短串（13字符字母表长度0..5）+
+   300,000个随机fuzz与原正则输出零差异；regress268_0（static绑定+同名fn绑定的
+   抑制路径活体）、c_compat_0、cpart_scope_0三个工程改前/改后C产物逐字节一致
+   （.vlamk.toml仅输出目录路径差异，与编译器行为无关）；新增
+   violac/unit_test/src/test_text_utils.py（5项，期望值按原正则语义手写，
+   不依赖re）。violac/src现已无任何re引用。
+
+3.【跑板工具改进·zig共享缓存】run_full_test.py新增VIOLA_ZIG_SHARED_CACHE=1：
+   zig的ZIG_GLOBAL_CACHE_DIR改为跨工程共享（默认仍每工程独立，限制磁盘峰值）。
+   全量跑板时运行库C（viola_libs对所有工程字节相同）的对象按内容哈希命中，
+   免除每个工程重复编译约2MB运行库；zig全局缓存按设计支持多进程并发。
+   本轮744工程即按此模式分片（30/片×24+尾片24），共享目录由调用方在整轮后
+   清理（本轮清理约3.5GB）。
+
+4.【273轮改动定向审计】上一轮由其他模型完成的改动，本轮对其五个高风险点
+   做定向复核（用户提示"此前使用了其他模型"）：
+   - T73修复：parse成功且_error_count==0才发布.vlasymt；读取侧经
+     read_import_cache以sha256摘要绑定同代符号表，半成品/跨代导入表一律拒绝；
+   - import_cache.py：序列化/校验逻辑严格（截断、footer、重复键、空白污染、
+     摘要不符均拒绝），sha256属标准库且与既有compiler_fingerprint用法一致；
+   - T69 C名镜像：同源同实参碰撞按type_descriptor比较，保持规范名Class__N；
+     真冲突才用$$_G保留标记（源标识符不含'$'，无用户碰撞面）；
+   - hashmap.c随机源：8次生成尝试、半key全0/全1拒绝、失败关闭（abort而非
+     降级）、EINTR重试、O_CLOEXEC、Windows用INIT_ONCE_STATIC_INIT+CNG——
+     本轮已获Windows本机编译运行证据；
+   - fn异常保守判定：未知目标/虚方法/native一律may-throw，finally体全保留，
+     方向为"未知不吞异常"，无静默裁剪风险。
+   五项实现与78号记录描述相符，未发现缺陷。
+
+────────────────────────────────────────────────────────────────────────────
+二、仍未解决/需谨慎观察
+
+1.【no-re约束的适用范围】note.md表述为笼统的"不要使用任何第三方库，以及
+   Python的re、regex等库"。violac/src（自举目标）已清零；但build_tools与
+   violac/whole_test的跑板/校验脚本（check_runtime_decls.py、
+   run_negative_test.py、check_platform_conformance.py、diag_link.py等）仍
+   大量使用re，且为历史遗留（非本轮引入）。自举不涉及这些工具，但若约束同样
+   适用，需要一轮专项"工具去re"。请用户裁定范围。
+   ↑测试代码均不受此限制。
+
+2.【os_walk_deep的平台生成】os_walk_deep模板为POSIX/GCC专用（cpart
+   <sys/resource.h>、setrlimit压栈），但generate_test.py遍历template_runner
+   时不区分平台，在任何宿主都会生成os_walk_deep_0..7（Windows上必然编译
+   失败）。本轮在Windows生成后手动移出（模板可再生，备份已删）。候选方案：
+   generate_test.py按平台跳过该runner，或runner内部检测os.name后跳过并提示。
+   待用户裁定（另：上轮手动生成的os_walk_deep_779亦为POSIX-only，Windows
+   套件不含它）。
+   ↑可以检测os.name并跳过。
+
+3.【zig在Windows的可用性】winget版zig 0.17.1不在PATH，本轮以完整路径引用。
+   建议加入PATH（或固定环境变量约定）。另WSL侧为zig 0.14.1、Windows侧为
+   0.17.1，两端版本不一致但各自验证通过；后续若统一版本需复跑两端套件。
+   ↑已加入PATH。
+
+4.【MSVC cl的接入价值】VS 2022（MSVC 14.34/14.35）在机，cl经vcvars64可用，
+   但run_full_test的flag体系是gcc/clang风格，cl需翻译层（/Fe:、/FI、
+   /std:c11、bcrypt.lib、/utf-8等），另有生成C的GNU扩展兼容性问题待探。
+   zig已满足Windows验证需求；cl作为第二独立编译器的验证价值与工程量待
+   用户裁定。
+   ↑暂时不需要支持。如果需要支持，考虑使用CMake等第三方工具——自举的重点在于Viola→C这一环节上。
+
+5.【zig满载下的超时预算】gcc_timeout按空载GCC标定（120s+60s/MB，上限600s）。
+   class_tostring_4（约3MB生成C）在4路并行分片下首次超时（>299s），单工程
+   复验通过——满载偶发，非编译病态。候选：clang内核加系数，或文档化
+   "gcc-timeout失败在低载单工程复验"的流程（本轮采用后者，零成本）。
+   ↑考虑采用后者。
+
+6.【HashMap白盒单测的冷zig超时】test_hashmap_c_helper.py的编译超时为固定
+   120秒，zig首次调用需解包工具链（约2分钟）会误判失败。预热后正常，且
+   run_test.py整跑时缓存已热不触发。若要严谨可在该单测中放宽首次超时或
+   预热提示（非缺陷，记录备忘）。
+   ↑确认。
+
+7.【历史未决项承接】273.txt二.1..二.5及更早记录的未决事项全部保留，主要包括：
+   Hashable/默认哈希与uint64哈希器接口的统一设计（0.2计划项）、JSON反序列化
+   深层输入的端到端超限用例、内建dict/set、string.format/translate、映射形态
+   os.environ、无锁队列、别名分析/RC下沉、泛型抽象方法虚分派、跨模块泛型类
+   调用方类型实参、函数值默认参数等。Windows侧验证完成后，这些功能项不再有
+   平台证据缺口。
+   ↑确认。请把剩余未决项写入到下一个记录中。
+
+8.【双机协作备忘】note.md提到局域网机器NEURAL_NETWORK（8核12线程，RTX 3060
+   与NVCC）。本轮单机完成全部验证，未使用双机；尚未配置协作接口。若后续
+   全量跑板需要分流（如Windows/WSL两端并行分片）或需要网络相关测试，
+   请用户指示后再配置。
+   ↑确认。如果你未来开发时需要启用该机器，可以告诉我。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮测试结果与状态
+
+- Windows CPython 3.14.7（.venv）单元测试：19/19脚本全部通过
+  （run_test.py退出码0）；新增test_text_utils.py为5/5；HashMap白盒带
+  VIOLA_CC=zig真编译真运行；POSIX UID/GID专属用例在Windows按平台跳过。
+- WSL/POSIX CPython 3.14.4单元测试（本轮改动后复跑）：19/19脚本全部通过。
+- Windows/zig 0.17.1 HashMap C白盒：严格编译（-Wall -Wextra -Werror -O2，
+  -lbcrypt）+运行PASS——CNG分支首次本机证据。
+- Windows/zig运行库综合工程（run_full_test.py --runtime-only）：1/1通过。
+- Windows/zig模板套件：generate_test.py按Windows宿主重新生成752个工程
+  （平台标记win32；POSIX-only的os_walk_deep_0..7移出），套件744个分25片
+  （30/片×24+尾片24）全部通过；唯一满载超时class_tostring_4单工程复验通过。
+  至此Windows原生模板套件证据744/744。
+- Windows/zig增量编译重放：跳过6模块；helper.vla记录重放后跳过；第二次产物
+  与第一次输出一致；模块初始化、跨模块泛型、异步元组及元组/数组转换检查通过。
+- Windows负向测试：TOTAL 339，PASS 339，FAIL []。
+- 运行库声明检查（Windows侧运行）：337条声明一致，native_async.c与生成器
+  输出逐字节一致，ClassTypeInfo的16处位置初始化器匹配runtime.h的8个字段；
+  内部C入口未在.vla声明的提示按既有规则不阻断。
+- re移除等价性：33 curated + 579,195穷举 + 300,000 fuzz与原正则零差异；
+  regress268_0/c_compat_0/cpart_scope_0改前后C产物逐字节一致；
+  test_text_utils.py 5/5；violac/src已无re引用（grep复核）。
+- WSL/GCC：78号记录的713/713全绿证据保持；本轮改动经字节等价与WSL单元
+  19/19确认不改变行为，未重跑WSL全量（template_projects当前为Windows宿主
+  生成，WSL跑板前按既有流程重新执行generate_test.py即可）。
+- 本轮修改Python文件py_compile通过；git diff --check通过。
+- 本轮清理：模板工程744×2个缓存/日志目录、负向339个输出、增量/运行库/
+  负向工作区缓存与日志、zig共享缓存约3.5GB、等价快照与预热产物；
+  无残留编译锁；测试源文件保留。
+- 271-196.txt、272.txt、273.txt未修改；仅本地修改，未提交、未推送。

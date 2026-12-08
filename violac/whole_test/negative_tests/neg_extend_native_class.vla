@@ -1,7 +1,7 @@
 // 原生绑定类（实现由运行库提供、C结构体不由编译器生成）不能作为父类：它们没有
 // 编译器生成的构造链与虚析构转发，继承会在C代码生成阶段以裸C错误失败
 // （`undeclared 'viola$io$file$$vtable'`、`no member named '$refCount'`）。
-// 219起在类声明处拒绝（见开发疑问记录218一.16/五.7、手册"类继承"一节）。
+// 219起在类声明处拒绝（见.ai_changes/0.1/218一.16/五.7、手册"类继承"一节）。
 // 期望报错：Class MyFile can not extend the native class viola.io.file: only viola.lang.exception.Exception supports being extended
 from viola.io import *;
 from viola.io import file;

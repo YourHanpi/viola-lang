@@ -23,7 +23,6 @@ Viola 是一个以内存安全、高并发简化和高性能为设计目标的�
 | [grammar_zh.md](grammar_zh.md) | 完整词法与语法产生式（EBNF） |
 | [versions_dev_plan_zh.md](versions_dev_plan_zh.md) | 版本迭代计划（0.1 / 0.2） |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更摘要 |
-| 开发疑问记录/ | 每轮开发的修复、裁定与测试记录（不入库，最新为 85.txt） |
 
 [English](README.md)
 
@@ -168,7 +167,7 @@ sq main() -> () {
 ├── CHANGELOG.md                   版本变更摘要
 ├── LICENSE                        GPLv3 许可证全文
 ├── note.md                        开发环境备忘（不入库）
-├── 开发疑问记录/                   每轮开发的修复、裁定与测试记录（不入库）
+├── .ai_changes/0.1/                   每轮开发的修复、裁定与测试记录（不入库）
 ├── violac/                        编译器
 │   ├── .version                   编译器版本号（0.2.0）
 │   └── src/
@@ -206,7 +205,7 @@ sq main() -> () {
    `run_negative_test.py` 与 `unit_test/run_test.py`；改动会生成代码的路径
    （前端语法、后端语义/代码生成、运行库）需要跑全量
    `run_full_test.py`（WSL/GCC 与 Windows/zig 两侧）。
-3. **把疑问、需求、设计问题与描述冲突写入 `开发疑问记录/`**：每轮一份
+3. **把疑问、需求、设计问题与描述冲突写入 `.ai_changes/0.1/`**：每轮一份
    （`N.txt` 续记），包含本轮修复、用户裁定原文、剩余未决项与测试结果。
    历史记录保持原文不改。
 4. **新增测试**放入对应目录：行为探针放 `violac/scratch_test/`、负向用例放

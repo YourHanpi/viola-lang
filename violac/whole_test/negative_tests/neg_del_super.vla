@@ -1,4 +1,4 @@
-// `del(super)`已在216轮删除（见开发疑问记录216二.11(e)）：wrapper/unsafe类的非unsafe
+// `del(super)`已在216轮删除（见.ai_changes/0.1/216二.11(e)）：wrapper/unsafe类的非unsafe
 // 成员的释放与对象回收改由编译器在用户__del__体之后自动完成（尾部：虚分派转发+
 // 成员释放+free(_this)），用户不再书写该语句；未书写__del__的wrapper/unsafe类由
 // 编译器补出析构。故书写`del(super)`是编译错误（本用例即该错误的反例）。

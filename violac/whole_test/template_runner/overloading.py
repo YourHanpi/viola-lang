@@ -45,7 +45,7 @@ def generate(project_id: str) -> None:
     content = content.replace("${SCALAR_VAL}", str(round(random.uniform(0.5, 5.0), 2)))
     content = content.replace("${PRINT_MESSAGE}", f"Overloading test #{pid} completed")
 
-    # 数值提升（见开发疑问记录227二.3）：名字与常量按project_id随机化
+    # 数值提升（见.ai_changes/0.1/227二.3）：名字与常量按project_id随机化
     content = content.replace("${PROMO_FUNC}", f"promo_{pid}")
     content = content.replace("${PROMO_A}", f"promoA_{pid}")
     content = content.replace("${PROMO_B}", f"promoB_{pid}")

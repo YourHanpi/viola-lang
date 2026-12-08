@@ -1,4 +1,4 @@
-// 切片语法读出的是数组，不能赋给viola.lang.slice（见开发疑问记录205与manual_zh.md
+// 切片语法读出的是数组，不能赋给viola.lang.slice（见.ai_changes/0.1/205与manual_zh.md
 // 的"数组的访问与操作"：viola.lang.slice表示一个区间，只用于下标位置）：
 // 期望报错：cannot be assigned to slice
 from viola.io import *;

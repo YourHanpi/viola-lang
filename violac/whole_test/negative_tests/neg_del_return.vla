@@ -1,4 +1,4 @@
-// 析构函数不返回值（68.txt二.7/B7的答复，开发疑问记录264）。
+// 析构函数不返回值（263.txt二.7/B7的答复，.ai_changes/0.1/264）。
 // 期望报错：__del__ cannot declare return items: a destructor returns nothing
 class C {
     public sq __del__() -> (int32 r) {

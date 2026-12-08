@@ -1,0 +1,397 @@
+Viola 0.1 当前仍存在的开发疑问（第208条汇总）
+
+来源：207.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-23。
+本轮改动清单见本文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"；本轮代码注释中指向该清单的引用写作
+"开发疑问记录208"（即本文件）。
+
+一、仍未解决的问题（承接207.txt）
+
+1.【207.txt一.5】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2，未变）。
+   ↑推迟到0.2。如果你认为优先级高，可以用系统库进行实现。
+
+2.【207.txt一.6】207.txt五"记录未修"各条的本轮状态：
+   (a) 第8条"可异步调用的实参在同一作用域被生成两次"——仍在；
+   (b) 第12条"局部变量名与返回槽位同名报`Variable r is already declared`"——仍在；
+   (c) 第13条余项"嵌套花括号cpart、裸元组声明`(int,int) t;`"——仍在；
+   (d) 第14条`tail_async`探针——仍在；
+   (e) 第15条"删到只剩主线程时队列任务无人执行、每删一个线程泄漏一个结构体"
+       （0.1接受的语义）——仍在；本轮另测得"反复增删线程2000轮、RSS约+1.6KB/轮"
+       （见"五"第3条）；
+   (f) 第16条"`store_retain_text`判据与其它retain路径统一"——仍在；
+   (g) 第17条"`try`/`finally`包裹的递归不再尾递归优化"——仍在。
+   ↑除(e)似乎较难修复之外，请尽可能修复其余问题。
+
+3.【207.txt一.7】`zig cc`命中缓存时不回放诊断（重复同一`-c`命令得到"0告警"的假象）：
+   仍是跑板的坑，规避办法与上轮相同（每次换`-o`路径）。
+   ↑这是否为zig本身的既有问题？如果不是，请找出原因并修复。
+
+4.【207.txt一.8】207.txt新发现未修的七条，本轮状态：
+   (a)【已修】负步长切片（`a[::-1]`）按CPython语义实现（补`hasStart`，见"三"第2条）；
+   (b) 编译器对**长表达式链**的编译时间超线性增长（20项>5分钟）——仍在（207.txt的
+       答复是"确认、排入0.2"）；
+   (c)【已修】生成代码顶部的诊断抑制不再覆盖用户`cpart`（见"三"第7条）；
+   (d) `fn`函数不做尾递归优化（约10^6层栈溢出）——仍在（已写入手册）；
+   (e) `input()`对孤立`\r`与连续`\r\r\n`的处理与CPython不同——仍在；
+   (f) 编译期诊断的位置质量（`__del__`误用的位置指向前一个成员）——仍在；
+   (g)【部分已修】编译器的重复引号宽松处理（`f("abc"中"")`静默丢弃尾随实参记号）：
+       操作数尾部残留的记号（标识符、SCOPE）改为报错（见"三"第5、6条）；
+       **仍在**的是其它形态的"尾部记号被静默跳过"（如实参位置的字面量相邻、
+       括号内多余的表达式），未逐一排查。
+   ↑请尽快修复(b)和(d)~(g)，其中(b)和(d)的优先级最高。
+
+5.【已修】`viola.util.functools`的`reduce`签名已按实现改正（去掉手册多写的
+   `useAsync`），并新增了`reduceSize>=2`、非空数组的校验（见"三"第11条）。
+   同族的`expand`/`expandWithCut`已补测并加校验：`targetSize`为0是安全的
+   （`expand`原样返回输入、`expandWithCut`截到0），而**`expander`返回空数组**
+   时累积量不再增长、循环永不终止（同为`fn`、不做尾递归优化，进程以
+   0xC00000FD终止、不可捕获）；现在两个内部函数改为`sq`并在该情形抛出可捕获异常
+   （见"三"第16条、探针`scratch_projects/p208_expand`）。
+   ↑确认。
+
+二、本轮新需要答复的疑问
+
+1. **方括号之外的`::`（区间值字面量）仍不可写**：`slice r = ::-1;`报
+   `Unexpected token: ::`（`::`在方括号外是SCOPE记号，只有方括号内才被
+   `_expand_scope_tokens`拆成两个COLON）。绕开写法是**把两个冒号分开写**：
+   `slice r = : :-1;`（等价于`::-1`，已写入手册）。是否把`_expand_scope_tokens`
+   的适用范围扩到"区间值字面量"语境（使`::-1`、`1::2`这类写法在方括号外也可写）？
+   注意这会改变负例`neg_slice_double_colon_outside_bracket`的报错种类
+   （从"Unexpected token: ::"变成类型不匹配），并可能使`x::2`这类误写被当成
+   区间值而不再报错。
+   ↑方括号之外不需要实现区间字面量。
+
+2. **步长的取值范围**：步长以`SIZE_T`存放、按二补码int64解释，故
+   `a[::9223372036854775808]`（=2^63）被当成负步长`-2^63`（CPython对超范围步长抛
+   `OverflowError`）。实测`a[::uint64max]`等价于`a[::-1]`。**维持现状**（与
+   `a[uint64max]`等价于`a[-1]`的既定口径一致）还是改为对"步长的无符号值≥2^63"
+   报错？
+   ↑维持现状即可。
+
+3. **切片赋值的范围检查仍受`VIOLA_ARRAY_BOUNDS_CHECK`控制**（步长为0的上报本轮
+   已改为无条件）：关闭该宏（`-DVIOLA_ARRAY_BOUNDS_CHECK=0`）时，
+   `a[3:1] = [x]`不再报`array slice range is invalid`，而是走
+   `size - (stop - start)`的uint64下溢得到巨量长度、由`viola$mallocArray`的
+   溢出检查报OOM后中止（有诊断、非静默，但不是可捕获异常）。是否把这条范围检查
+   也改为无条件（与步长为0一致）？
+   ↑可以改为无条件。
+
+4. **`slice`对象的字段可写**：`slice s = 1:3; s.step = -1;`这类写法会改字段而
+   不改`hasStart`/`hasEnd`（两个"是否写出"标志不随字段赋值更新），结果可能与
+   用户的直觉不同（如把`1:3`改成负步长后，下界仍是"写出的1"）。是否把
+   `hasStart`/`hasEnd`也开放为可写字段，或在手册写明"改了边界/步长字段后，
+   是否写出仍按字面量当时的形式判定"？
+   ↑`slice`对象在初始化之后应当只读。
+
+5. **`commonpath`的有根/无根混合判定**（探索性测试发现）：原先与入参顺序有关
+   （`commonpath(["/a","b"])`返回`\`，而`commonpath(["a","/b"])`返回空串），
+   与手册"有根/无根混合时返回空串"相悖，本轮**已按手册修复**（见"三"第15条、
+   探针`scratch_projects/p208_commonpath`）。**UNC前缀被削、丢尾分隔符**那一处
+   仍未修（见"五"第1条）。
+   ↑继续修复。
+
+6. **`normpath`的三处ntpath偏差**（探索性测试发现，见"五"第2条）：
+   `normpath("///")`（ntpath给3个反斜杠，本库2个）、
+   `normpath("//server/share/")`（ntpath保留尾分隔符，本库不保留）、
+   `normpath("\\.\C:")`（ntpath保留设备命名空间`\\.\`，本库吃掉`\.`）。
+   这三处是否按ntpath对齐（需要动`normpath`的根前缀处理），还是写进手册的
+   "与ntpath的有意差异"清单？
+   ↑尽可能对齐，如果问题复杂则可以写进手册作为记录。
+
+7. **用户标识符与C关键字同名会让生成的C无法编译**（探索性测试报告，未做最小复现）：
+   如把变量命名为`long`（C关键字），生成的C里出现`long long = ...`，
+   C编译器报`expected identifier or '('`。语言侧应当**拒绝**这类标识符
+   （在词法/语法层报"标识符与C关键字冲突"）、还是**改名**（如附加前缀）？
+   本轮未改（改判定会牵动"接受/拒绝"的边界）。
+   ↑考虑加前缀。
+
+8. **线程接口的"兑现时机"未写入手册**（探索性测试发现，见"五"第4条）：
+   手册写"工作线程发出的增删请求由主线程兑现"、"`delThread`在有界等待内收敛"，
+   实测工作线程内`addThread`/`delThread`后，主线程**纯轮询**（`os.sleep`+查询）
+   3~8秒仍不收敛，只有主线程再进入一次调度（await一个任务、或再调用一次线程API）
+   才兑现。若这是有意设计（请求只在主线程进入调度时被drain），请允许我在手册
+   补写该前提；若承诺"有界时间内收敛"，则应修`threads.c`。
+   ↑这不是有意设计，请修复。
+
+三、本轮已修改的语义决定（按"显然与预期不符者直接修改、不必批准"执行，列出以便回溯）
+
+1. **`replace(old, new, count)`的`count=0`改为CPython口径**（207.txt二.1的答复
+   "对齐CPython"）：`count`是"最多替换的处数"，`count=0`时一处也不替换
+   （`"aaa".replace("a","b",0) == "aaa"`）。原先按手册写成"count为0时替换全部"。
+   改动：`viola_libs/viola/lang/string.c`、`manual_zh.md`、
+   `viola_libs/viola/lang.vla`的注释、`template/stdlib_edge`的期望值、
+   `template/stdlib_matrix`与`template/edge_cases`的两条断言（后两条原先把
+   `count=0`当"全部替换"断言，即使按旧口径也是"碰巧相等"）。
+
+2. **负步长切片按CPython语义实现**（207.txt二.2的答复"可以改动"）：
+   切片结构新增`hasStart`字段（"下界是否被写出"，与`hasEnd`并列、置于末尾），
+   数组与字符串的读切片按CPython的`PySlice_Unpack`+`PySlice_AdjustIndices`实现：
+   省略的下界在负步长下取`n-1`、省略的上界取`-1`（"第一个元素之前"），写出的边界
+   按负数从末尾计数后截断；`a[::-1]`是整个容器逆序，`a[0::-1]`只取下标0，
+   `a[5:1:-1] == [a[5],a[4],a[3],a[2]]`。**切片赋值的非1步长路径同样支持负步长**
+   （扩展切片赋值：逐位置替换、长度不变、个数必须与命中下标个数相等）。
+   原先负步长一律报可捕获异常（运行库的`sliceNegativeStepError`已删除）。
+   改动：`viola_libs/viola/runtime.h`（结构体与注释）、`viola/lang/string.c`、
+   `violac/src/backend/expression.py`（`SliceRef`的`_has_start`与`hasStart`写入）、
+   `violac/src/backend/symbol.py`（数组模板与助手文本）、`manual_zh.md`、
+   `template/indexing_matrix`（负步长断言整节改写）、新增模板`template/slice_matrix`。
+
+3. **切片赋值报错文本双写**（207.txt二.4的答复"可以"）：归一化后`start > stop`时
+   报`array slice range is invalid: start <书写值>→<归一化值> > end <书写值>→<归一化值>`，
+   **只有确实不同的那一侧才带箭头**：`a[-1:-3] = [9]`（长度5）报
+   `start -1→4 > end -3→2`，`a[3:1] = [9]`仍报`start 3 > end 1`（与改动前一致）。
+   改动：`sliceErrorSigned`新增两个归一化值实参（含`runtime.h`声明）、
+   `symbol.py`的调用点、`template/indexing_matrix`的期望文本。
+
+4. **步长为0的切片上报改为无条件**：原先数组侧的`step == 0`上报受
+   `VIOLA_ARRAY_BOUNDS_CHECK`控制，关闭检查时元素个数计算会整数除零（UB）、
+   遍历循环永不结束。现与负步长的上报同形——无条件执行（字符串侧同步改为无条件，
+   两者的报错文本相同：`array slice step must not be 0: step 0`）。
+
+5. **操作数里残留的SCOPE记号改为报错**（207.txt五"记录未修"第7条的同族）：
+   `__check_operand_end`原先只拦"被跳过的标识符"，`5::-1`这类写法会把`::`静默
+   丢掉、把后面的负号当成减法（**得4而不是报错**）。现同时拦SCOPE记号
+   （方括号内的`::`已被拆成两个COLON，泛型起点是GENERIC_START，故落在操作数里的
+   SCOPE一定是误写）。负例新增`neg_scope_in_operand`。
+
+6. **本层没有运算符时同样检查操作数是否解析到结束位置**（同上族）：
+   `_parse_bin_op_left_associativity`在运算符数为0时直接调用下层解析器、不检查
+   结束位置，故`f("abc"中"")`里的`中""`整段被静默丢弃（探针
+   `scratch_projects/p207r1_tmplquote`）。现在无运算符时也调用同一检查
+   （仍只拦标识符与SCOPE，闭合括号、逗号等合法提前返回不受影响）。
+
+7. **诊断抑制不再覆盖用户`cpart`**（207.txt二.7的答复"可以"）：生成单元的顶部
+   仍是`push`+三条`ignored`（生成代码照旧零告警），但**每处cpart文本**前后加
+   `pop`（回到命令行给的状态）与`push`+三条`ignored`，即用户手写的C按用户自己的
+   编译选项诊断（含`-Werror`报错）。头文件的抑制块改为`BEGIN…END`成对闭合
+   （否则包含它的`.c`里cpart的`pop`会还原成"抑制"状态）。
+   改动：`violac/src/backend/statement.py`（新增两个常量与`CStmt`的is_c_part判别）、
+   `violac/src/backend/project.py`、`manual_zh.md`。
+
+8. **对象更新（`obj => { ... }`）的三处内存泄漏**（探索性测试发现，见"五"第1、2条；
+   HEAD上同样可复现）：
+   (a) **副本结构体从不回收**：`_copy_lines`为数组/类生成的副本在第一条下标/切片
+       更新项把新对象串接回结果临时变量后即被丢弃，从不释放（实测`int[]`单下标
+       更新84字节/轮，其中32字节即副本结构体）。现于串接前回收：逐字节复制的副本
+       （数组/字符串等运行库对象与cpart结构体）只`free`结构体本身（数据区与源
+       共享，绝不能调用析构函数）；逐成员复制的类副本按其析构函数释放。
+   (b) **结果临时变量从不释放**：结果临时变量承载更新结果（空更新块时承载源对象
+       并另持一次计数），使用它的槽位会自行retain，而它自己的那一次计数无人归还
+       （实测除副本外另泄漏约52字节/轮，且随数组长度增长）。现登记为语句的
+       临时变量（`UpdateExpr._own_declared_temporaries`），由语句的临时变量释放
+       统一归还。
+   (c) **各更新项里的临时量从不释放**：更新项存放在`_expr_list`（列表而非
+       Expression字段），基类的表达式图遍历到不了，其中的临时量（如补丁数组
+       字面量）从不释放（`a => { [2:0:-1] = [7, 8]; }`每轮泄漏40字节）。现由
+       `UpdateExpr.declared_temporaries`显式并入各更新项的临时变量。
+   修复后15个探针（读切片/单下标更新/扩展赋值/负步长/拼接/报错路径/类属性更新/
+   函数调用结果/数组字面量/函数值 等）的**在册堆字节净增全部为0字节/轮**。
+
+9. **具名函数作为值使用时泄漏Function包装体**（探索性测试发现，见"五"第3条）：
+   `(int)->(int) f = doubler;`、`applyIt(doubler, 3)`、`map(a, doubler, false)`
+   这类写法每次都会封装一个Function结构体（含argNames数组），其临时变量从不
+   释放（实测约280字节/次）。现登记为语句的临时变量，并改走运行库的析构入口
+   `viola$lang$function$__del__`（原先的`release_text`用`free`释放结构体、漏掉
+   argNames与捕获环境）。
+
+10. **转交所有权的实参传给原生被调方时泄漏**（探索性测试发现，见"五"第4条）：
+    转交所有权的值（数组字面量、数组转换、元组字面量）不出现在`used_variables`中，
+    其临时变量不会被块机制释放；**非原生**（Viola源码定义的）被调方会接管它
+    （形参在入口retain、出口释放，实参那一次计数被消费掉），而**原生**被调方
+    （运行库与编译器生成的数组/字符串方法）只借用实参，实参因而只增不减
+    （实测`a.concat([7, 8])`每轮泄漏40字节、`os.path.join(["a","b"])`约173字节/轮）。
+    现由`CallOp.declared_temporaries`在原生的被调方处并入这些实参的承载临时变量
+    （`Expression.transferred_temp`，`ArrayRef`已实现），由语句的临时变量释放归还。
+
+11. **`viola.util.functools.reduce`的退化参数会静默崩栈**（探索性测试发现，见"五"
+    第5条）：`reduceSize`为0或1时每轮长度不严格变短，`reduceInner`/`reduceChunk`
+    （两者都是`fn`、不做尾递归优化）无限递归，进程以`0xC00000FD`终止（不可捕获）；
+    空数组则报出与reduce无关的`array index out of range: 0 (size: 0)`。现于
+    `reduce`入口校验：`reduceSize<2`与非空数组，违反时**抛出可捕获异常**并给出
+    说明（`reduceSize must be at least 2: 0`、`reduce of an empty array is not
+    defined`）。`reduce`因此由`fn`改为`sq`（`fn`函数体不允许`throw`）。手册的
+    签名一并与实现对齐（去掉多写的`useAsync`）并补上该约束。
+
+12. **语句形式的对象更新（结果被丢弃）时用`free`释放结果对象**（既有缺陷）：
+    `obj => { ... };`这样的丢弃形式由`OpStmt`走`UpdateExpr.release_text`释放结果
+    临时变量，而那里用的是`free(temp)`——数组/字符串的数据区、类对象的成员、
+    元组成员都漏掉，类对象还跳过了析构函数。现该临时变量与其它更新表达式同样
+    登记为语句的临时变量（见上一条），由统一释放按类型归还（`release_text`
+    返回None，不再另行释放）。顺带删除了该属性里`return`之后的死代码
+    （"各更新项的异步调用分配的元组"那一段永远执行不到，那些元组由各更新项
+    自己的`declared_temporaries`处理）。
+
+13. **父类构造初始化函数（`super_init_source`）的统一释放未按已渲染文本过滤**
+    （既有缺陷，本轮由新增的临时变量登记暴露）：该函数体是构造体的子集
+    （去掉分配/vtable/写回三条语句），但它调用`_cleanup_variables()`时不传
+    函数体文本，于是为"声明不在本函数体里"的临时变量（如函数值包装体
+    `$$_N`）生成了释放语句，生成的C引用未声明的标识符、编译失败
+    （template_projects/regression_3/7 实测）。现与其它渲染路径一致，按
+    本函数体实际渲染出的文本过滤。
+
+15. **`commonpath`的有根/无根混合判定改为与入参顺序无关**（既有缺陷）：原先只按
+    首项判定"是否有根"，于是`commonpath(["/a","b"])`返回`\`、而
+    `commonpath(["a","/b"])`返回空串——同一语义两种结果。现逐项比较根形态，
+    混合时按手册的"失败不抛异常"口径返回空串（新增内部助手`pathIsRooted`，
+    后面的根前缀截取复用同一结果）。
+    改动：`viola_libs/viola/os/path.c`。
+
+16. **`expand`/`expandWithCut`在`expander`返回空数组时改为抛可捕获异常**（同第11条
+    的reduce族）：累积量不再增长时两个内部函数（`expandInner`/`expandWithCutInner`，
+    原为`fn`）无限递归、进程以`0xC00000FD`终止。现改为`sq`并在该情形抛出说明性
+    异常；`targetSize`为0不需要改（`expand`原样返回输入、`expandWithCut`截到0）。
+    改动：`viola_libs/viola/util/functools.vla`、`manual_zh.md`。
+
+17. **`CACHE_VERSION`→`viola-0.1-alpha2-cache-8`**（本轮前端改动改变了"接受/拒绝"
+    的判定：操作数里残留的SCOPE与尾部记号改为报错；同前几次的理由，被跳过的模块若
+    沿用旧记号会得到旧的错误结果）。**下一次编译会全量重编译一次**。
+
+四、本轮测试结果
+
+1. 整体测试（viola → C → C编译器 → 运行）：
+   `cd violac/whole_test && python scratch_runner.py --suite --shard=i/4`（4分片并行）
+   → **426个工程全部通过**（分片：98/114/108/106；`runtime_test_project`固定在第0片）。
+   较上轮418个增加8个（新增模板`slice_matrix`的8个变体）。
+2. 负向测试：`python run_negative_test.py` → **63/63 PASS**（上轮62→63，本轮新增
+   `neg_scope_in_operand`）。
+3. 编译器单元测试：`python violac/unit_test/run_test.py`（仓库根）→ **6/6 PASS**。
+4. 增量编译回归：`python run_incremental_test.py` → 通过。运行库声明与实现一致性：
+   `python build_tools/lib_tools/check_runtime_decls.py` → 通过（0 error）。
+5. 静态编译零告警：抽查`indexing_matrix`/`slice_matrix`/`cpart_scope`/`object_update`
+   的产物在`zig cc -std=gnu99 -Wall -Wextra -O2`下**0告警**；
+   `runtime_test_project`的产物有9条告警（4条`-Wsometimes-uninitialized`指向
+   生成代码的临时量、3条`-Wunused-but-set-variable`、2条`-Wsign-compare`），
+   经与HEAD基线（git worktree）逐条比对**完全相同**，非本轮引入；
+   其中`-Wsometimes-uninitialized`指向的是生成代码里"异常路径跳到临时量声明
+   之前"的模式，属既有缺陷（记录未修，见"五"第7条的同族）。
+6. 探针测试：本轮并行开了4路会话（切片/数组探索、标准库探索、pragma作用域改动、
+   slice_matrix测试模板），另由主会话做负步长语义、对象更新泄漏矩阵、reduce退化参数、
+   commonpath、cpart诊断等探针；合计约40个探针工程、上万条断言，其中：
+   - 切片语义矩阵（`slice_matrix`模板8个变体，每变体192条断言）全部通过；
+   - 15个对象更新/函数值/字面量实参的泄漏探针，在册堆字节净增**均为0字节/轮**
+     （修复前：对象更新84~136字节/轮、`a.concat([7,8])`40字节/轮、
+     具名函数当值约280字节/次、`join(["a","b"])`约173字节/轮）；
+   - `commonpath`的有根/无根混合（10条断言）与`reduce`退化参数（4条）全部通过；
+   - 另一路1290条泄漏/平台性采样（异常、字符串、数组、functools、线程等）确认
+     除"五"列出的未修项外均为平台期。
+
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录208"）
+
+（说明：本轮由多路会话并行工作，代码注释里的"208五.N"沿用了各自的草稿编号，
+与下面整理的序号不一一对应——同一号码在不同注释里可能指不同缺陷。查证时请以
+缺陷的文字描述为准。）
+
+【已修复】
+1. 对象更新表达式的副本结构体从不释放（每次对象更新泄漏一份，HEAD同现）（高，泄漏）。
+2. 结果临时变量与各更新项里的临时量从不释放（随数组长度增长）（高，泄漏）。
+3. 具名函数作为值使用时Function包装体及其argNames从不释放（约280字节/次）（高，泄漏）。
+4. 转交所有权的实参传给原生被调方时泄漏（`a.concat([7,8])` 40字节/轮、
+   `join(["a","b"])` 约173字节/轮）（高，泄漏）。
+4b. `expand`/`expandWithCut`在`expander`返回空数组时无限递归崩栈
+   （不可捕获的`0xC00000FD`）（中高，崩溃）。
+5. `reduce`的`reduceSize`为0/1时无限递归崩栈（不可捕获的`0xC00000FD`）（中高，崩溃）。
+6. `reduce`空数组报无关的`IndexError`（低，诊断质量）。
+7. 手册的`reduce`签名比实现多一个`useAsync`（低，文档与实现不一致）。
+8. 操作数尾部残留的SCOPE记号被静默丢弃（`5::-1`得4）（中高，静默错值）。
+9. 无运算符时操作数尾部残留记号被静默丢弃（`f("abc"中"")`里的实参整段消失）
+   （中，静默丢弃）。
+10. 总体的"对象更新/函数值/字面量实参"泄漏族：修完上述四条后，15个探针的
+    在册堆字节净增均为0字节/轮。
+11. 语句形式的对象更新（`obj => { ... };`，结果被丢弃）用`free`释放结果对象
+    （数据区/成员漏掉、类对象跳过析构函数）（中，泄漏；见"三"第12条）。
+12. 父类构造初始化函数的统一释放未按已渲染文本过滤 → 生成引用未声明标识符的C
+    （`regression_3`/`regression_7`编译失败）（中，编译失败；见"三"第13条）。
+13. **本轮自己引入并当场修掉的回归**（记在此处以便回溯）：上述第1、2条的修复
+    最初把结果临时变量登记为语句的临时变量，却没有同时去掉`UpdateExpr.
+    release_text`里那次`free`，导致同一临时变量被释放两次——全量跑板的
+    `runtime_test_project`以堆破坏（rc=3221226356，0xC0000374）失败，
+    最小复现为"语句形式的对象更新 + 用户自定义`__setitem__`"
+    （`scratch_projects/p208_discard`）。修法见"三"第12条；修复后该工程与探针
+    均通过。
+
+【记录未修（含本轮新提出者）】
+1. `commonpath`的UNC前缀被削、丢尾分隔符（`["//s/share/a","//s/share/b"]`→
+   `\s\share`，ntpath给`\\s\share\`）（低；有根/无根混合那一条已在"三"第15条修复）。
+2. `normpath`的三处ntpath偏差（`///`、`//server/share/`的尾分隔符、`\.\C:`的
+   设备命名空间）（见"二"第6条）。
+3. 线程反复增删2000轮、RSS单调增长约1.6KB/轮（无平台期）。**这属于207.txt一.6(e)
+   已接受的语义**（"每删一个线程泄漏一个结构体"）：`retireIdleTopOne`刻意不释放
+   退役的线程对象（可能已有别的线程按线程号解析出了指针，释放即访问已释放内存），
+   槽位被新对象覆盖后旧对象成为不可回收的垃圾（见`threads.c`中`createThread`与
+   `retireIdleTopOne`的注释）。若0.2要回收，需要线程号与对象的间接层（或引用计数）
+   才能保证安全，属结构性改动。（低-中；见"二"第8条。）
+4. 线程接口"兑现时机"未写入手册（工作线程发出的增删请求只在主线程进入调度时
+   兑现）（低-中，文档缺口）。
+5. 用户标识符与C关键字同名会让生成的C无法编译（见"二"第7条）（中，未做最小复现）。
+7. **生成代码里"异常早退路径引用尚未执行初始化的临时量"**（既有，HEAD同样）：
+   `runtime_test_project`的产物在`-Wall -Wextra`下有4条
+   `-Wsometimes-uninitialized`（`$$_2139`/`$$_2142`，均指向`if ($$exc) goto`
+   跳到后续代码、而那里的释放读取了这个还没赋值的对象指针）。该类别未被生成
+   代码顶部的三条抑制覆盖（它是真信号），本轮**未修**——修法需要让这类临时量的
+   声明（或置空）先于同一函数中所有可能跳转过来的标签，涉及生成顺序的重排。
+8. 其余承接207.txt五"记录未修"的各条（长表达式链性能、`fn`不做尾递归优化、
+   `input()`的`\r`处理、`__del__`报错位置、`try`/`finally`内的尾递归、
+   线程只剩主线程时队列任务无人执行、`store_retain_text`判据统一、
+   局部变量名与返回槽位同名、嵌套花括号cpart、裸元组声明、
+   各类"笔误写法"的诊断指向性、编译错误日志一律附带Python traceback、
+   字符串多码元（UTF-16代理对）的切片覆盖）。
+
+附：本轮改动清单
+
+编译器（violac/src）
+- frontend/expression_parser.py：`__check_operand_end`同时拦SCOPE记号；
+  `_parse_bin_op_left_associativity`在无运算符时也检查操作数是否解析到结束位置。
+- backend/expression.py：`SliceRef`的`_has_start`与`hasStart`写入；
+  `UpdateExpr`的副本回收（`_copy_release_lines`）、结果临时变量登记
+  （`_own_declared_temporaries`）、各更新项临时变量并入（`declared_temporaries`）、
+  `release_text`改为None（不再另行用`free`释放一次，并删掉死代码）；
+  `VariableRef`的Function包装体登记与释放改走运行库析构入口；
+  `Expression.transferred_temp`、`ArrayRef.transferred_temp`、
+  `CallOp.declared_temporaries`与`_is_native_callee`。
+- backend/definition.py：`super_init_source`的统一释放改为按本函数体已渲染文本
+  过滤（`_cleanup_variables(super_body_text)`）。
+- backend/symbol.py：数组`__getitem__$_1`/`__setitem__$_1`的模板按CPython切片语义
+  重写（`_array_slice_bounds_text`、`_array_slice_index_text`、
+  `_array_slice_offset_text`、`_array_slice_target_expr`、
+  `_array_slice_zero_step_check_text`），删除两个负步长检查助手，
+  `_array_slice_range_check_text`改报双写文本，`sliceErrorSigned`调用点加归一化值。
+- utils/file_marks.py：`CACHE_VERSION`→`cache-8`。
+
+运行库（viola_libs）
+- viola/runtime.h：`struct viola$lang$slice`新增`hasStart`；
+  `sliceErrorSigned`新增两个归一化值形参；删除`sliceNegativeStepError`声明。
+- viola/lang/string.c：字符串切片的CPython语义实现；`sliceErrorSigned`的双写文本；
+  删除`sliceNegativeStepError`；`replace`的`count=0`改为CPython口径。
+- viola/lang/exception.c：`sliceStepError`的注释更新（改为无条件上报）。
+- viola/lang.vla：`replace`的注释同步。
+- viola/util/functools.vla：`reduce`由`fn`改为`sq`并新增参数校验；
+  `expandInner`/`expandWithCutInner`由`fn`改为`sq`，`expander`产出空数组时抛
+  可捕获异常（此前无限递归崩栈）。
+- viola/os/path.c：`commonpath`的根形态按各输入逐项比较（新增`pathIsRooted`），
+  有根/无根混合时返回空串（原先只看首项、与入参顺序有关）。
+
+测试与文档
+- 新增模板`template/slice_matrix`与生成器`template_runner/slice_matrix.py`
+  （8个变体、每变体192条断言，覆盖读切片/负步长/变量边界/空与长度1容器/
+  slice值/切片赋值/异常文本；期望值全部由CPython算出并逐条核对）。
+- `template/indexing_matrix`（负步长一节整节改写、报错文本双写、runner同步）、
+  `template/stdlib_matrix`、`template/edge_cases`、`template/stdlib_edge`+
+  runner（`count=0`口径）、`template/stdlib_deep`/`stdlib_full`（reduce无改动，
+  仅重新生成）。
+- 新增负向用例`neg_scope_in_operand`（`x::-1`报`Unexpected token: ::`）。
+- 探针（`scratch_projects/`，不随仓库提交）：`p208_neg_smoke`/`p208_gen.py`
+  （负步长语义与报错文本）、`p208_slice_ctx`（切片值在全局/成员方法/泛型/
+  异步/函数值等上下文的构造）、`p208fix_leak`（对象更新与相关路径的泄漏矩阵，
+  15个用例）、`p208_reduce`（reduce的退化参数）、`p208_pragma`（cpart诊断）、
+  `p208_discard`（语句形式的对象更新，复现并验证堆破坏的修复）、
+  `p208_commonpath`（commonpath的有根/无根混合判定）。
+- 其它会话的探针（`scratch_projects/p208h_*`、`p208b_*`，同样不随仓库提交）：
+  切片/数组/字符串矩阵与内存安全（173+34+21+974+48+382条断言）、
+  标准库与路径的ntpath对照（579例）、线程增删压测、functools退化参数、
+  句柄/IO矩阵（75例）。
+- `manual_zh.md`：切片（负步长、区间值的`::`与绕开写法、报错文本双写）、
+  字符串切片（负步长、步长为0）、`replace`的`count`口径、`reduce`的签名与约束、
+  `cpart`的"诊断按用户自己的编译选项"、常量折叠措辞（"移位量为负"、
+  2^63字面量与回绕）。

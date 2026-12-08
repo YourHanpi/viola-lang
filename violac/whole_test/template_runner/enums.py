@@ -33,7 +33,7 @@ def generate(project_id: str) -> None:
     enum_1, enum_2, enum_3, enum_4 = random.sample(ENUM_NAMES, 4)
     items = random.sample(ITEM_NAMES, 9)
     base = random.randint(1, 20)
-    # 后置枚举的成员与初值（开发疑问记录254五·255.6）：LATE_ITEM_1显式、
+    # 后置枚举的成员与初值（.ai_changes/0.1/254五·255.6）：LATE_ITEM_1显式、
     # LATE_ITEM_2递增、LATE_ITEM_3引用LATE_ITEM_1；DEP_ITEM引用LATE_ITEM_1
     late_items = items[6:9]
     late_base = random.randint(100, 300)

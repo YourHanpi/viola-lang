@@ -63,7 +63,7 @@ def generate(project_id: str) -> None:
     content = content.replace("${RESULT_VAR_1}", f"res1_{pid}")
     content = content.replace("${RESULT_VAR_2}", f"res2_{pid}")
 
-    # 语句形态的自身方法调用（见开发疑问记录206）：方法名与观察成员变化的局部变量
+    # 语句形态的自身方法调用（见.ai_changes/0.1/206）：方法名与观察成员变化的局部变量
     content = content.replace("${BUMP_METHOD}", f"bump{prop1.capitalize()}")
     content = content.replace("${BUMP_TWICE_METHOD}", f"bump{prop1.capitalize()}Twice")
     content = content.replace("${BEFORE_VAR}", f"before_{pid}")

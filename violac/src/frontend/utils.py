@@ -12,7 +12,7 @@ from typing import Callable, Optional
 
 
 # ---------------------------------------------------------------------------
-# 解析嵌套深度（见开发疑问记录212二.6：15.txt二.5 / 16.txt一.13）
+# 解析嵌套深度（见.ai_changes/0.1/212二.6：210.txt二.5 / 211-196.txt一.13）
 #
 # 前端用递归下降解析，括号嵌套与语句块嵌套都按"每层一次递归"消耗Python栈。
 # 默认的sys.setrecursionlimit(1000)下只能编过12层括号（第13层起Python抛
@@ -25,7 +25,7 @@ from typing import Callable, Optional
 # Python栈帧（测量脚本见whole_test/scratch_projects/p212fe_nest/measure_frames.py）；
 # 超限输入的解析代价是O(层数²)（1000层括号实测：纯解析1分钟左右、全流程2~2.5分钟，
 # 见whole_test/scratch_fe213）——故上限取1000，把"千层以上"变成带源位置的编译
-# 错误，给极端输入的编译时间一个上界（见开发疑问记录213二.1，原为2000层）。这个
+# 错误，给极端输入的编译时间一个上界（见.ai_changes/0.1/213二.1，原为2000层）。这个
 # 上限只受Python栈约束——表达式递归不经过C层，抬高递归上限即可容纳
 # （见required_recursion_limit）。
 # 但**并非所有表达式形状都不撞C工具链的括号预算**（214轮实测，脚本与取证见
@@ -37,16 +37,16 @@ from typing import Callable, Optional
 # 括号这一侧的预算是独立的256层：纯C探针256层圆括号通过、257层被拒，本探针的产物
 # 因为在toString实参里，比纯括号多一两层，故早一层翻面）。
 # 即圆括号分组的**全流程**上限约255层，比本常量低得多、且报错来自C编译器而非本
-# 编译器：本轮只记录、未处理（见开发疑问记录214二.4的答复范围与任务4的实测表）。
+# 编译器：本轮只记录、未处理（见.ai_changes/0.1/214二.4的答复范围与任务4的实测表）。
 # 另外，**写产物阶段的C栈**（与Python递归上限无关，见下）目前在本常量所允许的深度
 # 内就会崩：深嵌套表达式在写产物时经三个`map`/生成器/`filter`下降点，214轮实测约
 # 900层可、1000层崩（`RecursionError: Stack overflow (used 2912 kB)`，无源位置），
 # 即"1000层"这一承诺对含深括号/深实参链的输入实际不可兑现（取证与调用栈见
-# whole_test/scratch_fe214/log_paren1000_v.txt、log_call1000_v.txt、log_tuple1001.txt）：
+# whole_test/scratch_fe214/log_paren1000_v.txt、log_call1000_v.txt、log_tuple1001-196.txt）：
 # 本轮只记录、未处理（backend侧的三处见随后报告的任务5清单）。
 MAX_NESTING_DEPTH: int = 1000
 
-# 语句块（花括号块）的最大嵌套层数，**从文件级作用域算起**（见开发疑问记录214二.13
+# 语句块（花括号块）的最大嵌套层数，**从文件级作用域算起**（见.ai_changes/0.1/214二.13
 # 的答复）：文件级本身是第1层，函数体自身也计一层（函数体内部仍然可以有函数体，
 # 即闭包），故文件级的一个函数体内最多可写MAX_BLOCK_NESTING_DEPTH-1层嵌套块
 # （250层上限对应249层块）。超过它的输入由count_nesting按层报出带源位置的编译错误。
@@ -66,14 +66,14 @@ MAX_NESTING_DEPTH: int = 1000
 # 静态字面量的初始化器），故端到端比"纯C语句块255"更早一层翻面。取250层——比
 # "能编过"的那侧低4层，为产物形状的后续变化留出余量。
 # 历史上本常量取500，其依据是**写产物阶段经C层的C栈预算**（CPython 3.14对C栈的
-# 软上限约2912kB、每层约3.6kB，故800层崩、600层可编过，见开发疑问记录212二.6）。
-# 17.txt二.8把那一类下降改成显式栈后该瓶颈抬到约2000层（见开发疑问记录213一.13；
+# 软上限约2912kB、每层约3.6kB，故800层崩、600层可编过，见.ai_changes/0.1/212二.6）。
+# 212.txt二.8把那一类下降改成显式栈后该瓶颈抬到约2000层（见.ai_changes/0.1/213一.13；
 # 214轮实测：仍有约900~1000层就崩的下降点，见上面MAX_NESTING_DEPTH的说明），
 # 于是**C工具链的括号深度成了最低的那条线**：500层对用户是不可兑现的承诺（用户先
-# 撞上的是C编译器的报错，不是本语言的诊断）。本轮按开发疑问记录214二.4的答复
+# 撞上的是C编译器的报错，不是本语言的诊断）。本轮按.ai_changes/0.1/214二.4的答复
 # （取(a)：把常量降到与C工具链一致）降到250层，不给C编译阶段补-fbracket-depth
 # （见214二.21的答复：253层通常足够）。
-# 两套阈值**有意分开**（见开发疑问记录213二.1的答复"维持分开"）：表达式的瓶颈
+# 两套阈值**有意分开**（见.ai_changes/0.1/213二.1的答复"维持分开"）：表达式的瓶颈
 # 是前端的Python栈（抬高递归上限就能容纳，故可以取得更高；圆括号分组是例外，
 # 它同样撞C工具链的括号预算，见MAX_NESTING_DEPTH的说明），语句块的瓶颈在本编译器
 # 之外（C工具链的括号预算，我们改不了）。改其中一个不需要动另一个。
@@ -90,14 +90,14 @@ NESTING_FRAME_HEADROOM: int = 40000
 
 
 def required_recursion_limit() -> int:
-    """返回编译器需要的sys.setrecursionlimit值（见开发疑问记录212二.6）。
+    """返回编译器需要的sys.setrecursionlimit值（见.ai_changes/0.1/212二.6）。
 
     按"最耗栈的括号嵌套"估算：MAX_NESTING_DEPTH层×每层帧数+余量。
     入口（main.py）按它抬高上限，使深度上限内（MAX_NESTING_DEPTH以内）
     的输入不会先撞上Python的RecursionError，而由count_nesting报出
     带源位置的编译错误。
 
-    表达式上限降到1000（见开发疑问记录213二.1）后本值随之从184000降到
+    表达式上限降到1000（见.ai_changes/0.1/213二.1）后本值随之从184000降到
     112000。实测依据（whole_test/scratch_fe213/measure_limit.py）：每层73.00帧
     （100层/200层二分），外推上限内最耗栈的1000层括号需约73084帧；给112000时
     1000层解析成功（同一台机上60~90秒，随负载浮动），只给1000×72=72000帧时失败
@@ -117,7 +117,7 @@ def _too_deep_message(limit: int) -> str:
             f"several statements.")
 
 
-# 按表达式上限插值好的报错正文，供**迭代式**扫描自行报错用（见开发疑问记录215二.5）。
+# 按表达式上限插值好的报错正文，供**迭代式**扫描自行报错用（见.ai_changes/0.1/215二.5）。
 # count_nesting装饰器只能统计"每层嵌套恰好经过一次递归"的解析阶梯：类型语法的
 # 各层嵌套（`(T,T)`/`::<...>`/`[]`）由同一个循环顺序消费、不进递归，装饰器加在
 # 那个方法上只会按"调用次数"计数，同一层的兄弟（`(int,int,...)`的多个元素、
@@ -128,13 +128,13 @@ NESTING_TOO_DEEP_MESSAGE: str = _too_deep_message(MAX_NESTING_DEPTH)
 
 
 def nesting_entry(parse_func: Callable) -> Callable:
-    """装饰器：解析入口的收尾（见开发疑问记录212二.6）。
+    """装饰器：解析入口的收尾（见.ai_changes/0.1/212二.6）。
 
     进入时把实例上的嵌套计数（count_nesting用）清零，使计数不跨表达式/跨文件累积
     （解析器实例在任务间复用）。
 
     这里原先还有一条"捕获RecursionError、转成带源位置的编译错误"的兜底分支，
-    本轮按开发疑问记录213二.14的答复删除。它针对的是"不增嵌套层级却递归"的写法
+    本轮按.ai_changes/0.1/213二.14的答复删除。它针对的是"不增嵌套层级却递归"的写法
     （右结合的`**`链，每多一个操作符只多压约2.00帧，不像括号那样每层重走整条
     优先级阶梯），而实测该分支不可达：撞上112000帧的递归上限需要约5.6万个`**`，
     而解析代价是O(操作符²)（两轮实测：500个1.5~1.9秒、1000个7~10秒、
@@ -149,7 +149,7 @@ def nesting_entry(parse_func: Callable) -> Callable:
 
 
 def count_nesting(limit: int) -> Callable:
-    """装饰器工厂：按层统计解析阶梯的嵌套深度，超过limit时报错（见开发疑问记录212二.6）。
+    """装饰器工厂：按层统计解析阶梯的嵌套深度，超过limit时报错（见.ai_changes/0.1/212二.6）。
 
     加在"每层嵌套恰好经过一次"的解析方法上（表达式的三种括号表达式、语句块），
     超限时调用_raise报出带源位置的编译错误并返回None——该返回值与"解析失败"的
@@ -178,7 +178,7 @@ def count_nesting(limit: int) -> Callable:
 
 
 class CacheContentError(Exception):
-    """缓存文件内容不完整/不是本格式（见开发疑问记录211五.16）。
+    """缓存文件内容不完整/不是本格式（见.ai_changes/0.1/211五.16）。
 
     读者据它把"内容不可用"与"文件缺失"一并归为"缓存未命中"，退化为重建
     （见ParsingResult.try_read与global_parser.parse_from_file）。
@@ -312,7 +312,7 @@ class ParserGenericTable:
         """
         移除指定名称的泛型参数记录。
 
-        模块级本地声明覆盖同名导入时（见开发疑问记录53二.2的答复），导入时
+        模块级本地声明覆盖同名导入时（见.ai_changes/0.1/53二.2的答复），导入时
         登记的泛型形参表不能残留：本地声明若是非泛型类型/函数，残留的表会让
         使用处仍按泛型调用解析。
         :param name: 类型名称。
@@ -394,7 +394,7 @@ class TokenStreamIO:
         正在清空缓存目录）下，文件可能在"检查存在"与"读取"之间消失，或读到
         写了一半的内容：前者抛FileNotFoundError、后者解析出错误的记号序列或
         抛UnicodeDecodeError，两者原先都会以内部错误打断整次编译，控制台只剩
-        "[CRITICAL] Critical error occurred. Stop."（见开发疑问记录211五.16）。
+        "[CRITICAL] Critical error occurred. Stop."（见.ai_changes/0.1/211五.16）。
         此处一并按"缓存未命中"处理，由调用方重新词法分析。
         :param path: 文件路径。
         :return: 记号列表；缓存不可用时返回None。
@@ -427,7 +427,7 @@ class TokenStreamIO:
         """读取多层记号列表缓存；文件缺失或内容不完整时返回None（缓存未命中）。
 
         与try_read同理：读不到或读不全时返回None，由调用方重建该缓存
-        （见开发疑问记录211五.16）。
+        （见.ai_changes/0.1/211五.16）。
         :param path: 文件路径。
         :return: 多层记号列表；缓存不可用时返回None。
         """
@@ -447,7 +447,7 @@ class TokenStreamIO:
         :param tokens: 记号列表。
         """
         # 原子写出（写临时文件+改名）：并发读者不会读到写了一半的记号流
-        # （见utils.cache_io与开发疑问记录211五.16）
+        # （见utils.cache_io与.ai_changes/0.1/211五.16）
         return write_bytes_atomic(path, TokenStreamIO._dump_token_list_bytes(tokens))
 
     @staticmethod
@@ -474,7 +474,7 @@ class TokenStreamIO:
         text_length_buffer += start_line.to_bytes(4, "little") + start_col.to_bytes(4, "little") + end_line.to_bytes(
             4, "little") + end_col.to_bytes(4, "little")
         # 分片收集后一次join：原先在循环里 text += token_type，而bytes不可变，
-        # 每次都要把已拼好的整段复制一遍（见开发疑问记录224二.9）。这里各分片
+        # 每次都要把已拼好的整段复制一遍（见.ai_changes/0.1/224二.9）。这里各分片
         # 的先后顺序与原先完全相同，产物逐字节不变。
         parts: list[bytes] = [text_head, text_length_buffer, text_buffer, b"TYPE",
                               len(token.type).to_bytes(2, "little")]
@@ -492,7 +492,7 @@ class TokenStreamIO:
         """
         # 分片收集后一次join（同上）：原先逐记号 text += 分片，bytes不可变，
         # 每次拼接都要复制已拼好的部分，写出一个含T个记号的列表是O(T²)
-        # （见开发疑问记录224二.9）。字节序列与原先完全相同。
+        # （见.ai_changes/0.1/224二.9）。字节序列与原先完全相同。
         parts: list[bytes] = [b"VLAt", len(tokens).to_bytes(4, "little")]
         for token in tokens:
             parts.append(TokenStreamIO._dump_single_token_bytes(token))
@@ -507,7 +507,7 @@ class TokenStreamIO:
         """
         data: list[bytes] = [TokenStreamIO._dump_token_list_bytes(token) for token in tokens]
         # 位置表改用前缀和一次扫出：原先第i项要重新求一次data前i段的长度和
-        # （sum(map(len, data[:i]))），共O(段数²)（见开发疑问记录224二.9）。
+        # （sum(map(len, data[:i]))），共O(段数²)（见.ai_changes/0.1/224二.9）。
         # 累加方式给出的是同一串数（第i项＝前i段的长度和），产物逐字节不变。
         pos_list: list[int] = [0]
         position: int = 0
@@ -528,7 +528,7 @@ class TokenStreamIO:
         """
         # 原先每读一个记号都把"剩余缓冲区"整段切片（buffer = buffer[24 + text_length:]、
         # 类型名循环里又逐项 buffer = buffer[2 + type_length:]）：每次切片都要拷贝
-        # O(剩余字节数)，读一个含T个记号的列表就是O(T²)（见开发疑问记录224二.9：
+        # O(剩余字节数)，读一个含T个记号的列表就是O(T²)（见.ai_changes/0.1/224二.9：
         # 顶层函数2000个的工程单是这一项就要数分钟）。现在只在读取本记号自身的字段时
         # 切片（长度固定、或等于本记号自身的长度），游标只前进不拷贝剩余缓冲区，
         # 整体降为O(总字节数)；返回的第二个值随之由"剩余缓冲区"改为"新偏移"，
@@ -632,7 +632,7 @@ class ParsingResult:
     # 这些文件的内容直接来自源码文本（如字符串字面量、符号表中的源码行），
     # 不显式指定encoding时会退化为locale默认编码（简体中文Windows下为GBK），
     # 源码含GBK之外的字符（如"Ä"、emoji）时读写即抛UnicodeEncodeError/
-    # UnicodeDecodeError而编译中断（见开发疑问记录204五）
+    # UnicodeDecodeError而编译中断（见.ai_changes/0.1/204五）
     _ENCODING: str = COMPILER_PARAMS["encoding"]
 
     def __init__(self, command: list[str], symbol: list[str], expr_tokens: list[list[Token]], from_global_parser: bool,
@@ -679,7 +679,7 @@ class ParsingResult:
         并发编译（同一工作区上多个编译进程、--clear-cache正在清空缓存目录）与
         同进程内的调度都会在"检查存在"与"读取"之间删掉/尚未写出这些缓存文件：
         原先直接open会抛FileNotFoundError，以内部错误打断整次编译、丢掉真正的
-        报错正文（见开发疑问记录211五.16）。调用方（global_parser.parse_from_file、
+        报错正文（见.ai_changes/0.1/211五.16）。调用方（global_parser.parse_from_file、
         expression_parser.parse_expr_to_file）据None退化为重建该模块的解析结果。
         :param path: 文件路径（不含后缀）。
         :return: 解析结果对象；缓存不可用时返回None。
@@ -723,9 +723,9 @@ class ParsingResult:
         # 经_load_symbol读这份文件时只剥掉第一个头，残留的头（源路径两行与`---`）
         # 被当成条目内联进导入者的符号表，报出的
         # `Unknown symbol table head: <源路径>`警告没有源位置，用户无从判断哪里出错
-        # （见开发疑问记录222二.5与D2）。剥头判据与_load_symbol保持完全一致：第3行
+        # （见.ai_changes/0.1/222二.5与D2）。剥头判据与_load_symbol保持完全一致：第3行
         # 为`---`才剥，两侧不会对同一份文件给出不同解释；正常首次生成的单头文件
-        # 读回后与写出的内容逐字节相同（见开发疑问记录222二.5的D2）。
+        # 读回后与写出的内容逐字节相同（见.ai_changes/0.1/222二.5的D2）。
         if len(symbol) > 2 and symbol[2].strip() == "---":
             symbol = symbol[3:]
         if from_global_parser:
@@ -762,7 +762,7 @@ class ParsingResult:
         :param src_path: 源文件路径（写入符号表元数据，便于还原模块命名空间）。
         :param workspace: 工作区路径。
         """
-        # 命令流原子写出（见utils.cache_io与开发疑问记录211五.16）：写出的是
+        # 命令流原子写出（见utils.cache_io与.ai_changes/0.1/211五.16）：写出的是
         # 临时文件、改名后才可见，并发读者（同工作区上的另一个编译进程、
         # 表达式解析器）不会读到写了一半的命令流。文本内容与逐行write完全相同
         command_text: list[str] = []
@@ -776,7 +776,7 @@ class ParsingResult:
         if write_text_atomic_resilient(command_path, "".join(command_text)):
             write_cache_dependency_fingerprint(command_path)
         # 符号表原子写出：并发读取该缓存时不会读到写了一半的内容
-        # （见开发疑问记录128与file_marks.write_text_atomic）
+        # （见.ai_changes/0.1/128与file_marks.write_text_atomic）
         symbol_text: list[str] = [(src_path if src_path != "" else path) + "\n",
                                   (workspace if workspace != "" else os.path.dirname(path)) + "\n", "---\n"]
         for sym in self._symbol:
@@ -796,7 +796,7 @@ class ParsingResult:
             # 导入表每次重写（含空表）：只在非空时写会让"导入被全部删除"的模块
             # 读回磁盘上旧的非空导入表，把已不再导入的模块继续排入编译/链接
             # （多编译一个模块；该模块已被删除时还会报Source file not found，
-            # 见开发疑问记录210五）。原子写出，同命令流
+            # 见.ai_changes/0.1/210五）。原子写出，同命令流
             imports_path: str = path + IMPORTS_POSTFIX
             if write_text_atomic_resilient(
                     imports_path, serialize_import_cache(self._imports or {}, serialized_symbol_table)):

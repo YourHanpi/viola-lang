@@ -13,7 +13,7 @@ sq check(bool condition, string label) -> () {
     }
 }
 
-// 别名等价的重载判据（见开发疑问记录242二.3）：`double`是float64的内建别名，
+// 别名等价的重载判据（见.ai_changes/0.1/242二.3）：`double`是float64的内建别名，
 // `long_double`与float128是同C类型的两份写法，按声明类型选重载时必须命中
 fn aliasTag(float64 x) -> (int32 r) {
     r = 1;
@@ -55,7 +55,7 @@ sq main() -> () {
     double ${DOUBLE_VAR} = ${DOUBLE_VALUE};
     long_double ${LD_VAR} = ${LD_VALUE};
 
-    // 两份写法的等价性（见开发疑问记录242二.3）
+    // 两份写法的等价性（见.ai_changes/0.1/242二.3）
     float64 ${FLOAT64_VAR}_a = ${DOUBLE_VAR};   // double写入float64
     double ${DOUBLE_VAR}_a = ${FLOAT64_VAR};    // float64写入double
     check(${FLOAT64_VAR}_a == ${DOUBLE_VAR}, "double writes into float64");

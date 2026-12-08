@@ -1,7 +1,7 @@
 from viola.io import *;
 import viola.os;
 from ${MODULE} import *;
-// Viola 0.1 泛型方法测试模板（见开发疑问记录210二.12）
+// Viola 0.1 泛型方法测试模板（见.ai_changes/0.1/210二.12）
 // 覆盖：方法自身声明泛型参数（`fn f::<U>(U x)`）——非泛型类上的、泛型类实例上的、
 //       泛型类模板中的（泛型方法体内以类的泛型参数调用另一泛型方法）、泛型函数
 //       模板中接收泛型类后再调用；同名普通重载、默认参数、关键字参数、静态泛型
@@ -19,7 +19,7 @@ sq check(bool condition, string label) -> () {
     }
 }
 
-// 枚举作泛型类型实参时的`T.toString()`（见开发疑问记录256五·D4）
+// 枚举作泛型类型实参时的`T.toString()`（见.ai_changes/0.1/256五·D4）
 enum GmMode { Off; Fast }
 
 fn gmEnumText::<T>(T x) -> (string r) {
@@ -79,12 +79,12 @@ sq main() -> () {
     string outer = relayOuter::<string, int>(pair, "${TEXT_8}");
     check(outer == "${TEXT_8}", "generic method called from a generic function's template");
 
-    // 同名泛型方法的两个声明按自身类型参数个数重载（见开发疑问记录256五·D1）
+    // 同名泛型方法的两个声明按自身类型参数个数重载（见.ai_changes/0.1/256五·D1）
     GmOverload over();
     check(over.gm::<int32>(1) == "one", "overloaded generic method arity 1");
     check(over.gm::<int32, string>(1, "a") == "two",
           "overloaded generic method arity 2 with distinct type parameter names");
-    // 继承来的泛型方法（见开发疑问记录256五·D2）
+    // 继承来的泛型方法（见.ai_changes/0.1/256五·D2）
     GmDerived derived(9);
     check(derived.inherit::<string>("${TEXT_1}") == "${TEXT_1}",
           "inherited generic method on an ordinary derived class");
@@ -94,7 +94,7 @@ sq main() -> () {
     grabbed, grabbedEcho = genDerived.grab::<string>("${TEXT_2}");
     check(grabbed == ${NUMBER_1} && grabbedEcho == "${TEXT_2}",
           "inherited generic method on a generic derived class");
-    // 泛型类的静态泛型方法（见开发疑问记录256五·D3）
+    // 泛型类的静态泛型方法（见.ai_changes/0.1/256五·D3）
     GmStatic::<int32> stat(${NUMBER_2});
     check(stat.pick::<int32>(${NUMBER_3}) == ${NUMBER_3},
           "static generic method of a generic class");

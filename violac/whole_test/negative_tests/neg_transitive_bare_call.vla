@@ -1,4 +1,4 @@
-// 传递依赖不可见（见开发疑问记录230二.3的答复）：本模块导入了外部函数midVal
+// 传递依赖不可见（见.ai_changes/0.1/230二.3的答复）：本模块导入了外部函数midVal
 // 所在的模块（它自己导入了dep），但没有导入dep——dep的函数虽然随mid的符号表
 // 复制进来，也不应能按裸名调用（改前能，因为裸名有"末段唯一匹配"回退）。
 // 期望报错：Name depVal is not defined: it is declared in module neg_visibility_helpers.dep, which is not imported

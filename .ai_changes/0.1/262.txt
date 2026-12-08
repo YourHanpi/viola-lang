@@ -1,0 +1,530 @@
+Viola 0.1 当前仍存在的开发疑问（第262条汇总）
+
+来源：261-196.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实或评估——
+  二.1 "可以"（接口元素的数组/元组值相等）：**本轮已实现**，见三.1；
+  二.2 "请不要改写cpart中的代码"：**本轮已实现**（导入名改名宏在cpart块内
+       挂起），见三.2；剩余边界见二·1；
+  二.3 "可以"（数组toString改为`[1, 2, 3]`形态）：**本轮已实现**，见三.3；
+  二.4 "可以"（math.min/max与INT64_MIN字面量的重载选择）：无代码改动，维持；
+  二.5 "可以"（泛型实例协变要求C表示相同）：无代码改动，维持；
+  二.6 "改为逐元素__ne__"：**本轮已实现**，见三.4；
+  二.7 "可以"（自比较的同一性短路）：无代码改动，维持（`!=`同样短路）；
+  二.8 "可以"（元素__eq__的可用性判据）：无代码改动；同一判据用于__ne__。
+汇总日期：2026-11-25（本地master提交：d14e7b7；仅本地，未推送远程）。
+本轮改动清单见文末"附：本轮改动清单"；带语义决定的改动见"三"；
+本轮探索与覆盖测试发现的缺陷清单见"五"，代码注释中指向该清单的引用写作
+"开发疑问记录262五·N"。
+（262.txt与本轮探针目录均不入库：开发疑问记录/与violac/whole_test/scratch_*/
+都在.gitignore里。）
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接261-196.txt一与本轮新记录）
+
+261-196.txt一的条目中，本轮**状态有变化**的是：
+  - 66二.1 接口元素的数组/元组值相等：**本轮已实现**（接口声明的`__eq__`经
+    接口槽位虚分派，见三.1）；负向用例neg_array_eq_interface改为"接口没有
+    声明__eq__"的形状。
+  - 66二.2 模块级cpart块受导入名改名宏影响：**本轮已实现**（导入名宏在
+    cpart块内挂起，含`cpart sq`的函数体，见三.2）；仅挂起**导入名**的边界
+    见二·1。
+  - 66二.3 数组`toString()`的默认形态：**本轮已实现**为`[1, 2, 3]`
+    （空/NULL为`[]`），见三.3。
+  - 66二.6 容器`!=`是`__eq__`取反：**本轮已实现**为逐元素`__ne__`（没有
+    `__ne__`时退回`__eq__`的取反，见三.4）；`==`/`!=`的可用性随之分开判定。
+  - 66二.4/二.5/二.7/二.8：无代码改动（确认维持）。
+  - 本轮新记录（探索发现并已修）：D1 只定义`__ne__`的成员使元组的`!=`
+    不可用（`has_method`/`methods`把`__eq__`/`__ne__`都按`_tuple_can_eq`
+    判定）；D2 `Pointer::<T>`元素被默认转换当作对象读$$vtable；D3 容器按
+    元素渲染调用了非string返回值/非public的`toString`；D4 cpart导入名挂起
+    与"形参/局部量与导入**函数**同名"的宏保护不一致（agRt262发现）；
+    D5 子类重写基类形参的`__eq__`/`__ne__`后子类元素的数组/元组不可比较
+    （agComp262发现）；D6 嵌套的NULL数组在容器toString里渲染成`null`
+    （agComp262发现）；D7 `os.fdopen(-1)`文本多带前缀（agStd262发现）；
+    D8 手册"约定值"表述歧义；D9 容器按元素渲染调用虚`toString`时接收者
+    未按声明类型转换（gcc 14+编不过，agRt262发现）。细节见五·D1..D9。
+  - 本轮新记录（观察/待定）：P1 数组toString的拼接代价与元素数成平方；
+    T1 接口元素在容器toString里仍走默认转换；T2 数组toString的字符串元素
+    不带引号；T3 cpart只挂起导入名（本模块自己的改名宏仍改写块内同名
+    标识符）；K1 异步未取用变量+尾递归时异常逃出catch（预存在，见66一）。
+    见二与五·O。
+
+其余条目原样保留（细节见261-196.txt一，及其转引的65/64/63/62/61/60/59/58/57/56/55/249.txt一）：
+  - 38一.1 `viola.io.open`的`encoding`未生效（0.2）。
+  - 38一.2 线程退役对象不释放；等待有代做、停滞诊断与有界阻塞。
+  - 38一.5/38一.26 异步变量必须被取用，否则进程退出时挂起（不加诊断）。
+  - 38一.6 跨模块类登记表只增不减。
+  - 38一.7 "使用未赋值变量"检查路径不敏感（219.txt二.8"可以不做"）。
+  - 38一.8 编译器嵌套深度上限（写产物阶段C栈预算）。
+  - 38一.9 数组字面量/数组类型体积限制（手册已写明）。
+  - 38一.10 析构异常文本带句柄创建位置：搁置。
+  - 38一.11 `unsafe`类局部变量永不析构（216.txt二.1"认可"）。
+  - 38一.12 函数类型外套括号的两种写法不支持（不兼容改动）。
+  - 38一.13 `_heapwalk`统计CRT活堆字节不可用：测量备忘。
+  - 38一.15 `type_is_fully_concrete(None)`返回True（文档已说明）。
+  - 38一.16 尾递归析构体按216口径（`suppress_body_jump_marks`）。
+  - 38一.17 析构体重抛进入时那条异常时多持有一份引用。
+  - 38一.18 标准库API面清单：0.2。
+  - 38一.19 `viola.stat`在Windows上组/其他权限位等于用户位。
+  - 38一.20 构造函数的隐式成员槽位清理范围未逐一构造用例。
+  - 38一.21 接口元素/`ptr`元素的元组`toString`：维持明确报错。
+  - 38一.24 锁"持有者存活但无取得时刻"的mtime兜底。
+  - 38一.25 异步捕获闭包UAF已修；"具名函数直接调用改按结构体传递需加持有"备忘。
+  - 38一.29 路径字符串仍按WTF-8（`toCharString`），`print`/`perror`已按surrogateescape。
+  - 38一.30 `math.min`/`max`相等（含±0）时返回第二个。
+  - 38一.32 `viola_libs/`曾在227.txt时段整目录消失（原因未定位；近几轮未再发生）。
+  - 38一.33/34/35 Windows reparse三条与`cpart sq`提前return缺口。
+  - 38一.36 默认形参值在模块初始化期急切物化（232.txt二.2"暂不需要"改）。
+  - 38一.38 折叠期不可判定的浮点常量转换保持运行期助手。
+  - 38一.40 `cpart`手写C转换不受检查。
+  - 38一.43 NUL路径文本按Windows CPython的`embedded null character`。
+  - 38一.47/41一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41一.44 `fn`函数体内的子句体仍是按需执行的块。
+  - 41一.45 `a[i] == v;`等运算符表达式语句被接受（238.txt二.4"不需要"警告）。
+  - 41二 NULL数组的失败口径与NULL分隔符同空串口径：维持。
+  - 42一 主线程卡在不经过收敛点的长`cpart`调用时，工作线程资源请求仍等待。
+  - 新·243 具名元组的复合元素类型仍不可写（46二.7(b)"暂时不需要"）。
+  - 47一.30 函数值/方法值调用不补默认值（到0.2）。
+  - 47一.42 差分电池缺口：真符号链接、POSIX系统级逐项CPython对照、
+    `os.scandir`/`walk`/`environ`/`cpu_count`等0.2面。
+  - 47一.43 函数值`$managed`覆盖不到"按关键字传的接口/具体类静态类型实参"。
+  - 47一.44 深度嵌套类型的编译代价超线性（深度200约38s、400约197s，247口径）；
+    2MB字符串字面量、约1e4项拼接、98KB单个类未重测。
+  - 47二.8 `viola_libs/viola/runtime.h`的`ClassTypeInfo.$flags`新增常量须同步置位。
+  - 新·246 `isUnsafeManagedObject`/`function$isManaged`移入runtime.h后
+    `check_runtime_decls.py`不再提示这两个名字。
+  - 新·246 实参物化范围：纯变量读也物化（51二.1"接受现状"）。
+  - 新·246 函数值/闭包调用实参物化按值自身类型声明临时量（51二.2"暂时不需要"）。
+  - 新·246 `_struct_arg_temps`按表达式身份（`id()`）作键（51二.4"未来再改"）。
+  - 新·246 `fn`体间接写unsafe成员仍允许（手册已写明）。
+  - 新·247 增量编译保守化（52三.17，未改）。
+  - 新·247 生成C的闭包清理块`if ($$exc) goto $$cleanup;`可能跳过局部量初始化
+    （52二.10"可以按后者处理"，仍未修）。
+  - 新·249 三个及以上通配来源的歧义报文只点名两个（用户答复"暂时不需要"）。
+  - 新·249 同一类不能实现同一泛型接口的两个"仅返回类型不同"的实例（重载规则）。
+  - 新·249 `__get_parent_class`对未解析的**点分**父类名报`Unexpected character .`
+    （预存在）；`__get_interface`已归一为`$`后按类型解析；两者口径可统一。
+  - 新·249 运行库`viola$threads$currentThreadId`不在`.vla`声明面（检查提示类）。
+  - 新·249 `-DVIOLA_FLOAT_INT_CONVERT_CHECK=0`时成员转换的写回守卫仍生成
+    （助手退化为纯C转换、守卫恒真，只增加代码体积）。
+  - 新·249 模块级**单条**长左结合表达式链的编译代价超线性（24项>90s、32项>120s；
+    与async无关）；250未重测，留给0.2。
+  - 新·250 traceback计数器优化未实施（二.9"确认"）。
+  - 新·252 泛型参数遮蔽导入名时，作值使用的报错文本显示内部限定名
+    （`Type name 'helper.Foo' ...`）而不是用户写的`Foo`（预存在，见252.txt五·195）。
+  - 新·252 闭包写外层局部量的报错位置：部分形状指向闭包定义处而不是赋值处
+    （252.txt五·190的次要记录）。
+  - 新·252 模块级前向调用的静态判据会拒绝永不执行的分支里的调用
+    （`if (false) { late(); }`，252.txt五·196的保守性记录）。
+  - 新·254·A（59二.4）前向调用数据流仍未覆盖：函数值存入对象成员/数组后
+    经`obj.f(...)`/`fs[i](...)`调用、经导入模块/方法回调（0.2）；另有5个相邻
+    漏报形状（254.txt新·255·B）。
+  - 新·254·B cpart字段映射与用户原始C声明的交互：256按接收者静态类型收窄、
+    257确认口径（三.6），仍有"接收者类型不可知/被C局部量遮蔽"的边界，见62二·3。
+  - 新·254·C 返回槽位的"路径敏感"填充检查未做（0.2）。
+  - 新·255·B 前向调用数据流的5个漏报形状（D7-D11，未修，归0.2）。
+  - 新·255·C `async string s = f();`（f只返回string）不在声明处串行化：维持现状。
+  - 新·255·D 跨模块泛型类用导入方模块定义的类型作类型实参（0.2按(a)处理）。
+  - 新·255·F 对象更新块缺`}`且其后还有语句时仍报裸的`Unexpected EOF`。
+  - 新·255·G `functools.reduce`小reduceSize的时间复杂度（0.2分块合并）。
+  - 新·255·H 标准库API面缺口（0.2尽可能全部纳入；260复核见65五·O1，
+    261复核见261-196.txt五·O8，262复核见本文件五·O8）。
+  - 新·256·B cpart字段宏"接收者类型不可知/被C局部量遮蔽"边界：已知边界。
+  - 新·256·D 空元组解包：按IndexError处理（256三.10）；确认。
+  - 新·258·A 线程所有权的残留口径：由"代为执行"回答，残余见65二·1..二·5。
+  - 新·258·B `unsafe`成员赋值不retain：维持（63二·3的答复(a)）。
+  - 新·258·C cpart类/固定布局类不跟踪所有权：维持。
+  - 新·258·D 跨线程释放时析构体的方法调用：在所有者线程执行，所有者不可用
+    时就地执行（见65二·5）。
+  - 新·258·E 原始C与静态方法里的字段写入不受检查：维持。
+  - 新·259·B 接口变量重新赋值不归还旧值（预存在，见65五·259.7）。
+  - 新·259·C 抽象方法的空C体（预存在）。
+  - 新·260·F1 删除等待取活干默认关闭（确认，维持）。
+  - 新·262·P1 数组toString的拼接代价与元素数成平方（见二·2）。
+  - 新·262·T1 接口元素在容器toString里仍走默认转换（见二·3）。
+  - 新·262·T2 数组toString的字符串元素不带引号（见二·4）。
+  - 新·262·T3 cpart只挂起导入名（见二·1）。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1.【低·口径】**cpart块内宏挂起的范围只覆盖导入名**：本轮按答复"请不要改写
+    cpart中的代码"挂起的是**导入名**的改名宏；本模块自己的类/模块级变量/
+    函数仍会在文件作用域发出`#define Foo main$Foo`，`cpart`里写到的同名
+    标识符照旧被改写——`cpart_scope`等既有代码正是靠它按裸名引用模块级
+    对象与类类型。确认维持这个边界？若要全部挂起，需要给"cpart里引用本模块
+    C名"的写法（`main$Foo`/`cpart_scope$Foo`等）定口径。
+    ↑请全部挂起。对于引用本模块C名，请使用完整的、带`$`符号的名称。
+ 2.【低·性能】**数组`toString()`的拼接代价与元素数成平方**：与元组共用"逐次
+    字符串相加"的助手，每个元素都把整个累加器复制一次。实测2000元素约
+    0.2s、10000元素约3.2s（源码见scratch_M262/probe_tostr_size）。0.2是否
+    改为一次分配（先算总长）或先用`string.join`（O(n)）？
+    ↑考虑改为一次性分配。
+ 3.【低·口径】**接口元素在容器`toString`里仍走默认转换**：`HasEq[]`的
+    `toString()`把元素渲染成`(实现类名@地址)`（`_objectToString`），**不**按
+    接口声明的`toString`做槽位分派——与`__eq__`本轮已按接口槽位分派的口径
+    不一致（实现类自己的`toString`因此不会出现在容器输出里）。是否改为经
+    `viola$lang$interfaceVfunc`按接口的`toString`虚分派？
+    ↑可以。
+ 4.【低·观察】**数组`toString`的字符串元素不带引号**：`["ab", "", "cd"]`输出
+    `[ab, , cd]`，与元组`toString`一致，但与CPython的list repr
+    （`['ab', '', 'cd']`）不同。确认维持不带引号？
+    ↑考虑加入引号。
+ 5.【低·口径】**`!=`在没有可用`__ne__`时退回`__eq__`的取反**（与CPython的
+    `object.__ne__`同一口径）；`==`/`!=`的可用性因此分开判定：只定义`__ne__`
+    的类使容器有`!=`、没有`==`（负向用例neg_array_eq_ne_only）。确认？
+    ↑可以。
+ 6.【低·口径】**`Pointer::<T>`元素本轮起不可渲染**：它在C层是裸指针，默认转换
+    会把它当对象读`$$vtable`（偏移16）而读到任意内存；`unsafe`类（编译器生成
+    布局、有`$$vtable`）与cpart类（默认转换，运行库布局）元素仍按原口径。
+    确认这个边界？？
+    ↑可以。
+ 7.【低·观察】**元组/数组`!=`的同一性短路**：`a != a`直接为假、不调用元素的
+    `__ne__`（与`a == a`同一短路口径，NaN元素的自比较因此仍"相等"）。确认？？
+    ↑可以。
+ 8.【低·口径】**容器渲染要求元素的`toString`是public且恰返回`string`**（本轮
+    探索发现并收紧，见五·D3）：非string返回值的方法原先被按不匹配的签名调用
+    （clang只告警、运行期把整数写进指针槽位），private/protected的也被从
+    `__main__.c`调用。现在不满足条件时退回默认转换`(类名@地址)`。确认这个
+    判据（与类元素`__eq__`的public判据一致）？？
+    ↑可以。不过如果有可能的话，考虑使用`sq __str__() -> (string);`或者`fn __str__() -> (string);`这种声明，或者类似的其他声明，用来指示此内置特殊方法。
+    调用时考虑直接使用`string`类的`convertFrom`方法，需要声明为`static sq convertFrom(Any) -> (string);`。不过由于涉及到`Any`类型，此改动可以未来再进行。
+ 9.【低·观察】**NULL字符串元素在容器toString里渲染成`null`**（agComp262的Q3）：
+    `string nullS; string[] a = [nullS];`输出`[null]`（元组同）。等价性把NULL
+    字符串与空串视为同义（`[nullS] == [""]`为真），但toString按"该元素的
+    toString"渲染——`nullS.toString()`本身是NULL串、追加助手转成`null`。
+    是否改为按空串渲染（`[]`）？
+    ↑可以。
+10.【低·观察】**`[].toString()`的报错文案**（agComp262的Q5）：空数组字面量作
+    接收者时报`Element type not specified`（带源位置），而`[] == []`报
+    `The element type of an empty array literal can not be inferred here ...`。
+    是否统一到后者的"空数组字面量无法推断元素类型"口径？
+    ↑`[].toString()`考虑直接折叠为字符串"[]"，`[] == []`考虑折叠为`true`——如果破坏了语义一致性，则维持现状。
+11.【低·口径】**`!=`逐元素的CPython对照前提有误**（agStd262发现）：261-196.txt二·6
+    的前提"CPython的list `!=`逐元素用`Py_NE`"不成立——CPython 3.14.7的list/tuple
+    比较对`!=`同样逐元素用`Py_EQ`再整体取反（元素的`__ne__`不被调用）；Viola
+    本轮按答复"改为逐元素__ne__"实现，属**有意与CPython不同**。另外CPython在
+    逐元素比较时对右操作数的子类`__eq__`有优先（reflected），Viola按**左**元素
+    的静态/实际类型分派。确认保留Viola口径（元素`__ne__`优先、左元素分派）？
+    手册"数组与元组的值相等"一节已按Viola口径写明，不声称与CPython逐元素一致。
+    ↑确认。
+12.【其他】如果`violac/frontend`目录下的内容已经基本固定，请据此把语法以EBNF格式写入文档。对于不便使用EBNF表示的任意顺序的序列（例如方法的前缀，包含`abstract`、`static`和访问修饰符等等），
+   以及语法终结符的正则表达式，可以使用EBNF规定的特殊序列`? ... ?`的语法。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **接口元素的数组/元组值相等**（66二.1的答复"可以"）：
+    `interface HasEq { public fn __eq__(object other) -> (bool result); }`声明后，
+    `HasEq[]`/`(HasEq, ...)`的`==`/`!=`可用。实现对象的`__eq__`/`__ne__`经
+    **接口槽位**分派：`viola$lang$interfaceVfunc(元素->$$vtable, (void*)&接口
+    TypeInfo)[槽位].$sync`，槽位下标是该接口自身方法表里的位置（同一接口在
+    所有实现类中一致）。判据与类元素同一套（public、非泛型、形参表恰为
+    接收者+一个可接受接口值的类型、恰一个bool返回值、参与虚分派且有槽位）；
+    重载优先"形参恰为接口类型"，其次`object`。`__ne__`优先接口声明的
+    `__ne__`，没有时退回`__eq__`的取反。元素为NULL时按同一性比较（都空为
+    真/不等为假），不把NULL传给实现。
+ 2. **cpart块内不被导入名改名宏改写**（66二.2的答复"请不要改写cpart中的
+    代码"）：`CStmt._inner_text`对用户手写的cpart文本（模块级、函数体内、
+    嵌套块与`cpart sq`的函数体）在块前对**块中实际写到**的导入名发出
+    `#pragma push_macro("名")`+`#undef 名`，块末逆序`#pragma pop_macro`
+    恢复。名单来源：导入表的裸名键、符号表里名字空间不是本模块且C名与
+    源码名不同的符号（覆盖`from X import *`与`import X`之后头文件里同样生效
+    的宏，含函数）。本模块自己的类/模块级变量/函数**不**挂起（cpart按裸名
+    引用本模块全局量是既有的文档化衔接）；局部变量的名字映射照旧后行定义、
+    同名时以局部量优先。用户要引用导入名的C名时请在cpart里写限定名。
+ 3. **数组的`toString()`按元素列表输出**（66二.3的答复"可以"）：
+    `[1, 2, 3]`（空数组与NULL数组为`[]`，NULL按"null即空数组"归一）；
+    元素按"在该元素上写`toString()`会得到什么"渲染（基本类型/字符串/枚举/
+    类（虚分派）/接口（默认转换）/嵌套数组（递归）/元组），字符串不带引号；
+    元素间`", "`。实现为数组方法表的`toString$_0`（声明、实现与`$async`
+    包装同源生成，实体由`_array_to_string_body_lines`按元素类型生成）；
+    元素不可渲染（函数值、`ptr`、`Pointer::<T>`等）时该方法不存在，调用点
+    退回类的默认转换`(类型名@地址)`（与原行为一致）。元素渲染的异常经容器
+    toString传播、异常路径释放累加器。
+ 4. **容器`!=`逐元素用`__ne__`**（66二.6的答复"改为逐元素__ne__"）：数组与
+    元组的`a != b`不再整体取反`==`，而是逐个元素/成员用其`__ne__`语义
+    （基本类型/字符串/嵌套容器/类/接口）；元素没有可用`__ne__`时退回
+    `__eq__`的取反。`==`与`!=`的可用性分开判定（`type_supports_equality`/
+    `type_supports_inequality`，数组的`__eq__`/`__ne__`分别过滤、元组分别
+    创建方法）；同一对象/元组仍按同一性短路（`a != a`不调用`__ne__`）。
+ 5. **`Pointer::<T>`元素从可渲染集合中排除**（探索发现）：`Pointer`在C层是
+    `void *`，默认转换把它当对象读`$$vtable`（偏移16）会是任意内存；元组/
+    数组的按元素toString因此不再包含它（手册"指针不可渲染"一族）。
+ 6. **只定义`__ne__`的元组可做`!=`**（探索发现，见五·D1）：`TupleTypeName`的
+    `has_method`/`methods`把`__eq__`/`__ne__`分别按`_tuple_can_eq`/
+    `_tuple_can_ne`判定（原先两者都要求成员可`==`；`neq`负向用例
+    neg_array_eq_ne_only记录`==`仍被拒）。
+ 7. **容器渲染的类`toString`要求public且恰返回`string`**（探索发现，见五·D3）：
+    `_to_string_method_of`增加两条判据；不满足时退回默认转换
+    `(类名@地址)`（数组）或视为不可渲染（元组）。与类元素`__eq__`的public
+    判据一致。
+ 8. **cpart导入名挂起与"导入函数同名形参/局部量"的宏保护对齐**（agRt262
+    发现，见五·D4）：`c_macro_target`收录**导入函数**的裸名宏（重载函数按
+    限定名逐个登记self_name；被导入模块头文件对无重载序号的函数名发出
+    `#define sqrt viola$math$sqrt`），同名的形参/局部量因此在函数定义外获得
+    `#undef`保护；`c_macro_names`（cpart挂起名单）同样覆盖导入函数。
+ 9. **类元素相等方法的候选按虚方法身份去重**（agComp262发现，见五·D5）：
+    子类重写基类形参的`__eq__`/`__ne__`时，继承副本与重写只算一个候选，
+    同组优先接收者恰为元素类的那个；接口侧的候选同样去重（接口菱形
+    多继承）。
+ 10. **嵌套的NULL数组按空数组渲染**（agComp262发现，见五·D6）：数组/元组的
+    按元素渲染对**数组**元素不做NULL短路（交给其toString归一为空数组、
+    输出`[]`），对字符串/元组/类/接口仍渲染`null`。
+ 11. **`os.fdopen(-1)`的异常文本对齐CPython**（agStd262发现，见五·D7）：
+    运行库`viola/os.c`该路径直接上报`negative file descriptor`。
+ 12. **手册"约定值"表述消歧**（agStd262发现，见五·D8）：`isatty`/`access`
+    是**失败时**给false（成功时返回真实结果，与CPython一致），两处补"失败时"。
+    另：66二.6"CPython的list `!=`逐元素用`Py_NE`"的前提经复核**不成立**
+    （CPython同样用`Py_EQ`后整体取反），本轮按用户答复"改为逐元素`__ne__`"
+    实现，属有意与CPython不同（见二·11）；手册不声称逐元素与CPython一致。
+ 13. **容器按元素渲染的虚`toString`接收者显式转换**（agRt262发现，见五·D9）：
+    接收者按声明的接收者类型转换（虚分派与直接调用两条路径），gcc 14+不再
+    因`Derived *`传给`Base *`形参而报错。
+ 14. **CACHE_VERSION → viola-0.1-alpha2-cache-65**（前端接受/拒绝与生成C文本
+    均有改动）。
+ 15. **测试面**：`template/equality`新增(9)(10)(11)三节（`!=`逐元素`__ne__`、
+    只定义`__ne__`的类/数组/元组、接口元素相等的槽位分派）与相应占位符；
+    `template/arrays`新增数组toString断言（基本/空/NULL/嵌套/字符串/元组
+    元素/bool/单元素，以及非string/private的`toString`退回默认转换）；
+    `template/c_compat`新增"导入名在cpart内不被改写"的编译期用例
+    （`from viola.os import exit;` + cpart调用C的`exit`）；
+    `template/cpart_scope`加入`from viola.os import exit;`——模板里既有的
+    全部`exit(1)`断言从此同时验证宏挂起。negative_tests：
+    `neg_array_eq_interface`改为"接口未声明__eq__"，新增
+    `neg_array_eq_ne_only`；incremental_test_project的helper/main新增跨模块
+    数组toString断言（验证跳过路径重放后数组登记仍在）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+1. 单元：`python violac/unit_test/run_test.py` → **8/8 PASS**（最终代码上
+   的一次全量 run）。
+2. 声明一致性：`python build_tools/lib_tools/check_runtime_decls.py` → 282条原生
+   函数声明一致、`native_async.c`新鲜度通过、`ClassTypeInfo`布局通过
+   （本轮未改运行库/`.vla`；提示项同前）。
+3. 增量：`python run_incremental_test.py` → **PASS**（最终代码；跳过19个模块、
+   新增"跨模块数组toString在跳过路径上"用例：helper.describe_values在入口调用、
+   第二次编译跳过helper后输出与第一次相同）。
+4. 负向：`python run_negative_test.py` → **276/276 PASS**（最终代码；新增
+   neg_array_eq_ne_only，neg_array_eq_interface改写为"接口未声明__eq__"；
+   日志scratch_M262/negative_final262.log）。
+5. 变更模板族（Windows + zig cc，`--O0`；最终结果以第9项整体套件为准）：
+   - `template/equality` 8变体（新增(9)(10)(11)节、EqLiar/EqNeOnly/EqIface）；
+   - `template/arrays` 8变体（数组toString与嵌套NULL/退回默认转换断言）；
+   - `template/cpart_scope` 8变体（加入`from viola.os import exit;`后，
+     模板里既有的全部`exit(1)`断言同时验证宏挂起）；
+   - `template/cpart_hunt` 8变体、`template/c_compat` 8变体（新cpart导入名
+     用例）。
+6. 探针（Windows，主会话+探索代理，`--O0`）：
+   - 主会话：probe_atostr/tostr_mix/tostr_size/iface_eq/iface_nopub/ne/
+     tuple_neonly/cpart_macro/cpart_sq/cpart_import_mod/cpart_wild/
+     cpart_owncls/async_new/gen_tostr/giface_eq/gencls_tostr/iface_inherit/
+     iface_overload/alias_fn/private_tostr/bad_tostr/arrbad2 等全部PASS
+     （D3/D6修复后probe_bad_tostr/probe_private_tostr按默认转换输出）；
+   - `agComp262`：63个正向探针**63/63 PASS**（最终树；修复前保存的
+     d01/d02/d04、s12/s13 五个复现探针的失败现场在`_log_final.txt`/
+     `_log_retest197.txt`，修复后`_log_after_fix_five.txt`5/5、
+     `_log_after_fix.txt`29/29等值复跑）；22个负向探针全部给出带源位置的
+     定向编译错误（无Python回溯/InternalCompilerException）；
+     修复的缺陷即D1/D4/D5/D6（见五）；
+   - `agRt262`：41个探针（排除已被取代的r02a_iso）**36 PASS**、3个预期负向
+     （只定义`__ne__`的`==`被拒）、2个K1分类探针RUN-FAIL（按设计）；发现的
+     缺陷D4（cpart导入函数宏保护）与D9（虚`toString`接收者未转换，gcc 14+
+     编不过）均已修，修复后r04b/r04c2/r18c/r12/r18_tuple复跑PASS；引用计数
+     全部平衡（r01 58==58、r03 38==38、r09 1007==1007等）、Windows堆增量
+     2000轮×16形状delta=0；
+   - `agStd262`（CPython 3.14.7差分，10探针/1294断言，1283条差分）：
+     1291条一致；唯一真实缺陷是`os.fdopen(-1)`文本多前缀（D7，已修）；
+     `access`/`isatty`两条为手册"约定值"表述歧义（D8，已改）；其余差异均属
+     手册已记录口径（UTF-16字符串、数组toString不带引号、math域值等）。
+     p07/p08（数组方法/相等与不等的本轮新面）在编译器变更后复跑
+     80/80、77/77；**CPython的list `!=`其实也是`Py_EQ`后取反**，本轮按用户
+     答复的逐元素`__ne__`属有意不同（见二·11）。
+7. WSL/gcc 15.2 探针电池（`scratch_M262/wsl_probe262.sh`，tag wsl262probe）：
+   probe_tostr_mix、probe_iface_eq、probe_ne、probe_cpart_macro、
+   probe_async_new、probe_giface_eq、probe_gencls_tostr、probe_tuple_neonly
+   → **8/8 PASS**。变更模板族在WSL/gcc 15.2下同样复跑：
+   `template_projects/{equality_0, equality_3, arrays_0, cpart_scope_0,
+   c_compat_0, regress261_0}` → **6/6 PASS**（含D9的虚`toString`接收者
+   转换；zig下只是告警、gcc 14+才报错的形状）。
+8. WSL+ASan/LSan（gcc 15.2，detect_leaks=1；scratch_M262/wsl_asan262.sh与
+   agRt262/wsl_asan262.sh）：agRt262的冻结快照11/12 **ASAN-CLEAN**（r12原先
+   是D9的gcc C编译错误、不是ASan报告；D9修复后见下）；live批次
+   r00/r01/r03/r03b/r04/r04c1/r04c3/r04c4/r02b/r02d/r05a/r05b/r06/r07/r16/r17
+   全部**ASAN-CLEAN**，r02c按K1预期RUN-FAIL且无ASAN报告；**未发现泄漏/UAF**。
+   D9修复后的r18c_array_only/r12_virtual_ts/r18_tuple_derived_ts在
+   WSL/gcc 15.2下**均ASAN-CLEAN**（rc=0）。
+9. 整体套件（617工程 = 77族×8 + `runtime_test_project`；8分片，tag
+   `M262suite`，`--O0`，日志scratch_M262/suite/shard0..7.log）：
+   8分片 **74/80/70/83/65/85/86/74（合计617）**，**615 PASS / 2 FAIL**——
+   两个FAIL均为**已知满载噪声**：`concurrency_hunt_1`（`grm handler boom`
+   逃到顶层，族在满载下的既有偶发）与`destructors_7`（展开路径堆增量
+   4308 B > BOUND 4096 B，满载下的CRT堆噪声）；两者在套件结束后**单独复跑
+   均PASS**（destructors_7、concurrency_hunt_1），故**有效617/617**。
+10. C告警：probe_tostr_mix的`main.vla.c`与`__main__.c`在
+    `zig cc -std=gnu99 -Wall -Wextra -O2`下无告警（含`runtime.h`的
+    `-include`；数组toString/相等/接口分派的生成实体在内）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索与覆盖测试发现的缺陷清单（编号"262.x"与D/O）
+
+**已修（编译器）**
+ D1【中·本轮新特性的收尾】只定义`__ne__`的成员使元组的`!=`不可用：
+    `TupleTypeName.has_method`/`methods`把`__eq__`与`__ne__`都按
+    `_tuple_can_eq`判定，而`type_supports_inequality`/`_tuple_can_ne`/
+    `_get_tuple_equality_method`已按答复"改为逐元素__ne__"分开判定：
+    `(NeOnly, int32) t1; t1 != t2;`因此报
+    `Method (NeOnly, int32).__ne__((NeOnly, int32) other) is not defined.`。
+    修复：`has_method`按名分别判（eq→`_tuple_can_eq`、ne→`_tuple_can_ne`），
+    `methods`按后缀各自的谓词添加。探针probe_tuple_neonly、template/equality
+    的EqNeOnly数组/元组断言；负向用例neg_array_eq_ne_only（`==`仍被拒）。
+ D2【低·内存安全，探索发现】`Pointer::<T>`元素被当作可渲染：它在C层是
+    `void *`，默认转换把它当对象读`$$vtable`（偏移16）会是任意内存；数组
+    toString会为**所有**可渲染元素类型生成渲染实体（即使不调用），元组
+    toString也会调用它。修复：`_elem_to_string_lines`把`PointerTypeName`
+    排除（手册"指针不可渲染"一族）。探针probe_private_tostr一族的对照；
+    无既有用例依赖该形状。
+ D3【中·静默错值/签名不匹配，探索发现】容器按元素渲染会使用类上任意名为
+    `toString`的方法：非string返回值的方法让生成的C按不匹配的签名调用
+    （clang只告警；运行期把整数写进`string *`槽位），private/protected的
+    方法也被从`__main__.c`调用。修复：`_to_string_method_of`要求**恰一个
+    string返回值且public**，否则退回默认转换（数组）或不可渲染（元组）。
+    探针probe_bad_tostr/probe_private_tostr；template/arrays新增两条断言。
+ D4【高·合法程序编不过，agRt262发现】cpart导入名挂起与"形参/局部量与导入
+    **函数**同名"的宏保护不一致：`from viola.math import sqrt;`之后，
+    `sq f() { int32 sqrt = 3; cpart { sqrt = sqrt + 1; } ... }`的局部量声明
+    与cpart**外**的使用被头文件的`#define sqrt viola$math$sqrt`改写，而
+    cpart块内又挂起了该宏——C阶段报`non-object type 'double (double)' is not
+    assignable`/`use of undeclared identifier`。根因：`c_macro_target`只收
+    类与变量、不收FunctionName（且重载函数在符号表里按实参类型分条登记，
+    没有`(名, None)`条目，直接按限定名取会落空），故函数定义外没有253轮的
+    `#undef`保护。修复：`c_macro_target`按"限定名→各重载裸self_name宏"的
+    映射收录导入函数（含点分/`$`两种键），同名形参/局部量获得保护；
+    探针agRt262/r04b_local_shadow、r04c2_sqrt、probe_alias_fn（含as别名与
+    通配导入；r04c1_pi/r04c3_exc/r04c4_nocpart/r04c5_mention为对照）。
+ D5【中·合法程序编不过，agComp262发现】子类重写基类形参的`__eq__`/`__ne__`
+    后，**子类静态元素类型**的数组/元组不可比较：基类
+    `fn __eq__(Base other)`、子类`extends Base`重写`fn __eq__(Base other)`
+    （equality模板展示的虚分派写法）时，`Sub[] == Sub[]`报
+    `Method Sub[].__eq__(Sub[] other) is not defined.`。根因：
+    `_class_equality_method`把继承副本（接收者Base）与重写（接收者Sub）都
+    收进候选，二者"另一值"形参都是Base（或都是object），"精确==本类"选不出、
+    object兜底也不唯一→None。修复：候选按**虚方法身份**去重（`virtual_identity`
+    ——继承副本与重写是同一个虚方法），同组优先接收者恰为元素类的那个；
+    接口侧的`_interface_equality_method`同样去重（接口菱形多继承）。
+    探针agComp262/d01_derived_array_eq、d02_derived_array_ne、
+    d04_derived_object_eq；回归e02/e17/e05/e03/e04/e23/e24与equality模板。
+ D6【低·口径冲突，agComp262发现】嵌套的NULL数组在容器toString里渲染成
+    `null`：`int32[][] nested = [nullArr, [1]];`输出`[null, [1]]`，元组成员
+    同样。手册把NULL数组定义为空数组（单独`nullArr.toString()`就是`[]`，
+    等价性也视二者相等），嵌套位置应递归输出`[]`。修复：数组/元组的按元素
+    渲染只在**非数组**的指针类元素上做NULL短路（字符串/元组/类/接口渲染
+    `null`），数组元素照常调用其toString（其内部把NULL归一为空数组单例）。
+    探针agComp262/s12_null_nested_arrays、s13_tuple_null_array；
+    template/arrays新增两条断言。
+ D7【低·文本，agStd262发现】`os.fdopen(-1)`的异常文本多带了前缀：
+    CPython 3.14.7为`ValueError("negative file descriptor")`（手册247称该校验
+    文本逐字对齐），实际为`fdopen failed: cannot wrap file descriptor -1:
+    negative file descriptor`。修复：该路径直接上报`negative file descriptor`
+    （运行库viola/os.c）。探针probe_fdopen（输出`msg=[negative file
+    descriptor]`）。
+ D8【低·文档】手册两处"约定值"表述有歧义：原文"`isatty`给`false`、
+    `access`给`false`"读起来像"总是返回false"，实际是**失败时**给false
+    （成功时返回真实结果，与CPython一致；agStd262的p03按字面误判）。两处已
+    补"失败时"。
+ D9【高·合法程序编不过（gcc 14+），agRt262发现】容器按元素渲染调用**虚**
+    `toString`时接收者未按方法声明的接收者类型转换：`class Derived extends
+    Base`（`Base`定义`toString`，或`Derived`重写）时，`Derived[] da;
+    da.toString()`生成的C把`Derived *`直接传给形参为`Base *`的函数指针
+    （`_elem_to_string_lines`的虚分派分支只转换了函数指针、没转换实参）。
+    clang/zig cc只告警，gcc 14+按`-Wincompatible-pointer-types`错误处理
+    （探针agRt262/r18c_array_only、r12_virtual_ts、r18_tuple_derived_ts）。
+    修复：接收者按`method.type.args[0].c_calling_name`显式转换（虚分派与
+    直接调用两条路径），与261轮类元素`__eq__`补实参转换同一形状。
+
+**观察/记录（不修）**
+ O1【低·性能】数组toString的拼接代价与元素数成平方（见二·2；2000元素约
+    0.2s、10000元素约3.2s，scratch_M262/probe_tostr_size）。
+ O2【低·口径】接口元素在容器toString里仍走默认转换（见二·3）。
+ O3【低·观察】数组toString的字符串元素不带引号（见二·4）。
+ O4【低·边界】cpart只挂起导入名，本模块自己的类/模块级变量/函数宏仍改写
+    块内同名标识符（见二·1；cpart_scope模板依赖该衔接）。
+ O5【低·预存在】异步变量未被取用且所在try以尾递归调用结尾时，任务异常的
+    等待被回跳省略、异常在函数/进程退出时兜底报告，enclosing catch不执行
+    （agRt262的K1，`r02c_iso`/`r02e_iso`；与66一/65四·O14(a)同一口径，
+    "手册允许、不挂死"）。
+ O6【低·观察】NULL字符串元素在容器toString里输出`null`（见二·9；与等价性的
+    "NULL串=空串"口径不完全一致，agComp262的Q3）。
+ O7【低·观察】`[].toString()`报`Element type not specified`（见二·10，
+    agComp262的Q5）。
+**三个探索代理的结论**
+ - agComp262（compiler对抗，63正向+22负向）：发现并已修D5（子类重写基类形参的
+   `__eq__`/`__ne__`后子类元素容器不可比较）与D6（嵌套NULL数组toString）；
+   其余（接口多继承/菱形/泛型接口、重载选择、方法值、异步、cpart宏挂起）与
+   手册口径一致；遗留问题见二·9/二·10。
+ - agStd262（CPython差分，10探针/1294断言/1283差分）：唯一真实缺陷D7
+   （fdopen文本）；D8为手册表述歧义；其余差异属手册已记录口径；并更正了
+   66二.6关于CPython list `!=`的前提（见二·11）。
+ - agRt262（运行期/ASan，41探针）：36 PASS、3预期负向、2个K1分类RUN-FAIL；
+   发现并已修D4（cpart导入函数宏保护）与D9（虚toString接收者未转换，
+   gcc 14+编不过）；引用计数全部平衡、堆增量0；ASan/LSan无泄漏/UAF。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：
+    数组toString（`_array_method_descs`的`toString$_0`、`ARRAY_TO_STRING_SUFFIX`、
+    `array_to_string_supported`、`_array_emitted_descs`的过滤、
+    `_array_to_string_body_lines`、`_array_method_body_text`的分派、
+    `get_to_string_method`的数组分支、`_ensure_array_element_tuple_to_string`/
+    `_ensure_tuple_to_string_for_type`/`_array_to_string_needed`、拼接助手的
+    输出条件、数组元素不做NULL短路）；
+    容器`!=`逐元素`__ne__`（`type_supports_inequality`、`_tuple_can_ne`、
+    `_class_equality_call`/`_interface_equality_call`、`_elem_equality_lines`
+    的kind参数、`_array_equality_body_lines`/`_tuple_equality_impl_text`的
+    ne实体、`ArrayTypeName.has_method`/`methods`的分项过滤、
+    `TupleTypeName.has_method`/`methods`的分项判定、`_get_tuple_equality_method`
+    的谓词选择、`_ensure_tuple_equality_for_type`/
+    `_ensure_array_element_tuple_equality`）；
+    接口元素相等（`_interface_equality_method`、`INTERFACE_VFUNC_FUNC`、
+    `_elem_equality_lines`的接口槽位分派、`type_supports_equality`对接口）；
+    候选去重（`_class_equality_method`/`_interface_equality_method`按
+    `virtual_identity`去重并优先接收者为本类）；
+    toString判据收紧（`_to_string_method_of`要求public且恰返回string、
+    `PointerTypeName`排除）；
+    cpart导入名挂起（`c_macro_names`及其缓存；`c_macro_target`收录导入函数
+    （含重载函数按限定名索引各重载的裸self_name宏），D4）。
+- backend/statement.py：`_c_identifiers`；`CStmt._inner_text`在cpart块前对
+  块中实际写到的导入名`#pragma push_macro`+`#undef`、块末逆序pop。
+- utils/file_marks.py：CACHE_VERSION → `viola-0.1-alpha2-cache-65`。
+
+运行库（viola_libs）
+- viola/os.c：`os.fdopen(-1)`的异常文本改为CPython的
+  `negative file descriptor`（D7）。
+
+测试与模板
+- template/equality + template_runner/equality.py：新增(9)(10)(11)节与
+  EqLiar/EqNeOnly/EqIface/EqImpl占位符（逐元素`__ne__`、只定义`__ne__`的
+  类/数组/元组、接口元素相等的槽位分派）；
+- template/arrays/arrays.vla：数组toString断言（基本/空/NULL/嵌套/嵌套NULL/
+  字符串/元组元素/bool/单元素）与"非string/private的toString退回默认转换"；
+- template/c_compat/c_compat.vla：导入名在cpart内不被改写的编译期用例；
+- template/cpart_scope/cpart_scope.vla：加入`from viola.os import exit;`；
+- negative_tests：`neg_array_eq_interface`改写为"接口未声明__eq__"，
+  新增`neg_array_eq_ne_only`；
+- incremental_test_project：helper.describe_values与main的跨模块数组toString
+  断言。
+
+手册
+- manual_zh.md：数组toString的`[..]`形态与嵌套NULL；值相等一节的逐元素
+  `__ne__`、可用性分开判定、接口元素相等；类toString的public+string返回值
+  判据；cpart一节与253宏保护一节的导入名挂起（含导入函数）；
+  "口径变更"第262轮（第261轮历史条目补注）。
+
+探针与证据（不入库）
+- violac/whole_test/scratch_M262/（主会话probe_*、wsl_probe262.sh、
+  wsl_asan262.sh、agComp262、agStd262、agRt262、suite/、negative_262a.log等）。
+
+提交
+- 本轮提交：d14e7b7（仅本地master，未推送远程）。

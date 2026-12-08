@@ -1,4 +1,4 @@
-// 未实现接口的类不能赋给接口类型（见开发疑问记录170(c)）
+// 未实现接口的类不能赋给接口类型（见.ai_changes/0.1/170(c)）
 from viola.io import *;
 
 interface Named {

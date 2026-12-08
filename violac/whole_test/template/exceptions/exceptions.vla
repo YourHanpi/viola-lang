@@ -4,14 +4,14 @@ import viola.math;
 from viola.os import exit;
 from viola.lang.exception import *;
 // Viola Exceptions Test Template
-// Tests: try, catch, finally, throw + 运行库异常分族（见开发疑问记录227）
+// Tests: try, catch, finally, throw + 运行库异常分族（见.ai_changes/0.1/227）
 //
 // (6)节覆盖异常分族：运行库按CPython的分族抛出（ValueError/OSError家族/IndexError），
 // catch按类型层级匹配（catch (OSError e)捕获FileNotFoundError等子类），
 // (as T)在族内按$$vtable做运行期检查，throw各分族类后what()给出消息。
 // 断言用的"层级"由${FAM_LEVEL_FUNC}给出，运行库真抛出的类与层级匹配一起检查。
 
-// ================= (7) 被抑制链上的用户异常子类析构（开发疑问记录247五·1） =================
+// ================= (7) 被抑制链上的用户异常子类析构（.ai_changes/0.1/247五·1） =================
 // 链上的元素经基类析构入口释放，listener为NULL时改前会跳过"按实际类型转发"，
 // 于是子类的成员对象与用户__del__整体不执行（48B/轮的线性泄漏）。下面的计数
 // 验证两件事都真正发生：成员对象的析构与用户__del__体各执行两次（主异常一次、
@@ -75,7 +75,7 @@ fn ${SAFE_FUNC}(int x) -> (int result) {
     result = x * x;
 }
 
-// ================= (6) 运行库异常分族（见开发疑问记录227） =================
+// ================= (6) 运行库异常分族（见.ai_changes/0.1/227） =================
 
 // 异常e在分族里的层级：1=FileNotFoundError 2=其他OSError家族 3=ValueError
 // 4=IndexError 5=Exception（含RuntimeException等其它子类）。层级即"最精确的那个
@@ -135,7 +135,7 @@ sq ${FAM_MATH_FUNC}() -> (Exception result) {
     }
 }
 
-// 只按LookupError捕获的下标越界（见开发疑问记录228）：运行库上报的IndexError
+// 只按LookupError捕获的下标越界（见.ai_changes/0.1/228）：运行库上报的IndexError
 // 应经$parent链被LookupError接住（接住返回1；没抛或没接住返回0）
 sq ${FAM_LOOKUP_FUNC}() -> (int32 result) {
     int32[] ${FAM_ARRAY3} = [${FAM_A0}];
@@ -192,7 +192,7 @@ sq main() -> () {
         print("${OUTER_CATCH_MSG}");
     }
 
-    // (6) 运行库异常分族（见开发疑问记录227）：每一类都由运行库真的抛出来，
+    // (6) 运行库异常分族（见.ai_changes/0.1/227）：每一类都由运行库真的抛出来，
     // 再由catch的层级匹配确认类是对的。每个用例各有自己的辅助函数，把抛出的
     // 异常交回（本语言一个变量在一条路径上只能赋值一次，故不能共用变量）。
     ${FAM_CHECK_FUNC}(${FAM_OPEN_FUNC}("${FAM_MISSING_PATH}"), 1,
@@ -208,7 +208,7 @@ sq main() -> () {
     try {
         throw ${FAM_LEAF}("${FAM_MSG}");
     } catch (OSError e) {
-        // throw抛出的异常在what()末尾带位置行，故按前缀比较（见开发疑问记录216二.6）
+        // throw抛出的异常在what()末尾带位置行，故按前缀比较（见.ai_changes/0.1/216二.6）
         ${FAM_OK} = e.what().startsWith("${FAM_MSG}");
     } catch (Exception e) {
         ${FAM_OK} = false;
@@ -224,7 +224,7 @@ sq main() -> () {
     }
     check(${FAM_OK2}, "as-cast to a sibling class fails");
 
-    // (7) LookupError与TypeError（见开发疑问记录228二.1的答复）
+    // (7) LookupError与TypeError（见.ai_changes/0.1/228二.1的答复）
     // LookupError是IndexError的父类：只捕获LookupError时，运行库抛出的下标越界
     // 同样接得住（catch沿$parent链匹配）；(as LookupError)对IndexError成功。
     check(${FAM_LOOKUP_FUNC}() == 1, "index error caught as LookupError");
@@ -238,7 +238,7 @@ sq main() -> () {
     }
     check(${FAM_OK3}, "cast IndexError to LookupError");
 
-    // TypeError（见开发疑问记录228二.1）：throw/catch与父类捕获
+    // TypeError（见.ai_changes/0.1/228二.1）：throw/catch与父类捕获
     bool ${FAM_OK4};
     try {
         throw TypeError("${FAM_MSG4}");
@@ -258,7 +258,7 @@ sq main() -> () {
     }
     check(${FAM_OK5}, "TypeError is not a LookupError");
 
-    // (8) catch体内抛出的新异常把"正在处理的异常"挂成上下文链（见开发疑问记录
+    // (8) catch体内抛出的新异常把"正在处理的异常"挂成上下文链（见.ai_changes/0.1/
     // 229一.34）：改前catch前导把$$exc与listener->exception都清空（这是必需的，
     // 否则体内第一条语句就把它当成本次调用抛出的异常），链因而断开，what()里
     // 没有suppressed段。现在与CPython"处理中抛出新异常时旧异常进__context__"
@@ -327,7 +327,7 @@ sq main() -> () {
     check(${FAM_CTX_C}.find("${FAM_MSG11}") != 0xFFFFFFFF, "catch-body call throw: handled exception chained");
 
     // finally体内**就地构造**并抛出用户异常类：新抛的异常为主异常、进入时的
-    // 暂存异常挂到它的suppressed链上（见开发疑问记录240五/D5：改前用户异常类
+    // 暂存异常挂到它的suppressed链上（见.ai_changes/0.1/240五/D5：改前用户异常类
     // （运行库wrapper类）的构造入口在"异常在飞"时短路，新异常被静默丢弃，
     // catch只看到进入时那条）
     string ${FAM_CTX_D};
@@ -344,7 +344,7 @@ sq main() -> () {
     check(${FAM_CTX_D}.find("${FAM_MSG12}") != 0xFFFFFFFF, "finally-body constructed throw: old exception suppressed");
 
     // (7) 被抑制异常链上的用户异常子类：成员对象与用户__del__都必须真正析构
-    // （开发疑问记录247五·1；改前链释放固定传NULL listener，转发被跳过）
+    // （.ai_changes/0.1/247五·1；改前链释放固定传NULL listener，转发被跳过）
     try {
         try {
             throw ChainException247("chain-outer");

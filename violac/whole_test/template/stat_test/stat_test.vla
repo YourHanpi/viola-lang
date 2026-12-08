@@ -1,7 +1,7 @@
 // Viola 0.1 viola.stat 综合测试
 // 测试：S_IF*与S_IRWX*常量、S_IS*判断函数、filemode
 //
-// 216轮新增（开发疑问记录216，见报告对照表）：stat/lstat在Windows上的取值口径
+// 216轮新增（.ai_changes/0.1/216，见报告对照表）：stat/lstat在Windows上的取值口径
 // 按CPython 3.14.7对齐后的回归断言——lstat对符号链接给S_IFLNK（改前Windows上
 // 恒不置该位）、对junction不给（bpo-37834）、目录的st_size取自句柄、
 // 可执行后缀（com/exe/bat/cmd）补三位执行位、只读文件清写位。
@@ -37,7 +37,7 @@ sq stCheckStr(string got, string want, string label) -> () {
     stCheck(got == want, label + " [got |" + got + "| want |" + want + "|]");
 }
 
-// ===== 空（零值）Stat接收者的定向错误（第244轮，见开发疑问记录244五·30） =====
+// ===== 空（零值）Stat接收者的定向错误（第244轮，见.ai_changes/0.1/244五·30） =====
 // 零值Stat由"返回槽位在某条路径上未被写入"产生（Stat是源码里声明的wrapper类）
 fn maybeStat(bool ok, string path) -> (Stat r) {
     if (ok) {
@@ -168,7 +168,7 @@ sq main() -> () {
     print("stat: 216 Windows stat/lstat rules ok\n");
 
     // ===== 空（零值）Stat接收者：字段读取/对象更新式/方法调用都报可捕获的定向
-    // 异常（第244轮，见开发疑问记录244五·30）——改前分别是进程崩溃（0xC0000005）
+    // 异常（第244轮，见.ai_changes/0.1/244五·30）——改前分别是进程崩溃（0xC0000005）
     // 与静默值（toString打印(object@0)）
     Stat stNul = maybeStat(false, "stat_test_no_such_path");
     string stF = stNullFieldMsg(stNul);

@@ -1,7 +1,7 @@
 // 裸名Function/SyncPtr/AsyncPtr/Exception由后端的原生类型绑定占用
 // （symbol.py的_init_builtin_types把自名与限定名都登记进符号表），用户自己声明
 // 同名类型会被拒绝。这是既有行为，与viola.lang.function的隐式导入无关——隐式导入
-// 只登记限定名，不引入裸名绑定（见开发疑问记录206一.2）：
+// 只登记限定名，不引入裸名绑定（见.ai_changes/0.1/206一.2）：
 // 期望报错：can not be declared: the name is already used
 from viola.io import *;
 

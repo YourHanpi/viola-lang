@@ -1,4 +1,4 @@
-"""Random filler for generic_method test template (见开发疑问记录210二.12).
+"""Random filler for generic_method test template (见.ai_changes/0.1/210二.12).
 
 Usage:
     python generic_method.py <project_id>

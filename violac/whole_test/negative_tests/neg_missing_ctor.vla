@@ -1,7 +1,7 @@
 // 有实例成员、又没有写`__new__`的类不补默认构造函数（手册"类"一节：
 // "包含动态属性的类必须添加构造方法"），构造调用原先只报
 // `Method not found: E.__new__()`——既没提"缺构造方法"、也没给可用写法。
-// 现在给出专门文案（见开发疑问记录237二.3的答复"应当加入"）。
+// 现在给出专门文案（见.ai_changes/0.1/237二.3的答复"应当加入"）。
 // 期望报错：has instance members but no constructor: add 'public sq __new__() -> (this) {...}'
 class E {
     public int32 v;

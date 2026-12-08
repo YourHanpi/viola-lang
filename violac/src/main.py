@@ -12,7 +12,7 @@ import os
 import sys
 import threading
 
-# 工作线程的栈大小（见开发疑问记录212二.6）。抬高了Python递归上限后，深嵌套
+# 工作线程的栈大小（见.ai_changes/0.1/212二.6）。抬高了Python递归上限后，深嵌套
 # 输入不再以"干净的RecursionError"收场，而是继续往深处跑；Python自身对
 # Python-to-Python的调用不占C栈（3.11+），但经过C层的递归（如C实现的
 # 高阶函数回调、解释器内部的C递归）仍按帧消耗C栈，而C层的递归上限
@@ -20,7 +20,7 @@ import threading
 # 前端与后端的工作都在controller创建的工作线程上跑，故在这里先放大线程栈，
 # 使一次编译内的所有线程都拿到它（threading.stack_size只对之后创建的线程生效，
 # 本函数在main()最开始调用，之前没有任何线程被创建）。
-# 该大小与表达式嵌套上限无关（见开发疑问记录213二.1：表达式上限降到1000后此值
+# 该大小与表达式嵌套上限无关（见.ai_changes/0.1/213二.1：表达式上限降到1000后此值
 # 不动）——决定它的是"CPython的C栈软预算（实测约2912kB、不随threading.stack_size
 # 放大）必须真的落在物理栈上"这一点：线程栈若小于该预算，深层C递归（后端写产物
 # 阶段的语句树遍历，由MAX_BLOCK_NESTING_DEPTH约束（214轮已由500降到250，
@@ -30,7 +30,7 @@ THREAD_STACK_SIZE: int = 32 * 1024 * 1024
 
 
 def _setup_recursion_limit() -> None:
-    """抬高Python递归上限与工作线程栈，使深嵌套输入能编过（见开发疑问记录212二.6）。
+    """抬高Python递归上限与工作线程栈，使深嵌套输入能编过（见.ai_changes/0.1/212二.6）。
 
     前端按"每层嵌套一次递归"解析：默认的sys.setrecursionlimit(1000)下，括号
     嵌套只能编过12层（第13层起Python抛RecursionError——进程级异常、无源位置，
@@ -39,7 +39,7 @@ def _setup_recursion_limit() -> None:
     超过该层数的输入由前端按层计数报出带源位置的编译错误（见count_nesting），
     不再以Python的RecursionError收场。
 
-    表达式上限由2000降到1000（见开发疑问记录213二.1）后，此处取到的值随之由
+    表达式上限由2000降到1000（见.ai_changes/0.1/213二.1）后，此处取到的值随之由
     184000降到112000（=1000×72+40000）；实测1000层括号需约73084帧
     （见whole_test/scratch_fe213/measure_limit.py），余量约3.9万帧。
     """
@@ -55,7 +55,7 @@ def _setup_recursion_limit() -> None:
 
 
 def _default_viola_home() -> None:
-    """VIOLA_HOME未设置时把它指向仓库自带的viola_libs（见开发疑问记录44）。
+    """VIOLA_HOME未设置时把它指向仓库自带的viola_libs（见.ai_changes/0.1/44）。
 
     原先不带VIOLA_HOME直接跑`main.py compile`时，`from viola.io import *`报
     "viola.io is not a valid module path."——运行库位置是仓库自带的已知信息，
@@ -103,7 +103,7 @@ def _set_default(args: list[str], kwargs: dict[str, str]) -> tuple[list[str], di
     if "o" not in kwargs and len(args) > 0 and args[0] not in ("build", "run"):
         # args[0]是子命令（compile等），其后第一个参数才是工作区（未给出时按
         # 帮助文本取CWD）；原先直接取args[0]会得到"compile/viola-compiled"这样的
-        # 输出目录（见开发疑问记录44）。build/run的默认输出目录由BuildDriver按
+        # 输出目录（见.ai_changes/0.1/44）。build/run的默认输出目录由BuildDriver按
         # 项目目录算（入口可以是.vla文件，这里只看得见路径字符串）。
         workspace: str = args[1] if len(args) > 1 else "."
         kwargs["o"] = os.path.join(workspace, "viola-compiled")
@@ -115,7 +115,7 @@ def _set_default(args: list[str], kwargs: dict[str, str]) -> tuple[list[str], di
 
 
 def _check_entry_path(entry_path: str, workspace: str, output_path: str) -> None:
-    """检查入口源文件，不存在时按普通编译错误报告并结束（见开发疑问记录212二.13）。
+    """检查入口源文件，不存在时按普通编译错误报告并结束（见.ai_changes/0.1/212二.13）。
 
     `-i=`写错文件名、指向目录或写空时，原先报的是Python回溯：文件名不存在/指向
     目录时是Lexer.lex里open()抛出的FileNotFoundError/PermissionError（经
@@ -158,7 +158,7 @@ def _check_entry_path(entry_path: str, workspace: str, output_path: str) -> None
 
 # 编译器自身C栈耗尽时的报错文本：与controller.Controller的同名常量**同一份**
 # （原先两处各写一份，改文案时容易漏改一处——本轮改为只保留控制器里的那份，
-# 此处按名引用；见开发疑问记录215）。
+# 此处按名引用；见.ai_changes/0.1/215）。
 _RECURSION_ERROR_MESSAGE: str = ThreadWithResult._RECURSION_ERROR_MESSAGE
 
 
@@ -166,7 +166,7 @@ def main() -> None:
     """Viola编译器入口函数。"""
     _default_viola_home()
     _setup_recursion_limit()
-    # -h/--help与不带参数一样直接给帮助（见开发疑问记录212二.13：入口的参数处理
+    # -h/--help与不带参数一样直接给帮助（见.ai_changes/0.1/212二.13：入口的参数处理
     # 不该以Python回溯收场——_get_params会滤掉"--"开头的记号，args为空时
     # 走到下面的args[0]就会抛IndexError）
     if len(sys.argv) < 2 or any(a in ("-h", "--help") for a in sys.argv[1:]):
@@ -197,7 +197,7 @@ def main() -> None:
                 with workspace_compile_lock(workspace):
                     MainController(workspace, entry_path, kwargs["o"], threads_num, kwargs).run()
         except RecursionError:
-            # 编译器自己的C栈耗尽（见开发疑问记录214五）：写产物阶段沿语句树/
+            # 编译器自己的C栈耗尽（见.ai_changes/0.1/214五）：写产物阶段沿语句树/
             # 表达式树/类型树递归下降，深到约900~1000层就撞上CPython的C栈软预算
             # （约2.9MB、不随threading.stack_size放大）。原先这种情况以编译器的
             # Python回溯收场（既没有源位置、也看不出是自己的程序嵌套过深），
@@ -235,7 +235,7 @@ def main() -> None:
     else:
         UtilsController().run(args[0], args[1:], kwargs)
         if args[0] == "help":
-            # 帮助里也要列出build/run（见开发疑问记录44），追加打印
+            # 帮助里也要列出build/run（见.ai_changes/0.1/44），追加打印
             print_build_help()
 
 

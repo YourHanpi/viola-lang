@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Random filler for the stdlib_edge test template (见开发疑问记录206).
+"""Random filler for the stdlib_edge test template (见.ai_changes/0.1/206).
 
 Usage:
     python stdlib_edge.py <project_id> [<project_id> ...]
@@ -142,7 +142,7 @@ def pool_paths(rng: random.Random) -> None:
     paths = ["", ".", "..", "...", "a", "b.txt", "a\\b", "a\\b\\c", "dir\\file.txt",
              "dir\\sub\\file.txt", ".hidden", "a.b.c", "a..b", "x..y", "a.", "A\\B",
              "1", "a b", "é", "CON", "n ul",
-             # 驱动器相对路径（本轮修复，见开发疑问记录206）
+             # 驱动器相对路径（本轮修复，见.ai_changes/0.1/206）
              "C:", "C:\\", "c:", "C:a", "C:..", "C::", "C:a\\b", "C:..\\a",
              # 带根相对路径（反斜杠根：正斜杠根的输出分隔符与ntpath不同，见上面第2类）
              "\\a", "\\dir\\x",
@@ -257,7 +257,7 @@ def pool_strings(rng: random.Random) -> None:
             ckb("endswith %s" % stag, "%s.endswith(%s)" % (lit(s), lit(sub)),
                 us.endswith(usub))
         # split/rsplit：空分隔符抛异常（手册），单独在结构性用例里验
-        # 注意（见开发疑问记录206）：当接收者为空串时，split/rsplit在运行库里
+        # 注意（见.ai_changes/0.1/206）：当接收者为空串时，split/rsplit在运行库里
         # 会做 "NULL数据指针 + 0" 的指针算术（未定义行为），用 zig cc 的
         # --O0（Debug，C安全检查开启）跑本模板会在这一条上以 0xC000001D
         # （STATUS_ILLEGAL_INSTRUCTION）中止；-O2（正式测试的口径）不受影响。
@@ -287,7 +287,7 @@ def pool_strings(rng: random.Random) -> None:
                 "%s.replace(%s, %s)" % (lit(s), lit(old), lit(new)),
                 render(us.replace(old, new)))
             for k in (0, 1, 2):
-                # k=0表示"一处也不替换"（CPython口径，见开发疑问记录12.txt二.1的答复）：
+                # k=0表示"一处也不替换"（CPython口径，见.ai_changes/0.1/207.txt二.1的答复）：
                 # 原先本库按手册写成"count为0时替换全部"，与CPython相反，本轮已改为
                 # CPython口径（手册同步改写），故期望值直接取CPython的replace
                 cks("replace %d %s [%s]->[%s]" % (k, tag, render(old), render(new)),
@@ -411,7 +411,7 @@ def _strtoll(s: str, base: int) -> int:
 
     注意"解析到首个非法字符就停"（而非跳过非法字符继续），这是strtoll与本探针
     早期参考实现的差别：早先写成"过滤掉非法字符"，于是"c1"被算成1，而本库
-    （strtoll口径）返回0，会在纯随机串上误报FAILED（见开发疑问记录206）。
+    （strtoll口径）返回0，会在纯随机串上误报FAILED（见.ai_changes/0.1/206）。
     base=16时的"0x"前缀strtoll也接受，但用例池只用base=10，故未实现。
     """
     import re
@@ -642,7 +642,7 @@ def pool_os(rng: random.Random) -> None:
     ckb("isdir(不存在)", "viola.os.path.isdir(%s)" % lit(missing), False)
     ckb("isfile(不存在)", "viola.os.path.isfile(%s)" % lit(missing), False)
     cku("getsize(不存在)=0", "viola.os.path.getsize(%s)" % lit(missing), 0)
-    # os.stat 对不存在的路径抛可捕获异常（见开发疑问记录209二.6），不再是"st_size=0"；
+    # os.stat 对不存在的路径抛可捕获异常（见.ai_changes/0.1/209二.6），不再是"st_size=0"；
     # 期望的报错原因由本机 CPython 的 os.strerror 现算（与运行库的 strerror 同一张表）。
     # 语言里没有"把表达式当实参、在助手内部捕获"的写法（实参在调用点求值），故把
     # try/catch 写进 pre 块，再由 ckb 断言捕获到的文本。
@@ -670,7 +670,7 @@ def build_pool(rng: random.Random) -> None:
 # 每个变体注入的断言条数上限
 #
 # 本语言的生成代码约为每条语句9KB的C（每条语句都带自己的诊断标记常量，见
-# 开发疑问记录207五【记录未修】第2条），原样注入整份子池（约730条）会让单个
+# .ai_changes/0.1/207五【记录未修】第2条），原样注入整份子池（约730条）会让单个
 # 变体的main.vla.c达到6.4MB，用`zig cc -O2`编译需15分钟以上，整套跑板因此
 # 被拖到不可用（实测两个分片长时间停在stdlib_edge上）。故按变体截断到
 # MAX_ASSERTIONS条：8个变体合计仍覆盖约1600条边界用例，而每个变体的C体积与
@@ -706,7 +706,7 @@ def body_for(project_id: int, rng: random.Random) -> tuple[str, int]:
             # 期望值是本文件的render()结果（可打印ASCII原样，其余写成<十进制>），
             # 故实际值也要先render再比较——两侧同构才逐字符可比。不render时
             # 只有纯ASCII用例会碰巧相等，含CJK/😀/U+3000等的用例会误报FAILED
-            # （见开发疑问记录206：'abc'.join(['B','. 　']) 曾因此误判）。
+            # （见.ai_changes/0.1/206：'abc'.join(['B','. 　']) 曾因此误判）。
             expr = 'rnd(%s, 0, "")' % expr
         elif kind == "b":
             value = "true" if expected else "false"
@@ -759,7 +759,7 @@ def generate(project_id: str) -> None:
         "${WAIT_MS}": "5",
         "${SYS_DIR}": sys_dir,
         "${EXISTING_ENV}": "SystemRoot" if os.name == "nt" else "PATH",
-        # 失败路径的报错原因（见开发疑问记录209二.6）：由本机 CPython 现算
+        # 失败路径的报错原因（见.ai_changes/0.1/209二.6）：由本机 CPython 现算
         "${REASON_NOENT}": lit(os.strerror(errno.ENOENT)),
     }
 

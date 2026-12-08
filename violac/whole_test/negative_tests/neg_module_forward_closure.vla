@@ -1,5 +1,5 @@
 // 模块级闭包字面量经变量调用时，闭包体内的前向调用同样按模块级语句拒绝
-// （57.txt二.1(b)的答复，开发疑问记录253二.1）。
+// （252.txt二.1(b)的答复，.ai_changes/0.1/253二.1）。
 // 期望报错：Module-level initialization at line 9 calls function late, which is declared later
 from viola.io import *;
 

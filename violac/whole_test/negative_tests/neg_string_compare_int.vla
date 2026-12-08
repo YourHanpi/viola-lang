@@ -1,4 +1,4 @@
-// 字符串与其它类型之间仍不可比较（见开发疑问记录218一.18：只加了
+// 字符串与其它类型之间仍不可比较（见.ai_changes/0.1/218一.18：只加了
 // string 与 string 的比较运算符）。
 // 期望报错：Method not found: ... string.__lt__ ... int32
 from viola.io import *;

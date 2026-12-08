@@ -1,4 +1,4 @@
-// 导入项之间必须以逗号分隔（开发疑问记录265五·D43）。
+// 导入项之间必须以逗号分隔（.ai_changes/0.1/265五·D43）。
 // 期望报错：Expected a comma between imported names
 from viola.io import print println;
 

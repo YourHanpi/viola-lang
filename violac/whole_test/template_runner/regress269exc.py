@@ -1,4 +1,4 @@
-"""第269轮UnicodeError族的回归模板填充器（见开发疑问记录269二.9）。
+"""第269轮UnicodeError族的回归模板填充器（见.ai_changes/0.1/269二.9）。
 
 Usage:
     python regress269exc.py <project_id>

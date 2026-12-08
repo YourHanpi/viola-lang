@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""运行库声明检查脚本的ClassTypeInfo布局检查（开发疑问记录254二.5的答复）。
+"""运行库声明检查脚本的ClassTypeInfo布局检查（.ai_changes/0.1/254二.5的答复）。
 
 背景：ClassTypeInfo的字段是顺序约定——runtime.h定义字段表，exception.c的12处
 位置初始化与编译器definition.py给每个类生成的初始化模板都按位置书写。给结构体

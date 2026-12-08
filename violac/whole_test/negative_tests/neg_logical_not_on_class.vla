@@ -1,4 +1,4 @@
-// `!` 作用于类对象：报"运算符不适用"而不是把内部值 None 播给用户（见开发疑问记录222）。
+// `!` 作用于类对象：报"运算符不适用"而不是把内部值 None 播给用户（见.ai_changes/0.1/222）。
 // `!`（LogicalNotOp）在语言里没有对应的魔术方法（_magic_method为None），而报错处按
 // `Method C.{magic_method}() is not defined.` 拼接，于是消息是
 // `Method C.None() is not defined.`——既看不出是哪个运算符，也看不出哪里写错。

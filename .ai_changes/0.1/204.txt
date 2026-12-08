@@ -1,0 +1,406 @@
+Viola 0.1 当前仍存在的开发疑问（第202条汇总）
+
+来源：203.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实，或在下注明）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-20。
+本轮改动清单见本文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本文中指向本文自身条目的引用写作"开发疑问记录203"（即本文的编号）。
+
+一、仍未解决的问题（承接203.txt）
+
+1.【203.txt一.1】"在途异步任务期间增删线程"的强语义
+   - 本轮**已按答复改造**（详见"三"第1条与"附"中viola_libs/viola/threads.c的条目）：
+     `addThread` 遇到在途删除时先尝试**撤销**该次删除（撤销成功则本次添加视为已满足），
+     撤不掉则在有界重试内等它退役后再添加；`setThreadsNum` **重试直至达到目标**
+     （终止条件：连续若干轮既没有增加也没有减少线程数）。
+     实测：新增的区分性用例 `scratch_projects/thr_fix_addrace` 在链接改动前的运行库时
+     立刻失败（"在途删除被撤销"的断言不成立），链接改动后的运行库时全部通过。
+   - 遗留（有意保留的语义边界，供确认）：
+     (a) 撤销会把对应的添加请求"抵消"：净线程数不变。按"每次addThread必定+1"预期使用的
+         调用方会看不到增长（要收敛请用setThreadsNum）。
+     (b) 添加请求在有界上限（连续1000轮无进展）外仍可能被放弃，例如被删线程正在执行
+         比上限更长的长任务；`getThreadsNum()` 是唯一权威。
+     (c) 一次只允许一个删除在途：在途期间删除请求被拒绝，`delThread` 不重试
+         （只有 `setThreadsNum` 会重试到达到目标）。
+     (d) 自删（删除目标就是调用者自己）不认领槽位：线程退出后其槽位/线程号要等之后
+         某次删除才回收，期间 `getThreadsNum()` 把已退出的线程算在内——**既有行为**。
+     (e) `setThreadsNum` 的"精确达到目标"只在无其它线程并发增删时成立；并发时以最后
+         完成的那次为准。
+     (f) 删光全部工作线程时，已在队列中的异步任务不再有人执行，等待方会一直等
+         （主线程不取队列任务）——**既有行为**（原实现同样如此）。
+     (g) 每删除一个工作线程泄漏1个Thread与2个栈结构（退役设计，见203.txt一.1(a)）。
+   ↑待确认：(a)~(g) 是否接受为0.1的最终语义？尤其(a)的"撤销抵消添加"是否可接受，
+     或需要改为"添加请求排队、由仲裁者保证净增长"。
+   ↑按照原设计，线程删除的语义大致如下：先暂时停止领取任务的行为，然后等待直到一定数量的线程清空自身任务队列后删除相应空闲线程。
+   因此，删除行为可能不是有序的，也一般不是即时的，并且应当考虑设置一个等待时间上限（考虑允许编译时由用户配置）。考虑维护一个线程计数，
+   收到addThread/delThread请求之后立即增减此计数，并根据此计数决定是否增减线程。此设计是否可行？增减线程的请求应当由主线程独立维护，
+   而不是由其他线程直接操作；如有必要，可以使用操作系统提供的原子变量类型保证getThreadsNum操作的原子性（按照设计，各子线程可以直接访问当前线程计数）。
+   如果你认为有需要，还可以加入getExpectedThreadsNum操作，获取增删线程之后的预期数量。如果此设计可行，则(a)(e)~(g)可接受，否则(a)(b)(d)~(g)可接受。
+
+2.【203.txt一.6】嵌套块/函数体同名变量的自动改名
+   - 本轮**已实现**：函数体作用域与代码块作用域之间允许同名，块内声明在C层自动改名为
+     唯一名（`<源码名>$<序号>`），块内引用块内变量、块外引用块外变量（遮蔽语义）。
+     负向用例 `neg_scope_name_conflict` 相应删除，回归模板补入第44项。
+   - 遗留：`FunctionScopeNames` 现已不再报错，只保留登记（供调试与将来恢复同名报错时定位）；
+     若将来希望恢复"提示性警告"，需要在编译期日志里另加一条 warning。
+   ↑暂时不打算对此加warning。
+
+3.【203.txt一.7】catch匹配的fast path
+   - 本轮**已实现**：`if ((void *)$$exc->$$vtable == (void *)&T$$vtable || convertibleTo(...))`，
+     命中自身类型时省掉一次函数调用（见"三"第9条）。
+   ↑确认。
+
+4.【203.txt二.6】类型系统的若干位置
+   - (a) 泛型函数返回`T[][]`：**已修复**（注册表不再登记未完全实例化的数组类型）。
+   - (b) 泛型函数显式类型实参的嵌套泛型：**已修复**（`_parse_type` 消费 GENERIC_START；
+     `>>` 的层级递减传播）。
+   - (c) 泛型函数不做类型推断：**未做**（按答复可延后）。
+   - (d) `Array::<int[]>`/`Array::<(int)->(int)>` 的方法解析：**已随(a)一并修复**，
+     回归模板补入第49项。
+   - (e) 元组单目标赋值与显式解包：**已实现**（见"三"第5条）。
+   - (f) `auto` 作返回类型：按答复"暂时不认为是合理写法"，未做。
+   - (g) 函数值`.argTypes`/`.argNames`反射：按答复"可以考虑未来版本实现"，未做。
+   - (h) `viola.lang.slice`：按答复确认为"一个区间"而非数组，手册已按此澄清；
+     `slice s = arr[1:3];` 仍是类型错误（预期行为）。
+   - **新遗留**：`*` 解包只覆盖"被调方返回**单个元组值**"的情形（`int a, int b = *f();`
+     中 `f` 声明 `-> ((int, int) t)`）；**尾部解包**（目标数少于返回值数、最后一个目标
+     接收其余返回值，如 `double x, *(double, double) yz = getTriple();`）**仍未实现**，
+     手册已给出替代写法（直接声明相应个数的返回值，或改为返回单个元组值 + `*` 解包）。
+   ↑待确认：尾部解包是否需要排入下一版本？若需要，是否沿用手册里"星号标记目标"的
+     计划形式（`*Type`），还是改用与本轮一致的"RHS 星号"风格（`x, y = *f();`）？
+   ↑按照当前语法，解包（不局限于尾部解包）可能需要结合两者：T1 a, T2 b, *T3 cTuple, T4 d, T5 e = *f();
+   此功能可以推迟至0.2版本。
+
+5.【203.txt二.8】模块级语句
+   - 本轮**已允许**（在模块的全局初始化函数`__global__`中执行，先于入口`main`），
+     覆盖 `print(...)`、`if/elif/else`、`try/catch/finally`、模块级 `cpart { ... }`。
+   - 遗留：模块级语句中声明的变量仍是**模块级变量**（不允许同名重复声明，仍是单赋值）；
+     模块级语句也不能写 `return`（不在函数内）。
+   - 遗留：模块级 `while`/`for` 语句同样会被包进常量定义执行（未单独测试）；
+     若后续发现语义不符再补。
+   ↑确认。
+
+6.【203.txt二.9】同名接口/类/枚举
+   - 本轮**已改进报错文本**：`Class X can not be declared: the name is already used by
+     an interface.`（指明占用名字的符号种类）。仍然是"不允许"。
+   ↑确认。
+
+7.【203.txt二.10】父类转子类的运行期检查
+   - 本轮**已实现**：向下转换在C层按对象的实际类型（`$$vtable`）判断，不能转换时抛出
+     `viola.lang.exception.Exception`（消息形如 `Cannot cast main.Animal to main.Cat`），
+     可被 `catch` 捕获。原先这段检查被 `#ifdef $__VIOLA_debug_type_dynamicCheck` 包住，
+     而该宏从未定义，检查从不生效；且抛出的类型名 `RuntimeException` 在运行库中并不存在，
+     任何向下转换都在编译期以"Type RuntimeException not found"失败。
+   - 遗留：抛出的异常类型是运行库的基类 `Exception`，没有专门的"转换失败"异常类型
+     （运行库中也没有 `RuntimeException`）。若需要专门的异常类型，需在运行库中新增。
+   ↑待确认：是否需要在 `viola.lang.exception` 中新增 `RuntimeException`（或类似的
+     类型转换失败异常）？
+   ↑可以这么做。
+
+8.【203.txt二.11】跨模块"语句形式"的异步调用不执行被调函数体
+   - **复查结论：不是缺陷**。探针工程 `tp_async_probe` 的 `mod.vla` 里被调函数写成
+     `public fn write_marker(...) -> ()`：`fn` 的函数体只保留计算返回值所需的语句，
+     `-> ()` 的 `fn` 因此整段函数体都是"与返回值无关的语句"而被丢弃（编译器已给出
+     `UnreachableWarning: Function call without return will be depreciated ...`）。
+     同模块的对照函数写的是 `sq`，故表现不同——差异来自 `fn`/`sq`，与跨模块无关。
+   - 处理：已把探针工程的 `mod.vla` 改为 `sq` 并实测通过（打印与写文件都执行）。
+     手册已补写"`fn` 函数体按需执行、无用语句被丢弃"这一最终语义。
+
+9.【203.txt二.12】带关键字实参的方法调用在"当前作用域有同名局部变量"时解析错位
+   - **未能复现**（当前实现下，局部变量/形参与方法同名时 `obj.method(name = 1)` 正常）。
+   - 但在按答复"为按关键字传参补一组系统用例"补 `kw_args` 模板（8个变体）时，发现并
+     修复了该路径上的**三个真实缺陷**（见"三"第6、7、8条）：按关键字传参的**函数**调用
+     必然以 AttributeError 失败；重载没有该关键字形参时 `find_methods` 以 KeyError 失败；
+     泛型调用作为实参时 `::<A, B>` 中的逗号被当作实参分隔符。
+   ↑待确认：如果最初的错位现象有最小复现，请提供——按现有用例无法覆盖到它。
+   ↑考虑尝试：`string method = "xxx"; obj.method(name = 1);`之类的情况，即局部变量和关键字同名时。
+   或者`sq method() -> () { print("xxx"); } sq test() -> () { obj.method(name = 1); }`等类似情况。
+
+10.【203.txt二.13】跨模块调用各种重载
+   - 本轮新增模板 `kw_args`（8个变体）系统覆盖：同模块/跨模块的**函数重载**（按个数、
+     按类型）、**方法重载**、**构造函数重载**、**泛型函数**（含两个类型实参）、
+     **泛型类构造**、**函数值调用**、**闭包调用**、**异步调用**；关键字实参与位置实参
+     混用、乱序关键字、默认参数省略与显式给出。
+   - 遗留：`f::<int, string>` 这类"类型实参个数与声明不符"的调用报错文本是
+     `Generic arguments number is not equal to generic arguments number.`，未指明是
+     哪个函数、应给几个类型实参。
+   ↑待确认：是否需要改进该报错文本（给出函数名与类型参数个数）？
+   ↑请改进报错文本。
+
+11.【本文新发现】尾递归循环的A栈（回溯标记栈）泄漏
+   - 现象：尾递归函数的循环回跳越过了若干语句的弹栈，每轮迭代在A栈上多留下3个标记，
+     长循环持续增长。实测：`sumTo(1000000, 0)` 后A栈由3涨到 3000008；
+     `viola$threads$threads[0]->stackA` 的数组随之反复扩容（每轮约28字节）。
+   - 处理：**已修复**（见"三"第10条）：循环入口记下A栈深度，循环回跳清理弹回该深度。
+     修复后 100万轮与300万轮后 A栈均为 8（有界）。`tail_recursion` 模板补入断言。
+   - 遗留：A栈的**标记数组本身不会收缩**（`popStackA` 只减 `size`，容量保留），
+     峰值深度仍是高水位；这对长循环是好事（避免反复扩容），但深度抖动大的程序会
+     一直持有峰值容量。是否需要"深度低于容量的1/4时收缩"？当前不做。
+   ↑可以这么做。但是如果有指向相应栈的指针，可能会失效，需要及时更新。
+
+12.【本文新发现】`(as T)` 相关的四处缺陷（均已修复，见"三"第11条），遗留：
+   - 转换失败抛出的异常类型（同本文第7条）。
+   - 转换的C文本对类类型补 `*` 后，`(as int32[])` 这类**数组类型**的目标会生成
+     `(viola$lang$int32$$array *)x`——未单独测试其正确性（手册未记载数组类型的转换）。
+   ↑如果数组成员不是unsafe或者cpart class，则允许协变；否则必须不变。
+
+13.【本文新发现】`idOf::<int, string>(...)` 形式之外的**泛型参数个数不符**报错（同第10条遗留）。
+   ↑请详细说明此问题，但如果下一轮修复则不需要进一步说明。
+
+14.【本文新发现】`check_runtime_decls.py` 未覆盖 `viola$threads$stackASize`：
+   该函数是编译器生成的代码使用的**C调用约定**辅助函数，没有对应的Viola声明
+   （见"三"第10条）。若将来希望它也出现在 `viola.threads` 的Viola接口中，
+   需要改成 `(uint32 threadId, uint32 *result, Listener *listener)` 的接口形式。
+   ↑暂时不需要。
+
+二、本轮新发现的疑问
+
+1. 泛型类实例的**自动父类构造调用**未覆盖
+   - 现状：用户写的构造函数在"父类构造由编译器生成且可无实参调用"时自动调用父类构造
+     （见"三"第3条）。但父类是**泛型类的实例**（如 `class IntBox extends Box::<int>`）时，
+     `_implicit_super_call_text` 因 `parent.is_generic_instance` 直接返回 None，仍要求
+     显式书写 `super = Box::<int>(...);`。
+   - 原因：该分支的注释说明"泛型类的模板与伪实例的C名尚未确定"，但**非泛型类的子类**
+     其父类是具体实例，C名是确定的；保守起见未放行。
+   ↑待确认：是否需要为"父类是泛型类实例、且该实例的构造由编译器生成"的情形也自动调用？
+   ↑可以这么做。
+
+2. `fn` 函数体丢弃无用语句的"可见性"
+   - 现状：编译器对 `fn` 体中被丢弃的语句给出 `UnreachableWarning`（每条一句），
+     但用户往往不会看日志；203.txt二.11 的误报即由此而来（写 `fn ... -> ()` 期望有副作用）。
+   ↑待确认：是否需要在**手册**（已补写）之外，把该警告也汇总到编译结束时的输出
+     （如"本模块有N条fn体语句被丢弃"）？当前只在日志里逐条给出。
+   ↑可以这么做。如果可能的话，请考虑给出文件名、行号；最好再给出具体代码内容。
+
+3. 模块级语句与"单赋值"的交互
+   - 现状：模块级语句在 `__global__` 中执行，模块级变量仍是单赋值（`int g = 5;` 之后再
+     `g = 7;` 报"Variable ... is already assigned"）。这对"模块级语句"新增的写法
+     （如 `try { g = 1; } catch (...) { g = 2; }`）反而是**必需**的：两条路径各赋值一次。
+   ↑待确认：模块级变量是否需要支持"重新赋值"（如初始化脚本的写法）？当前不支持，
+     需要用户在 `__global__` 里用一次性赋值的写法表达。
+   ↑不打算支持，因为可能造成循环引用、影响内存释放，或者导致读写竞争。
+
+4. `catch` 的括号形式
+   - 本轮**已支持** `catch (类型 名称)`（手册补充说明）。原先该写法会报出与真实原因无关的
+     `Type (viola.lang.exception.Exceptione) not found`（catch关键字未被消费，代偿的一次
+     `_next` 吃掉左括号，类型文本连同变量名一起进入类型名）。
+   ↑待确认：该扩展是否需要写入手册（已写）；是否需要同时支持 `catch (类型) { }`（省略
+     变量名）与 `catch () { }`（省略类型）——前者已支持，后者报"Unexpected token"。
+   ↑后者不需要支持。
+
+5. 报错文本中的类型名已统一为源码形式，但**实参类型列表**在部分路径仍是内部名
+   - 现状：`statement.py` 的赋值/实参校验、`find_methods` 的"Method not found"等已改用
+     `source_name`（源码形式，如 `viola.lang.int32[]`）。`AttrOp.find_method` 的实参类型
+     在调用方未提供类型对象时（`_arg_type_objs is None`）只能退回前端给出的类型名
+     字符串（形如 `viola$lang$int32$$array`）。
+   ↑待确认：是否需要把该回退路径也统一（需要前端把类型对象一并送到后端）？
+   ↑请尽可能这么做。
+
+三、本轮已修改的语义决定（按"显然与预期不符者直接修改、不必批准"执行，列出以便回溯）
+
+1. 线程增删的并发语义（`viola_libs/viola/threads.c`、`threads.h`、`threads.vla`）：
+   `addThread` 遇到在途删除时先撤销该次删除（撤销成功即视为本次添加已满足），撤不掉
+   则在有界重试内等它退役后再添加；`setThreadsNum` 重试直至达到目标（终止条件：连续
+   `VIOLA_THREADS_RETRY_LIMIT = 1000` 轮既没有增加也没有减少线程数）。新增
+   `claimSeq`/`leaving` 两个静态状态与 `claimWorkerExit`/`cancelClaimedWorker`/
+   `claimedWorker`/`retryBackoff` 四个静态辅助函数；公开C符号集合不变（定义16、未定义24，
+   与改动前逐一相同）。
+   依据：203.txt二.4的答复"(b)考虑在addThread时调整删除目标。(c)考虑重试直至达到目标"。
+
+2. 前端报错后不再进入后端（`frontend/global_parser.py`、`frontend/expression_parser.py`）：
+   `_raise` 计入 `_error_count`；解析结束时若有过报错，任务直接以 FAILURE 结束，
+   不再安排 `run-vm`。原先后端会在残缺的解析结果上再报出一条与真实原因无关的错误
+   （如模块里没有的成员先报"没有该成员"、随后报"Variable to get attribute is not a
+   class type"）。
+   依据：203.txt二.2的答复"请尽量当前版本实现"。
+
+3. 父类构造的自动调用（`backend/definition.py`、`backend/symbol.py`、
+   `frontend/global_parser.py`）：父类的构造函数**由编译器生成**（前端在符号类型表的
+   方法条目上写出 `default` 标记）且可无实参调用时，用户写的子类构造函数自动插入
+   `$__new__super` 调用（位于vtable初始化之后、用户体之前）；父类的构造函数由用户
+   定义时仍要求显式书写 `super = 父类名(...);`。`MethodName.set_cls` 同步复制该标记
+   （原先新建MethodName时丢失，自动调用从不生效）。
+   依据：203.txt一.3的答复"改为能自动调用时自动调用，但是要求父类的构造函数必须由编译器
+   生成……如果由用户定义，则要求显式调用"。
+
+4. `unsafe` 成员可以在方法与析构函数中赋值（`backend/statement.py`、`backend/definition.py`）：
+   `this.成员 = 值;` 的接收者按所属函数种类选择（构造函数 `_thisObj`、方法与析构函数
+   `_this`，见 `MEMBER_THIS_NAME`）；非unsafe成员仍只允许在构造函数中赋值。
+   依据：203.txt二.1的答复"需要支持"。
+
+5. 元组类型的目标（`backend/statement.py`、`backend/expression.py`）：
+   - 单目标且目标类型就是该元组类型时按**整体赋值**处理（`(int, int) t = (1, 2);`），
+     不再按返回值解包；
+   - 元组类型的**局部变量**可以声明、可以按编译期常量下标读取成员（`t[0]`），
+     其释放走运行库的固定转发函数 `viola$collections$Tuple$__del__`；
+   - 显式解包标记 `*`：`int a, int b = *f();` 把**单个元组返回值**的成员解包到多个目标
+     （被调方声明 `-> ((int, int) t)`）；`*` 形式的表达式不再被再包一层 UnpackExpr。
+   依据：203.txt二.6(e)的答复"考虑使用星号作为明确的解包标记"。
+
+6. 按关键字传参的**函数**调用可用（`backend/symbol.py` 的 `find_functions`）：
+   关键字实参的类型既可能是类型对象（调用方按表达式求得）也可能是类型名字符串，
+   原先一律按名字查找，传类型对象时以 `'TypeName' object has no attribute 'replace'`
+   失败；同时把实参类型比较改为带 `symbol_dict`（与 `find_methods` 一致）。
+   依据：203.txt二.5"可以补充"（补用例时发现的必然失败路径）。
+
+7. 重载没有该关键字形参时不再以 KeyError 失败（`backend/symbol.py` 的 `find_methods`）：
+   过滤条件改为"该重载的形参表中存在该名字且类型可转换"，而不是直接取
+   `arg_types_dict[y]`（如同名构造函数的另一个重载没有该形参）。
+   依据：同第6条。
+
+8. 泛型调用作为实参时 `::<A, B>` 中的逗号不再被当作实参分隔符
+   （`frontend/expression_parser.py` 的 `_parse_arg_list`）：扫描实参边界时增加尖括号层级
+   计数（GENERIC_START/GT/RSHIFT），与 `_split_by_bin_op` 一致。
+   原先 `check(f::<int, string>(...) == x, "label")` 会在第一个逗号处截断实参，
+   报出与真实原因无关的 `Unexpected token: ==`。
+   依据：显然是缺陷（203.txt二.5补用例时发现）。
+
+9. catch匹配的fast path（`backend/statement.py`）：`((void *)$$exc->$$vtable ==
+   (void *)&T$$vtable) || convertibleTo(...)`。
+   依据：203.txt一.7的答复"可以做，但优先级低，如条件充足则可以做"。
+
+10. 尾递归循环不再泄漏A栈标记（`backend/definition.py`、`viola_libs/viola/threads.[ch]`）：
+    循环入口记下 `viola$threads$stackASize(listener->currentThreadId)`，循环回跳清理
+    `while (stackASize(...) > 入口深度) popStackA(...)`。运行库新增
+    `viola$threads$stackASize`（C调用约定的辅助函数，不在 `threads.vla` 中声明为Viola
+    接口，见一.14）。实测：`sumTo(1000000,0)` 后A栈由 3 → 3000008（修复前）
+    变为 3 → 8（修复后），300万轮后仍为 8。
+    依据：显然是缺陷（本轮由线程改造的测试发现，A/B对照证实与线程改动无关）。
+
+11. `(as T)` 类型转换的四处修复（`backend/statement.py`、`frontend/global_parser.py`、
+    `frontend/expression_parser.py`）：
+    (a) 抛出语句引用不存在的 `RuntimeException` → 改用运行库的 `Exception`；
+    (b) 抛出语句的实参在 `set_func` 之后才加入，方法解析到无参的 `__new__()` 而报
+        "Method not found" → 改为先加实参再 `set_func`；
+    (c) 内嵌的 `throw` 带默认的 `$$cleanup` 跳转标记，异常越过外层 `try`（catch捕获不到）
+        → 移除该跳转标记，只置 `$$exc`，由所在语句末尾的检查送往正确的catch分发标签；
+    (d) 类类型的强制转换文本缺 `*`（`(main$Cat)x` 使C编译器把结构体名当作转换目标类型）
+        → 按 `c_calling_name` 生成；
+    并移除 `#ifdef $__VIOLA_debug_type_dynamicCheck`（该宏从未定义，运行期检查从不生效）。
+    依据：203.txt二.10的答复"父类转子类可以使用运行期检查"。
+
+12. 同名标识符的报错文本（`backend/symbol.py`）：`Class/Enum X can not be declared: the name
+    is already used by a/an <种类>.`（接口、类、枚举、类型别名、函数、变量）。
+    依据：203.txt二.9的答复"不允许同名……因为这些都是同一等级的标识符"。
+
+13. 编译期报错文本中的复合类型改用源码形式（`backend/statement.py`、`backend/expression.py`）：
+    赋值/实参校验、元组解包、`throw`、数组元素转换、"Method not found"、"Ambiguous method
+    call"等改用 `TypeName.source_name`。
+    依据：203.txt二.7的答复"请统一为源码形式"。
+
+14. 模块级语句（`frontend/global_parser.py`、`backend/definition.py`）：
+    - `_parse_const_def` 对不声明符号的语句返回 `["---"]` 符号条目（原先拼成 `["VAR"]`，
+      读回符号表时索引越界）；
+    - `ConstDef` 对非声明语句按 `getattr`/类型判断取 `head_text`/`has_initial_value`/
+      `new_variables_ordered`（原先按 DeclStmt 的属性直接取用）；
+    - `try`/`if` 的子句（catch/finally/elif/else）在模块级并入**同一个**定义
+      （函数体内由语句块的 `add_stmt` 聚合；原先各自成为一条定义，生成的C中 `else`
+      绑定到了上一条语句的跳转检查 `if ($$exc) goto ...;` 上，两个分支都会执行）；
+    - 非声明语句移除调试标记与跳转标记（不属于任何语句块，没有清理标签可跳）。
+    依据：203.txt二.8的答复"应当允许"。
+
+15. 解包语句的常量折叠（`backend/statement.py` 的 `DeclStmt.optimize`）：
+    解包声明语句改为**按需创建**（被常量折叠的目标不占用语句）。原先按
+    `len(目标) - len(元组元素)` 预分配，元素数等于目标数时得到空表，
+    写入末一个目标时以 `IndexError` 失败（`int x, string _ = *(1, "s");`）；
+    新建的语句标记为已渲染（类型已在原语句的finish中校验）。
+    依据：显然是缺陷（203.txt二.6(e)的实现使其可达）。
+
+16. `TryStmt`/`FinallyStmt`/表达式容器的 `set.union(*...)` 改为 `set().union(*...)`
+    （`backend/statement.py`、`backend/expression.py`）：空列表参数时不再以
+    `TypeError: unbound method set.union() needs an argument` 失败。
+    依据：显然是缺陷（模块级 `try` 的catch子句未聚合时暴露）。
+
+17. `catch` 接受括号形式（`frontend/global_parser.py`）：`catch (类型 名称) { ... }`
+    与手册记载的无括号写法等价；catch关键字改为显式消费。
+    依据：显然是缺陷（原先报出与真实原因无关的 `Type (T名e) not found`）。
+
+18. `_split_by_bin_op`/`_parse_arg_list` 的尖括号层级（`frontend/expression_parser.py`）：
+    `::<A, B>` 内部的逗号与外层的逗号/运算符不再混淆（见"三"第8条）。
+
+19. 新增模板 `kw_args`（`template/kw_args/`、`template_runner/kw_args.py`，8个变体）
+    与回归模板第44~50项（作用域遮蔽、元组、动态转换、unsafe成员赋值、关键字实参、
+    泛型类以数组/函数值实例化、嵌套泛型类型实参、模块级语句）。
+    依据：203.txt二.5"可以补充"、二.13"可以这么做"。
+
+20. `template/tail_recursion` 补入"A栈深度有界"的断言（用cpart读取
+    `viola$threads$threads[0]->stackA->size`）。
+    依据：见"三"第10条。
+
+四、本轮测试结果
+
+1. 整体测试（viola -> C -> C编译器 -> 运行）：386个模板工程（48个模板）+
+   runtime_test_project，**TOTAL: 386 PASS: 386 FAIL: []**。命令：
+   `cd violac/whole_test && export VIOLA_CC="zig cc" && python scratch_runner.py --suite`
+   （开发期跑板，运行库目标文件按内容哈希缓存；正式入口仍是 `python run_full_test.py 0`）。
+2. 负向测试：`python run_negative_test.py`：**29/29 PASS**
+   （删除了 `neg_scope_name_conflict`，见"三"中"本轮已修改的语义决定"第2条的反面：
+   同名改为允许）。
+3. 编译器单元测试：`python violac/unit_test/run_test.py`：**246个用例全部通过**。
+4. 增量编译回归测试：`python run_incremental_test.py`：PASS（跳过若干模块后输出不变）。
+5. 运行库声明与实现的一致性检查：`python build_tools/lib_tools/check_runtime_decls.py`
+   通过（共校验155条原生函数声明；`viola$threads$stackASize` 属于"有实现但不在Viola接口中"
+   的辅助函数，见一.14）。
+6. 生成的C代码以 `zig cc -std=c99` 编译通过（仅在 `-pedantic` 下因标识符中的 `$`
+   有既有告警，见202.txt二.13）。
+7. 线程专项（本轮改动，由子会话执行）：新增 `thr_fix_addrace`（区分新旧语义）、
+   `thr_fix_settarget`（回归保护）各重复运行7次全部通过；`concurrency` 模板8个变体
+   全部通过；公开C符号集合改动前后完全相同（定义16/未定义24）。
+8. 尾递归A栈：修复前 `sumTo(1000000,0)` 后A栈 3 → 3000008；修复后 100万轮与300万轮
+   均为 3 → 8（`scratch_projects/tail_leak`）；`tail_recursion` 模板的8个变体在补入
+   "A栈深度有界"断言后全部通过。
+
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py
+  * `register_array_type` 只登记完全实例化的数组类型（"三"第5条相关的二.6(a)）；
+  * `find_functions` 的关键字实参类型处理与带 `symbol_dict` 的类型比较（"三"第6条）；
+  * `find_methods` 的关键字形参存在性过滤（"三"第7条）；
+  * `MethodName.is_default_ctor` 标记与 `set_cls` 的复制（"三"第3条）；
+  * `_read_method_decl` 读取 `default` 标记、`_symbol_kind_text`/`_name_taken_message`（"三"第12条）。
+- backend/definition.py
+  * `ConstructorDef._auto_super_call`/`_parent_ctor`（"三"第3条）；
+  * `ConstDef.set_stmt`/`global_init_text`/`outer_text`/`source` 对模块级语句与非声明语句的处理
+    （"三"第14条）；
+  * `SqDef._source` 的尾递归循环深度记录与回弹（"三"第10条）。
+- backend/statement.py
+  * `FunctionScopeNames.declare` 改为不报错（"三"中一.2/一.6的落实）；
+  * `AssignStmt` 的成员赋值接收者（`set_member_receiver`/`MEMBER_THIS_NAME`）与非unsafe成员的限定
+    （"三"第4条）；
+  * `DeclStmt.finish`/`AssignStmt.finish` 的单目标元组整体赋值（`_is_whole_tuple_assign`，第5条）；
+  * `DeclStmt.optimize` 的解包语句按需创建与完成标记（"三"第15条）；
+  * `_release_variable` 对元组类型的释放（"三"第5条）；
+  * `CastOp` 的动态转换文本、抛出语句与 `#ifdef` 移除（"三"第11条）；
+  * `CatchStmt._inner_text` 的fast path（"三"第9条）与抛出实参顺序（"三"第11条）；
+  * `AST`/`set().union` 的空参数（"三"第16条）；`STACK_A_SIZE_FUNC`/`TAIL_DEPTH_VAR`（"三"第10条）。
+- backend/expression.py
+  * `UnpackExpr` 的 `_whole_tuple_source` 与 `CallOp.is_single_tuple_result`/`declared_return_types`
+    （"三"第5条）；
+  * `CallOp` 的 `set().union`（"三"第16条）；
+  * `AttrOp.find_method` 的 `_arg_display_names`（"三"第13条）。
+- frontend/expression_parser.py
+  * `_parse_type` 消费 GENERIC_START、`_type_extra_closures` 与 `_parse_type_list` 的层级递减
+    （"三"中二.6(b)）；
+  * `_parse_arg_list` 的尖括号层级（"三"第8条）；
+  * `parse_expr_to_file` 的报错计数（"三"第2条）。
+- frontend/global_parser.py
+  * `_raise`/`_error_count` 与 `parse_to_file` 的报错即止（"三"第2条）；
+  * `_parse_const_def` 的模块级语句/子句聚合（"三"第14条）；
+  * `_parse_catch_stmt` 的括号形式与catch关键字消费（"三"第17条）；
+  * 默认构造函数写出 `default` 标记（"三"第3条）。
+
+运行库（viola_libs）
+- viola/threads.c、threads.h、threads.vla
+  * addThread的撤销/重试、setThreadsNum的重试至目标、`claimSeq`/`leaving`/`retryBackoff`
+    与 `VIOLA_THREADS_RETRY_LIMIT`（"三"第1条）；
+  * 新增 `viola$threads$stackASize`（"三"第10条）。
+
+测试与文档
+- violac/whole_test/template/kw_args/ + template_runner/kw_args.py（新增，"三"第19条）。
+- violac/whole_test/template/regression/regression.vla 第44~50项（"三"第19条）。
+- violac/whole_test/template/tail_recursion/tail_recursion.vla 的A栈深度断言（"三"第20条）。
+- violac/whole_test/negative_tests/neg_scope_name_conflict.vla（删除，同名改为允许）。
+- manual_zh.md：类继承（父类构造调用规则）、函数的声明与定义（fn按需执行、元组返回值与
+  `*` 解包）、类型转换 `(as T)` 的运行期检查、模块级语句、变量的作用域（块内同名遮蔽）、
+  元组的访问、slice的定位、异常处理（catch括号形式）、unsafe与wrapper（方法中的unsafe成员赋值）。

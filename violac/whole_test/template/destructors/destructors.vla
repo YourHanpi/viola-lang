@@ -1,4 +1,4 @@
-// destructors 模板：析构/栈展开语义（见开发疑问记录216二.10/11/12与217二.2/二.10）
+// destructors 模板：析构/栈展开语义（见.ai_changes/0.1/216二.10/11/12与217二.2/二.10）
 //
 // 覆盖七件事：
 //   (1) 正常路径上析构体完整执行（用户体逐步计数 + 编译器生成的尾部释放成员、回收对象）；
@@ -20,7 +20,7 @@
 //
 // 断言用"可观测的析构副作用"：析构体里给C静态计数器加数（cpart块），
 // 对象回收用存活堆字节数（tt_live，Windows走_heapwalk、glibc走mallinfo2、
-// macOS走malloc_zone_statistics，见开发疑问记录213二.15）。
+// macOS走malloc_zone_statistics，见.ai_changes/0.1/213二.15）。
 // 各变体的类名、方法名、消息文本、步数、轮数、堆上限均由template_runner按
 // project_id随机化，避免"变体之间只差一个常量"的假绿。
 import cpart <malloc.h>;
@@ -41,7 +41,7 @@ cpart {
     /* wrapper/unsafe 子类的析构次数（子类的体、基类的体各一个计数器）：
        基类的计数除"父类构造的临时对象"之外，还有"经基类类型的变量释放子类实例"
        那一次——释放点按变量的静态类型先走基类析构，再由基类析构尾部的虚分派
-       前缀转交给子类析构（见开发疑问记录217二.2） */
+       前缀转交给子类析构（见.ai_changes/0.1/217二.2） */
     static long long dt_sub = 0;
     static long long dt_base = 0;
     /* 同作用域两个对象、先析构的那个抛出时，兄弟对象是否仍被析构（217二.10） */
@@ -51,7 +51,7 @@ cpart {
         dt_steps = 0; dt_member = 0; dt_part = 0;
         dt_sub = 0; dt_base = 0; dt_sibling = 0; dt_sibling_throw = 0;
     \}
-    /* 存活堆字节数（跨平台口径，见开发疑问记录213二.15） */
+    /* 存活堆字节数（跨平台口径，见.ai_changes/0.1/213二.15） */
     static dt_size dt_live(void) \{
 #if defined(_WIN32)
         _HEAPINFO info;
@@ -71,7 +71,7 @@ cpart {
         malloc_zone_statistics(malloc_default_zone(), &stats);
         return (dt_size)stats.size_in_use;
 #else
-#error "destructors: no heap-usage probe for this platform (see 开发疑问记录213二.15)"
+#error "destructors: no heap-usage probe for this platform (see .ai_changes/0.1/213二.15)"
 #endif
     \}
 }
@@ -98,7 +98,7 @@ wrapper class ${TICK} {
     }
 }
 
-// unsafe类的观察者：同上；unsafe类实例的内存由用户管理（见开发疑问记录191第4条），
+// unsafe类的观察者：同上；unsafe类实例的内存由用户管理（见.ai_changes/0.1/191第4条），
 // 作为wrapper的成员被释放时其析构照常执行
 unsafe class ${UPART} {
     public uint32 tag;
@@ -179,7 +179,7 @@ sq ${BOOM}() -> (int r) {
     throw Exception("${OLD_MSG}");
 }
 
-// ---- wrapper/unsafe 的子类（开发疑问记录217二.2的答复"应当允许子类"）----
+// ---- wrapper/unsafe 的子类（.ai_changes/0.1/217二.2的答复"应当允许子类"）----
 //
 // 基类：wrapper，只有unsafe成员（不引入动态属性），构造由用户给出
 wrapper class ${WBASE} {
@@ -196,7 +196,7 @@ wrapper class ${WBASE} {
 
 // 子类：父类构造由用户给出，故必须显式写super = ${WBASE}(...)；
 // 子类自己的析构体与基类的析构体都执行（顺序：子类体在前、基类体在后，
-// 见开发疑问记录218二.5），其成员只释放一次
+// 见.ai_changes/0.1/218二.5），其成员只释放一次
 wrapper class ${WSUB} extends ${WBASE} {
     public ${TICK} t;
 
@@ -425,7 +425,7 @@ sq main() -> () {
     check(sub8 == 2, "the subclass destructor runs for both release paths");
     check(mem8 == 2, "the subclass instance's own member is released exactly once per instance");
     // 基类体与子类体都恰好执行一次，与释放点是哪一级的静态类型无关（C++口径，
-    // 见开发疑问记录218二.5：入口先转发到实际类型，再由$__del__super链按"最派生
+    // 见.ai_changes/0.1/218二.5：入口先转发到实际类型，再由$__del__super链按"最派生
     // 在前、基类在后"逐级执行各体）
     check(base8 == 2, "the base destructor runs once per instance on either release path");
     check(steps8 == 2121, "each instance runs its own body then the base body, in that order");

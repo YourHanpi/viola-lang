@@ -1,5 +1,5 @@
 // `cpart sq`的函数体必须是C代码块：写成无体声明（`;`）原先只报`Unexpected token: ;`，
-// 看不出`cpart`要求什么（见开发疑问记录224一.42）。现在报出带说明的定向文案。
+// 看不出`cpart`要求什么（见.ai_changes/0.1/224一.42）。现在报出带说明的定向文案。
 // 期望报错：a 'cpart sq' function writes its body in C
 cpart sq m224_get9() -> (int32 r);
 

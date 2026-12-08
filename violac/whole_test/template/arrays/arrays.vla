@@ -4,7 +4,7 @@ from viola.os import exit;
 // Viola Arrays Test Template
 // Tests: array declaration, initialization, access, slicing, methods, and built-in functions
 
-// 运行期动态转换用的类（见开发疑问记录216）：数组的转换按元素类型判别，
+// 运行期动态转换用的类（见.ai_changes/0.1/216）：数组的转换按元素类型判别，
 // 元素是"运行期能判别的类"时逐元素检查（203一.12的协变口径）。
 class Rt216Animal {
     public int32 tag;
@@ -19,7 +19,7 @@ class Rt216Cat extends Rt216Animal {
     }
 }
 
-// 断言助手：失败即 exit(1)（套件按退出码判定，见开发疑问记录262）
+// 断言助手：失败即 exit(1)（套件按退出码判定，见.ai_changes/0.1/262）
 sq arrCheck(bool condition, string label) -> () {
     if (condition) {
         print("ok " + label + "\n");
@@ -34,12 +34,12 @@ fn arrTostrNull(bool give) -> (int[] r) {
     if (give) { r = [1]; }
 }
 
-// 零值（NULL）字符串的来源：容器渲染按空串加引号（`''`，见开发疑问记录263）
+// 零值（NULL）字符串的来源：容器渲染按空串加引号（`''`，见.ai_changes/0.1/263）
 fn arrTostrNullStr(bool give) -> (string r) {
     if (give) { r = "z"; }
 }
 
-// 接口声明的toString经接口槽位虚分派（67.txt二.3的答复，开发疑问记录263）
+// 接口声明的toString经接口槽位虚分派（262.txt二.3的答复，.ai_changes/0.1/263）
 interface ArrTostrIface {
     public fn toString() -> (string result);
 }
@@ -57,7 +57,7 @@ fn arrTostrNullIface(bool give) -> (ArrTostrIface r) {
 }
 
 // 元素的toString必须是public且恰有一个string返回值才参与容器渲染
-// （开发疑问记录262五·D3）：否则退回默认转换`(类名@地址)`。
+// （.ai_changes/0.1/262五·D3）：否则退回默认转换`(类名@地址)`。
 class ArrTostrBad {
     public int32 v;
     public sq __new__(int32 x) -> (this) { this.v = x; }
@@ -99,7 +99,7 @@ sq main() -> () {
         [${UPDATE_START}:${UPDATE_END}] = [${UPDATE_VALS}]
     };
 
-    // 数组的运行期动态转换（见开发疑问记录216）：0.1起数组实例自身也有$$vtable
+    // 数组的运行期动态转换（见.ai_changes/0.1/216）：0.1起数组实例自身也有$$vtable
     // （指向本数组类型的ArrayTypeInfo），元素类型不同的数组转换在运行期判别：
     // 元素是能判别的类时逐元素检查通过则成功；数组的实际类型与目标对不上时
     // 抛出可被catch捕获的异常（原先编译期被拒，如负向用例
@@ -127,7 +127,7 @@ sq main() -> () {
         print("arrays-cast-alive-FAIL");
     }
 
-    // 数组toString的默认形态（开发疑问记录262二.3、263）：与CPython的list repr同形，
+    // 数组toString的默认形态（.ai_changes/0.1/262二.3、263）：与CPython的list repr同形，
     // 字符串元素加引号并转义（NULL串为`''`）、嵌套数组递归、NULL/空数组为`[]`
     int[] tsNums = [5, 6, 7];
     arrCheck(tsNums.toString() == "[5, 6, 7]", "array toString basic");
@@ -138,7 +138,7 @@ sq main() -> () {
     int[][] tsNested = [[1, 2], [3]];
     arrCheck(tsNested.toString() == "[[1, 2], [3]]", "array toString nested");
     // NULL数组按空数组口径：作为元素/元组成员时也输出`[]`而不是`null`
-    // （开发疑问记录262五·D6）
+    // （.ai_changes/0.1/262五·D6）
     int[] tsNestedNull = arrTostrNull(false);
     int[][] tsNested2 = [tsNestedNull, [1]];
     arrCheck(tsNested2.toString() == "[[], [1]]", "array toString nested null is empty");
@@ -148,25 +148,25 @@ sq main() -> () {
     arrCheck(tsWords.toString() == "['ab', '', 'cd']", "array toString strings quoted");
     string[] tsEscaped = ["a\nb\t'\\"];
     arrCheck(tsEscaped.toString() == "['a\\nb\\t\\'\\\\']", "array toString string escapes");
-    // NULL字符串元素按空串加引号（67.txt二.9的答复，开发疑问记录263）
+    // NULL字符串元素按空串加引号（262.txt二.9的答复，.ai_changes/0.1/263）
     string[] tsNullWords = [arrTostrNullStr(false), "x"];
     arrCheck(tsNullWords.toString() == "['', 'x']", "array toString null string is empty quoted");
     (int32, string)[] tsTup = [(1, "x"), (2, "y")];
     arrCheck(tsTup.toString() == "[(1, 'x'), (2, 'y')]", "array toString tuple elements");
-    // 接口元素按接口声明的toString虚分派（67.txt二.3的答复）；
+    // 接口元素按接口声明的toString虚分派（262.txt二.3的答复）；
     // 接口元素为NULL时仍渲染`null`
     ArrTostrIface[] tsIfaces = [ArrTostrImpl(1), ArrTostrImpl(2)];
     arrCheck(tsIfaces.toString() == "[I1, I2]", "array toString interface dispatch");
     ArrTostrIface[] tsNullIfaces = [arrTostrNullIface(false), ArrTostrImpl(3)];
     arrCheck(tsNullIfaces.toString() == "[null, I3]", "array toString null interface");
-    // 空数组字面量的toString/值相等直接折叠（67.txt二.10的答复，开发疑问记录263）
+    // 空数组字面量的toString/值相等直接折叠（262.txt二.10的答复，.ai_changes/0.1/263）
     arrCheck([].toString() == "[]", "empty literal toString");
     arrCheck([] == [], "empty literal equality");
     arrCheck(!([] != []), "empty literal inequality");
-    // `[].length()`折叠为0（68.txt二.4的答复，开发疑问记录264二.4）；空字面量的
+    // `[].length()`折叠为0（263.txt二.4的答复，.ai_changes/0.1/264二.4）；空字面量的
     // 其余方法仍按元素类型未知报错（见负向用例neg_empty_array_method）
     arrCheck([].length() == 0, "empty literal length");
-    // 嵌套位置的空数组字面量按外层元素类型推断（68.txt二.3的答复，开发疑问记录264二.3）
+    // 嵌套位置的空数组字面量按外层元素类型推断（263.txt二.3的答复，.ai_changes/0.1/264二.3）
     int[][] tsEmptyNested = [[1], []];
     arrCheck(tsEmptyNested.length() == 2 && tsEmptyNested[1].length() == 0,
               "nested empty literal inferred");
@@ -176,15 +176,15 @@ sq main() -> () {
     string[][] tsEmptyStrNested = [["a"], []];
     arrCheck(tsEmptyStrNested.length() == 2 && tsEmptyStrNested[0][0] == "a"
               && tsEmptyStrNested[1].length() == 0, "nested empty string literal inferred");
-    // 数组字面量允许尾随逗号（68.txt二.7的答复，开发疑问记录264二.7/B10）
+    // 数组字面量允许尾随逗号（263.txt二.7的答复，.ai_changes/0.1/264二.7/B10）
     int[] tsTrailing = [1, 2,];
     arrCheck(tsTrailing.length() == 2 && tsTrailing[1] == 2,
               "array literal trailing comma");
-    // 元组成员里的嵌套空字面量也按目标成员类型推断（开发疑问记录264五·D18）
+    // 元组成员里的嵌套空字面量也按目标成员类型推断（.ai_changes/0.1/264五·D18）
     (int32[][], int32[][]) tsTupleNested = ([[1], []], [[], [2]]);
     arrCheck(tsTupleNested.toString() == "([[1], []], [[], [2]])",
               "nested empty literal inferred inside a tuple");
-    // 空字面量树的值相等：按形状折叠或按另一侧推断（开发疑问记录264五·D19）
+    // 空字面量树的值相等：按形状折叠或按另一侧推断（.ai_changes/0.1/264五·D19）
     int32[][] tsAllEmpty = [[], []];
     int32[][] tsSomeEmpty = [[1], []];
     arrCheck(tsAllEmpty == [[], []], "empty literal tree equals same shape");
@@ -193,14 +193,14 @@ sq main() -> () {
     arrCheck([[], []] != [[]], "different empty literal tree shapes differ");
     arrCheck(!([] == [[], []]), "top-level empty differs from nested empty tree");
     // 嵌套空字面量在需要逐元素转换的目标类型下也先按源侧定型再转换
-    // （开发疑问记录264五·D26）
+    // （.ai_changes/0.1/264五·D26）
     int64[][] tsWideNested = [[1], []];
     arrCheck(tsWideNested.length() == 2 && tsWideNested[0][0] == 1
               && tsWideNested[1].length() == 0, "nested empty literal widened elementwise");
     uint8[][] tsNarrowNested = [[1], []];
     arrCheck(tsNarrowNested.length() == 2 && tsNarrowNested[0][0] == 1
               && tsNarrowNested[1].length() == 0, "nested empty literal narrowed elementwise");
-    // 空字面量树的长度折叠（开发疑问记录264五·D27）
+    // 空字面量树的长度折叠（.ai_changes/0.1/264五·D27）
     arrCheck([[]].length() == 1, "nested empty literal tree length one");
     arrCheck([[], []].length() == 2, "nested empty literal tree length two");
     bool[] tsBool = [true, false];
