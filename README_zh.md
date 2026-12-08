@@ -23,7 +23,6 @@ Viola 是一个以内存安全、高并发简化和高性能为设计目标的�
 | [grammar_zh.md](grammar_zh.md) | 完整词法与语法产生式（EBNF） |
 | [versions_dev_plan_zh.md](versions_dev_plan_zh.md) | 版本迭代计划（0.1 / 0.2） |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更摘要 |
-| 开发疑问记录/ | 每轮开发的修复、裁定与测试记录（不入库，最新为 85.txt） |
 
 [English](README.md)
 
