@@ -1,0 +1,39 @@
+from viola.io import *;
+import viola.util.hashmap;
+
+fn slowDouble(int32 x) -> (int32 result) {
+    result = x * 2;
+}
+
+class Box::<T> {
+    public T value;
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+}
+
+sq main() -> () {
+    // 字典/集合字面量：自动哈希构造 + 链式 put/add（函数式更新：put返回新对象，
+    // 数据不可变，故用新变量承接）
+    viola.util.hashmap.dict::<string, int32> counts = {"a": 1, "b": 2};
+    viola.util.hashmap.dict::<string, int32> counts2 = counts.put("a", counts.get("a") + 1);
+    viola.util.hashmap.set::<int32> evens = {2, 4, 6};
+    print(counts2.toString() + " " + evens.toString() + "\n");
+
+    // 泛型类与短 lambda（`(T x) -> (expr)`，等价于匿名 sq 闭包）
+    Box::<int32> box(21);
+    auto doubled = (int32 x) -> (x * 2);
+    print(box.value.toString() + " " + doubled(box.value).toString() + "\n");
+
+    // 闭包按参数名传参
+    auto add = sq(int32 a, int32 b) -> (int32 result) {
+        result = a + b;
+    };
+    print(add(b = 3, a = 2).toString() + "\n");
+
+    // async 并发：两个调用投递到线程池并行执行，读取结果处自动等待
+    async int32 a = slowDouble(21);
+    async int32 b = slowDouble(21);
+    print((a + b).toString() + "\n");
+}
