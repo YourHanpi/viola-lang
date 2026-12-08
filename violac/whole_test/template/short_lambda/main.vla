@@ -1,0 +1,49 @@
+// 0.2短lambda端到端回归（第277轮）。
+// 覆盖：单/多参、多返回、作为实参直传、捕获外层变量、返回表尾随逗号、
+// 嵌套lambda、字符串参数。期望值由runner按project_id随机化。
+from viola.io import *;
+import viola.os;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq apply(int32 value, (int32) -> (int32) f) -> (int32 result) {
+    result = f(value);
+}
+
+sq main() -> () {
+    auto inc = (int32 a) -> (a + ${OFF1});
+    check(inc(${X1}) == ${X1} + ${OFF1}, "single param");
+
+    auto addMul = (int32 a, int32 b) -> (a * ${MUL} + b);
+    check(addMul(${A}, ${B}) == ${A} * ${MUL} + ${B}, "two params");
+
+    auto divmod = (int32 a, int32 b) -> (a / b, a % b);
+    int32 q, int32 r;
+    q, r = divmod(${N1}, ${N2});
+    check(q == ${N1} / ${N2} && r == ${N1} % ${N2}, "multi return");
+
+    check(apply(${X2}, (int32 x) -> (x - ${OFF2})) == ${X2} - ${OFF2}, "lambda as argument");
+
+    int32 base = ${BASE};
+    auto addBase = (int32 a) -> (a + base);
+    check(addBase(${X3}) == ${X3} + ${BASE}, "captures outer variable");
+
+    auto shifted = (int32 a) -> (a << ${SH},);
+    check(shifted(${X4}) == ${X4} * ${POW2}, "return trailing comma");
+
+    auto makeAdder = (int32 n) -> ((int32 a) -> (a + n));
+    auto addN = makeAdder(${ADDN});
+    check(addN(${X5}) == ${X5} + ${ADDN}, "nested lambda");
+
+    auto llcount = (string s) -> (s.count("ll") * ${MUL2});
+    check(llcount("hello") == ${MUL2}, "string param");
+
+    print("short_lambda ${PID} done\n");
+}

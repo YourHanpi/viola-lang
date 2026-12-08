@@ -1,0 +1,16 @@
+// 泛型方法的类型实参个数必须与方法自身声明的泛型参数个数一致
+// （见开发疑问记录203一.10、210二.12）：原先只报“未找到”，用户无从知道该给几个。
+// 期望报错：Method ... expects 2 type arguments, but 1 type argument given.
+from viola.io import *;
+
+class Holder {
+    public fn pick::<A, B>(A a, B b) -> (A r) {
+        r = a;
+    }
+}
+
+sq main() -> () {
+    Holder h();
+    int x = h.pick::<int>(1, "s");
+    print("done\n");
+}

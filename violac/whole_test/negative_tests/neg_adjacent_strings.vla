@@ -1,0 +1,4 @@
+// 无空白相邻的字符串字面量原先被长字符串状态吞掉、零记号零报错
+// （68.txt二.7/B15的答复，开发疑问记录264）。
+// 期望报错：Adjacent string literals must be separated by whitespace
+string s = "a""b";

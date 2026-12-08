@@ -1,0 +1,61 @@
+// 导入优先级与"通配歧义推迟到名字解析"（开发疑问记录249二.2/二.12）。
+// 1 显式导入同名：先导入者胜出（任何导入都统一为先导入者优先）；
+// 2 模块级本地声明遮蔽导入名（fn/类；局部声明是后绑定，不属于导入）；
+// 3 两个通配导入导出同名时不再在导入处报错：限定名（lib_a.X/lib_b.X）可用，
+//   只有真正使用裸名时才报名字歧义（负向用例 neg_wildcard_import_ambiguous）。
+from viola.io import *;
+from viola.os import exit;
+
+import lib_a;
+import lib_b;
+
+// 1：两个显式导入同名函数，先导入者（lib_a）胜出
+from lib_a import f1;
+from lib_b import f1;
+
+// 2：先通配导入两个模块，再由本地声明遮蔽同名符号
+from lib_a import *;
+from lib_b import *;
+
+// 2a：本地函数遮蔽导入的 localShadowFn
+fn localShadowFn() -> (int32 r) { r = ${LOCAL_FN}; }
+
+// 2b：本地类同样遮蔽导入的 Thing（并清除通配歧义标记）
+class Thing {
+    public sq __new__() -> (this) {}
+    public fn tag() -> (int32 r) { r = ${LOCAL_TAG}; }
+}
+
+sq check(bool cond, string label) -> () {
+    if (!cond) {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 2c：函数形参/局部量与歧义导入同名时，内层绑定优先（后端在名字解析时
+// 才判定歧义；前端对歧义裸名保持裸名，见开发疑问记录249二.12）
+sq shadowParam${PID}(int32 sharedFn) -> (int32 r) {
+    r = sharedFn + 1;
+}
+
+sq shadowLocal${PID}(int32 seed) -> (int32 r) {
+    int32 VALUE = seed + 2;
+    r = VALUE;
+}
+
+sq main() -> () {
+    check(f1() == ${A_F1}, "explicit imports: first import wins");
+    check(localShadowFn() == ${LOCAL_FN}, "local fn shadows wildcard import");
+    check(shadowParam${PID}(41) == 42, "parameter shadows ambiguous wildcard import");
+    check(shadowLocal${PID}(40) == 42, "local variable shadows ambiguous wildcard import");
+    Thing local = Thing();
+    check(local.tag() == ${LOCAL_TAG}, "local class shadows wildcard import");
+    check(lib_a.sharedFn() == ${A_SHARED}, "qualified wildcard-ambiguous function (lib_a)");
+    check(lib_b.sharedFn() == ${B_SHARED}, "qualified wildcard-ambiguous function (lib_b)");
+    check(lib_a.Thing().tag() == ${A_TAG}, "qualified wildcard-ambiguous class (lib_a)");
+    check(lib_b.Thing().tag() == ${B_TAG}, "qualified wildcard-ambiguous class (lib_b)");
+    check(lib_a.VALUE == ${A_VALUE} && lib_b.VALUE == ${B_VALUE}, "qualified wildcard-ambiguous globals");
+    check(lib_a.onlyA() == ${A_ONLY} && lib_b.onlyB() == ${B_ONLY}, "module-qualified own members");
+    print("import_first_wins variant ${PID} passed\n");
+}

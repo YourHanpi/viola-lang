@@ -1,0 +1,9 @@
+// 数字位置的非ASCII数字（０ U+FF10，全角零）既不是合法的标识符字符，
+// 也不该被悄悄丢掉当成ASCII数字0（见开发疑问记录205）：
+// 期望报错：Character U+FF10 can not be used in an identifier
+from viola.io import *;
+
+sq main() -> () {
+    int x = 1０;
+    print("v=" + x.toString() + "\n");
+}

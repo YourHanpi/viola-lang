@@ -1,0 +1,8 @@
+// 期望报错：Type name
+class Box::<T> {
+    public T value;
+}
+
+sq main() -> () {
+    object value = Box::<int32>;
+}

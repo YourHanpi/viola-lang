@@ -1,0 +1,654 @@
+from viola.io import *;
+import viola.os;
+// Viola 0.1 尾递归优化猎捕模板（tco_hunt，第210轮）
+//
+// 覆盖"尾递归优化（含泛型实例化后的尾递归）"的现有语义，防止回归、并探查新缺陷。
+// 每节一个独立的小函数（tcoSecA..tcoSecQ），main 只依次调用它们——生成的C里不能
+// 有单个上万行的巨型函数（zig cc 在 -O2 下优化巨型函数的耗时超线性，见开发疑问
+// 记录209五【已修复】第17条：stdlib_hunt/strings_hunt 都被这个坑顶掉过）。
+//
+// 断言失败即打印 FAILED <标签>: expected=… actual=… 并以非零码结束；全部通过时打印
+// "tco_hunt #<变体> completed"。期望值全部由 template_runner/tco_hunt.py 在 Python
+// 侧用**另一套算法**（迭代模拟/闭式解）独立算出后替换进来，模板里不重复实现算法。
+//
+// 各节覆盖：
+//   a  sq 静态尾递归深递归（${DEEP}层）返回值正确、不崩栈；
+//   b  sq 尾递归 + try/finally（尾调用在 try 体末尾）：返回值正确、finally 每轮恰好执行一次；
+//   c  sq 尾递归 + 对象形参（string 每轮拼接）：返回值/长度正确、不崩；
+//   d  非尾递归（调用之后还有值相关语句）：浅层结果正确（不得被误优化）；
+//   e  多返回值（-> (T a, T b)）递归：浅层正确（多返回值不优化，属既有行为）；
+//   f  fn（按需执行体）尾递归深递归 + fn 非尾递归浅层；
+//   g  泛型 sq 尾递归（本轮新增能力）：4 种类型实参各自深递归，返回值都正确；
+//   h  泛型 sq + try/finally 尾递归：2 种类型实参深递归，finally 计数正确；
+//   i  泛型 fn 尾递归：2 种类型实参深递归；
+//   j  方法自递归（this.m(...)）的三种情形：**普通类且本编译单元内没有子类重写**时
+//      做尾递归优化（深递归${METHOD_DEEP}层不崩，本轮起支持，见开发疑问记录211三）；
+//      泛型类的方法自递归仍不优化（只做浅层）；有子类重写该方法时基类实现与重写实现
+//      都不优化（只做浅层），并断言虚分派不被绕过；
+//   k  尾调用在 if/else 两支的末尾（两支都是自调用）：深递归不崩、结果正确；
+//   l  带关键字实参的尾调用：深递归不崩、结果正确；并核对按名（而非按位置）绑定；
+//   m  自调用结果赋给局部变量（不是返回槽位）：浅层正确（不应被优化）；
+//   n  实参求值次数的副作用计数（内联表达式实参缺陷族）：counter() 每轮恰好一次；
+//   o  尾调用之后的用户 cpart 块：每轮都执行（此前被当成生成语句跳过，见209三.9）；
+//   p  尾递归 + 同一次调用里的 async 调用：结果正确、不崩；
+//   q  尾递归优化的**直接证据**：在远超"未优化递归栈上限"的深度上跑通（见该节注释）。
+//
+// 用到的 C 侧计数器都放在文件头的 cpart 里，Viola 侧只经函数读取（避免"只在 cpart 文本
+// 里被改写、Viola 层只做常量比较的局部变量被常量折叠消解"这一已知缺陷，见14.txt五.2）。
+// 注意：本语言"每个变量只允许赋值一次"，故所有计数器都走 C 静态量。
+
+cpart {
+    /* 各节的计数器：各自独立，互不干扰；Viola 侧一律读"前后差值" */
+    static long long tco_finallyRuns = 0;
+    static long long tco_afterRuns = 0;
+    static long long tco_notTailRuns = 0;
+    static long long tco_evalCount_ = 0;
+
+    static long long tco_finallyGet(void) { return tco_finallyRuns; }
+    static long long tco_afterGet(void) { return tco_afterRuns; }
+    static long long tco_notTailGet(void) { return tco_notTailRuns; }
+    /* 内联实参的求值次数计数器：自增后返回新值（tcoSecN 只用这一个计数器，
+       故其取值序列在程序内是确定的，生成侧可以算出精确的期望和） */
+    static long long tco_evalBump(void) { return ++tco_evalCount_; }
+    static long long tco_evalGet(void) { return tco_evalCount_; }
+}
+
+// ===== 断言与度量助手 =====
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq checkEq(int64 actual, int64 expected, string label) -> () {
+    if (actual == expected) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + ": expected=" + expected.toString()
+              + " actual=" + actual.toString() + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq checkU64(uint64 actual, uint64 expected, string label) -> () {
+    if (actual == expected) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + ": expected=" + expected.toString()
+              + " actual=" + actual.toString() + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq checkStr(string actual, string expected, string label) -> () {
+    if (actual == expected) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + ": expected=" + expected + " actual=" + actual + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq note(string label) -> () {
+    print(".. " + label + "\n");
+}
+
+sq finallyRuns() -> (int64 result) {
+    int64 v;
+    cpart { v = tco_finallyGet(); }
+    result = v;
+}
+
+sq afterRuns() -> (int64 result) {
+    int64 v;
+    cpart { v = tco_afterGet(); }
+    result = v;
+}
+
+sq notTailRuns() -> (int64 result) {
+    int64 v;
+    cpart { v = tco_notTailGet(); }
+    result = v;
+}
+
+sq evalCounter() -> (int64 result) {
+    /* 自增并返回新值：每轮尾调用求值一次，故取值序列确定 */
+    int64 v;
+    cpart { v = tco_evalBump(); }
+    result = v;
+}
+
+sq evalCount() -> (int64 result) {
+    int64 v;
+    cpart { v = tco_evalGet(); }
+    result = v;
+}
+
+// ===== (a) sq 静态尾递归：深递归不崩栈、返回值正确 =====
+// result = acc + n + (n-1) + ... + 1
+sq tcoSum(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    result = tcoSum(n - 1, acc + n);
+}
+
+sq tcoSecA() -> () {
+    int64 deep = tcoSum(${DEEP}, ${A_SEED});
+    checkEq(deep, ${A_EXPECT_DEEP}, "a: sq tail recursion (deep ${DEEP} rounds)");
+    int64 half = tcoSum(${DEEP_HALF}, 0);
+    checkEq(half, ${A_EXPECT_HALF}, "a: sq tail recursion (deep ${DEEP_HALF} rounds, zero seed)");
+    note("a: static sq tail recursion, deep=" + deep.toString());
+}
+
+// ===== (b) sq 尾递归 + try/finally：finally 每轮恰好执行一次 =====
+sq tcoFin(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    try {
+        result = tcoFin(n - 1, acc + 1);
+    } finally {
+        cpart { tco_finallyRuns = tco_finallyRuns + 1; }
+    }
+}
+
+sq tcoSecB() -> () {
+    int64 before = finallyRuns();
+    int64 res = tcoFin(${DEEP}, ${B_SEED});
+    int64 after = finallyRuns();
+    checkEq(res, ${B_EXPECT}, "b: try/finally tail recursion (deep ${DEEP} rounds)");
+    checkEq(after - before, ${B_EXPECT_FINALLY}, "b: finally body runs once per round");
+    note("b: try/finally tail recursion, finally runs=" + (after - before).toString());
+}
+
+// ===== (c) sq 尾递归 + 对象形参（string 每轮拼接） =====
+sq tcoCat(int64 n, string s) -> (string result) {
+    if (n <= 0) {
+        result = s;
+        return;
+    }
+    string t = s + "ab";
+    result = tcoCat(n - 1, t);
+}
+
+sq tcoCatLen(int64 n, string s) -> (uint64 result) {
+    if (n <= 0) {
+        result = s.length();
+        return;
+    }
+    string t = s + "ab";
+    result = tcoCatLen(n - 1, t);
+}
+
+sq tcoSecC() -> () {
+    string built = tcoCat(${CAT_N}, ${CAT_SEED_LIT});
+    checkStr(built, ${CAT_EXPECT_LIT}, "c: object parameter (string concatenated each round)");
+    uint64 lenMedium = tcoCatLen(${CAT_LEN_N}, ${CAT_SEED_LIT});
+    checkU64(lenMedium, ${CAT_LEN_EXPECT}, "c: object parameter, deeper round count length");
+    note("c: string parameter recursion, length=" + lenMedium.toString());
+}
+
+// ===== (d) 非尾递归：调用之后还有值相关语句（不得被误优化） =====
+// result = sub + 3*n，其中 sub 是内层调用的结果 → 调用不是最后一条语句
+sq tcoNonTail(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    int64 sub = tcoNonTail(n - 1, acc + 1);
+    result = sub + 3 * n;
+    cpart { tco_notTailRuns = tco_notTailRuns + 1; }
+}
+
+sq tcoSecD() -> () {
+    int64 before = notTailRuns();
+    int64 res = tcoNonTail(${NONTALL_N}, 0);
+    int64 after = notTailRuns();
+    checkEq(res, ${NONTALL_EXPECT}, "d: non-tail recursion (shallow ${NONTALL_N} rounds)");
+    checkEq(after - before, ${NONTALL_EXPECT_RUNS}, "d: statement after the call runs every round");
+    note("d: non-tail recursion, res=" + res.toString());
+}
+
+// ===== (e) 多返回值递归（不优化，属既有行为） =====
+sq tcoPair(int64 n, int64 a, int64 b) -> (int64 x, int64 y) {
+    if (n <= 0) {
+        x = a;
+        y = b;
+        return;
+    }
+    x, y = tcoPair(n - 1, a + 1, b + 2);
+}
+
+sq tcoSecE() -> () {
+    int64 px;
+    int64 py;
+    px, py = tcoPair(${PAIR_N}, ${PAIR_A}, ${PAIR_B});
+    checkEq(px, ${PAIR_EXPECT_X}, "e: multi-return recursion, first slot");
+    checkEq(py, ${PAIR_EXPECT_Y}, "e: multi-return recursion, second slot");
+    note("e: multi-return recursion, (" + px.toString() + "," + py.toString() + ")");
+}
+
+// ===== (f) fn（按需执行体）尾递归深递归 + fn 非尾递归浅层 =====
+fn tcoFnSum(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+    } else {
+        result = tcoFnSum(n - 1, acc + 1);
+    }
+}
+
+fn tcoFnNonTail(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+    } else {
+        int64 sub = tcoFnNonTail(n - 1, acc + 1);
+        result = sub + 3 * n;
+    }
+}
+
+sq tcoSecF() -> () {
+    int64 deep = tcoFnSum(${DEEP}, ${F_SEED});
+    checkEq(deep, ${F_EXPECT_DEEP}, "f: fn tail recursion (deep ${DEEP} rounds)");
+    int64 shallow = tcoFnNonTail(${FN_NT_N}, 0);
+    checkEq(shallow, ${FN_NT_EXPECT}, "f: fn non-tail recursion (shallow ${FN_NT_N} rounds)");
+    note("f: fn tail recursion, deep=" + deep.toString());
+}
+
+// ===== (g) 泛型 sq 尾递归（本轮新增能力）：4 种类型实参 =====
+sq tcoGenCount::<T>(int64 n, int64 acc, T payload) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    result = tcoGenCount::<T>(n - 1, acc + n, payload);
+}
+
+sq tcoGenPass::<T>(int64 n, T payload) -> (T result) {
+    if (n <= 0) {
+        result = payload;
+        return;
+    }
+    result = tcoGenPass::<T>(n - 1, payload);
+}
+
+sq tcoSecG() -> () {
+    int64 gen0 = tcoGenCount::<${GEN_T0_TYPE}>(${GEN_T0_DEPTH}, ${GEN_T0_SEED}, ${GEN_T0_PAYLOAD});
+    checkEq(gen0, ${GEN_T0_EXPECT}, "g: generic sq tail recursion (${GEN_T0_TYPE}, deep ${GEN_T0_DEPTH})");
+    int64 gen1 = tcoGenCount::<${GEN_T1_TYPE}>(${GEN_T1_DEPTH}, ${GEN_T1_SEED}, ${GEN_T1_PAYLOAD});
+    checkEq(gen1, ${GEN_T1_EXPECT}, "g: generic sq tail recursion (${GEN_T1_TYPE}, deep ${GEN_T1_DEPTH})");
+    int64 gen2 = tcoGenCount::<${GEN_T2_TYPE}>(${GEN_T2_DEPTH}, ${GEN_T2_SEED}, ${GEN_T2_PAYLOAD});
+    checkEq(gen2, ${GEN_T2_EXPECT}, "g: generic sq tail recursion (${GEN_T2_TYPE}, deep ${GEN_T2_DEPTH})");
+    int64 gen3 = tcoGenCount::<${GEN_T3_TYPE}>(${GEN_T3_DEPTH}, ${GEN_T3_SEED}, ${GEN_T3_PAYLOAD});
+    checkEq(gen3, ${GEN_T3_EXPECT}, "g: generic sq tail recursion (${GEN_T3_TYPE}, deep ${GEN_T3_DEPTH})");
+
+    ${GEN_T0_TYPE} pass0 = tcoGenPass::<${GEN_T0_TYPE}>(${GEN_T0_PASS_N}, ${GEN_T0_PAYLOAD});
+    check(pass0 == ${GEN_T0_PAYLOAD}, "g: generic sq tail recursion keeps its ${GEN_T0_TYPE} payload");
+    ${GEN_T1_TYPE} pass1 = tcoGenPass::<${GEN_T1_TYPE}>(${GEN_T1_PASS_N}, ${GEN_T1_PAYLOAD});
+    check(pass1 == ${GEN_T1_PAYLOAD}, "g: generic sq tail recursion keeps its ${GEN_T1_TYPE} payload");
+    ${GEN_T2_TYPE} pass2 = tcoGenPass::<${GEN_T2_TYPE}>(${GEN_T2_PASS_N}, ${GEN_T2_PAYLOAD});
+    check(pass2 == ${GEN_T2_PAYLOAD}, "g: generic sq tail recursion keeps its ${GEN_T2_TYPE} payload");
+    ${GEN_T3_TYPE} pass3 = tcoGenPass::<${GEN_T3_TYPE}>(${GEN_T3_PASS_N}, ${GEN_T3_PAYLOAD});
+    check(pass3 == ${GEN_T3_PAYLOAD}, "g: generic sq tail recursion keeps its ${GEN_T3_TYPE} payload");
+    note("g: generic sq tail recursion over ${GEN_TYPE_LIST}");
+}
+
+// ===== (h) 泛型 sq + try/finally 尾递归 =====
+sq tcoGenFin::<T>(int64 n, int64 acc, T payload) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    try {
+        result = tcoGenFin::<T>(n - 1, acc + 1, payload);
+    } finally {
+        cpart { tco_finallyRuns = tco_finallyRuns + 1; }
+    }
+}
+
+sq tcoSecH() -> () {
+    int64 before = finallyRuns();
+    int64 res0 = tcoGenFin::<${GEN_FIN_T0_TYPE}>(${GEN_FIN_T0_DEPTH}, ${GEN_FIN_T0_SEED}, ${GEN_FIN_T0_PAYLOAD});
+    int64 res1 = tcoGenFin::<${GEN_FIN_T1_TYPE}>(${GEN_FIN_T1_DEPTH}, ${GEN_FIN_T1_SEED}, ${GEN_FIN_T1_PAYLOAD});
+    int64 after = finallyRuns();
+    checkEq(res0, ${GEN_FIN_T0_EXPECT}, "h: generic sq + try/finally (${GEN_FIN_T0_TYPE}, deep ${GEN_FIN_T0_DEPTH})");
+    checkEq(res1, ${GEN_FIN_T1_EXPECT}, "h: generic sq + try/finally (${GEN_FIN_T1_TYPE}, deep ${GEN_FIN_T1_DEPTH})");
+    checkEq(after - before, ${GEN_FIN_EXPECT_FINALLY}, "h: generic try/finally runs its finally once per round");
+    note("h: generic try/finally tail recursion, finally runs=" + (after - before).toString());
+}
+
+// ===== (i) 泛型 fn 尾递归 =====
+fn tcoGenFn::<T>(int64 n, int64 acc, T payload) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+    } else {
+        result = tcoGenFn::<T>(n - 1, acc + 1, payload);
+    }
+}
+
+sq tcoSecI() -> () {
+    int64 res0 = tcoGenFn::<${GEN_FN_T0_TYPE}>(${GEN_FN_T0_DEPTH}, ${GEN_FN_T0_SEED}, ${GEN_FN_T0_PAYLOAD});
+    checkEq(res0, ${GEN_FN_T0_EXPECT}, "i: generic fn tail recursion (${GEN_FN_T0_TYPE}, deep ${GEN_FN_T0_DEPTH})");
+    int64 res1 = tcoGenFn::<${GEN_FN_T1_TYPE}>(${GEN_FN_T1_DEPTH}, ${GEN_FN_T1_SEED}, ${GEN_FN_T1_PAYLOAD});
+    checkEq(res1, ${GEN_FN_T1_EXPECT}, "i: generic fn tail recursion (${GEN_FN_T1_TYPE}, deep ${GEN_FN_T1_DEPTH})");
+    note("i: generic fn tail recursion, res0=" + res0.toString());
+}
+
+// ===== (j) 方法自递归（this.m(...)）：三种情形 =====
+//   泛型类 TcoBox::<T> 的方法：**仍不做**尾递归优化（判据要求所在类非泛型），只做浅层；
+//   普通类 TcoPlain（本编译单元内没有子类）：**本轮起**做尾递归优化 → 深递归
+//     ${METHOD_DEEP} 层（远超未优化递归的栈上限，若优化失效此处会栈溢出、
+//     进程以 0xC00000FD 结束、跑板报 FAIL(run rc=3221225725)）；
+//   有子类 TcoDerive **重写** acc 的 TcoBase：基类实现保守不优化（有后代重写），
+//     只做浅层；**子类重写实现自身本轮起也做优化**（开发疑问记录212二.2"放宽判据⑥"：
+//     接收者就是本方法体的this，自调用点上的再次分派会落到同一个槽位内容），
+//     本模板对两者都只做浅层断言（浅层在优化与不优化下都通过），深递归的形状
+//     由 template/tco_xmod 覆盖；同时断言虚分派没被绕过（基类引用指向子类实例时
+//     执行子类实现）。
+class TcoBox::<T> {
+    T value;
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+
+    public fn peek() -> (T r) {
+        r = this.value;
+    }
+
+    public sq acc(int64 n, int64 total) -> (int64 result) {
+        if (n <= 0) {
+            result = total;
+            return;
+        }
+        result = this.acc(n - 1, total + 1);
+    }
+}
+
+class TcoPlain {
+    int value;
+
+    public sq __new__(int v) -> (this) {
+        this.value = v;
+    }
+
+    public fn peek() -> (int r) {
+        r = this.value;
+    }
+
+    public sq acc(int64 n, int64 total) -> (int64 result) {
+        if (n <= 0) {
+            result = total;
+            return;
+        }
+        result = this.acc(n - 1, total + 1);
+    }
+}
+
+// 有子类重写的方法：基类与子类实现都不做尾递归优化（判据保守放弃），只做浅层
+class TcoBase {
+    int value;
+
+    public sq __new__(int v) -> (this) {
+        this.value = v;
+    }
+
+    public fn peek() -> (int r) {
+        r = this.value;
+    }
+
+    public sq acc(int64 n, int64 total) -> (int64 result) {
+        if (n <= 0) {
+            result = total;
+            return;
+        }
+        result = this.acc(n - 1, total + 1);
+    }
+}
+
+class TcoDerive extends TcoBase {
+    public sq __new__(int v) -> (this) {
+        super = TcoBase(v);
+    }
+
+    public sq acc(int64 n, int64 total) -> (int64 result) {
+        if (n <= 0) {
+            result = total;
+            return;
+        }
+        result = this.acc(n - 1, total + 2);   // 重写：每轮 +2（与基类的 +1 可区分）
+    }
+}
+
+sq tcoSecJ() -> () {
+    TcoBox::<int64> box0(${BOX0_SEED});
+    checkEq(box0.acc(${BOX0_N}, ${BOX0_TOTAL}), ${BOX0_EXPECT}, "j: generic class method self-recursion (shallow, no TCO)");
+    check(box0.peek() == ${BOX0_SEED}, "j: generic class instance member intact");
+    TcoBox::<string> box1(${BOX1_SEED_LIT});
+    checkEq(box1.acc(${BOX1_N}, ${BOX1_TOTAL}), ${BOX1_EXPECT}, "j: generic class method self-recursion (string argument)");
+    check(box1.peek() == ${BOX1_SEED_LIT}, "j: generic class instance member intact (string)");
+    TcoPlain plain(${PLAIN_SEED});
+    checkEq(plain.acc(${METHOD_DEEP}, ${PLAIN_TOTAL}), ${PLAIN_DEEP_EXPECT}, "j: plain class method self-recursion beyond the real-recursion limit (${METHOD_DEEP} rounds)");
+    check(plain.peek() == ${PLAIN_SEED}, "j: plain class instance member intact");
+    TcoBase base(${BASE_SEED});
+    checkEq(base.acc(${BASE_N}, ${BASE_TOTAL}), ${BASE_EXPECT}, "j: base class method with an overriding subclass (shallow, no TCO)");
+    check(base.peek() == ${BASE_SEED}, "j: base class instance member intact");
+    TcoDerive derive(${DERIVE_SEED});
+    checkEq(derive.acc(${DERIVE_N}, ${DERIVE_TOTAL}), ${DERIVE_EXPECT}, "j: overriding subclass method self-recursion (shallow, no TCO)");
+    check(derive.peek() == ${DERIVE_SEED}, "j: derived class instance member intact");
+    TcoBase up = derive;
+    checkEq(up.acc(${DERIVE_N}, ${DERIVE_TOTAL}), ${DERIVE_EXPECT}, "j: virtual dispatch is not bypassed (base reference, derived instance)");
+    note("j: method self-recursion (plain class TCO deep, generic/overridden shallow)");
+}
+
+// ===== (k) 尾调用在 if/else 两支的末尾 =====
+sq tcoBranch(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    if (n == n / 2 * 2) {
+        result = tcoBranch(n - 1, acc + ${BRANCH_EVEN_STEP});
+    } else {
+        result = tcoBranch(n - 1, acc + ${BRANCH_ODD_STEP});
+    }
+}
+
+sq tcoSecK() -> () {
+    int64 res = tcoBranch(${DEEP}, ${BRANCH_SEED});
+    checkEq(res, ${BRANCH_EXPECT}, "k: tail calls in both if/else branches (deep ${DEEP} rounds)");
+    note("k: tail call in both branches, res=" + res.toString());
+}
+
+// ===== (l) 带关键字实参的尾调用 =====
+sq tcoKw(int64 rounds, int64 acc, int64 step) -> (int64 result) {
+    if (rounds <= 0) {
+        result = acc;
+        return;
+    }
+    result = tcoKw(rounds = rounds - 1, acc = acc + step, step = step);
+}
+
+// 关键字实参的顺序与声明顺序相反：若按位置绑定，n 会收到 b+2、循环不收敛（结果必错）
+sq tcoKwMix(int64 n, int64 a, int64 b) -> (int64 result) {
+    if (n <= 0) {
+        result = a * 1000 + b;
+        return;
+    }
+    result = tcoKwMix(b = b + 2, a = a + 1, n = n - 1);
+}
+
+sq tcoSecL() -> () {
+    int64 res = tcoKw(${DEEP}, ${KW_SEED}, ${KW_STEP});
+    checkEq(res, ${KW_EXPECT}, "l: keyword-argument tail call (deep ${DEEP} rounds)");
+    int64 mix = tcoKwMix(${KW_MIX_N}, ${KW_MIX_A}, ${KW_MIX_B});
+    checkEq(mix, ${KW_MIX_EXPECT}, "l: keyword arguments bind by name, not by position");
+    note("l: keyword-argument tail call, res=" + res.toString());
+}
+
+// ===== (m) 自调用结果赋给局部变量（不是返回槽位） =====
+// 手册：调用结果先存进局部变量再赋给返回值的情形不做尾递归优化（浅层）
+sq tcoLocalSlot(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    int64 partial = tcoLocalSlot(n - 1, acc + 1);
+    result = partial;
+}
+
+sq tcoSecM() -> () {
+    int64 res = tcoLocalSlot(${LOCAL_N}, ${LOCAL_SEED});
+    checkEq(res, ${LOCAL_EXPECT}, "m: self call stored in a local variable (shallow ${LOCAL_N} rounds)");
+    note("m: call result goes to a local variable, res=" + res.toString());
+}
+
+// ===== (n) 实参求值次数：内联表达式实参每轮恰好求值一次 =====
+sq tcoArg(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    result = tcoArg(n - 1, acc + evalCounter());
+}
+
+sq tcoArgTwo(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    result = tcoArgTwo(n - 1, acc + evalCounter() + evalCounter());
+}
+
+sq tcoSecN() -> () {
+    int64 base0 = evalCount();
+    int64 sum1 = tcoArg(${N_ROUNDS}, ${N_SEED});
+    int64 after1 = evalCount();
+    checkEq(sum1, ${N_EXPECT_SUM}, "n: inline argument evaluated once per round (sum)");
+    checkEq(after1 - base0, ${N_EXPECT_EVALS}, "n: inline argument evaluated once per round (counter)");
+
+    int64 base2 = evalCount();
+    int64 sum2 = tcoArgTwo(${N_TWO_ROUNDS}, 0);
+    int64 after2 = evalCount();
+    checkEq(sum2, ${N_TWO_EXPECT_SUM}, "n: two inline arguments per round (sum)");
+    checkEq(after2 - base2, ${N_TWO_EXPECT_EVALS}, "n: two inline arguments per round (counter)");
+    note("n: inline argument evaluation, evals=" + (after1 - base0).toString()
+         + "+" + (after2 - base2).toString());
+}
+
+// ===== (o) 尾调用之后的用户 cpart 块：每轮都执行 =====
+sq tcoAfter(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    result = tcoAfter(n - 1, acc + 1);
+    cpart { tco_afterRuns = tco_afterRuns + 1; }
+}
+
+sq tcoSecO() -> () {
+    int64 before = afterRuns();
+    int64 res = tcoAfter(${AFTER_N}, ${AFTER_SEED});
+    int64 after = afterRuns();
+    checkEq(res, ${AFTER_EXPECT}, "o: recursion with a user cpart block after the call");
+    checkEq(after - before, ${AFTER_EXPECT_RUNS}, "o: the user cpart block after the call runs every round");
+    note("o: cpart after the call, runs=" + (after - before).toString());
+}
+
+// ===== (p) 尾递归 + 同一次调用里的 async 调用 =====
+fn tcoLeaf(int64 n) -> (int64 r) {
+    r = n * 2;
+}
+
+sq tcoAsync(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    async int64 step = tcoLeaf(n);
+    result = tcoAsync(n - 1, acc + step);
+}
+
+sq tcoSecP() -> () {
+    int64 res = tcoAsync(${ASYNC_N}, ${ASYNC_SEED});
+    checkEq(res, ${ASYNC_EXPECT}, "p: tail recursion with an async call (${ASYNC_N} rounds)");
+    note("p: tail recursion with async, res=" + res.toString());
+}
+
+// ===== (q) 尾递归优化的直接证据：越过"真实递归"的栈上限 =====
+// 本机 -O2 实测（探针 scratch_projects/p210G_sens1..6）：同样形状的**未优化**递归在
+// 10^5 层还能跑完、到 5×10^5 层就栈溢出（退出码 0xC00000FD）；1.2×10^6 层处
+// plain/generic 形状（p210G_sens4）与 try/finally 形状（p210G_sens6，调用之后再放一句
+// 用户 cpart 让其保守不优化）都崩，而下面这个 try/finally 形状在 1.2×10^6 层存活
+// （p210G_sens5）——同一深度上的对照。故在 ${PROVE_DEPTH} 层上跑通，是"这一形状确实
+// 被编译成循环（尾递归优化生效）"的直接证据：比 (a)/(f)/(g)/(h) 在 10^5 层上的断言更
+// 敏感（后者就算优化失效也可能只是不变慢、不崩）。若本节崩掉，进程以 0xC00000FD 结束
+// （跑板报 FAIL(run rc=3221225725)），前面各节的 ok 行仍在输出里。
+sq tcoProve(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    result = tcoProve(n - 1, acc + n);
+}
+
+sq tcoProveGen::<T>(int64 n, int64 acc, T payload) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    result = tcoProveGen::<T>(n - 1, acc + n, payload);
+}
+
+sq tcoProveFin(int64 n, int64 acc) -> (int64 result) {
+    if (n <= 0) {
+        result = acc;
+        return;
+    }
+    try {
+        result = tcoProveFin(n - 1, acc + 1);
+    } finally {
+        cpart { tco_finallyRuns = tco_finallyRuns + 1; }
+    }
+}
+
+sq tcoSecQ() -> () {
+    int64 res = tcoProve(${PROVE_DEPTH}, ${PROVE_SEED});
+    checkEq(res, ${PROVE_EXPECT}, "q: plain tail recursion beyond the real-recursion limit (${PROVE_DEPTH} rounds)");
+    int64 gen = tcoProveGen::<${PROVE_TYPE}>(${PROVE_DEPTH}, ${PROVE_SEED}, ${PROVE_PAYLOAD});
+    checkEq(gen, ${PROVE_EXPECT}, "q: generic tail recursion beyond the real-recursion limit (${PROVE_TYPE})");
+    int64 finBefore = finallyRuns();
+    int64 fin = tcoProveFin(${PROVE_FIN_DEPTH}, ${PROVE_FIN_SEED});
+    int64 finAfter = finallyRuns();
+    checkEq(fin, ${PROVE_FIN_EXPECT}, "q: try/finally tail recursion beyond the real-recursion limit (${PROVE_FIN_DEPTH} rounds)");
+    checkEq(finAfter - finBefore, ${PROVE_FIN_DEPTH}, "q: finally runs once per round at that scale");
+    note("q: optimization proof at ${PROVE_DEPTH} rounds (unoptimized recursion would overflow the stack)");
+}
+
+sq main() -> () {
+    print("tco_hunt #${PID}: deep=${DEEP} prove=${PROVE_DEPTH} n_rounds=${N_ROUNDS} generic_types=${GEN_TYPE_LIST}\n");
+    tcoSecA();
+    tcoSecB();
+    tcoSecC();
+    tcoSecD();
+    tcoSecE();
+    tcoSecF();
+    tcoSecG();
+    tcoSecH();
+    tcoSecI();
+    tcoSecJ();
+    tcoSecK();
+    tcoSecL();
+    tcoSecM();
+    tcoSecN();
+    tcoSecO();
+    tcoSecP();
+    tcoSecQ();
+    print("tco_hunt #${PID} completed\n");
+}

@@ -1,0 +1,14 @@
+// 函数名被同名局部变量遮蔽后再调用：调用点解析到的是局部变量（整型），
+// 同样要报"值不可调用"而不是内部的AttributeError（见开发疑问记录204五）。
+// 期望报错：The value of type int32 is not callable.
+from viola.io import *;
+
+fn method(int32 x) -> (int32 r) {
+    r = x;
+}
+
+sq main() -> () {
+    int32 method = 5;
+    method(1);
+    print("done\n");
+}

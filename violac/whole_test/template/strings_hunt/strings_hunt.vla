@@ -1,0 +1,734 @@
+from viola.io import *;
+import viola.os;
+from viola.os import exit;
+import viola.lang.exception;
+// Viola 0.1 字符串矩阵测试模板（strings_hunt，见开发疑问记录209）
+// 覆盖 viola_libs/viola/lang/string.h 里的**每一个**方法，以及手册"字符串"一节
+// （manual_zh.md 的"字符串"与"值到字符串的转换"两节）写明的口径：
+//   码元层    length() 数UTF-16码元、s[i] 取单个码元（非BMP字符占两个码元、取到的
+//             可能是孤立代理）、unicode() 逐码元、切片按码元、负步长按208的
+//             CPython语义、逐码元遍历
+//   查找计数  find/rfind/index/rindex/count（未命中返回UINT32_MAX而不抛异常）、
+//             startswith/endswith 及其 startsWith/endsWith 别名
+//   分隔合并  split/rsplit（含 maxsplit、空字段、整串分隔符）、join（含空数组、
+//             空元素、空分隔符）
+//   替换      replace 的两参数与三参数形式（count=0 不替换、count过大等同全替换）
+//   去空白    strip/lstrip/rstrip 的两种形式
+//   大小写    upper/lower/swapcase（**只处理ASCII**，非ASCII码元原样保留）
+//   判断族    isascii/isalnum/isalpha/isdecimal/isdigit/isidentifier/islower/
+//             isnumeric/isprintable/isspace/isupper（同样只认ASCII；空串除
+//             isascii/isprintable 外一律false）
+//   数值转换  int()/int(base)/float()/fromInt()/fromInt(base)/fromFloat()
+//   补齐      ljust/rjust/zfill（填充串只取首字符；填充串为空时补空格）
+//   拼接重复  concat/+/__mul__/__rmul__/repeat
+//   相等不等  ==/!=（__eq__/__ne__：按内容比较，不是按引用）
+//   toString  整型/浮点/布尔/字符串/未定义toString的类（"(类名@地址)"）
+//   手册例子  手册"字符串"一节点名的例子逐条照抄（重叠rfind、count非重叠、
+//             replace的count=0、ljust/rjust/zfill示例、ASCII-only大小写、
+//             .5/5./前缀解析/int(base)越界/fromFloat的%.15g）
+//   边界      空串、含U+0000的串、长串（数千码元）、越界下标、负下标、步长0、
+//             函数体内/类成员上/数组元素上调用字符串方法
+//
+// 每个变体的随机数据（主串内容、子串、下标、填充宽度、重复次数等）由
+// template_runner/strings_hunt.py 生成；**期望值全部由该runner自己算**——它把
+// 字符串编成UTF-16码元序列后在Python里独立复算（码元序列上的切片/查找/计数/
+// 替换，以及ASCII-only的大小写与判断族），故断言检查的是具体的码元与数字，
+// 不是"两边都算错也能通过"的对称写法。runner另做自检：它提供的每个占位符
+// 在模板里都必须用到，且模板里不会再剩下任何没被替换掉的占位符。
+//
+// 断言的依据在标签里标出：[手册]=manual_zh.md的字符串/toString口径、
+// [string.h]=运行库声明（viola_libs/viola/lang/string.h）、[CPython]=与CPython
+// 同一结果、[实测]=本实现的实际口径（与CPython不同的地方已在开发疑问记录209
+// 里记录，模板按实测口径断言，不把缺陷写进期望值）、[string.c]=运行库实现
+// （viola_libs/viola/lang/string.c）里该方法入口的口径，手册未单列。
+// 断言失败时打印FAILED并以非零退出码结束（供测试脚本判定）。
+
+sq ${CHECK_FN}(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 预期要抛异常的用例若走到这里，说明没抛：立刻失败
+// （这些调用是"不该到达"的标记，不是断言，故不带依据标签）
+sq ${FAIL_FN}(string label) -> () {
+    print("FAILED " + label + "\n");
+    exit(1);
+}
+
+// 把uint16[]渲染成"[1,2,3]"（空数组为"[]"）：字符串的码元序列用它逐元素断言
+fn ${DUMP_UNITS_FROM}(uint16[] a, size_t i) -> (string r) {
+    if (i >= a.length()) {
+        r = "";
+    } else {
+        if (i == 0) {
+            r = a[i].toString() + ${DUMP_UNITS_FROM}(a, i + 1);
+        } else {
+            r = "," + a[i].toString() + ${DUMP_UNITS_FROM}(a, i + 1);
+        }
+    }
+}
+
+fn ${DUMP_UNITS}(uint16[] a) -> (string r) {
+    r = "[" + ${DUMP_UNITS_FROM}(a, 0) + "]";
+}
+
+// 字符串按**码元**渲染：孤立代理也能看出来（非BMP字符是两个码元）
+fn ${DUMP_STR}(string t) -> (string r) {
+    r = ${DUMP_UNITS}(t.unicode());
+}
+
+// string[]渲染成"<个数:元素|元素|…>"：个数写出来，故"空数组"与"只含一个空串"
+// 不会混为一谈
+fn ${DUMP_ARR_FROM}(string[] a, size_t i) -> (string r) {
+    if (i >= a.length()) {
+        r = "";
+    } else {
+        if (i == 0) {
+            r = a[i] + ${DUMP_ARR_FROM}(a, i + 1);
+        } else {
+            r = "|" + a[i] + ${DUMP_ARR_FROM}(a, i + 1);
+        }
+    }
+}
+
+fn ${DUMP_ARR}(string[] a) -> (string r) {
+    r = "<" + a.length().toString() + ":" + ${DUMP_ARR_FROM}(a, 0) + ">";
+}
+
+// 逐码元遍历：逐个取出码元再取unicode()，串成"97.66."的形式（按码元迭代的
+// 确定性展开，无需循环语句）
+fn ${WALK_FN}(string t, size_t i, string acc) -> (string r) {
+    if (i >= t.length()) {
+        r = acc;
+    } else {
+        r = ${WALK_FN}(t, i + 1, acc + ${DUMP_STR}(t[i]) + ".");
+    }
+}
+
+// 函数体内的字符串方法（形参与实参都是运行期量，与字面量走同一条生成路径）
+fn ${REV_STR_FN}(string t) -> (string r) {
+    r = t[::-1];
+}
+
+fn ${FIRST_FN}(string t) -> (string r) {
+    r = t[0];
+}
+
+fn ${JOIN_FN}(string sep, string[] items) -> (string r) {
+    r = sep.join(items);
+}
+
+// 未定义toString的类：默认转换为"(类名@地址)"（手册"类的toString约定"）
+class ${NO_TS} {
+    public int64 v;
+
+    public sq __new__(int64 x) -> (this) {
+        this.v = x;
+    }
+}
+
+// 类成员上的字符串方法
+class ${MEMBER} {
+    public string text;
+
+    public sq __new__(string t) -> (this) {
+        this.text = t;
+    }
+
+    public fn shout() -> (string r) {
+        r = this.text.upper();
+    }
+
+    public fn cut(int64 i) -> (string r) {
+        r = this.text[i];
+    }
+
+    public fn size() -> (size_t r) {
+        r = this.text.length();
+    }
+
+    public fn tail(size_t n) -> (string r) {
+        r = this.text[this.text.length() - n:];
+    }
+}
+
+sq main() -> () {
+    string ${A} = "${A_VAL}";
+    string ${MIX} = "${MIX_VAL}";
+    string ${NUL} = "${NUL_VAL}";
+    string ${SP} = "${SP_VAL}";
+    string ${XW} = "${XW_VAL}";
+    string ${COL} = "${COL_VAL}";
+    string ${MV} = "${MV_VAL}";
+    string ${WORD} = "${WORD_VAL}";
+    string ${DIGITS} = "${DIGITS_VAL}";
+    string ${FLOAT_STR} = "${FLOAT_STR_VAL}";
+    string ${SPACE} = "${SPACE_VAL}";
+    string ${TAB_STR} = "${TAB_STR_VAL}";
+    string ${LOWER_MIX} = "${LOWER_MIX_VAL}";
+    string ${UPPER_WORD} = "${UPPER_WORD_VAL}";
+    string ${UPPER_MIX} = "${UPPER_MIX_VAL}";
+    string ${NL_STR} = "${NL_STR_VAL}";
+    string ${ID_UNDERSCORE} = "${ID_UNDERSCORE_VAL}";
+    string ${ID_SPACE} = "${ID_SPACE_VAL}";
+    string ${ACCENT} = "${ACCENT_VAL}";
+    string ${CJK} = "${CJK_VAL}";
+    string ${HEX_STR} = "${HEX_STR_VAL}";
+    string ${HEX_PREFIX_STR} = "${HEX_PREFIX_STR_VAL}";
+    string ${HEX_OUT_STR} = "${HEX_OUT_STR_VAL}";
+    string ${DEC_STR} = "${DEC_STR_VAL}";
+    string ${BIN_STR} = "${BIN_STR_VAL}";
+    string ${SP_NUM_STR} = "${SP_NUM_STR_VAL}";
+    string ${NEG_NUM_STR} = "${NEG_NUM_STR_VAL}";
+    string ${FLT_STR} = "${FLT_STR_VAL}";
+    string ${EXP_STR} = "${EXP_STR_VAL}";
+    string ${MIXED_NUM} = "${MIXED_NUM_VAL}";
+    int32 ${I32} = ${I32_VAL};
+    int64 ${NEG_I64} = ${NEG_I64_VAL};
+    uint8 ${U8} = ${U8_VAL};
+    uint16 ${U16} = ${U16_VAL};
+    uint32 ${U32} = ${U32_VAL};
+    uint64 ${U64} = ${U64_VAL};
+    float64 ${F64} = ${F64_VAL};
+    int64 ${ARG} = ${ARG_VAL};
+
+    // ===================== 1. 长度与码元（手册：按UTF-16码元计数） =====================
+    ${CHECK_FN}(${A}.length() == ${N_A}, "length() is the code-unit count [手册]");
+    ${CHECK_FN}(${MIX}.length() == ${N_MIX},
+               "a non-BMP character counts as two code units [手册]");
+    ${CHECK_FN}(${NUL}.length() == ${N_NUL}, "U+0000 is a code unit like any other [手册]");
+    ${CHECK_FN}(${SP}.length() == ${N_SP}, "length() counts the padding spaces [手册]");
+    ${CHECK_FN}("".length() == 0, "the empty string has length 0 [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${MIX}) == "${U_MIX}",
+               "unicode() yields the code units of a surrogate pair [手册]");
+    ${CHECK_FN}(${DUMP_UNITS}("".unicode()) == "[]",
+               "unicode() of the empty string is an empty array [string.h]");
+    ${CHECK_FN}(${DUMP_STR}(${MIX}[${E_IDX}]) == "${U_MIX_CJK}",
+               "s[i] on a BMP non-ASCII code unit [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${MIX}[${E_IDX_HI}]) == "${U_MIX_HI}",
+               "s[i] yields a single code unit (a lone high surrogate here) [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${MIX}[${E_IDX_LO}]) == "${U_MIX_LO}",
+               "the low surrogate is the next code unit [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${MIX}[${E_IDX}:${E_IDX_END}]) == "${U_MIX_CJK_EMOJI}",
+               "a slice that starts at a BMP non-ASCII unit [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${MIX}[${E_IDX_HI}:${E_IDX_END}]) == "${U_MIX_EMOJI}",
+               "slicing a surrogate pair by code-unit bounds keeps both units [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}[${IDX1}]) == "${U_A_I}", "s[i] takes one code unit [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}[${NEG_IDX}]) == "${U_A_NEG}",
+               "a negative index counts from the end [实测]");
+    ${CHECK_FN}(${DUMP_STR}(${A}[0]) == "${U_A_0}", "s[0] is the first code unit [手册]");
+    ${CHECK_FN}(${WALK_FN}(${MIX}, 0, "") == "${W_MIX}",
+               "iterating by code unit visits every unit of the pair [手册]");
+    ${CHECK_FN}(${WALK_FN}(${A}, 0, "") == "${W_A}", "iterating by code unit [手册]");
+    ${CHECK_FN}(${WALK_FN}("", 0, "") == "", "iterating the empty string yields nothing [手册]");
+
+    // ===================== 2. 越界与异常文本 =====================
+    try {
+        string ${T1} = ${A}[${N_A}];
+        ${FAIL_FN}("s[length] raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "array index out of range: ${N_A} (size: ${N_A})",
+                    "s[length] reports the written index and the size [实测]");
+    }
+    try {
+        string ${T2} = ${A}[${NEG_OOR}];
+        ${FAIL_FN}("s[-length-1] raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "array index out of range: ${NEG_OOR} (size: ${N_A})",
+                    "a negative out-of-range index is reported as written [实测]");
+    }
+    try {
+        string[] ${T3} = ${A}.split("");
+        ${FAIL_FN}("split with an empty separator raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "empty separator",
+                    "split(\"\") reports empty separator [手册]");
+    }
+    try {
+        string[] ${T4} = ${A}.rsplit("");
+        ${FAIL_FN}("rsplit with an empty separator raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "empty separator",
+                    "rsplit(\"\") reports empty separator [手册]");
+    }
+    try {
+        string ${T5} = ${A}[0:2:0];
+        ${FAIL_FN}("a zero step raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "array slice step must not be 0",
+                    "a zero step is rejected on strings too [手册]");
+    }
+
+    // ===================== 3. 切片（按码元；负步长按CPython语义） =====================
+    ${CHECK_FN}(${DUMP_STR}(${A}[${SLC_A}:${SLC_B}]) == "${U_SLICE}", "s[a:b] [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}[:${SLC_B}]) == "${U_HEAD}", "s[:b] [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}[${SLC_A}:]) == "${U_FROM}", "s[a:] [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}[::-1]) == "${U_REV}",
+               "s[::-1] reverses the code units [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${MIX}[::-1]) == "${U_MIX_REV}",
+               "reversing a surrogate pair splits it (code-unit semantics) [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}[::-2]) == "${U_REV2}", "s[::-2] [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}[-3:]) == "${U_TAIL3}", "s[-3:] [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}[100:]) == "[]", "a start past the end is empty [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}[2:2]) == "[]", "an empty range is empty [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}[-100:2]) == "${U_NEG100_2}",
+               "a start below the beginning is truncated [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(""[::-1]) == "[]", "reversing the empty string [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.slice(${SLC_A}, ${SLC_B})) == "${U_SLICE}",
+               "slice(a,b) matches s[a:b] [string.h]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.slice(-3, 100)) == "${U_TAIL3}",
+               "slice() normalizes a negative start and a long end [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.slice(5, 2)) == "[]",
+               "slice() with start>end is empty [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.slice(${N_A}, ${N_A})) == "[]",
+               "slice(length,length) is empty [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${REV_STR_FN}(${A})) == "${U_REV}",
+               "s[::-1] inside a function body [string.c]");
+    ${CHECK_FN}(${DUMP_STR}(${FIRST_FN}(${A})) == "${U_A_0}",
+               "s[0] with a string parameter [string.c]");
+
+    // ===================== 4. 查找与计数 =====================
+    ${CHECK_FN}(${A}.find("${B_VAL}").toString() == "${F_FIND}", "find() [手册]");
+    ${CHECK_FN}(${A}.rfind("${B_VAL}").toString() == "${F_RFIND}",
+               "rfind() gives the last occurrence [手册]");
+    ${CHECK_FN}(${A}.index("${B_VAL}").toString() == "${F_INDEX}",
+               "index() has the find()口径 here [实测]");
+    ${CHECK_FN}(${A}.rindex("${B_VAL}").toString() == "${F_RINDEX}",
+               "rindex() has the rfind()口径 here [实测]");
+    ${CHECK_FN}(${A}.find("${MISS_VAL}").toString() == "4294967295",
+               "a missing needle gives UINT32_MAX, not an exception [手册]");
+    ${CHECK_FN}(${A}.rfind("${MISS_VAL}").toString() == "4294967295",
+               "rfind() misses the same way [手册]");
+    ${CHECK_FN}(${A}.index("${MISS_VAL}").toString() == "4294967295",
+               "index() misses the same way (CPython raises) [实测]");
+    ${CHECK_FN}(${A}.rindex("${MISS_VAL}").toString() == "4294967295",
+               "rindex() misses the same way (CPython raises) [实测]");
+    ${CHECK_FN}(${A}.count("${B_VAL}").toString() == "${F_COUNT}", "count() [手册]");
+    ${CHECK_FN}(${A}.count("").toString() == "${F_COUNT_EMPTY}",
+               "an empty needle is found length+1 times [CPython]");
+    ${CHECK_FN}(${A}.find("").toString() == "0", "an empty needle is at 0 [CPython]");
+    ${CHECK_FN}(${A}.rfind("").toString() == "${F_RFIND_EMPTY}",
+               "an empty needle is last found at length [CPython]");
+    ${CHECK_FN}("".find("${B_VAL}").toString() == "4294967295",
+               "searching the empty string [手册]");
+    ${CHECK_FN}("".count("").toString() == "1",
+               "the empty string contains the empty needle once [CPython]");
+    ${CHECK_FN}(${A}.find("${A_VAL}").toString() == "0", "a string finds itself at 0 [CPython]");
+    ${CHECK_FN}(${MIX}.find("${EMOJI}").toString() == "${F_MIX_FIND}",
+               "the emoji is found at its high surrogate [手册]");
+    ${CHECK_FN}(${MIX}.rfind("${EMOJI}").toString() == "${F_MIX_FIND}",
+               "rfind() of a surrogate pair [手册]");
+    ${CHECK_FN}(${MIX}.count("${EMOJI}").toString() == "1",
+               "counting a surrogate pair [手册]");
+    ${CHECK_FN}(${MIX}.count(${CJK}) == 1, "counting a single BMP non-ASCII code unit [手册]");
+    ${CHECK_FN}(${A}.startswith("${PREFIX_VAL}") == true, "startswith() [手册]");
+    ${CHECK_FN}(${A}.startsWith("${PREFIX_VAL}") == true, "startsWith() alias [string.h]");
+    ${CHECK_FN}(${A}.endswith("${SUFFIX_VAL}") == true, "endswith() [手册]");
+    ${CHECK_FN}(${A}.endsWith("${SUFFIX_VAL}") == true, "endsWith() alias [string.h]");
+    ${CHECK_FN}(${A}.startswith("${MISS_VAL}") == false, "startswith() miss [手册]");
+    ${CHECK_FN}(${A}.endswith("${MISS_VAL}") == false, "endswith() miss [手册]");
+    ${CHECK_FN}(${A}.startswith("${A_VAL}") == true, "a string starts with itself [CPython]");
+    ${CHECK_FN}(${A}.endswith("${A_VAL}") == true, "a string ends with itself [CPython]");
+    ${CHECK_FN}(${A}.startswith("") == true, "an empty prefix always matches [CPython]");
+    ${CHECK_FN}(${A}.endswith("") == true, "an empty suffix always matches [CPython]");
+    ${CHECK_FN}(${MIX}.startswith(${MIX}[0:${E_IDX_HI}]) == true,
+               "startswith() compares code units: the prefix may end inside a pair [手册]");
+    ${CHECK_FN}(${MIX}.endswith(${MIX}[${E_IDX_LO}:]) == true,
+               "endswith() compares code units: a suffix may start with a low surrogate [手册]");
+
+    // ===================== 5. 分隔与合并 =====================
+    ${CHECK_FN}(${DUMP_ARR}(${A}.split("${B_VAL}")) == "${S_SP1}", "split() [CPython]");
+    ${CHECK_FN}(${A}.split("${B_VAL}").length().toString() == "${S_SP1_N}",
+               "the element count of split() [CPython]");
+    ${CHECK_FN}(${DUMP_ARR}(${A}.split("${B_VAL}", 1)) == "${S_SP1M1}",
+               "split() with maxsplit=1 [CPython]");
+    ${CHECK_FN}(${DUMP_ARR}(${A}.split("${MISS_VAL}")) == "${S_SP_MISS}",
+               "an absent separator yields the whole string [CPython]");
+    ${CHECK_FN}(${DUMP_ARR}(${A}.split("${B_VAL}", 0)) == "${S_SP0}",
+               "maxsplit=0 splits nothing [CPython]");
+    ${CHECK_FN}(${DUMP_ARR}(${COL}.split(",")) == "${S_SP_COL}",
+               "empty fields are kept between separators [CPython]");
+    ${CHECK_FN}(${DUMP_ARR}(${COL}.rsplit(",")) == "${S_SP_COL}",
+               "rsplit() without maxsplit equals split() [CPython]");
+    ${CHECK_FN}(${DUMP_ARR}(${COL}.rsplit(",", 2)) == "${S_RSP_COL2}",
+               "rsplit() counts splits from the right [CPython]");
+    ${CHECK_FN}(${DUMP_ARR}(${COL}.split(",", 2)) == "${S_SP_COL2}",
+               "split() counts splits from the left [CPython]");
+    ${CHECK_FN}(${DUMP_ARR}(${MIX}.split("${EMOJI}")) == "${S_SP_MIX}",
+               "splitting on a surrogate pair [手册]");
+    ${CHECK_FN}(${DUMP_ARR}(${A}.split("${A_VAL}")) == "${S_SP_ALL}",
+               "splitting on the whole string yields two empty fields [CPython]");
+    ${CHECK_FN}(${DUMP_ARR}("".split("x")) == "<1:>",
+               "splitting the empty string yields one empty field [CPython]");
+    ${CHECK_FN}(${DUMP_STR}("-".join(["${M1}", "${M2}"])) == "${S_JOIN2}",
+               "join() inserts the separator [手册]");
+    ${CHECK_FN}(${DUMP_STR}("-".join([])) == "[]", "joining an empty array is empty [手册]");
+    ${CHECK_FN}(${DUMP_STR}("-".join([""])) == "[]",
+               "joining one empty element is empty [CPython]");
+    ${CHECK_FN}(${DUMP_STR}("-".join(["", ""])) == "${S_JOIN11}",
+               "joining two empty elements yields one separator [CPython]");
+    ${CHECK_FN}(${DUMP_STR}("".join(["${M1}", "${M2}"])) == "${S_JOIN_EMPTYSEP}",
+               "an empty separator concatenates [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${JOIN_FN}("-", ["${M1}"])) == "${S_JOIN_ONE}",
+               "a one-element join leaves the element alone [string.c]");
+    ${CHECK_FN}(${DUMP_STR}(${JOIN_FN}("${B_VAL}", ${A}.split("${B_VAL}"))) == "${S_JOIN_RT}",
+               "joining with the separator round-trips [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${JOIN_FN}("|", [])) == "[]",
+               "an empty array through a function is empty [string.c]");
+
+    // ===================== 6. 替换 =====================
+    ${CHECK_FN}(${DUMP_STR}(${A}.replace("${B_VAL}", "${R_VAL}")) == "${U_REPL_ALL}",
+               "replace() replaces every occurrence [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${MV}.replace("${Q_VAL}", "${R_VAL}", 1)) == "${U_MV_C1}",
+               "count=1 replaces only the first occurrence [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${MV}.replace("${Q_VAL}", "${R_VAL}", ${MV_N})) == "${U_MV_ALL}",
+               "a count above the number of occurrences replaces all [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${MV}.replace("${Q_VAL}", "${R_VAL}", 0)) == "${U_MV}",
+               "count=0 replaces nothing [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.replace("${B_VAL}", "")) == "${U_REPL_DEL}",
+               "an empty replacement deletes the occurrence [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.replace("${MISS_VAL}", "${R_VAL}")) == "${U_A}",
+               "replacing a missing needle changes nothing [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.replace("", "${R_VAL}")) == "${U_A}",
+               "an empty old does not raise and changes nothing [实测]");
+    ${CHECK_FN}(${DUMP_STR}(${MIX}.replace("${EMOJI}", "${R_VAL}")) == "${U_MIX_REPL}",
+               "replacing a surrogate pair [手册]");
+    ${CHECK_FN}(${DUMP_STR}("".replace("a", "b")) == "[]", "replacing in the empty string [CPython]");
+
+    // ===================== 7. 去空白与去字符集 =====================
+    ${CHECK_FN}(${DUMP_STR}(${SP}.strip()) == "${U_SP_STRIP}", "strip() removes spaces [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${SP}.lstrip()) == "${U_SP_L}", "lstrip() [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${SP}.rstrip()) == "${U_SP_R}", "rstrip() [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${XW}.strip("x")) == "${U_XW_S}",
+               "strip(chars) removes any of the characters [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${XW}.lstrip("x")) == "${U_XW_L}", "lstrip(chars) [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${XW}.rstrip("x")) == "${U_XW_R}", "rstrip(chars) [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.strip("${STRIP_SET_VAL}")) == "${U_A_STRIP_SET}",
+               "a character set that appears on both ends [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.strip("")) == "${U_A}",
+               "an empty character set removes nothing [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.lstrip("${MISS_VAL}")) == "${U_A}",
+               "a character set not present removes nothing [CPython]");
+    ${CHECK_FN}(${DUMP_STR}("".strip()) == "[]", "stripping the empty string [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${SP}.strip("${MISS_VAL}")) == "${U_SP}",
+               "a character set that matches nothing keeps the padding [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${MIX}.strip(${CJK})) == "${U_MIX_STRIP_CJK}",
+               "stripping a BMP non-ASCII code unit [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${TAB_STR}.strip()) == "[]",
+               "strip() also removes tabs [手册]");
+
+    // ===================== 8. 大小写（只处理ASCII） =====================
+    ${CHECK_FN}(${DUMP_STR}(${A}.upper()) == "${U_A_UP}", "upper() [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.lower()) == "${U_A_LO}", "lower() [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.swapcase()) == "${U_A_SW}", "swapcase() [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${MIX}.upper()) == "${U_MIX_UP}",
+               "non-ASCII code units are left alone [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${MIX}.swapcase()) == "${U_MIX_SW}",
+               "swapcase() only swaps ASCII [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${ACCENT}.swapcase()) == "${U_ACCENT}",
+               "Latin-1 letters are not swapped [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${CJK}.upper()) == "${U_CJK}", "a BMP non-ASCII letter [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.upper().lower()) == "${U_A_LO}",
+               "lower() undoes upper() for ASCII [手册]");
+    ${CHECK_FN}(${DUMP_STR}("".upper()) == "[]", "upper() of the empty string [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${NUL}.upper()) == "${U_NUL_UP}",
+               "upper() after a U+0000 [手册]");
+
+    // ===================== 9. 判断族（只认ASCII） =====================
+    ${CHECK_FN}(${A}.isascii() == true, "isascii() [string.h]");
+    ${CHECK_FN}(${CJK}.isascii() == false, "a BMP non-ASCII letter is not ascii [string.h]");
+    ${CHECK_FN}(${MIX}.isascii() == false, "a surrogate pair is not ascii [string.h]");
+    ${CHECK_FN}("".isascii() == true, "the empty string is ascii [CPython]");
+    ${CHECK_FN}(${WORD}.isalpha() == true, "isalpha() [string.h]");
+    ${CHECK_FN}(${A}.isalpha() == false, "digits are not alpha [string.h]");
+    ${CHECK_FN}(${CJK}.isalpha() == false, "a BMP non-ASCII letter is not alpha [实测]");
+    ${CHECK_FN}("".isalpha() == false, "the empty string is not alpha [CPython]");
+    ${CHECK_FN}(${DIGITS}.isdigit() == true, "isdigit() [string.h]");
+    ${CHECK_FN}(${A}.isdigit() == false, "letters are not digits [string.h]");
+    ${CHECK_FN}("".isdigit() == false, "the empty string is not digits [CPython]");
+    ${CHECK_FN}(${A}.isalnum() == true, "isalnum() accepts letters and digits [string.h]");
+    ${CHECK_FN}(${WORD}.isalnum() == true, "isalnum() on letters [string.h]");
+    ${CHECK_FN}(${CJK}.isalnum() == false, "a BMP non-ASCII letter is not alnum [实测]");
+    ${CHECK_FN}("".isalnum() == false, "the empty string is not alnum [CPython]");
+    ${CHECK_FN}(${DIGITS}.isdecimal() == true, "isdecimal() [string.h]");
+    ${CHECK_FN}(${FLOAT_STR}.isdecimal() == false, "a decimal point is not a decimal [string.h]");
+    ${CHECK_FN}(${DIGITS}.isnumeric() == true, "isnumeric() [string.h]");
+    ${CHECK_FN}(${FLOAT_STR}.isnumeric() == false, "a decimal point is not numeric [string.h]");
+    ${CHECK_FN}(${SPACE}.isspace() == true, "isspace() [string.h]");
+    ${CHECK_FN}(${WORD}.isspace() == false, "letters are not space [string.h]");
+    ${CHECK_FN}(${TAB_STR}.isspace() == true, "a tab is space [string.h]");
+    ${CHECK_FN}("".isspace() == false, "the empty string is not space [CPython]");
+    ${CHECK_FN}(${WORD}.islower() == true, "islower() [string.h]");
+    ${CHECK_FN}(${LOWER_MIX}.islower() == true, "digits do not spoil islower() [string.h]");
+    ${CHECK_FN}(${UPPER_WORD}.islower() == false, "upper-case letters are not lower [string.h]");
+    ${CHECK_FN}(${UPPER_WORD}.isupper() == true, "isupper() [string.h]");
+    ${CHECK_FN}(${UPPER_MIX}.isupper() == true, "digits do not spoil isupper() [string.h]");
+    ${CHECK_FN}(${WORD}.isupper() == false, "lower-case letters are not upper [string.h]");
+    ${CHECK_FN}(${A}.isprintable() == true, "isprintable() [string.h]");
+    ${CHECK_FN}(${NL_STR}.isprintable() == false, "a newline is not printable [string.h]");
+    ${CHECK_FN}(${CJK}.isprintable() == true, "a non-ASCII letter is printable [string.h]");
+    ${CHECK_FN}(${MIX}.isprintable() == true, "a surrogate pair is printable [string.h]");
+    ${CHECK_FN}(${NUL}.isprintable() == false, "U+0000 is not printable [string.h]");
+    ${CHECK_FN}("".isprintable() == true, "the empty string is printable [CPython]");
+    ${CHECK_FN}(${WORD}.isidentifier() == true, "isidentifier() [string.h]");
+    ${CHECK_FN}(${ID_UNDERSCORE}.isidentifier() == true, "a leading underscore is fine [手册]");
+    ${CHECK_FN}(${DIGITS}.isidentifier() == false, "a leading digit is not an identifier [手册]");
+    ${CHECK_FN}(${CJK}.isidentifier() == true, "a CJK letter is an identifier [手册]");
+    ${CHECK_FN}(${MIX}.isidentifier() == false, "a surrogate pair is not an identifier [手册]");
+    ${CHECK_FN}(${ID_SPACE}.isidentifier() == false, "a space is not an identifier [手册]");
+    ${CHECK_FN}("".isidentifier() == false, "the empty string is not an identifier [手册]");
+
+    // ===================== 10. 补齐 =====================
+    ${CHECK_FN}(${DUMP_STR}(${A}.ljust(${W}, "-")) == "${U_A_LJ}", "ljust() pads on the right [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.rjust(${W}, "-")) == "${U_A_RJ}", "rjust() pads on the left [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.zfill(${W})) == "${U_A_ZF}", "zfill() pads with zeros [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.ljust(${N_A}, "-")) == "${U_A}",
+               "a width equal to the length pads nothing [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.ljust(${N_A_MINUS_1}, "-")) == "${U_A}",
+               "a width below the length pads nothing [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.ljust(${N_A_PLUS_1}, "-")) == "${U_A_ONE_PAD}",
+               "a width one above the length adds one character [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.ljust(${W}, "ab")) == "${U_A_LJ_MULTI}",
+               "a multi-character fill uses its first character [实测]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.ljust(${W}, "")) == "${U_A_LJ_EMPTY}",
+               "an empty fill falls back to spaces [实测]");
+    ${CHECK_FN}(${DUMP_STR}("".ljust(${W}, "-")) == "${U_EMPTY_LJ}",
+               "padding the empty string [CPython]");
+    ${CHECK_FN}(${DUMP_STR}("".zfill(${W})) == "${U_EMPTY_ZF}",
+               "zfill() of the empty string [CPython]");
+    ${CHECK_FN}(${DUMP_STR}("-12".zfill(${W})) == "${U_ZF_NEG}",
+               "zfill() keeps the sign in front [手册]");
+    ${CHECK_FN}(${DUMP_STR}("+12".zfill(${W})) == "${U_ZF_POS}",
+               "zfill() keeps a plus sign in front [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.rjust(2, "-")) == "${U_A}",
+               "rjust() with a width below the length [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${MIX}.ljust(${N_MIX}, "-")) == "${U_MIX}",
+               "padding a surrogate-pair string to its own length [手册]");
+
+    // ===================== 11. 拼接与重复 =====================
+    ${CHECK_FN}(${DUMP_STR}(${A}.concat("${BANG}")) == "${U_A_BANG}", "concat() [string.h]");
+    ${CHECK_FN}(${DUMP_STR}(${A} + "${BANG}") == "${U_A_BANG}", "+ concatenates [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A} + "") == "${U_A}", "adding the empty string [手册]");
+    ${CHECK_FN}(${DUMP_STR}("" + ${A}) == "${U_A}", "adding to the empty string [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A} * 2) == "${U_A_X2}", "s * n [手册]");
+    ${CHECK_FN}(${DUMP_STR}(2 * ${A}) == "${U_A_X2}", "n * s (__rmul__) [string.h]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.repeat(2)) == "${U_A_X2}", "repeat() [string.h]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.repeat(0)) == "[]", "repeating zero times [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A}.repeat(1)) == "${U_A}", "repeating once [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A} * 0) == "[]", "s * 0 [手册]");
+    ${CHECK_FN}(${DUMP_STR}("".repeat(5)) == "[]", "repeating the empty string [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${A} + ${MIX}[${E_IDX_HI}:${E_IDX_END}]) == "${U_A_PLUS_EMOJI}",
+               "concatenating a surrogate pair [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${REV_STR_FN}(${A} + ${A})) == "${U_A_X2_REV}",
+               "a concatenated temporary through a function [string.c]");
+
+    // ===================== 12. 数值转换 =====================
+    ${CHECK_FN}(${HEX_STR}.int(16).toString() == "${HEX_V}", "int(16) parses hexadecimal [手册]");
+    ${CHECK_FN}(${HEX_PREFIX_STR}.int(16).toString() == "${HEX_V}",
+               "int(16) accepts a 0x prefix [手册]");
+    // base=0 按前缀自动判定（223二.14起与CPython一致）
+    ${CHECK_FN}(${HEX_PREFIX_STR}.int(0).toString() == "${HEX_V}",
+               "base 0 detects the 0x prefix [223]");
+    ${CHECK_FN}(${DEC_STR}.int(0).toString() == "${DEC_V}",
+               "base 0 parses plain decimal [223]");
+    ${CHECK_FN}(${DEC_STR}.int().toString() == "${DEC_V}", "int() parses decimal [手册]");
+    ${CHECK_FN}(${BIN_STR}.int(2).toString() == "${BIN_V}", "int(2) [手册]");
+    // 整串必须是合法数字字面量（223二.14起与CPython一致）：带垃圾后缀一律抛异常
+    try {
+        int64 mixedInt = ${MIXED_NUM}.int();
+        ${CHECK_FN}(false, "int() with trailing junk must raise [223]");
+    } catch Exception eMixed {
+        ${CHECK_FN}(true, "int() with trailing junk raises [223]");
+    }
+    try {
+        int64 abcInt = "abc".int();
+        ${CHECK_FN}(false, "int() without any digit must raise [223]");
+    } catch Exception eAbc {
+        ${CHECK_FN}(true, "int() without any digit raises [223]");
+    }
+    ${CHECK_FN}(${SP_NUM_STR}.int().toString() == "${SP_NUM_V}",
+               "int() skips leading spaces [手册]");
+    ${CHECK_FN}(${NEG_NUM_STR}.int().toString() == "${NEG_NUM_V}",
+               "int() accepts a sign [手册]");
+    ${CHECK_FN}(${FLT_STR}.float().toString() == "${FLT_V}", "float() [手册]");
+    ${CHECK_FN}(${EXP_STR}.float().toString() == "${EXP_V}",
+               "float() with an exponent [手册]");
+    ${CHECK_FN}(${HEX_OUT_STR}.int(16).toString() == "${HEX_V}",
+               "int(16) parses hexadecimal [手册]");
+    ${CHECK_FN}(string.fromInt(0) == "0", "fromInt(0) [手册]");
+    ${CHECK_FN}(string.fromInt(${IV}) == "${IV_S}", "fromInt() [手册]");
+    ${CHECK_FN}(string.fromInt(${NEG_IV}) == "${NEG_IV_S}",
+               "fromInt() of a negative value keeps the minus sign [手册]");
+    ${CHECK_FN}(string.fromInt(${NEG_IV}, 16) == "${NEG_IV_S16}",
+               "fromInt() of a negative value in base 16 keeps the minus sign [手册]");
+    ${CHECK_FN}(string.fromInt(${IV}, 16) == "${IV_S16}",
+               "fromInt() in base 16 uses a minus sign [手册]");
+    ${CHECK_FN}(string.fromInt(${IV}, 2) == "${IV_S2}", "fromInt() in base 2 [手册]");
+    ${CHECK_FN}(string.fromInt(${IV}, 0) == "${IV_S0}",
+               "base 0 falls back to decimal (int(0) would not parse it) [实测]");
+    ${CHECK_FN}(string.fromInt(${IV}, 10) == "${IV_S}", "fromInt() in base 10 [手册]");
+    ${CHECK_FN}(string.fromInt(${I64_MIN}) == "${I64_MIN_S}", "fromInt() at INT64_MIN [手册]");
+    ${CHECK_FN}(string.fromInt(${I64_MAX}) == "${I64_MAX_S}", "fromInt() at INT64_MAX [手册]");
+    ${CHECK_FN}(string.fromFloat(${FLT_IV}) == "${FLT_IV_S}", "fromFloat() [手册]");
+    ${CHECK_FN}(string.fromFloat(1.5) == "1.5", "fromFloat() with a fraction [手册]");
+    ${CHECK_FN}(string.fromFloat(-0.0) == "-0", "fromFloat() keeps the sign of -0 [手册]");
+    ${CHECK_FN}(string.fromFloat(${FLT_BIG}) == "${FLT_BIG_S}",
+               "fromFloat() of a large value [手册]");
+
+    // ===================== 13. toString 家族 =====================
+    ${CHECK_FN}(42.toString() == "42", "an int literal [手册]");
+    ${CHECK_FN}(${I32}.toString() == "${I32_S}", "an int32 value [string.h]");
+    ${CHECK_FN}((${I32} + 0).toString() == "${I32_S}", "an int32 expression [string.h]");
+    ${CHECK_FN}(${NEG_I64}.toString() == "${NEG_I64_S}", "an int64 value [string.h]");
+    ${CHECK_FN}(${U8}.toString() == "${U8_S}", "a uint8 value [string.h]");
+    ${CHECK_FN}(${U16}.toString() == "${U16_S}", "a uint16 value [string.h]");
+    ${CHECK_FN}(${U32}.toString() == "${U32_S}", "a uint32 value [string.h]");
+    ${CHECK_FN}(${U64}.toString() == "${U64_S}", "a uint64 value [string.h]");
+    ${CHECK_FN}(${F64}.toString() == "${F64_S}", "a float64 value [string.h]");
+    ${CHECK_FN}(true.toString() == "true", "a bool value [手册]");
+    ${CHECK_FN}(false.toString() == "false", "a false bool value [手册]");
+    ${CHECK_FN}(${A}.toString() == "${A_VAL}", "a string returns itself [手册]");
+    ${CHECK_FN}(${MIX}.toString() == "${MIX_VAL}", "a surrogate pair through toString() [手册]");
+    ${NO_TS} ${NO_TS_VAR} = ${NO_TS}(${ARG});
+    ${CHECK_FN}(${NO_TS_VAR}.toString().startswith("(${CLASS_NAME}@") == true,
+               "a class without toString() uses the default form [手册]");
+    ${CHECK_FN}(${NO_TS_VAR}.toString().length() > ${CLASS_MIN_LEN},
+               "the default form carries the class name and an address [手册]");
+
+    // ===================== 14. 含U+0000的串与空串 =====================
+    ${CHECK_FN}(${DUMP_STR}(${NUL}[1]) == "[0]", "U+0000 is reachable by index [手册]");
+    ${CHECK_FN}(${NUL}.find("${ZERO_ESC}").toString() == "1", "searching for U+0000 [手册]");
+    ${CHECK_FN}(${NUL}.count("${ZERO_ESC}").toString() == "1", "counting U+0000 [手册]");
+    ${CHECK_FN}(${DUMP_ARR}(${NUL}.split("${ZERO_ESC}")) == "${S_NUL_SPLIT}",
+               "splitting on U+0000 [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${NUL}.strip("${ZERO_ESC}")) == "${U_NUL}",
+               "U+0000 at neither end is not stripped [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${NUL}.replace("${ZERO_ESC}", "${R_VAL}")) == "${U_NUL_REPL}",
+               "replacing U+0000 [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${NUL}[0:2]) == "${U_NUL_HEAD}",
+               "a slice that ends after U+0000 [手册]");
+    ${CHECK_FN}(${DUMP_STR}("".concat("")) == "[]", "empty concat empty [手册]");
+    ${CHECK_FN}(${DUMP_STR}("".repeat(0)) == "[]", "empty repeat zero [手册]");
+    ${CHECK_FN}("".startswith("") == true, "the empty string starts with empty [CPython]");
+    ${CHECK_FN}("".endswith("") == true, "the empty string ends with empty [CPython]");
+    ${CHECK_FN}("".find("${B_VAL}").toString() == "4294967295", "finding in empty [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${NUL}.slice(0, 3)) == "${U_NUL}",
+               "slice() over the whole NUL string [string.h]");
+
+    // ===================== 15. 长串（数千码元） =====================
+    string ${LONG} = ${A}.repeat(${K});
+    ${CHECK_FN}(${LONG}.length() == ${N_LONG}, "a long string keeps its length [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${LONG}[${LONG_I}]) == "${U_LONG_I}",
+               "a code unit deep inside a long string [手册]");
+    ${CHECK_FN}(${DUMP_STR}(${LONG}[${LONG_LO}:${LONG_HI}]) == "${U_LONG_SL}",
+               "a slice deep inside a long string [手册]");
+    ${CHECK_FN}(${LONG}.find("${B_VAL}").toString() == "${F_LONG_FIND}",
+               "the first occurrence in a long string [CPython]");
+    ${CHECK_FN}(${LONG}.rfind("${B_VAL}").toString() == "${F_LONG_RFIND}",
+               "the last occurrence in a long string [CPython]");
+    ${CHECK_FN}(${LONG}.count("${B_VAL}").toString() == "${F_LONG_COUNT}",
+               "counting in a long string [CPython]");
+    ${CHECK_FN}(${LONG}.split("${B_VAL}").length().toString() == "${F_LONG_PARTS}",
+               "the number of fields in a long string [CPython]");
+    ${CHECK_FN}(${DUMP_STR}(${LONG}.upper().slice(0, ${N_A})) == "${U_A_UP}",
+               "a long temporary through upper() and slice() [string.c]");
+    ${CHECK_FN}(${DUMP_STR}(${LONG}.replace("${B_VAL}", "${R_VAL}", 1).slice(0, ${N_A})) == "${U_LONG_REPL1}",
+               "a long temporary through replace() and slice() [string.c]");
+    ${CHECK_FN}(${DUMP_STR}(${LONG}[0:${N_A}]) == "${U_A}", "slicing a long temporary [string.c]");
+    ${CHECK_FN}(${DUMP_STR}(${LONG}.slice(0, ${N_A})) == "${U_A}",
+               "slice() on a long temporary [string.c]");
+
+    // ===================== 16. 函数、类成员与数组元素上的方法 =====================
+    ${MEMBER} ${HOLDER}("${A_VAL}");
+    ${CHECK_FN}(${DUMP_STR}(${HOLDER}.shout()) == "${U_A_UP}",
+               "upper() on a string member [string.c]");
+    ${CHECK_FN}(${DUMP_STR}(${HOLDER}.cut(${NEG_IDX})) == "${U_A_NEG}",
+               "an index on a string member [string.c]");
+    ${CHECK_FN}(${HOLDER}.size() == ${N_A}, "length() on a string member [string.c]");
+    ${CHECK_FN}(${DUMP_STR}(${HOLDER}.tail(2)) == "${U_TAIL2}",
+               "a slice whose bound comes from length() [string.c]");
+    ${CHECK_FN}(${HOLDER}.text.length() == ${N_A}, "a member read for a method call [string.c]");
+    string[] ${PARTS} = ${A}.split("${B_VAL}");
+    ${CHECK_FN}(${DUMP_STR}(${PARTS}[0]) == "${U_PART0}", "an element of split() [CPython]");
+    ${CHECK_FN}(${PARTS}[0].length() == ${N_PART0}, "length() on an array element [string.c]");
+    ${CHECK_FN}(${PARTS}[${PARTS_LAST}].length() == ${N_PART_LAST},
+               "length() on the last array element [string.c]");
+    ${CHECK_FN}(${DUMP_STR}(${PARTS}[0].upper()) == "${U_PART0_UP}",
+               "upper() on an array element [string.c]");
+    ${CHECK_FN}(${DUMP_STR}(${FIRST_FN}(${PARTS}[${PARTS_LAST}])) == "${U_PART_LAST_0}",
+               "an element passed to a function [string.c]");
+
+    // ===================== 17. 与码元数组的互转 =====================
+    uint16[] ${UNITS} = ${MIX}.unicode();
+    ${CHECK_FN}(${UNITS}.length() == ${N_MIX}, "unicode() keeps the code-unit count [手册]");
+    ${CHECK_FN}(${UNITS}[${E_IDX}].toString() == "${U_MIX_CJK0}",
+               "a BMP non-ASCII code unit as a number [手册]");
+    ${CHECK_FN}(${UNITS}[${E_IDX_HI}].toString() == "${U_MIX_HI0}",
+               "the high surrogate as a number [手册]");
+    ${CHECK_FN}(${UNITS}[${E_IDX_LO}].toString() == "${U_MIX_LO0}",
+               "the low surrogate as a number [手册]");
+    ${CHECK_FN}(${DUMP_UNITS}(${UNITS}[0:2]) == "${U_UNITS_HEAD}",
+               "slicing a code-unit array [手册]");
+    ${CHECK_FN}(${DUMP_UNITS}(${UNITS}[${E_IDX_HI}:${E_IDX_END}]) == "${U_UNITS_PAIR}",
+               "slicing out the surrogate pair [手册]");
+    ${CHECK_FN}(${UNITS}.length() == ${A}.length() + (${N_MIX} - ${N_A}),
+               "size_t arithmetic on a code-unit count [手册]");
+
+    // ===================== 18. 相等与不等运算符 =====================
+    ${CHECK_FN}(${A} == ${A}[0:${N_A}], "== compares by content, not by identity [手册]");
+    ${CHECK_FN}(${A} == ${A}, "a string equals itself [手册]");
+    ${CHECK_FN}("" == "", "two empty strings are equal [手册]");
+    ${CHECK_FN}(("" != ${A}) == true, "the empty string differs from a non-empty one [手册]");
+    ${CHECK_FN}((${A} != ${A} + "!") == true, "a prefix is not equal to the longer string [手册]");
+    ${CHECK_FN}((${A} + "!" != ${A}) == true, "!= does not depend on the operand order [手册]");
+    ${CHECK_FN}((${A} != ${A}) == false, "a string does not differ from itself [手册]");
+    ${CHECK_FN}((${A} != ${MIX}) == true, "different code units compare unequal [手册]");
+    ${CHECK_FN}((${A}.upper() != ${A}) == true,
+               "changing an ASCII letter breaks equality [手册]");
+    ${CHECK_FN}((${A}[0:1] != ${A}) == true,
+               "a shorter slice compares unequal to the whole string [手册]");
+
+    // ===================== 19. 手册点名的原文例子（逐条照抄期望） =====================
+    ${CHECK_FN}("aaa".rfind("aa").toString() == "1", "手册: \"aaa\".rfind(\"aa\") == 1（允许重叠）[手册]");
+    ${CHECK_FN}("ababa".rfind("aba").toString() == "2", "手册: \"ababa\".rfind(\"aba\") == 2 [手册]");
+    ${CHECK_FN}("aaa".count("aa").toString() == "1", "手册: count 统计的是非重叠次数 [手册]");
+    ${CHECK_FN}("aaa".replace("a", "b", 0) == "aaa", "手册: replace 的 count 为 0 时一处也不替换 [手册]");
+    ${CHECK_FN}("ab".ljust(4, "*") == "ab**", "手册: \"ab\".ljust(4, \"*\") == \"ab**\" [手册]");
+    ${CHECK_FN}("ab".rjust(4, "*") == "**ab", "手册: \"ab\".rjust(4, \"*\") == \"**ab\" [手册]");
+    ${CHECK_FN}("42".zfill(5) == "00042", "手册: \"42\".zfill(5) == \"00042\" [手册]");
+    ${CHECK_FN}("Éé".upper() == "Éé", "手册: upper() 只转换ASCII字母 [手册]");
+    ${CHECK_FN}("ß".upper() == "ß", "手册: 不做SpecialCasing（不改长度）[手册]");
+    ${CHECK_FN}(".5".float() == 0.5, "手册: \".5\".float() == 0.5 [手册]");
+    ${CHECK_FN}("5.".float() == 5.0, "手册: \"5.\".float() == 5.0 [手册]");
+    // 整串必须是合法数字字面量（223二.14）：前缀解析与"失败给0"都已取消
+    try {
+        int64 junkInt = "42abc".int();
+        ${CHECK_FN}(false, "trailing junk must raise [223]");
+    } catch Exception eJunk {
+        ${CHECK_FN}(true, "trailing junk raises [223]");
+    }
+    try {
+        int64 noDigit = "abc".int();
+        ${CHECK_FN}(false, "no digit must raise [223]");
+    } catch Exception eNoDigit {
+        ${CHECK_FN}(true, "no digit raises [223]");
+    }
+    ${CHECK_FN}("0x1f".int(16).toString() == "31", "手册: int(16) 接受 0x 前缀 [手册]");
+    // base 不在 0/2~36 时抛异常（223二.14）
+    try {
+        int64 badBase = "11".int(1);
+        ${CHECK_FN}(false, "an illegal base must raise [223]");
+    } catch Exception eBase {
+        ${CHECK_FN}(true, "an illegal base raises [223]");
+    }
+    ${CHECK_FN}(string.fromFloat(3.14) == "3.14", "手册: string.fromFloat(3.14) == \"3.14\" [手册]");
+    ${CHECK_FN}(string.fromFloat(1.0) == "1", "手册: fromFloat 用 %.15g 风格 [手册]");
+    ${CHECK_FN}("aaa".rsplit("aa", 1)[1].length() == 0, "手册: \"aaa\".rsplit(\"aa\", 1) == [\"a\", \"\"] [手册]");
+    ${CHECK_FN}("a,b,c".rsplit(",", 1)[0] == "a,b", "手册: \"a,b,c\".rsplit(\",\", 1) == [\"a,b\", \"c\"] [手册]");
+
+    print("strings hunt #${PID} completed\n");
+}

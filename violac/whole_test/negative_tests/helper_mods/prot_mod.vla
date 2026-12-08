@@ -1,0 +1,31 @@
+// 278轮负向用例的助手模块：protected成员不应跨模块可用。
+import viola.io;
+
+protected fn protHelper() -> () {
+}
+
+protected class ProtSecret {
+    int32 v;
+
+    public sq __new__() -> (this) {
+    }
+}
+
+// 混合可见性的重载：protOv(int32)是protected，protOv(string)是public——
+// 跨模块按形参类型选中protected重载时（DeferredOverloadRef/泛型重载路径）
+// 也要拦截（278轮G1/G2补查）。
+protected fn protOv(int32 v) -> (uint64 result) {
+    result = 1u64;
+}
+
+public fn protOv(string v) -> (uint64 result) {
+    result = 2u64;
+}
+
+protected fn protGen::<T>(T v) -> (T result) {
+    result = v;
+}
+
+protected fn protGen::<T>(T a, T b) -> (T result) {
+    result = a;
+}

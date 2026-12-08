@@ -1,0 +1,21 @@
+// "方法未找到"的报错文本里，实参类型要用源码形式（见开发疑问记录203二.5）：
+// 元组的类型名是编译器生成的内部写法（viola$collections$Tuple$...），
+// 原先按类型名查符号表会报出含内部名称的"Type Tuple.xxx not found"。
+// 报错实际为 Method not found: ...unknown((viola.lang.int32, viola.lang.string))，
+// 本运行器把期望文本在左括号处截断（括号内容写不进期望），故各片段之间的
+// "..."（省略部分）兼作分隔符使用。
+// 期望报错：Method not found: ... unknown ... int32, string
+from viola.io import *;
+
+class Holder {
+    public fn known(int32 a) -> (int32 r) {
+        r = a;
+    }
+}
+
+sq main() -> () {
+    Holder h();
+    (int32, string) t = (1, "s");
+    h.unknown(t);
+    print("done\n");
+}

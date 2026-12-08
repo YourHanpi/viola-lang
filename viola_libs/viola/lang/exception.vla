@@ -1,0 +1,198 @@
+// Viola异常运行库声明。
+//
+// 命名空间：viola.lang.exception
+// 实现位于viola_libs/viola/lang/exception.c。
+// 异常类型为编译器内置类型，此处以wrapper类提供其原生方法的Viola声明
+// （分号代替函数体）。
+
+import cpart "runtime.h";
+
+wrapper class Exception {
+    // 构造函数（实现于viola_libs/viola/lang/exception.c）
+    public sq __new__(string message) -> (this);
+    // 获取异常消息
+    public fn what() -> (string result);
+    // 释放异常对象
+    public sq __del__() -> ();
+}
+
+// 运行期检查失败的异常（见开发疑问记录203一.7）：
+// 转换失败（(as T)的向下转换未通过运行期检查、数组转换的元素类型不符等）
+// 抛出本类型。继承自Exception，故catch (viola.lang.exception.Exception e)
+// 仍能捕获它（catch按$parent链判断子类型）。
+class RuntimeException extends Exception {
+    // 构造函数：分配对象并初始化基类成员（message）。
+    public sq __new__(string message) -> (this) {
+        super = Exception(message);
+    }
+}
+
+// 整数族算术溢出的异常（见开发疑问记录218二.5、24.txt三.10/二.10的答复）：
+// viola.math的整数族（factorial/perm/comb/gcd/lcm）在"真值超出返回类型
+// uint64/int64"时抛出本类型——原先抛通用的Exception基类，与os/io等的运行期
+// 失败无从区分；本类型使这类溢出可被精确捕获：
+//     try { ... viola.math.factorial(21) ... }
+//     catch (viola.lang.exception.OverflowError e) { ... }   // 精确捕获
+//     catch (viola.lang.exception.Exception e) { ... }       // 仍然捕获（父类）
+// 继承自Exception而**不是**RuntimeException：RuntimeException是"运行期检查
+// 失败"（转换失败、对空对象调用方法，见开发疑问记录215二.9），而整数溢出是
+// 算术范围条件；把它挂在RuntimeException下，会让"只期望类型检查失败"的
+// catch (RuntimeException e) 意外接住溢出。CPython的分族也是这个形状——
+// OverflowError属于ArithmeticError（在Exception之下），不在RuntimeError之下。
+// 类名与CPython的OverflowError同名（命名空间为viola.lang.exception）。
+// 文本形如"math.factorial: 21! overflows uint64"（函数名+实参+返回类型）。
+class OverflowError extends Exception {
+    // 构造函数：分配对象并初始化基类成员（message）。
+    public sq __new__(string message) -> (this) {
+        super = Exception(message);
+    }
+}
+
+// ================= 异常分族（见开发疑问记录227二.1） =================
+//
+// 0.1起基础库按CPython的分族抛出异常：原先无论哪种失败都抛Exception基类，
+// 移植代码里的`catch (ValueError)`/`catch (OSError)`因而接不到（文本早已与
+// CPython逐条对齐，见开发疑问记录226）。本族的每个类都是wrapper类：
+// C结构体与Exception逐字段相同（见runtime.h的
+// VIOLA_EXCEPTION_SUBCLASS_STRUCT）、$$vtable、构造函数与析构函数都在运行库
+// （viola_libs/viola/lang/exception.c）。名字与CPython一致（命名空间为
+// viola.lang.exception，故源码里写`catch (ValueError e)`或
+// `catch (viola.lang.exception.ValueError e)`皆可）：
+//     try { viola.math.gamma(0.0); }
+//     catch (ValueError e) { ... }            // 精确捕获
+//     catch (Exception e) { ... }             // 仍然捕获（父类）
+// 各级catch按$parent链匹配，故catch (OSError)也捕获FileNotFoundError等子类。
+// 编译器侧的内置类登记见symbol.py的_register_exception_subclass；那里把
+// Exception的成员与方法并入每个子类，使这些类的实例同样可以读message、
+// 调用what()。
+
+// 实参的值本身不合法（CPython的ValueError）：math.gamma等数学函数的域错误、
+// io.open的mode不合法、路径含内嵌NUL、切片步长为0、切片赋值个数不符、
+// 浮点->整型转换遇到NaN（见开发疑问记录232三）等。
+// 注意：**浮点函数的域/范围错误不抛**——sqrt(-1.0)给nan、exp(1000.0)给inf，
+// 与手册"浮点异常"一节一致（math.gamma与整数族是例外，见math.vla）。
+// 子类不增加字段，只换一个虚表，故构造与析构都只是"换一个本类虚表"。
+wrapper class ValueError extends Exception {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// 系统操作失败（CPython的OSError）：os/io的失败按errno映射到下面的子类，
+// 映射不出的errno即为本类。CPython里io.UnsupportedOperation也是OSError的子类，
+// 故本库把它挂在OSError之下（CPython的UnsupportedOperation同时继承ValueError，
+// 本语言只支持单继承，故只挂OSError一侧——catch (ValueError)接不到句柄方向错误，
+// 见开发疑问记录227）。
+wrapper class OSError extends Exception {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// errno为ENOENT
+wrapper class FileNotFoundError extends OSError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// errno为EEXIST
+wrapper class FileExistsError extends OSError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// errno为EACCES或EPERM
+wrapper class PermissionError extends OSError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// errno为EISDIR：把目录当文件操作（如open(<目录>)）
+wrapper class IsADirectoryError extends OSError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// errno为ENOTDIR：路径里某一段不是目录
+wrapper class NotADirectoryError extends OSError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// 句柄的方向/模式不支持该操作（CPython的io.UnsupportedOperation）：
+// 对只读句柄写、对只写句柄读等。
+wrapper class UnsupportedOperation extends OSError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// 查找失败（CPython的LookupError，见开发疑问记录228二.1的答复）：
+// IndexError的父类。CPython里LookupError之下是IndexError与KeyError；本库
+// 0.1没有KeyError（没有字典类型），LookupError因而只是IndexError的父类，
+// 但catch (LookupError e)可以一次接住所有下标类错误，与CPython的移植代码口径一致。
+wrapper class LookupError extends Exception {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// 下标越界（CPython的IndexError）：数组/字符串/切片的越界访问。
+// 自开发疑问记录228起挂在LookupError之下（与CPython的继承链一致：
+// IndexError -> LookupError -> Exception），故catch (LookupError e)也接得住。
+wrapper class IndexError extends LookupError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// Unicode错误（CPython的UnicodeError，见开发疑问记录269二.9的答复"考虑引入
+// UnicodeError"）：继承链与CPython 3.14一致——UnicodeError extends ValueError，
+// UnicodeEncodeError/UnicodeDecodeError extends UnicodeError。catch按$parent链
+// 匹配，故catch (ValueError e)接得住本族全部三个类，catch (UnicodeError e)
+// 接得住两个子类。
+// string.encode/decode的非法输入与io.file的编码转换失败已换为本族上报（269轮
+// 换族落地：读路径/decode→UnicodeDecodeError、写路径/encode→UnicodeEncodeError，
+// 报文文本不变；未知编码名仍LookupError，见开发疑问记录269三.15）。
+wrapper class UnicodeError extends ValueError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// 编码失败（CPython的UnicodeEncodeError）：把字符串按目标编码写成字节时遇到
+// 无法表示的字符（如ascii编码非ASCII字符）。
+wrapper class UnicodeEncodeError extends UnicodeError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// 解码失败（CPython的UnicodeDecodeError）：把字节按声明编码读成字符串时遇到
+// 非法字节序列（如utf-8的非法起始字节、utf-16的奇数字节数）。
+wrapper class UnicodeDecodeError extends UnicodeError {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// 类型错误（CPython的TypeError，见开发疑问记录228二.1的答复）：
+// 函数值调用（运行期才知道形参表）的两类实参错误——实参的静态类型与形参
+// 类型不符（argumentTypeError）、关键字名不在形参表中（keywordNameError）。
+// 改前两者抛Exception基类，移植代码里的`catch (TypeError e)`接不到；
+// 现在与CPython一样抛本类型。编译期已知的实参类型不符仍是编译错误
+// （本类只用于运行期检查）。
+wrapper class TypeError extends Exception {
+    public sq __new__(string message) -> (this);
+    public sq __del__() -> ();
+}
+
+// 整数除零的异常（见开发疑问记录226二.2）：
+// 整数`/`、`%`的除数为0时，生成的C调用运行库助手（见runtime.h的
+// viola$lang$intDiv 与 intMod），助手构造并上报本类型——改前C的整数除零是UB：
+// x86上SIGFPE（rc=136/0xC0000094）、stderr为空、try/catch接不住，整个进程死掉。
+//     try { int32 q = a / b; }
+//     catch (viola.lang.exception.ZeroDivisionError e) { ... }   // 精确捕获
+//     catch (viola.lang.exception.Exception e) { ... }            // 仍然捕获（父类）
+// 继承自Exception（与OverflowError同一族：都是算术范围条件，CPython的分族同形
+// ——ZeroDivisionError属于ArithmeticError，不在RuntimeError之下）。
+// 报文与CPython 3.14.7一致："division by zero"。
+// 位置（$file/$line）由生成的调用点给出，what()末尾因此带"\n\tat <文件> line <行>"。
+class ZeroDivisionError extends Exception {
+    // 构造函数：分配对象并初始化基类成员（message）。
+    public sq __new__(string message) -> (this) {
+        super = Exception(message);
+    }
+}

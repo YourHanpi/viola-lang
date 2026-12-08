@@ -1,0 +1,7 @@
+// enum体的`{`没有配对的`}`（文件在成员列表中途结束）必须报出编译错误。
+// 221二.12(b)：enum/interface/cpart体在记号耗尽处原先只报裸`Unexpected EOF`，
+// 不给出"期望什么记号"；现在与语句块同形，补上期望记号、位置取该体的左花括号。
+// 期望报错：Unexpected EOF: expected '}'
+enum Color {
+    RED;
+    GREEN

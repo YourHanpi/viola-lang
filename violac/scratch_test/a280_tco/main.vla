@@ -1,0 +1,28 @@
+// 280轮：0.1"漏洞修复"——尾递归的实参须按**旧值**同时求值
+// （计划原文：`recursive(f(y), g(x))`相当于`T1 $new$x = f(y); T2 $new$y = g(x);
+//  x = $new$x; y = $new$y; goto mark;`，不能写成x = f(y); y = g(x)）。
+// step(x, y) = step(y, x - 1)：第二个新实参依赖第一个旧实参x。
+// 正确序列：(5,0)→(0,4)→(4,-1)→(-1,3)→result 3；按错误语义会得到-2。
+from viola.io import *;
+
+fn step(int32 x, int32 y) -> (int32 result) {
+    if (x <= 0) {
+        result = y;
+    } else {
+        result = step(y, x - 1);
+    }
+}
+
+// 两个新实参都依赖旧值且互相不同
+fn gcdTail(int32 a, int32 b) -> (int32 result) {
+    if (b == 0) {
+        result = a;
+    } else {
+        result = gcdTail(b, a % b);
+    }
+}
+
+sq main() -> () {
+    print(step(5, 0).toString() + "\n");
+    print(gcdTail(48, 18).toString() + "\n");
+}

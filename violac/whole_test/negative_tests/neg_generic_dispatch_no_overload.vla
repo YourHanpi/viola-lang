@@ -1,0 +1,16 @@
+// 278轮泛型特化负向：模板体内调用的重载在特化后无候选（T=string无
+// describe(int64)候选，报No matching overload并列出候选）。
+// 期望报错：No matching overload: describe(string)
+from viola.io import *;
+
+fn describe(int64 v) -> (uint64 result) {
+    result = 2u64;
+}
+
+fn tagOf::<T>(T v) -> (uint64 result) {
+    result = describe(v);
+}
+
+sq main() -> () {
+    print(tagOf::<string>("x").toString());
+}

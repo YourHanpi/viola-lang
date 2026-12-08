@@ -1,0 +1,30 @@
+from viola.io import *;
+from viola.os import exit;
+// Viola C Compatibility Test Template
+// Tests: cpart functions and cpart imports
+
+// Import C headers
+import cpart "${C_HEADER_1}";
+import cpart <${C_HEADER_2}>;
+
+// cpart块内的C代码不被导入名改名宏改写（开发疑问记录262二.2）：`exit`在上面的
+// 导入之后仍指C库的exit（原先被改写成viola$os$exit，C阶段报参数不足）。
+// 函数只作编译期检查，从不调用。
+cpart {
+    static int cc_exit_probe(void) \{ if (0) \{ exit(1); \} return 0; \}
+}
+
+// C-style function using cpart sq
+// 函数体是C代码：返回值写在返回槽（与返回槽同名的指针形参）上，
+// 生成的C函数形如 void f(int a, int b, int *result, ...)
+cpart sq ${CPART_FUNC_NAME}(int a, int b) -> (int result) {
+    *result = a ${CPART_OP} b;
+}
+
+sq main() -> () {
+    // Call cpart function
+    int ${CPART_RESULT} = ${CPART_FUNC_NAME}(${CPART_ARG_A}, ${CPART_ARG_B});
+
+    // Print verification
+    print("${PRINT_MESSAGE}");
+}

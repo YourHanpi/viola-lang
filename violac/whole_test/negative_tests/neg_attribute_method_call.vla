@@ -1,0 +1,24 @@
+// 方法漏写括号（属性式取值）赋给非函数类型的目标：`h.get` 自46二.2(a)起是
+// **绑定方法值**（类型 () -> (int32)，见开发疑问记录46二.2(a)），赋给 int32
+// 目标时按普通赋值报类型不符。改前这是一条"方法不能当属性读、请加括号调用"的
+// 定向错误，实例接收者支持绑定取值后该文案不再存在，用例改断赋值的类型检查。
+// 期望报错：() -> (int32) cannot be assigned to int32.
+from viola.io import *;
+
+class Holder {
+    public int value;
+
+    public sq __new__(int v) -> (this) {
+        this.value = v;
+    }
+
+    public fn get() -> (int r) {
+        r = this.value;
+    }
+}
+
+sq main() -> () {
+    Holder h(3);
+    int v = h.get;
+    print(v.toString() + "\n");
+}

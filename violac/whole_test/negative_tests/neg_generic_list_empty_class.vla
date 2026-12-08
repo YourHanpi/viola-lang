@@ -1,0 +1,4 @@
+// 声明位置的泛型形参表不许为空（68.txt二.7/B12的答复，开发疑问记录264）。
+// 期望报错：A generic parameter list cannot be empty or end with a comma.
+class C::<> {
+}

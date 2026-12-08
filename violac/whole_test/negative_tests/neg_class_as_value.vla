@@ -1,0 +1,18 @@
+// 类名不能当值使用（见开发疑问记录35五.7）：`Box b = Box;`原先编译通过，
+// 生成的C把类名当表达式（`b = main$Box;`），C阶段报
+// "unexpected type name 'main$Box': expected expression"。
+// 期望报错：Type name 'Box' can not be used as a value
+from viola.io import *;
+
+class Box {
+    public int32 v;
+
+    public sq __new__(int32 x) -> (this) {
+        this.v = x;
+    }
+}
+
+sq main() -> () {
+    Box b = Box;
+    print("neg-class-as-value\n");
+}

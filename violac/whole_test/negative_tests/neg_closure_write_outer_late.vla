@@ -1,0 +1,14 @@
+// 闭包体不得写外层函数的局部变量（54.txt的【可能存在的新问题】）：
+// 闭包定义在外层变量初始化之前时，该变量尚未赋值，原先赋值不被"重复赋值"检查
+// 拦住、也不进捕获结构体，生成的C在闭包体里引用未声明的名字（C阶段才报
+// use of undeclared identifier）。现在在闭包定义处报出。
+// 期望报错：is captured by a closure and cannot be assigned inside it
+sq main() -> () {
+    int32 x;
+    auto f = sq() -> (int32 r) {
+        x = 99;
+        r = 1;
+    };
+    x = 5;
+    int32 v = f();
+}

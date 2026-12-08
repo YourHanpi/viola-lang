@@ -1,0 +1,14 @@
+// 231二.3起，模块级变量与内置异常族类名共用键空间（`int32 TypeError = 7;`的键就是
+// TypeError），显式导入过viola.lang.exception时不得占用这些名字（见neg_function_
+// named_reserved_imported.vla的同一套判据）。
+// 变量的符号表条目不携带位置，故报错指向"本模块显式导入viola.lang.exception"
+// 的那条导入语句（见symbol._raise_shadowed_exception_errors的fallback）。
+// 期望报错：Variable TypeError can not be declared: the name is already used by a class
+from viola.io import *;
+import viola.lang.exception;
+
+int32 TypeError = 7;
+
+sq main() -> () {
+    print(TypeError.toString() + "\n");
+}

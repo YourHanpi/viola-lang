@@ -1,0 +1,10 @@
+// 枚举体：枚举项之间必须写分号，换行/空白不是分隔符（第257轮起，
+// 见开发疑问记录257二.4的答复）。改前`enum E { A B }`被静默接受为两项。
+// 期望报错：separates its items with ';'
+enum NegEnumMissing {
+    A
+    B
+}
+
+sq main() -> () {
+}

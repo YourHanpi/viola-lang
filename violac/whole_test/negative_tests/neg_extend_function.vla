@@ -1,0 +1,15 @@
+// 父类位置写了一个函数名：报"<名>是函数、不是类"，文本不再出现内部字段名
+// `$parent`（见开发疑问记录230五.16）。
+// 期望报错：Class can not be extended: util is a function, not a class.
+from viola.io import *;
+
+sq util() -> (int32 r) {
+    r = 1;
+}
+
+class X extends util {
+}
+
+sq main() -> () {
+    print("x\n");
+}

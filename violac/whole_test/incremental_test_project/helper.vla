@@ -1,0 +1,76 @@
+// Viola增量编译回归测试的非入口模块（入口见main.vla，运行器见run_incremental_test.py）
+// 本模块在第二次编译（不带--clear-cache）中会被整块跳过：跳过时它不再编译，
+// 而它本应登记的项（模块级初始化、泛型实例化请求、复合类型）只能靠注册记录
+// 重放恢复（见开发疑问记录200二.7）。故此处放置三类可观测的登记项：
+// 本文件只使用语言内建类型，刻意不做通配导入：测试重点是本模块自身的登记重放，
+// 不让无关的导入API类型签名影响"是否可跳过"判定。
+//   - 模块级变量counter：初值来自函数调用，赋值语句只能写在模块的__global__中
+//     （C文件作用域不接受函数调用初值），不重放则counter保持文件作用域初值；
+//   - 跨模块泛型函数identity::<T>与泛型类Box::<T>：实例由入口模块发起，
+//     实例的初始化文本要补进本模块的__global__才会执行；
+//   - 多数值返回（元组类型）：复合类型定义按其注册模块生成。
+
+// counter的初值来源：非C常量，故模块级赋值必须放进__global__
+fn seed() -> (int result) {
+    result = 41;
+}
+
+int counter = seed() + 1;
+
+public fn get_counter() -> (int result) {
+    result = counter;
+}
+
+public fn identity::<T>(T x) -> (T r) {
+    r = x;
+}
+
+public class Box::<T> {
+    T value;
+
+    public sq __new__(T value) -> (this) {
+        this.value = value;
+    }
+
+    public fn get() -> (T result) {
+        result = this.value;
+    }
+}
+
+public fn split_pair(int id) -> (int left, int right) {
+    left = id;
+    right = id + 1;
+}
+
+// 多返回值函数：其异步包装（$async）多了个元组参数与元组返回值，
+// 元组的类型由入口模块的调用点引用、实现却按登记方生成——登记若在第二次
+// 编译中丢失，链接会报Tuple$...$__del__$_0未定义（见开发疑问记录200二.7）
+public fn labeled_pair(int id) -> (int number, string label) {
+    number = id + 1;
+    label = "pair";
+}
+
+// 数组/元组的值相等（开发疑问记录261二.3）：元组的__eq__/__ne__实现按元素
+// 类型单态化生成在入口模块的__main__.c中，而"请求"发生在**本模块**的调用点。
+// 第二次编译跳过本模块时它不再被编译，这两个方法（及其实参/返回元组）只能靠
+// 登记记录重放恢复——否则入口模块的调用点/本模块的既有.c在链接时报
+// Tuple$...$__eq__$_0未定义。
+public sq compare_pairs(int id) -> (bool result) {
+    (int, int) a = (id, id + 1);
+    (int, int) b = (id, id + 1);
+    (int, int) c = (id + 1, id);
+    result = a == b && a != c;
+}
+
+public fn describe_pair(int id) -> (string result) {
+    (int, int) pair = (id, id + 1);
+    result = pair.toString();
+}
+
+// 数组的toString（开发疑问记录262二.3）：实现按元素类型生成在入口模块的
+// __main__.c中，数组类型的登记发生在**本模块**。第二次编译跳过本模块时
+// 登记要靠重放恢复，否则入口模块生成的实现引用不存在的数组结构体/方法。
+public fn describe_values(int id) -> (string result) {
+    int[] values = [id, id + 1];
+    result = values.toString();
+}

@@ -1,0 +1,13 @@
+// auto不能别名一个有重载的函数名（见开发疑问记录44.txt二.3的答复"可以这么做"）：
+// 改前报`Name ov is not defined.`（名字其实存在）；现在给出定向文案，
+// 提示显式写出函数类型来选定重载。
+// 期望报错：Function ov has multiple overloads
+import viola.io;
+
+fn ov(int32 x) -> (int32 r) { r = x; }
+fn ov(string s) -> (string r) { r = s; }
+
+sq main() -> () {
+    auto f = ov;
+    print("unreachable\n");
+}

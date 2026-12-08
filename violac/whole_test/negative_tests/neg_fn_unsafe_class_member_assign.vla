@@ -1,0 +1,20 @@
+// 248二.3：unsafe类的普通成员允许在sq方法与析构中赋值，但fn体仍拒绝——
+// fn体的语句按需执行、可能被丢弃或重排，写入没有确定的执行时点。
+// 期望报错：fn functions can not assign to the member of an unsafe class 'n'
+import viola.io;
+
+unsafe class U {
+    public int32 n;
+
+    public sq __new__() -> (this) { this.n = 0; }
+
+    public fn next() -> (int32 r) {
+        this.n = this.n + 1;
+        r = this.n;
+    }
+}
+
+sq main() -> () {
+    U u();
+    print(u.next().toString() + "\n");
+}

@@ -1,0 +1,12 @@
+// 函数值成员不可比较：整个元组没有__eq__（开发疑问记录261二.3）。
+// 期望报错：is not defined
+from viola.io import *;
+
+fn inc(int32 x) -> (int32 r) { r = x + 1; }
+
+sq main() -> () {
+    ((int32) -> (int32), int32) t1 = (inc, 1);
+    ((int32) -> (int32), int32) t2 = (inc, 1);
+    bool r = t1 == t2;
+    _ = r;
+}

@@ -1,0 +1,9 @@
+// 类不能把自己的名字当泛型参数名（55.txt二.8的推广，探针agExpl255B/c06）：
+// `class Foo::<Foo>`会把类名遮蔽成类型参数，后续成员解析报出与真实原因无关的
+// "类名已被占用"；现在在声明处给出定向错误。
+// 期望报错：cannot use its own name as a generic type parameter:
+class NegSelf255::<NegSelf255> {
+    public int32 v;
+}
+
+sq main() -> () { }

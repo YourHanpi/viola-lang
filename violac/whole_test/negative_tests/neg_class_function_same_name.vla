@@ -1,0 +1,11 @@
+// 类名与模块级函数名不能相同；类先声明也必须给出稳定的编译期错误。
+// 期望报错：Type Token and module-level function Token cannot share a name.
+class Token {
+}
+
+sq Token(int32 value) -> (int32 result) {
+    result = value;
+}
+
+sq main() -> () {
+}

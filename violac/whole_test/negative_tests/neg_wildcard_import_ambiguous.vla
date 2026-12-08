@@ -1,0 +1,11 @@
+// 248二.8：两个通配导入导出同名但不同来源的类 -> 名字歧义（编译错误）。
+// 改前先导入者静默胜出/后者覆盖_symbol_types，两条导入表互相矛盾。
+// 期望报错：The name 'WildName' is ambiguous: it is exported by both 'helper_mods.wild_a' and 'helper_mods.wild_b'
+from viola.io import *;
+from helper_mods.wild_a import *;
+from helper_mods.wild_b import *;
+
+sq main() -> () {
+    WildName w();
+    print(w.tag() + "\n");
+}

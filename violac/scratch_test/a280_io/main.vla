@@ -1,0 +1,54 @@
+// 280轮：0.1计划一致性探针——viola.io（标准输出、文件串行读写：同步与
+// async两种调用方式；async文件操作由工作线程发起请求、主线程串行执行）。
+from viola.io import *;
+from viola.os import exit;
+
+sq check(bool ok, string label) -> () {
+    if (ok) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+sq main() -> () {
+    // 标准输出/标准错误
+    print("stdout line\n");
+    perror("stderr line\n");
+
+    // 文本读写
+    file w = open("a280_io.txt", "w", "utf-8");
+    write(w, "héllo\n");
+    write(w, "second");
+    w.close();
+
+    file r = open("a280_io.txt", "r", "utf-8");
+    check(r.readline() == "héllo\n", "readline");
+    check(read(r, -1) == "second", "read to end");
+    check(r.tell() == 13, "tell after reading (byte offset)");
+    r.seek(0, 0);
+    check(read(r, 1) == "h", "limited read");
+    r.close();
+
+    // 字节读写
+    file wb = open("a280_io.bin", "wb", "utf-8");
+    writeBytes(wb, [1u8, 2u8, 3u8]);
+    wb.close();
+    file rb = open("a280_io.bin", "rb", "utf-8");
+    uint8[] bytes = readBytes(rb, -1);
+    check(bytes.length() == 3 && bytes[0] == 1u8 && bytes[2] == 3u8, "readBytes / writeBytes");
+    rb.close();
+
+    // async：读写请求由工作线程发起、主线程串行执行
+    async string asyncText = read(open("a280_io.txt", "r", "utf-8"), -1);
+    check(asyncText == "héllo\nsecond", "async read");
+    async file asyncFile = open("a280_async.txt", "w", "utf-8");
+    async write(asyncFile, "async");
+    asyncFile.close();
+    file checkFile = open("a280_async.txt", "r", "utf-8");
+    check(read(checkFile, -1) == "async", "async write then sync read");
+    checkFile.close();
+
+    print("io done\n");
+}

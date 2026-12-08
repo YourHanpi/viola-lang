@@ -1,0 +1,9 @@
+// 非类型记号被当成类型名：`*x = 1;`（fn/sq体内）原先作为"类型名+名字"的声明语句
+// 漏到后端的类型词法器，报 `Unexpected character *`（[ERROR] Compiler VM）；本轮
+// （223二.16(b)）起由前端在类型名的首记号处报"不是类型名"，位置即语句起点。
+// `*`在Viola里只能写在解包赋值的源表达式之前（`... = *f();`）。
+// 期望报错：Unexpected token: *: this is not a type name
+sq main() -> () {
+    int32 x = 1;
+    *x = 1;
+}

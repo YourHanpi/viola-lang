@@ -1,0 +1,29 @@
+// tco_xmod 模板：模块乙（入口）——跨模块方法自递归TCO判据（见开发疑问记录212二.1）
+//
+// 变体两支：不定义子类（A.acc 做深递归）／定义重写子类B与只继承的C（A.acc 只做浅层、
+// B.acc 做深递归、并核对虚分派不被绕过）。
+from viola.io import *;
+import viola.os;
+from base import A;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq checkEq(int64 actual, int64 expected, string label) -> () {
+    if (actual == expected) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + ": expected=" + expected.toString()
+              + " actual=" + actual.toString() + "\n");
+        viola.os.exit(1);
+    }
+}
+
+${SUBCLASS_BLOCK}sq main() -> () {
+${MAIN_BODY}}

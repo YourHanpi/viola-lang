@@ -1,0 +1,196 @@
+from viola.io import *;
+from viola.os import exit;
+// Viola Module Alias Test Template
+// Tests: from...import with `as` aliases, and loading of the types that an
+// imported symbol references in its signature
+
+from ${MODULE_1} import ${FUNC_1} as ${FUNC_ALIAS}, ${CLASS_1} as ${CLASS_ALIAS}, ${MAKE_FUNC}, ${SCALE_FUNC};
+import ${MODULE_1} as ${MODULE_ALIAS};
+
+// 泛型函数体内以模块别名调用泛型函数：限定名与泛型实参同时出现时，
+// 调用点的C名必须与定义处一致（原实现重复拼接命名空间，链接失败，
+// 见开发疑问记录195）
+fn callViaModuleAlias::<T>(T[] values) -> (size_t result) {
+    T[] local = values;
+    int[] nums = [1, 2, 3];
+    result = ${MODULE_ALIAS}.${GENERIC_FUNC}::<int>(nums, local.length());
+}
+
+// 显式限定名不被内层同名绑定劫持（252二.4，开发疑问记录252）：泛型参数名与
+// 导入类同名，而参数类型显式写成"模块别名.类名"——按字面解析为导入的类，
+// 不因同名的泛型参数而改变（改前后端按限定名末段做遮蔽，类型被解析成泛型
+// 参数，声明处报`Symbol qualifiedShadowProbe not found`；探针agExpl251B/g05b）。
+fn qualifiedShadowProbe::<${CLASS_1}>(${MODULE_ALIAS}.${CLASS_1} boxed) -> (int32 result) {
+    result = boxed.get();
+}
+
+// 通配/别名导入的"源码名 -> C名"映射宏不影响同名形参/局部量（253二.4，
+// 开发疑问记录253）：`from 模块 import 类 as 别名;`同样会在头文件里发出
+// `#define 类 模块$类`（宏名是**原名**）。253前，函数里名为该类的形参/局部量
+// 被宏改写成C类型名，同一函数体内对`模块$类`类型的引用随即被这个同名形参
+// 遮蔽，生成的C报`must use 'struct' tag to refer to type '...'`或
+// `use of undeclared identifier '$_kwarg$...'`（探针agExpl252B/m02/m03/m05/s20）。
+// 现在头文件原型不写形参名、函数定义外按名字`#undef`并在定义后恢复。
+fn macroNameParam(int32 ${CLASS_1}) -> (int32 result) {
+    result = ${CLASS_1} * 2;
+}
+
+fn macroNameLocal() -> (int32 result) {
+    int32 ${CLASS_1} = ${VALUE_1};
+    result = ${CLASS_1} + 1;
+}
+
+sq macroNameCpart(int32 ${CLASS_1}) -> (int32 result) {
+    cpart {
+        *result = ${CLASS_1} + 3;
+    }
+}
+
+// 实例字段名与导入名映射宏的跨模块错配（253二.1的答复(a)，开发疑问记录
+// 253二.1/二.16）：编译器生成布局的类，实例字段C名带`$f`后缀，导入名宏
+// （宏名来自不含`$`的源码标识符）改写不到成员访问与结构体定义；cpart里按
+// 源码名写的`_this->字段`由块内的`#define 字段 字段$f`衔接。字段名与导入
+// 类名同名（${CLASS_1}）正是原先C报`no member named '<模块>$<类>'`的形状。
+class MacroFieldHolder {
+    public int32 ${CLASS_1};
+    public int32 plain;
+
+    public sq __new__(int32 v) -> (this) {
+        this.${CLASS_1} = v;
+        this.plain = v + 1;
+    }
+
+    public sq bump() -> () {
+        cpart {
+            _this->${CLASS_1} = _this->${CLASS_1} + 1;
+            _this->plain = _this->plain + 2;
+        }
+    }
+}
+
+sq main() -> () {
+    // Calling an aliased function
+    int sum = ${FUNC_ALIAS}(${VALUE_1}, ${VALUE_2});
+    if (sum == ${SUM}) {
+        print("alias-func-ok");
+    } else {
+        print("alias-func-FAIL");
+    }
+
+    // Using an aliased class
+    ${CLASS_ALIAS} obj(${VALUE_1});
+    if (obj.get() == ${VALUE_1}) {
+        print("alias-class-ok");
+    } else {
+        print("alias-class-FAIL");
+    }
+
+    // The signature of ${MAKE_FUNC} references ${ALIAS_TYPE}, which is loaded
+    // along with the imported function
+    ${ALIAS_TYPE} made = ${MAKE_FUNC}();
+    if (made == ${MAKE_VALUE}) {
+        print("alias-deptype-ok");
+    } else {
+        print("alias-deptype-FAIL");
+    }
+
+    int scaled = ${SCALE_FUNC}(${VALUE_2});
+    if (scaled == ${SCALED_VALUE}) {
+        print("alias-deptype2-ok");
+    } else {
+        print("alias-deptype2-FAIL");
+    }
+
+    // 泛型函数体内以模块别名调用泛型函数（限定名+泛型实参）
+    // 3（nums的长度）+ 4（viaAlias的长度）
+    int[] viaAlias = [7, 8, 9, 10];
+    if (callViaModuleAlias::<int>(viaAlias) == 7) {
+        print("alias-generic-ok");
+    } else {
+        print("alias-generic-FAIL");
+    }
+
+    // 表达式位置的限定类型名（见开发疑问记录232五D1）：泛型实参与`(as T)`
+    // 原先只接受单个标识符，写成`模块名.类名`会在点号处报`Unexpected token: .`。
+    // 两处都与声明位置同一口径：允许模块全名或模块别名限定。
+    ${CLASS_ALIAS}[] objs = [${CLASS_ALIAS}(${VALUE_1})];
+    if (${MODULE_1}.${GENERIC_FUNC}::<${MODULE_1}.${CLASS_1}>(objs, 0) == 1) {
+        print("qualified-generic-ok");
+    } else {
+        print("qualified-generic-FAIL");
+    }
+    object boxed = ${MAKE_FUNC}Box();
+    ${CLASS_1} unboxed = (as ${MODULE_1}.${CLASS_1})boxed;
+    if (unboxed.get() == ${VALUE_1}) {
+        print("qualified-cast-ok");
+    } else {
+        print("qualified-cast-FAIL");
+    }
+
+    // 声明位置的**嵌套**泛型类型实参（见开发疑问记录239二.12）：内层
+    // `${MODULE_ALIAS}.${CLASS_1}Box`原先未按导入映射改写为限定名，后端按
+    // `...::<${MODULE_ALIAS}.${CLASS_1}Box::<int32>>`原名查找而报Type not found。
+    // 值由模块里的工厂函数构造（表达式位置的限定名与泛型实参已由238轮修好）
+    ${MODULE_ALIAS}.${CLASS_1}Box::<${MODULE_ALIAS}.${CLASS_1}Box::<int32>> nestedBox = ${MODULE_ALIAS}.${MAKE_FUNC}NestedBox();
+    if (nestedBox.value.value == ${VALUE_1}) {
+        print("alias-nested-generic-ok");
+    } else {
+        print("alias-nested-generic-FAIL");
+    }
+    // 表达式位置的三层嵌套泛型构造（见开发疑问记录239五：`>>>`的闭合记数把
+    // 外层的一层也吃掉，报`Unexpected token: (`）与含泛型成员的元组裸声明
+    // （__skip_type_shape不认`::<...>`，落在操作语句报`Unexpected token`）
+    ${MODULE_ALIAS}.${CLASS_1}Box::<${MODULE_ALIAS}.${CLASS_1}Box::<int32>> deepBox =
+        ${MODULE_ALIAS}.${CLASS_1}Box::<${MODULE_ALIAS}.${CLASS_1}Box::<int32>>(nestedBox.value);
+    if (deepBox.value.value == ${VALUE_1}) {
+        print("alias-deep-nested-expr-ok");
+    } else {
+        print("alias-deep-nested-expr-FAIL");
+    }
+    (${MODULE_ALIAS}.${CLASS_1}Box::<int32>, int32) packedTuple;
+    packedTuple = (nestedBox.value, ${VALUE_1});
+    if (packedTuple[1] == ${VALUE_1}) {
+        print("alias-tuple-decl-generic-ok");
+    } else {
+        print("alias-tuple-decl-generic-FAIL");
+    }
+
+    // 显式限定名不被同名泛型参数劫持（252二.4）
+    int32 qualifiedShadowVal = qualifiedShadowProbe::<int32>(${CLASS_ALIAS}(${VALUE_1}));
+    if (qualifiedShadowVal == ${VALUE_1}) {
+        print("qualified-not-shadowed-ok");
+    } else {
+        print("qualified-not-shadowed-FAIL");
+    }
+
+    // 导入名映射宏与同名形参/局部量（253二.4）：三条都必须在宏生效的前提下
+    // 编译并运行（cpart里写局部量名看到的是局部量）
+    if (macroNameParam(${VALUE_1}) == ${VALUE_1} * 2) {
+        print("macro-name-param-ok");
+    } else {
+        print("macro-name-param-FAIL");
+        exit(1);
+    }
+    if (macroNameLocal() == ${VALUE_1} + 1) {
+        print("macro-name-local-ok");
+    } else {
+        print("macro-name-local-FAIL");
+        exit(1);
+    }
+    if (macroNameCpart(${VALUE_1}) == ${VALUE_1} + 3) {
+        print("macro-name-cpart-ok");
+    } else {
+        print("macro-name-cpart-FAIL");
+        exit(1);
+    }
+
+    // 字段名与导入名同名、且cpart按源码名读写字段（253二.1的答复(a)）
+    MacroFieldHolder fieldHolder(${VALUE_1});
+    fieldHolder.bump();
+    if (fieldHolder.${CLASS_1} == ${VALUE_1} + 1 && fieldHolder.plain == ${VALUE_1} + 3) {
+        print("macro-field-ok");
+    } else {
+        print("macro-field-FAIL");
+        exit(1);
+    }
+}

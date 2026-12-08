@@ -1,0 +1,279 @@
+from viola.io import *;
+import viola.os;
+from viola.os import exit;
+// Viola 0.1 函数值（Function结构体）功能测试
+// 测试：静态函数封装为Function、闭包捕获、按参数名传参、异步函数值调用，
+//       以及表达式位置的函数类型（调用点显式类型实参`::<(int) -> (int)>`、
+//       多返回值的函数类型作为形参/返回值/类型实参、泛型类以函数类型实例化，
+//       见开发疑问记录217二.5）
+
+// 供测试的静态函数
+fn add(int a, int b) -> (int result) {
+    result = a + b;
+}
+
+fn twice(int x) -> (int result) {
+    result = x * 2;
+}
+
+// 返回闭包的函数（捕获offset）
+fn makeAdder(int offset) -> ((int) -> (int) result) {
+    auto f = sq(int x) -> (int r) {
+        r = x + offset;
+    };
+    result = f;
+}
+
+// 通过函数值调用
+fn callFunc((int) -> (int) f, int x) -> (int result) {
+    result = f(x);
+}
+
+// 按参数名传参调用函数值
+fn callFuncByName((int, int) -> (int) f) -> (int result) {
+    result = f(b=2, a=3);
+}
+
+// ---- 表达式位置的函数类型与多返回值的函数类型（开发疑问记录217二.5）----
+//
+// 泛型函数的类型实参在**调用点**显式给出，实参是一个函数类型：
+// F 的实参类型由调用点写出的 `::<(int) -> (int)>` 确定，形参 other 因此
+// 按函数类型实例化（写成其他类型时按类型检查报错）
+//
+// 泛型占位符作被调方：实例化后 F 就是具体的函数类型，`other(x)`可以**直接调用**
+// （218二.1起支持；此前报"The value of type F is not callable"，只能转交给按
+// 具体函数类型接收的函数，如本文件末尾的 takeFn）
+fn callExplicit::<F>((int) -> (int) f, F other, int x) -> (int result) {
+    result = f(x) + other(x);
+}
+
+// 同上，但用"转交"写法（保留217轮的形状作为对照）
+fn takeFn((int) -> (int) g, int x) -> (int r) {
+    r = g(x);
+}
+
+fn callExplicitRelay::<F>((int) -> (int) f, F other, int x) -> (int result) {
+    result = f(x) + takeFn(other, x);
+}
+
+// 泛型占位符被实例化成"实现了__call__的类"时同样可调用（见218二.1）
+class Adder {
+    public int base;
+
+    public sq __new__(int b) -> (this) {
+        this.base = b;
+    }
+
+    public fn __call__(int x) -> (int result) {
+        result = this.base + x;
+    }
+}
+
+fn callCallable::<F>(F c, int x) -> (int result) {
+    result = c(x);
+}
+
+fn divMod(int a, int b) -> (int q, int r) {
+    q = a / b;
+    r = a % b;
+}
+
+// 多返回值的函数类型作为形参类型（`(int, int) -> (int, int)`）：
+// 参数类型里的逗号此前会被命令流按空白/逗号切断（报被截断的类型名）
+fn callPair((int, int) -> (int, int) f, int a, int b) -> (int s, int d) {
+    s, d = f(a, b);
+}
+
+// 泛型函数的类型实参必须显式给出（无推断），故此处的函数类型实参写在调用点
+fn callPairGen::<F>((int, int) -> (int, int) f, int a, int b) -> (int s, int d) {
+    s, d = f(a, b);
+}
+
+// 多返回值的函数类型作为返回值类型
+fn pairMaker() -> ((int, int) -> (int, int) f) {
+    f = divMod;
+}
+
+// 泛型类以函数类型为类型实参
+class FnBox::<T> {
+    public T value;
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+}
+
+// ---- 函数类型的数组（开发疑问记录218二.2）----
+
+fn inc(int x) -> (int r) {
+    r = x + 1;
+}
+
+fn triple(int x) -> (int r) {
+    r = x * 3;
+}
+
+// 函数数组作为形参：写法`(int) -> (int)[]`（[]修饰前面的完整函数类型）
+fn applyAll((int) -> (int)[] fs) -> (int r) {
+    r = fs[0](3) + fs[1](3);
+}
+
+// 函数数组作为返回值
+fn makeFns((int) -> (int) f) -> ((int) -> (int)[] result) {
+    result = [f, twice];
+}
+
+// 函数数组作为类成员
+class FnHolder {
+    public (int) -> (int)[] fns;
+
+    public sq __new__((int) -> (int)[] fs) -> (this) {
+        this.fns = fs;
+    }
+}
+
+fn holderSum((int) -> (int)[] fs) -> (int r) {
+    FnHolder h = FnHolder(fs);
+    r = h.fns[0](3) + h.fns[1](3);
+}
+
+// 闭包写**自己的**局部量/返回值槽位仍然合法（250的闭包写入检查只拒绝写外层
+// 函数的局部变量）：局部量在闭包体的嵌套块里赋值，捕获量 base 只读。
+fn closureOwnLocals(int base) -> (int r) {
+    auto f = sq() -> (int v) {
+        int loc;
+        {
+            loc = base + 1;
+            v = loc * 2;
+        }
+    };
+    r = f();
+}
+
+sq main() -> () {
+    // 1. 静态函数封装为Function结构体并调用
+    (int) -> (int) doubleIt = twice;
+    print("step1");
+    int d = doubleIt(21);
+
+    // 2. 静态函数作为实参传递
+    print("step2");
+    int viaCall = callFunc(twice, 7);
+
+    // 3. 闭包捕获
+    (int) -> (int) addFive = makeAdder(5);
+    print("step3");
+    int s = addFive(10);
+
+    // 4. 按参数名传参（位置实参）
+    (int, int) -> (int) addFn = add;
+    print("step4");
+    int named = addFn(b=2, a=3);
+    print("step5");
+    int namedVia = callFuncByName(addFn);
+
+    // 5. 异步调用函数值
+    print("step6");
+    async int asyncVal = doubleIt(5);
+    print("step7");
+    int total = asyncVal + s + d + viaCall + named + namedVia;
+
+    // 5b. 异步调用的**被调方取自数组元素**（见开发疑问记录222 C222-1）：优化期会把
+    // `fns2[0]` 降级成 `$array$__getitem__` 调用并替换被调方表达式，若捕获环境仍引用
+    // 替换前的对象，生成的C会出现 `NULL->$capture`（C编译报
+    // `member reference base type 'void' is not a structure or union`）
+    (int) -> (int)[] fns2 = [doubleIt, inc];
+    async int viaArrayCallee = fns2[0](6);
+    print("step7b");
+    int viaArrayCalleeVal = viaArrayCallee;
+
+    // 6. 调用点显式给出函数类型实参（`::<(int) -> (int)>`）
+    print("step8");
+    int explicitArg = callExplicit::<(int) -> (int)>(twice, twice, 8);
+
+    // 7. 多返回值的函数类型：形参、返回值与显式类型实参三处
+    print("step9");
+    int q1, int r1 = callPair(divMod, 17, 5);
+    print("step10");
+    (int, int) -> (int, int) pairFn = pairMaker();
+    int q2, int r2 = pairFn(23, 4);
+    print("step11");
+    int q3, int r3 = callPairGen::<(int, int) -> (int, int)>(divMod, 29, 6);
+
+    // 8. 泛型类以函数类型实例化
+    print("step12");
+    FnBox::<(int) -> (int)> box = FnBox::<(int) -> (int)>(twice);
+    int boxed = box.value(6);
+
+    // 9. 泛型占位符直接作被调方（218二.1）：`other(x)`与"转交"写法结果相同
+    print("step13");
+    int directCall = callExplicit::<(int) -> (int)>(twice, twice, 8);
+    int relayCall = callExplicitRelay::<(int) -> (int)>(twice, twice, 8);
+
+    // 10. 占位符实例化成"实现了__call__的类"（218二.1）
+    print("step14");
+    Adder add10 = Adder(100);
+    int called = callCallable::<Adder>(add10, 3);
+
+    // 11. **函数类型的数组**（218二.2）：写法是`(int) -> (int)[]`——`[]`修饰它前面
+    // 那个已经完整的类型`(int) -> (int)`。注意`(int) -> (int[])`是"返回int[]的
+    // 函数"、而`((int) -> (int))[]`是"一元组的数组"（元组语法优先），都不是函数数组
+    print("step15");
+    (int) -> (int)[] fns = [twice, inc];
+    int viaIndex = fns[0](3) + fns[1](3); // 6 + 4 = 10
+    int fnsLen = (as int)fns.length();
+    (int) -> (int)[] more = fns.append(triple);
+    int viaMore = more[2](3); // 9
+
+    // 12. 函数数组作为形参/返回值/类成员（218二.2）
+    print("step16");
+    int viaParam = applyAll(fns);
+    int viaMember = holderSum(fns);
+    (int) -> (int)[] made = makeFns(twice);
+
+    // 13. 函数类型数组的**裸声明**（不带初始化器）：`(int) -> (int)[] fs;`后整体
+    // 赋值。方括号与圆括号同等计为括号（见开发疑问记录236）后，这类声明只数出
+    // 变量名一段，靠"类型+名称"的形状判据识别；此前（仅本轮中间态）会落到操作
+    // 语句、报`Unexpected token: (`。
+    print("step17");
+    (int) -> (int)[] bareFns;
+    bareFns = [inc, triple];
+    int viaBare = bareFns[0](3) + bareFns[1](3); // 4 + 9 = 13
+
+    // 14. `auto` 函数值别名（见开发疑问记录239二.11）：`auto f = <已有函数名>;`
+    // 推断为该函数的函数类型（与显式写`(int) -> (int) f = inc;`生成的C一致），
+    // 可直接调用，也可作为函数值实参转交
+    print("step18");
+    auto autoInc = inc;
+    print("step19");
+    int viaAutoAlias = autoInc(41) + callFunc(autoInc, 1); // 42 + 2 = 44
+
+    // 15. 多目标的`auto`解包（见开发疑问记录239二.11）：`auto q, auto r = divMod(...)`
+    // 与逐个写出类型同口径；最后一个auto目标按位置取成员类型，不再恒按"剩余
+    // 返回值构成的元组"推断（改前报`int (param 1) cannot be assigned to (int).`）
+    print("step20");
+    auto autoQ, auto autoR = divMod(17, 5); // q=3, r=2
+    auto autoQ2, int autoR2 = divMod(17, 5);
+    int viaAutoUnpack = autoQ + autoR + autoQ2 + autoR2; // 3+2+3+2 = 10
+
+    // 16. 单个`auto`目标 + 元组值 → 推断为**整个元组类型**（见开发疑问记录240/44.txt
+    // 二.2的答复"可以"）：与显式写`(int, int) pair = divMod(...)`同一路径；
+    // 改前落进解包分支、报`Too few targets for unpacking`
+    print("step21");
+    auto pair = divMod(17, 5);
+    int viaAutoTuple = pair[0] * 10 + pair[1]; // 3*10 + 2 = 32
+
+    // 断言：上面的每个结果都必须等于手算值（除step1..7的既有校验）
+    if (explicitArg != 32 || q1 != 3 || r1 != 2 || q2 != 5 || r2 != 3
+            || q3 != 4 || r3 != 5 || boxed != 12
+            || directCall != 32 || relayCall != 32 || called != 103
+            || viaIndex != 10 || fnsLen != 2 || viaMore != 9
+            || viaParam != 10 || viaMember != 10 || made[1](5) != 10
+            || viaArrayCalleeVal != 12 || viaBare != 13 || viaAutoAlias != 44
+            || viaAutoUnpack != 10 || viaAutoTuple != 32
+            || closureOwnLocals(20) != 42) {
+        print("FAILED: function type checks");
+        exit(1);
+    }
+    print("functions_values test completed");
+}

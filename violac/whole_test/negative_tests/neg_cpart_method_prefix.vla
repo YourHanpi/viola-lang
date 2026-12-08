@@ -1,0 +1,8 @@
+// 类方法上的`cpart sq`只接受可见性修饰符（public/protected/private）与static：
+// `final`等组合没有对应实现，应改写为`sq`方法+体内`cpart { ... }`块（223二.16(a)）。
+// 期望报错：The prefix 'final' is not supported on a 'cpart sq' method
+class A {
+    public final cpart sq get() -> (int32 r) {
+        *r = 9;
+    }
+}

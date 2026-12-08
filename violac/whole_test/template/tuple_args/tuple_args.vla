@@ -1,0 +1,360 @@
+from viola.io import *;
+import viola.os;
+from viola.os import exit;
+// tuple_args —— **元组作值的传参/返回形状**回归矩阵（见开发疑问记录211一）
+//
+// 目的：本轮修好了"返回值是元组的函数，其调用出现在**值位置**（最典型的是作实参）
+// 时生成未声明的`$$_N`、整个工程编不过"这一缺陷（`CallOp.text`的同步元组分支）。
+// 本模板把当时的最小复现形状（探针 p210F_argshape_a..f / p211A_argshape_a_same_call）
+// 与"尾递归 + 内联元组字面量实参"（探针 p211A_tfe_tuple_n40）提升为常规测试，
+// 并覆盖更广的成员类型与返回形状（每节一个独立的小sq函数、自带断言、由main依次调用）：
+//   A 元组作**实参**的六种形状（本轮修复的缺陷形状族：同步元组返回值出现在值位置）：
+//       (1) 成员类型相同·**调用结果**作实参  (2) 成员类型相同·**变量**作实参
+//       (3) 成员类型相同·**字面量**作实参    (4) 成员类型不同·变量（逐成员转换）
+//       (5) 成员类型不同·字面量              (6) 成员为类·**子类实参传父类形参**（向上转型）
+//   B 元组作**返回值**：单个元组值的**单目标**接收（整体赋值后按下标读）、显式`*`解包
+//       （声明式/先声明后赋值/解包字面量/逐成员转换共四种写法）
+//   C 元组成员是**string**（变量作实参、字面量实参里现场拼接、工厂返回值里拼接）
+//   D 元组成员是**数组**（变量作实参、字面量直接作实参、空数组字面量成员按目标类型构造）
+//   E 元组成员是**嵌套元组**（逐成员转换、字面量作实参、内层成员是string）
+//   F 元组成员是**类**：工厂返回"(子类, int32)"后传给"(父类, int32)"形参、按下标读成员
+//       并调用其方法、字面量实参里现场构造子类（向上转型）
+//   G **尾递归 + 元组实参**（本轮回跳路径上"元组实参的承载临时量要释放"那条链路；
+//       这里只做**返回值对账**——堆净增的测量是探针的事，跑板要稳定）：
+//       内联元组字面量实参（深递归）、元组变量实参（深递归）、成员是string的元组实参
+//
+// 与变体无关的公共约束：每个Viola变量只能赋值一次，故所有"读回"都落在新的局部量上；
+// 断言失败打印 `tuple_args_<变体号> FAIL <节标签>` 并以非0码退出（码=节号+11）。
+// 位置相关的标签里带递归轮数，便于失败时看出是哪一节。
+//
+// 断言条数不随变体变化：每变体 **27 条** `chk`（A6 B5 C3 D4 E3 F3 G3）。
+// 变体（0..7）只影响各节的常量（种子、步长、乘数、字符串字面量、递归轮数），
+// 期望值全部由 template_runner/tuple_args.py 在 Python 侧按同一算式**独立重算**后
+// 替换进来（生成时 cross_check 逐项核对）。
+//
+// 生成：
+//   python template_runner/tuple_args.py 0 1 2 3 4 5 6 7
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 助手：断言（成功静默，失败打印标签并以非0码退出，码=节号+11）
+// ─────────────────────────────────────────────────────────────────────────────
+sq ta_chk(bool ok, string label, int32 code) -> () {
+    if (!ok) {
+        perror("tuple_args_${TAG} FAIL " + label + "\n");
+        exit(code);
+    }
+}
+
+sq ta_chkU64(uint64 got, uint64 want, string label, int32 code) -> () {
+    if (got != want) {
+        perror("tuple_args_${TAG} FAIL " + label + ": got " + got.toString()
+               + " want " + want.toString() + "\n");
+        exit(code);
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 助手：被调方（元组形参）与元组工厂（元组返回值）
+// ─────────────────────────────────────────────────────────────────────────────
+fn ta_make32(int32 a, int32 b) -> ((int32, int32) r) {
+    r = (a, b);
+}
+
+fn ta_sum32((int32, int32) p) -> (int64 s) {
+    s = p[0] + p[1];
+}
+
+fn ta_sum64((int64, int64) p) -> (int64 s) {
+    s = p[0] + p[1];
+}
+
+fn ta_strSum((string, int64) p) -> (int64 s) {
+    s = p[0].length() + p[1];
+}
+
+fn ta_makeStr(string s, int64 n) -> ((string, int64) r) {
+    r = (s + ${C_SUFFIX}, n);
+}
+
+fn ta_arrSum((int64[], int64[]) p) -> (int64 s) {
+    s = p[0][0] + p[0][1] + p[1][0] + p[1][1];
+}
+
+fn ta_nestedSum(((int64, int64), int64) p) -> (int64 s) {
+    s = p[0][0] + p[0][1] + p[1];
+}
+
+class TaBase {
+    int64 v;
+
+    public sq __new__(int64 x) -> (this) {
+        this.v = x;
+    }
+
+    public fn getV() -> (int64 r) {
+        r = this.v;
+    }
+}
+
+class TaDerived extends TaBase {
+    public sq __new__(int64 x) -> (this) {
+        super = TaBase(x); // 调用父类构造初始化父类成员
+    }
+}
+
+fn ta_baseSum((TaBase, int32) p) -> (int64 s) {
+    s = p[0].getV() + p[1];
+}
+
+fn ta_makeCls(int64 v, int32 k) -> ((TaDerived, int32) r) {
+    r = (TaDerived(v), k);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A：元组作**实参**的六种形状（本轮修复的缺陷形状族：同步元组返回值出现在值位置）
+// ─────────────────────────────────────────────────────────────────────────────
+sq ta_secA(int32 seed) -> () {
+    int32 a1 = seed + ${A_STEP};
+    int32 b1 = seed + ${A_ADD};
+    int64 r1 = ta_sum32(ta_make32(a1, b1));      // (1) 调用结果作实参
+
+    int32 a2 = seed + 2 * ${A_STEP};
+    int32 b2 = seed + 2 * ${A_ADD};
+    (int32, int32) v2 = (a2, b2);
+    int64 r2 = ta_sum32(v2);                     // (2) 变量作实参
+
+    int32 a3 = seed + 3 * ${A_STEP};
+    int32 b3 = seed + 3 * ${A_ADD};
+    int64 r3 = ta_sum32((a3, b3));               // (3) 字面量作实参
+
+    int32 a4 = seed + 4 * ${A_STEP};
+    int32 b4 = seed + 4 * ${A_ADD};
+    (int32, int32) v4 = (a4, b4);
+    int64 r4 = ta_sum64(v4);                     // (4) 成员类型不同·变量（逐成员转换）
+
+    int32 a5 = seed + 5 * ${A_STEP};
+    int32 b5 = seed + 5 * ${A_ADD};
+    int64 r5 = ta_sum64((a5, b5));               // (5) 成员类型不同·字面量
+
+    int64 c6 = ${A_CLS};
+    TaDerived d6(c6);
+    int32 k6 = seed + 6 * ${A_STEP};
+    (TaDerived, int32) t6 = (d6, k6);
+    int64 r6 = ta_baseSum(t6);                   // (6) 成员为类·子类实参传父类形参
+
+    int32 want1 = ${A_E1};
+    ta_chk(r1 == want1, "A argshape call-result argument: got " + r1.toString()
+           + " want " + want1.toString(), 11);
+    int32 want2 = ${A_E2};
+    ta_chk(r2 == want2, "A argshape variable argument: got " + r2.toString()
+           + " want " + want2.toString(), 11);
+    int32 want3 = ${A_E3};
+    ta_chk(r3 == want3, "A argshape literal argument: got " + r3.toString()
+           + " want " + want3.toString(), 11);
+    int32 want4 = ${A_E4};
+    ta_chk(r4 == want4, "A argshape converted variable argument: got " + r4.toString()
+           + " want " + want4.toString(), 11);
+    int32 want5 = ${A_E5};
+    ta_chk(r5 == want5, "A argshape converted literal argument: got " + r5.toString()
+           + " want " + want5.toString(), 11);
+    int32 want6 = ${A_E6};
+    ta_chk(r6 == want6, "A argshape derived-to-base argument: got " + r6.toString()
+           + " want " + want6.toString(), 11);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// B：元组作**返回值**：单目标接收整个元组 + 显式`*`解包（多种写法）
+// ─────────────────────────────────────────────────────────────────────────────
+sq ta_secB(int32 seed) -> () {
+    int32 s1 = seed + ${B_STEP};
+    (int32, int32) p1 = ta_make32(seed, s1);     // 单目标：整体赋值
+    int32 r1 = p1[0] * ${B_MUL} + p1[1];
+
+    int32 s2 = seed + 2 * ${B_STEP};
+    int32 c1, int32 c2 = *ta_make32(s2, s2 + ${B_ADD});   // 声明式`*`解包调用结果
+
+    int32 s3 = seed + 3 * ${B_STEP};
+    int32 d1;
+    int32 d2;
+    d1, d2 = *ta_make32(s3, s3 + ${B_ADD});               // 先声明后赋值的`*`解包
+
+    int32 s4 = seed + 4 * ${B_STEP};
+    int32 e1, int32 e2 = *(s4, s4 + ${B_ADD});            // `*`解包元组字面量
+
+    int32 s5 = seed + 5 * ${B_STEP};
+    int64 f1, int64 f2 = *ta_make32(s5, s5 + ${B_ADD});   // `*`解包 + 逐成员转换(int32→int64)
+
+    int32 want1 = ${B_E1};
+    ta_chk(r1 == want1, "B tuple return single target: got " + r1.toString()
+           + " want " + want1.toString(), 12);
+    int32 want2 = ${B_E2};
+    ta_chk(c1 * ${B_MUL} + c2 == want2, "B star unpack (decl) of a call: got "
+           + (c1 * ${B_MUL} + c2).toString() + " want " + want2.toString(), 12);
+    int32 want3 = ${B_E3};
+    ta_chk(d1 * ${B_MUL} + d2 == want3, "B star unpack (assign) of a call: got "
+           + (d1 * ${B_MUL} + d2).toString() + " want " + want3.toString(), 12);
+    int32 want4 = ${B_E4};
+    ta_chk(e1 * ${B_MUL} + e2 == want4, "B star unpack of a tuple literal: got "
+           + (e1 * ${B_MUL} + e2).toString() + " want " + want4.toString(), 12);
+    int32 want5 = ${B_E5};
+    ta_chk(f1 * ${B_MUL} + f2 == want5, "B star unpack with member conversion: got "
+           + (f1 * ${B_MUL} + f2).toString() + " want " + want5.toString(), 12);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// C：元组成员是 **string**（变量作实参、字面量实参里现场拼接、工厂返回值里拼接）
+// ─────────────────────────────────────────────────────────────────────────────
+sq ta_secC(int64 n) -> () {
+    (string, int64) t1 = (${C_LIT}, n);
+    int64 r1 = ta_strSum(t1);                              // 变量作实参
+
+    int64 n2 = n + ${C_STEP};
+    int64 r2 = ta_strSum((${C_LIT} + ${C_TAIL}, n2));      // 字面量实参 + 现场拼接
+
+    int64 n3 = n + 2 * ${C_STEP};
+    (string, int64) u3 = ta_makeStr(${C_LIT}, n3);         // 工厂返回值里拼接
+
+    int64 want1 = ${C_E1};
+    ta_chk(r1 == want1, "C tuple with a string member as argument: got " + r1.toString()
+           + " want " + want1.toString(), 13);
+    int64 want2 = ${C_E2};
+    ta_chk(r2 == want2, "C concatenation inside a literal argument: got " + r2.toString()
+           + " want " + want2.toString(), 13);
+    ta_chk(u3[0] == ${C_E3_LIT} && u3[1] == ${C_E3_N},
+           "C string built inside a tuple-returning factory (len " + u3[0].length().toString()
+           + " want ${C_E3_LEN})", 13);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// D：元组成员是 **数组**
+// ─────────────────────────────────────────────────────────────────────────────
+sq ta_secD() -> () {
+    (int64[], int64[]) rows = ([${D_A}, ${D_B}], [${D_C}, ${D_D}]);
+    int64 r1 = ta_arrSum(rows);                            // 变量作实参
+
+    int64 r2 = ta_arrSum(([${D_A2}, ${D_B2}], [${D_C2}, ${D_D2}]));   // 字面量直接作实参
+
+    (int64[], int32) empty = ([], ${D_K});                 // 空数组字面量成员按目标类型构造
+
+    int64 want1 = ${D_E1};
+    ta_chk(r1 == want1, "D tuple with array members as argument: got " + r1.toString()
+           + " want " + want1.toString(), 14);
+    int64 want2 = ${D_E2};
+    ta_chk(r2 == want2, "D array literals inside an argument tuple: got " + r2.toString()
+           + " want " + want2.toString(), 14);
+    ta_chkU64(empty[0].length(), ${D_E3_LEN}, "D empty array member length", 14);
+    int32 want3 = ${D_E3_OTHER};
+    ta_chk(empty[1] == want3, "D empty array member's sibling: got " + empty[1].toString()
+           + " want " + want3.toString(), 14);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// E：元组成员是 **嵌套元组**
+// ─────────────────────────────────────────────────────────────────────────────
+sq ta_secE() -> () {
+    (int32, int32) inner1 = (${E_A}, ${E_B});
+    ((int32, int32), int32) nest1 = (inner1, ${E_C});
+    int64 r1 = ta_nestedSum(nest1);                        // 嵌套成员逐成员转换
+
+    ((int32, int32), int32) nest2 = ((${E_A2}, ${E_B2}), ${E_C2});
+    int64 r2 = ta_nestedSum(nest2);                        // 字面量（嵌套）作实参
+
+    ((string, int64), int32) nest3 = ((${E_LIT}, ${E_N}), ${E_K});
+
+    int64 want1 = ${E_E1};
+    ta_chk(r1 == want1, "E nested tuple member converted on the way in: got " + r1.toString()
+           + " want " + want1.toString(), 15);
+    int64 want2 = ${E_E2};
+    ta_chk(r2 == want2, "E nested tuple literal as argument: got " + r2.toString()
+           + " want " + want2.toString(), 15);
+    ta_chk(nest3[0][0] == ${E_LIT} && nest3[0][1] == ${E_N} && nest3[1] == ${E_K},
+           "E nested tuple with a string member (len " + nest3[0][0].length().toString()
+           + " want ${E_LEN})", 15);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// F：元组成员是 **类**（含子类→父类的向上转型）
+// ─────────────────────────────────────────────────────────────────────────────
+sq ta_secF(int32 seed) -> () {
+    int64 c1 = ${F_CLS};
+    int32 k1 = seed + ${F_STEP};
+    (TaDerived, int32) t1 = ta_makeCls(c1, k1);            // 工厂返回"(子类, int32)"
+    int64 r1 = ta_baseSum(t1);                             // 传给"(父类, int32)"形参
+
+    int64 c2 = ${F_CLS2};
+    TaDerived d2(c2);
+    int32 k2 = seed + 2 * ${F_STEP};
+    (TaDerived, int32) t2 = (d2, k2);
+    int64 r2 = t2[0].getV() + t2[1];                       // 按下标读成员并调方法
+
+    int64 c3 = ${F_CLS3};
+    int32 k3 = seed + 3 * ${F_STEP};
+    int64 r3 = ta_baseSum((TaDerived(c3), k3));            // 字面量实参里现场构造子类
+
+    int64 want1 = ${F_E1};
+    ta_chk(r1 == want1, "F derived member upcast through a factory: got " + r1.toString()
+           + " want " + want1.toString(), 16);
+    int64 want2 = ${F_E2};
+    ta_chk(r2 == want2, "F class member read by index and method call: got " + r2.toString()
+           + " want " + want2.toString(), 16);
+    int64 want3 = ${F_E3};
+    ta_chk(r3 == want3, "F derived member constructed inside a literal argument: got "
+           + r3.toString() + " want " + want3.toString(), 16);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// G：**尾递归 + 元组实参**（回跳路径上元组实参的承载临时量要释放；此处只对返回值）
+//    深递归那两例的轮数远超未优化递归的栈上限，故"跑得完"本身就是优化生效的证据。
+// ─────────────────────────────────────────────────────────────────────────────
+sq ta_tupAcc((int64, int64) t, int64 n) -> (int64 r) {
+    if (n <= 0) {
+        r = t[0] * ${G_MUL} + t[1];
+        return;
+    }
+    r = ta_tupAcc((t[0] + ${G_DA}, t[1] + ${G_DB}), n - 1);    // 内联元组字面量实参
+}
+
+sq ta_tupVar((int64, int64) t, int64 n) -> (int64 r) {
+    if (n <= 0) {
+        r = t[0] - t[1];
+        return;
+    }
+    (int64, int64) next = (t[0] + ${G_DA2}, t[1] + ${G_DB2});  // 元组变量实参
+    r = ta_tupVar(next, n - 1);
+}
+
+sq ta_tupStr((string, int64) t, int64 n) -> (int64 r) {
+    if (n <= 0) {
+        r = t[0].length() + t[1];
+        return;
+    }
+    r = ta_tupStr((t[0] + ${G_TAIL}, t[1] + 1), n - 1);        // 成员是string的元组实参
+}
+
+sq ta_secG() -> () {
+    int64 r1 = ta_tupAcc((${G_A}, ${G_B}), ${G_ROUNDS});
+    int64 r2 = ta_tupVar((${G_A2}, ${G_B2}), ${G_ROUNDS2});
+    int64 r3 = ta_tupStr((${G_LIT}, ${G_N}), ${G_ROUNDS3});
+
+    int64 want1 = ${G_E1};
+    ta_chk(r1 == want1, "G tail recursion with inline tuple literal arguments (${G_ROUNDS} rounds): got "
+           + r1.toString() + " want " + want1.toString(), 17);
+    int64 want2 = ${G_E2};
+    ta_chk(r2 == want2, "G tail recursion with tuple variable arguments (${G_ROUNDS2} rounds): got "
+           + r2.toString() + " want " + want2.toString(), 17);
+    int64 want3 = ${G_E3};
+    ta_chk(r3 == want3, "G tail recursion with a string-member tuple argument (${G_ROUNDS3} rounds): got "
+           + r3.toString() + " want " + want3.toString(), 17);
+}
+
+sq main() -> () {
+    print("tuple_args variant " + ${PID} + ": A B C D E F G\n");
+    ta_secA(${A_SEED});
+    ta_secB(${B_SEED});
+    ta_secC(${C_SEED});
+    ta_secD();
+    ta_secE();
+    ta_secF(${F_SEED});
+    ta_secG();
+    print("tuple_args ${TAG} all sections OK\n");
+}

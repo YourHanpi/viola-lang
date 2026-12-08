@@ -1,0 +1,71 @@
+from viola.io import *;
+import viola.lang.exception;
+// feature_matrix 模板的辅助模块（生成项目时按随机模块名重命名本文件）
+
+// ===================== 跨模块重载 =====================
+fn ${SUM_FN}(int[] values) -> (int r) {
+    r = ${SUM_HELPER}(values, 0, 0);
+}
+
+fn ${SUM_FN}(int value) -> (int r) {
+    r = ${SUM_HELPER}([value], 0, 0);
+}
+
+fn ${SUM_FN}(int[] values, string tag) -> (int r) {
+    r = ${SUM_HELPER}(values, 0, tag.length());
+}
+
+fn ${SUM_HELPER}(int[] values, int index, int extra) -> (int r) {
+    if (index >= values.length()) {
+        r = extra;
+    } else {
+        r = ${SUM_HELPER}(values, index + 1, extra + values[index]);
+    }
+}
+
+// ===================== 跨模块闭包 =====================
+fn ${APPLY_FN}((int) -> (int) f, int x) -> (int r) {
+    r = f(x);
+}
+
+// ===================== 模块内定义的异常类（跨模块抛出与捕获） =====================
+class ${EXC_NAME} extends Exception {
+    public sq __new__(string msg) -> (this) {
+        super = Exception(msg);
+    }
+}
+
+sq ${THROW_FN}() -> () {
+    throw ${EXC_NAME}("${CROSS_MSG}");
+}
+
+// ===================== 模块级语句（在入口main之前执行） =====================
+sq ${MOD_INIT_FN}() -> (int r) {
+    try {
+        ${THROW_FN}();
+        r = 0;
+    } catch (viola.lang.exception.Exception e) {
+        r = 1;
+    } finally {
+        print("${MODULE} module init finally\n");
+    }
+}
+
+sq ${MOD_MSG_FN}() -> (string r) {
+    try {
+        ${THROW_FN}();
+        r = "no-throw";
+    } catch ${EXC_NAME} e {
+        r = "caught:" + e.what();
+    }
+}
+
+int ${MOD_INIT_ORDER} = ${MOD_INIT_FN}();
+string ${MOD_INIT_MSG} = ${MOD_MSG_FN}();
+int ${MOD_STATE} = ${MOD_STATE_VALUE};
+
+fn ${MOD_VALUE_FN}() -> (int r) {
+    r = ${MOD_STATE} + ${MOD_STATE_DELTA};
+}
+
+print("${MODULE} module init done\n");

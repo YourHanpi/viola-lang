@@ -1,0 +1,9 @@
+// 自由函数上的 final/unsafe 前缀（开发疑问记录247五·D12）：这两个前缀只对
+// 类/方法（以及 cpart 设施）有意义，改前 `final fn`/`unsafe fn` 被接受并按
+// 普通函数工作。
+// 期望报错：Unexpected prefix for function
+final fn NegFinalFn247(int32 x) -> (int32 r) {
+    r = x + 1;
+}
+
+sq main() -> () { }

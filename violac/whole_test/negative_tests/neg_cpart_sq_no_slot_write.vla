@@ -1,0 +1,13 @@
+// `cpart sq`函数的C体必须写返回槽位（见开发疑问记录232二.2的答复"可以按前者处理"）：
+// 该函数的调用点按"被调方不归还槽位旧值"处理，调用后按`$$exc == NULL`归还旧值——
+// 体若（在任何地方都）没写槽位，槽位仍指向那个旧值，归还后悬空。
+// 期望报错：is not written by the C body of this 'cpart sq' function
+from viola.io import *;
+
+cpart sq no_slot(int32 x) -> (int32 r) {
+    (void)x;
+}
+
+sq main() -> () {
+    print(no_slot(1).toString() + "\n");
+}

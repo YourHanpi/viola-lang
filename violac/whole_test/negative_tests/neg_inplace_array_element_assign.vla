@@ -1,0 +1,17 @@
+// 数组/字符串是值类型，没有就地元素赋值（见开发疑问记录237二.2）。
+// `a[i] = v;`原先报`Unexpected token: =`（位置还指在下标里），真实原因是形状被
+// "类型-名称段计数"误判成声明语句；现在语句分类阶段就识别出"顶层`=`紧跟一个非空
+// 下标组`]`"这一形状，定向报出本条文案，位置取那个`=`记号。
+// 正确写法是对象更新式（见手册"对象更新操作符"一节）：
+//     a = a => { [i] = v; };
+// （更新项以逗号或分号分隔、可带尾分隔符；字符串请整体构造新值，字符串没有
+// __setitem__。）
+// 期望报错：Arrays and strings are value types: there is no in-place element assignment
+from viola.io import *;
+
+sq main() -> () {
+    int32[] a = [1, 2, 3];
+    int32 i = 0;
+    a[i] = 5;
+    print(a[0].toString() + "\n");
+}

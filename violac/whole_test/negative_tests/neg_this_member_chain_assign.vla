@@ -1,0 +1,33 @@
+// 多级成员链赋值（this.成员.成员 = ...;）不是本语言的写法：赋值目标只支持直接成员
+// （后端的成员赋值只认`this.成员`这一形状）。可行的替代是整体替换该成员
+// （this.成员 = 新对象;）、用对象更新操作符，或在cpart块内按`_this`写回
+// （见手册"unsafe与wrapper"）。
+//
+// 原先这种写法在_parse_id_list消费掉`this.成员`之后于`.`处报"Unexpected token"，
+// 且解析游标停在原地，后续记号错位解释、在无关的行上报出"Keyword 'sq' can not be
+// used as an identifier"这类误导性错误；本轮修复语句分派时改为明确报出
+// （见开发疑问记录206）。本用例锁定该报错，避免它回归成错位解析后的误导性报错：
+// 期望报错：Member assignment target must be a direct member of the receiver
+from viola.io import *;
+
+class Inner {
+    int v;
+    public sq __new__(int i) -> (this) { this.v = i; }
+}
+
+class Outer {
+    Inner inner;
+
+    public sq __new__(Inner i) -> (this) {
+        this.inner = i;
+        this.inner.v = 5;
+    }
+
+    public fn innerValue() -> (int r) { r = this.inner.v; }
+}
+
+sq main() -> () {
+    Inner i(1);
+    Outer o(i);
+    print(o.innerValue().toString() + "\n");
+}

@@ -1,0 +1,19 @@
+// 函数值数组字面量的元素签名检查（见开发疑问记录241五；本轮对抗探索发现）：
+// 声明/返回/成员槽位早就校验"函数值能否写进目标函数类型"，**数组字面量的元素**
+// 此前漏了这一步——签名不符的元素被静默接受，调用时按错误的函数签名调用，
+// 运行期崩溃（rc=3，无输出）。现在与其它槽位同一文案、指向该元素的源位置。
+// 期望报错：(int32) -> (int32) cannot be assigned to (int32, int32) -> (int32).
+import viola.io;
+
+fn takeTwo(int32 a, int32 b) -> (int32 r) {
+    r = a + b;
+}
+
+fn takeOne(int32 a) -> (int32 r) {
+    r = a + 1;
+}
+
+sq main() -> () {
+    (int32, int32) -> (int32)[] fs = [takeTwo, takeOne];
+    print(fs[0](1, 2).toString() + "\n");
+}

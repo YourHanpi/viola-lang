@@ -1,0 +1,24 @@
+// 从Viola表达式里直接调用"cpart块里定义的C函数"必须报出指向性的编译错误。
+//
+// 背景（见开发疑问记录211二.6）：手册"C语言兼容"一节写明cpart里定义的C函数只能在
+// cpart文本里调用（需要让Viola代码调用时改用`cpart sq`）。判定本来就正确，但原先
+// 名字查找失败后回落到"按类型名解析"的分支，报的是`Type <名字> not found`——像是
+// 在说类型没定义，指向不明。现在查一张"cpart里定义过的C函数"表，命中时在报错文本里
+// 指出原因与替代写法（表只用于报错文本，不改变接受/拒绝判定）。
+//
+// 边界：本用例的C函数定义写成"返回类型 + 名字 + ("的单行形式（表按此识别）；
+// 返回类型写在上一行的跨行签名识别不到，此时退化为原有的`Type <名字> not found`。
+//
+// 期望报错：is a C function defined in a cpart block
+from viola.io import *;
+
+cpart {
+    typedef int32_t m211_raw_i32;
+    static m211_raw_i32 m211_raw(m211_raw_i32 seed) \{ return seed * 2 + 1; \}
+}
+
+sq main() -> () {
+    int32 seed = 3;
+    int32 v = m211_raw(seed);
+    print(v.toString() + "\n");
+}

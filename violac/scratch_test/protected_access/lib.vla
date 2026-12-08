@@ -1,0 +1,15 @@
+// 278轮探针A的被导入模块：protected成员不应跨模块可用。
+import viola.io;
+
+protected fn helper() -> () {
+}
+
+protected class Secret {
+    int32 v;
+
+    public sq __new__() -> (this) {
+    }
+}
+
+public fn exposed() -> () {
+}

@@ -1,0 +1,28 @@
+// tco_xmod 模板：模块甲——方法自递归TCO的**跨模块**判据（见开发疑问记录212二.1、三）
+//
+// 本模块定义基类A，A.acc是自递归方法（每轮 +${BASE_STEP}）。
+// 重写它的子类定义在**另一个模块**（main.vla，它导入本模块）：
+//   · 无重写时（变体的一支）：A.acc 应当做尾递归优化，深递归不崩栈；
+//   · 有重写时（另一支）：A.acc 按判据保守不优化（只做浅层），
+//     而重写实现 B.acc 自身（"本实现自身是重写者"）本轮起_也_做优化（二.2"放宽判据⑥"）。
+// 判据的事实集在编译本模块时还不完整（乙还没编译），故编译器的做法是"本趟发现新事实
+// 后重跑一趟"（见symbol.finish_class_facts_pass）——无论按哪种顺序编译，最终产物一致。
+class A {
+    int64 seed;
+
+    public sq __new__(int64 s) -> (this) {
+        this.seed = s;
+    }
+
+    public fn peek() -> (int64 v) {
+        v = this.seed;
+    }
+
+    public sq acc(int64 n, int64 total) -> (int64 result) {
+        if (n <= 0) {
+            result = total;
+            return;
+        }
+        result = this.acc(n - 1, total + ${BASE_STEP});
+    }
+}

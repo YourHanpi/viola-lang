@@ -1,0 +1,52 @@
+// 275轮scratch：字典/集合字面量端到端（0.2语法）。
+from viola.io import *;
+import viola.os;
+import viola.util.hashmap;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq main() -> () {
+    // 计划示例形态：字典字面量
+    viola.util.hashmap.dict::<string, int32> scores = {"alice": 90, "bob": 85, "carol": 77};
+    check(scores.get("alice", 0) == 90, "dict literal get(alice)");
+    check(scores.get("bob", 0) == 85, "dict literal get(bob)");
+    check(scores.get("carol", 0) == 77, "dict literal get(carol)");
+    check(scores.length() == 3u64, "dict literal length");
+
+    // 空字典字面量
+    viola.util.hashmap.dict::<string, int32> empty_d = {};
+    check(empty_d.length() == 0u64, "empty dict literal");
+    check(empty_d.get("nobody", -1) == -1, "empty dict default");
+
+    // 尾随逗号
+    viola.util.hashmap.dict::<int32, string> names = {1: "one", 2: "two",};
+    check(names.get(1, "missing") == "one", "int-keyed dict literal(1)");
+    check(names.get(2, "missing") == "two", "int-keyed dict literal(2)");
+
+    // 集合字面量与空集合
+    viola.util.hashmap.set::<string> tags = {"red", "green", "blue"};
+    check(tags.has("red"), "set literal has(red)");
+    check(!tags.has("black"), "set literal miss(black)");
+    check(tags.length() == 3u64, "set literal length");
+    viola.util.hashmap.set::<int32> empty_s = {};
+    check(empty_s.length() == 0u64, "empty set literal");
+
+    // 赋值位置（赋值目标已知类型）
+    viola.util.hashmap.dict::<string, int32> more;
+    more = {"dave": 60};
+    check(more.get("dave", 0) == 60, "dict literal on assignment");
+
+    // 覆盖语义：重复键后者覆盖前者
+    viola.util.hashmap.dict::<string, int32> dup = {"k": 1, "k": 2};
+    check(dup.get("k", 0) == 2, "duplicate key overwritten");
+    check(dup.length() == 1u64, "duplicate key single entry");
+
+    print("scratch dict/set literals done\n");
+}

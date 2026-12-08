@@ -1,0 +1,225 @@
+from viola.io import *;
+// Viola Enum Test Template
+// Tests: enum declaration, explicit and implicit values, member access,
+// comparisons and conversion to the based type
+
+enum ${ENUM_1} {
+    ${ITEM_1};
+    ${ITEM_2};
+    ${ITEM_3}
+}
+
+enum ${ENUM_2} {
+    ${ITEM_4} = ${BASE};
+    ${ITEM_5};
+    ${ITEM_6}
+}
+
+// 后置枚举项的静态初始化（开发疑问记录254五·255.6）：下面三处都在枚举
+// ${ENUM_3}的声明**之前**求值，但引用的成员是字面量，必须读到值而不是0。
+// 覆盖模块级初值、类静态属性初值、默认形参值，以及另一个枚举的成员初值。
+int32 enumEarlyVar = (as int32)${ENUM_3}.${LATE_ITEM_2};
+
+class EnumEarlyBox {
+    public static int32 FAV = (as int32)${ENUM_3}.${LATE_ITEM_1};
+    public sq __new__() -> (this) { }
+}
+
+fn enumEarlyFn(${ENUM_3} v = ${ENUM_3}.${LATE_ITEM_2}) -> (int32 r) {
+    r = (as int32)v;
+}
+
+enum ${ENUM_3} {
+    ${LATE_ITEM_1} = ${LATE_BASE};
+    ${LATE_ITEM_2};
+    ${LATE_ITEM_3} = ${ENUM_3}.${LATE_ITEM_1}
+}
+
+enum ${ENUM_4} {
+    ${DEP_ITEM} = ${ENUM_3}.${LATE_ITEM_1}
+}
+
+// 取值表达式里含函数调用（开发疑问记录257五·D3）：按**值**渲染、调用拿到
+// 返回值目标。改前生成的C是`f(...); A = NULL;`，成员恒为零值。
+sq enumValueHash(int32 a) -> (int32 r) {
+    r = (a * 31 + 7) % 1000;
+}
+
+int32 enumValueBase = 5;
+
+enum Computed {
+    FIRST = enumValueHash(3);
+    SECOND = enumValueHash(4) + enumValueBase;
+    THIRD = (enumValueHash(5));
+    // 类型转换后的操作数：`)`结束的是类型而不是值，后面的字面量是操作数。
+    // 第258轮的"相邻原子"缺失分隔符诊断不得把它误报成漏写分号。
+    FOURTH = (as int32) 7;
+    FIFTH = enumValueHash(6) - 1
+}
+
+sq main() -> () {
+    // Declaration via member access
+    ${ENUM_1} v = ${ENUM_1}.${ITEM_1};
+    if (v == ${ENUM_1}.${ITEM_1}) {
+        print("enum-basic-ok");
+    } else {
+        print("enum-basic-FAIL");
+    }
+
+    // Implicit values count up from zero
+    if (${ENUM_1}.${ITEM_2} == 1 && ${ENUM_1}.${ITEM_3} == 2) {
+        print("enum-implicit-ok");
+    } else {
+        print("enum-implicit-FAIL");
+    }
+
+    // Implicit values count up from the previous explicit value
+    if (${ENUM_2}.${ITEM_5} == ${BASE} + 1 && ${ENUM_2}.${ITEM_6} == ${BASE} + 2) {
+        print("enum-explicit-ok");
+    } else {
+        print("enum-explicit-FAIL");
+    }
+
+    // An enum value converts to its based type
+    int n = ${ENUM_2}.${ITEM_6};
+    if (n == ${BASE} + 2) {
+        print("enum-to-int-ok");
+    } else {
+        print("enum-to-int-FAIL");
+    }
+
+    // Enum values pass through function parameters and return values
+    if (asInt(${ENUM_1}.${ITEM_3}) == 2) {
+        print("enum-arg-ok");
+    } else {
+        print("enum-arg-FAIL");
+    }
+
+    // 枚举实参按基于类型参与重载排序（见开发疑问记录237二.5）：ENUM_1默认为
+    // int32基于类型，故int32/int64两个重载之间应选中int32（原先报
+    // "Ambiguous call"）
+    if (pickByBase(${ENUM_1}.${ITEM_3}) == "int32") {
+        print("enum-overload-ok");
+    } else {
+        print("enum-overload-FAIL");
+    }
+
+    if (${ENUM_2}.${ITEM_5} != ${ENUM_2}.${ITEM_6}) {
+        print("enum-ne-ok");
+    } else {
+        print("enum-ne-FAIL");
+    }
+
+    // 关键字实参参与方法重载的精确匹配（见开发疑问记录238一.46）：改前
+    // `pk.pickValue(v = ...)`无论实参是否枚举都报Ambiguous method call
+    Picker pk = Picker();
+    if (pk.pickValue(v = ${ENUM_1}.${ITEM_1}) == "int32") {
+        print("enum-kw-overload-ok");
+    } else {
+        print("enum-kw-overload-FAIL");
+    }
+    if (pk.pickValue(v = (as int64)${ENUM_1}.${ITEM_2}) == "int64") {
+        print("enum-kw-overload-int64-ok");
+    } else {
+        print("enum-kw-overload-int64-FAIL");
+    }
+    if (pk.pickValue(${ENUM_1}.${ITEM_3}) == "int32") {
+        print("enum-pos-overload-ok");
+    } else {
+        print("enum-pos-overload-FAIL");
+    }
+    if (pk.mix("x", v = ${ENUM_1}.${ITEM_1}) == "mix-int32") {
+        print("enum-mix-overload-ok");
+    } else {
+        print("enum-mix-overload-FAIL");
+    }
+
+    // 同枚举之间的位运算/算术照旧可用，枚举与整数的运算照旧可用（见开发疑问记录
+    // 245二.5的答复"可以拒绝"：只有**不同**枚举之间才拒绝，负向用例
+    // neg_enum_cross_arith/neg_enum_cross_compare钉住拒绝的两族）
+    if ((${ENUM_1}.${ITEM_1} | ${ENUM_1}.${ITEM_2}) == 1) {
+        print("enum-same-bitor-ok");
+    } else {
+        print("enum-same-bitor-FAIL");
+    }
+    if (${ENUM_1}.${ITEM_3} + 1 == 3 && 2 * ${ENUM_1}.${ITEM_2} == 2) {
+        print("enum-arith-int-ok");
+    } else {
+        print("enum-arith-int-FAIL");
+    }
+    if ((${ENUM_2}.${ITEM_4} << 1) == (${BASE} * 2) && (${ENUM_1}.${ITEM_3} >> 1) == 1
+            && (${ENUM_1}.${ITEM_2} >> 1) == 0) {
+        print("enum-shift-ok");
+    } else {
+        print("enum-shift-FAIL");
+    }
+
+    // 声明在后的枚举成员在各初始化期的取值（开发疑问记录254五·255.6）
+    if (enumEarlyVar == ${LATE_BASE} + 1) {
+        print("enum-late-modinit-ok");
+    } else {
+        print("enum-late-modinit-FAIL");
+    }
+    if (EnumEarlyBox.FAV == ${LATE_BASE}) {
+        print("enum-late-static-ok");
+    } else {
+        print("enum-late-static-FAIL");
+    }
+    if (enumEarlyFn() == ${LATE_BASE} + 1) {
+        print("enum-late-default-ok");
+    } else {
+        print("enum-late-default-FAIL");
+    }
+    if ((as int32)${ENUM_4}.${DEP_ITEM} == ${LATE_BASE}
+            && (as int32)${ENUM_3}.${LATE_ITEM_3} == ${LATE_BASE}) {
+        print("enum-late-dep-ok");
+    } else {
+        print("enum-late-dep-FAIL");
+    }
+
+    // 取值表达式里的函数调用按值接收（开发疑问记录257五·D3）：
+    // (3*31+7)%1000=100、(4*31+7+5)=136、(5*31+7)=162、(6*31+7)-1=192；
+    // 类型转换后的操作数（(as int32) 7）同样是合法取值（258轮起）
+    if (Computed.FIRST == 100 && Computed.SECOND == 136 && Computed.THIRD == 162
+            && Computed.FOURTH == 7 && Computed.FIFTH == 192) {
+        print("enum-call-value-ok");
+    } else {
+        print("enum-call-value-FAIL");
+    }
+}
+
+fn asInt(${ENUM_1} value) -> (int result) {
+    result = value;
+}
+
+// 枚举实参按基于类型参与重载排序的重载对（见开发疑问记录237二.5）
+fn pickByBase(int32 value) -> (string result) {
+    result = "int32";
+}
+
+fn pickByBase(int64 value) -> (string result) {
+    result = "int64";
+}
+
+// 关键字实参 + 方法重载的精确匹配（见开发疑问记录238一.46）：位置实参与关键字
+// 实参都按"逐名相同"排序，枚举实参按基于类型参与第二层
+class Picker {
+    public sq __new__() -> (this) {
+    }
+
+    public fn pickValue(int32 v) -> (string r) {
+        r = "int32";
+    }
+
+    public fn pickValue(int64 v) -> (string r) {
+        r = "int64";
+    }
+
+    public fn mix(string k, int32 v) -> (string r) {
+        r = "mix-int32";
+    }
+
+    public fn mix(string k, int64 v) -> (string r) {
+        r = "mix-int64";
+    }
+}

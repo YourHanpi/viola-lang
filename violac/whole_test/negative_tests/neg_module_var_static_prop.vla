@@ -1,0 +1,16 @@
+// 类的静态属性初值也在模块初始化期按源码顺序求值：写在类之后的模块级变量
+// 此时尚未定值，原先静默给零值。219起与模块级语句同一口径报错
+// （见开发疑问记录218一.15/五.6、219二.1）。
+// 期望报错：Module-level variable laterVar is used before its declaration
+from viola.io import *;
+
+class C {
+    public static int s = laterVar;
+}
+
+int laterVar = 7;
+
+sq main() -> () {
+    print(C.s.toString());
+    print("\n");
+}

@@ -1,0 +1,187 @@
+// slot_release 模板：**返回槽位旧值的释放**（F3，见开发疑问记录220一.18）。
+//
+// 覆盖六件事：
+//   (1) try体写槽后抛、catch再写槽：try体写入的那份必须被归还（旧版本每轮泄漏一个对象）；
+//   (2) catch里**先读**旧值再写新值（`r = 由旧值算出的值`）：释放必须发生在写入之后，
+//       否则读的是已释放对象（219轮F2方案引入崩溃的形状）；
+//   (3) try/finally二次写（无catch）：finally那次写要归还try体写入的那份；
+//   (4) 被调方写槽后抛（调用方把自己的返回槽**转发**给它）：槽位已被改写，旧值须归还；
+//   (5) 多目标解包写入返回槽位两次（`a, b = *pair()`）：每个槽位各自归还；
+//   (6) 对照：只写一次不释放（既不泄漏也不多释放）。
+//
+// 断言口径：wrapper对象的构造计数与析构计数在N轮后必须相等，且每个形状的返回值
+// 必须是"最后写入的那份"（用对象里的id观测）。计数判定在cpart块里做（cpart里定义
+// 的C函数不能从Viola表达式调用，见手册），失败即非零退出。
+// 变体的类名、消息文本、轮数由template_runner按project_id随机化，
+// 避免"变体之间只差一个常量"的假绿。
+import cpart <stdio.h>;
+import cpart <stdlib.h>;
+from viola.io import *;
+import viola.os;
+from viola.os import exit;
+import viola.lang.exception;
+
+cpart {
+    static int sr_news = 0;
+    static int sr_dels = 0;
+    static void sr_reset(void) { sr_news = 0; sr_dels = 0; }
+    static void sr_verdict(const char *label, int expectedNews) {
+        printf("  %s news=%d dels=%d\n", label, sr_news, sr_dels);
+        fflush(stdout);
+        if (sr_news != sr_dels || sr_news != expectedNews) {
+            printf("FAILED %s (news=%d dels=%d expected=%d)\n",
+                   label, sr_news, sr_dels, expectedNews);
+            fflush(stdout);
+            exit(1);
+        }
+    }
+}
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+wrapper class ${CLASS_NAME} {
+    public int id;
+    public sq __new__(int i) -> (this) { this.id = i; cpart { sr_news = sr_news + 1; } }
+    public sq __del__() -> () { cpart { sr_dels = sr_dels + 1; } }
+    public fn idOf() -> (int r) { r = this.id; }
+}
+
+// (1) try体写槽后抛、catch再写槽
+sq ${REWRITE_NAME}(bool dt) -> (${CLASS_NAME} r) {
+    try {
+        r = ${CLASS_NAME}(${FIRST_ID});
+        if (dt) {
+            throw RuntimeException("${MSG_A}");
+        }
+    } catch (Exception e) {
+        r = ${CLASS_NAME}(${SECOND_ID});
+    }
+}
+
+// (2) catch里先读旧值、再写由旧值算出的新值
+sq ${READWRITE_NAME}(bool dt) -> (${CLASS_NAME} r) {
+    try {
+        r = ${CLASS_NAME}(${BASE_ID});
+        if (dt) {
+            throw RuntimeException("${MSG_B}");
+        }
+    } catch (Exception e) {
+        int prev = r.idOf();
+        r = ${CLASS_NAME}(prev + ${OFFSET});
+    }
+}
+
+// (3) try/finally二次写（无catch）
+sq ${FINALLY_NAME}(bool dt) -> (${CLASS_NAME} r) {
+    try {
+        r = ${CLASS_NAME}(${FIRST_ID});
+    } finally {
+        r = ${CLASS_NAME}(${SECOND_ID});
+    }
+}
+
+// (4) 被调方写槽后抛：调用方把返回槽转发给它
+sq ${INNER_NAME}(bool dt) -> (${CLASS_NAME} r) {
+    r = ${CLASS_NAME}(${INNER_ID});
+    if (dt) {
+        throw RuntimeException("${MSG_C}");
+    }
+}
+
+sq ${FORWARD_NAME}(bool dt) -> (${CLASS_NAME} r) {
+    try {
+        r = ${INNER_NAME}(true);
+    } catch (Exception e) {
+        r = ${CLASS_NAME}(${SECOND_ID});
+    }
+}
+
+// (5) 多目标解包写入返回槽位两次
+sq ${PAIR_NAME}(int base) -> (${CLASS_NAME} x, ${CLASS_NAME} y) {
+    x = ${CLASS_NAME}(base);
+    y = ${CLASS_NAME}(base + 1);
+}
+
+sq ${UNPACK_NAME}(bool dt) -> (${CLASS_NAME} a, ${CLASS_NAME} b) {
+    try {
+        a, b = *${PAIR_NAME}(${BASE_ID});
+        if (dt) {
+            throw RuntimeException("${MSG_D}");
+        }
+    } catch (Exception e) {
+        a, b = *${PAIR_NAME}(${SECOND_ID});
+    }
+}
+
+// (6) 自赋值：catch里把槽位自己的值再写回去（值表达式读的正是被释放的那个槽位）
+sq ${SELF_NAME}(bool dt) -> (${CLASS_NAME} r) {
+    try {
+        r = ${CLASS_NAME}(${FIRST_ID});
+        if (dt) {
+            throw RuntimeException("${MSG_E}");
+        }
+    } catch (Exception e) {
+        r = r;
+    }
+}
+
+// (7) 对照：只写一次
+sq ${ONCE_NAME}() -> (${CLASS_NAME} r) {
+    r = ${CLASS_NAME}(${ONCE_ID});
+}
+
+sq ${LOOP_REWRITE}(int n) -> (int a2) { if (n <= 0) { a2 = 0; } else { ${CLASS_NAME} p = ${REWRITE_NAME}(true); int x = ${LOOP_REWRITE}(n - 1); a2 = x; } }
+sq ${LOOP_READWRITE}(int n) -> (int a2) { if (n <= 0) { a2 = 0; } else { ${CLASS_NAME} p = ${READWRITE_NAME}(true); int x = ${LOOP_READWRITE}(n - 1); a2 = x; } }
+sq ${LOOP_FINALLY}(int n) -> (int a2) { if (n <= 0) { a2 = 0; } else { ${CLASS_NAME} p = ${FINALLY_NAME}(true); int x = ${LOOP_FINALLY}(n - 1); a2 = x; } }
+sq ${LOOP_FORWARD}(int n) -> (int a2) { if (n <= 0) { a2 = 0; } else { ${CLASS_NAME} p = ${FORWARD_NAME}(true); int x = ${LOOP_FORWARD}(n - 1); a2 = x; } }
+sq ${LOOP_UNPACK}(int n) -> (int a2) { if (n <= 0) { a2 = 0; } else { ${CLASS_NAME} p, ${CLASS_NAME} q = ${UNPACK_NAME}(true); int x = ${LOOP_UNPACK}(n - 1); a2 = x; } }
+sq ${LOOP_SELF}(int n) -> (int a2) { if (n <= 0) { a2 = 0; } else { ${CLASS_NAME} p = ${SELF_NAME}(true); int x = ${LOOP_SELF}(n - 1); a2 = x; } }
+sq ${LOOP_ONCE}(int n) -> (int a2) { if (n <= 0) { a2 = 0; } else { ${CLASS_NAME} p = ${ONCE_NAME}(); int x = ${LOOP_ONCE}(n - 1); a2 = x; } }
+
+sq main() -> () {
+    cpart { setvbuf(stdout, NULL, _IONBF, 0); }
+    ${CLASS_NAME} p1 = ${REWRITE_NAME}(true);
+    check(p1.idOf() == ${SECOND_ID}, "${LABEL_REWRITE}");
+    ${CLASS_NAME} p2 = ${READWRITE_NAME}(true);
+    check(p2.idOf() == ${BASE_ID} + ${OFFSET}, "${LABEL_READWRITE}");
+    ${CLASS_NAME} p3 = ${FINALLY_NAME}(true);
+    check(p3.idOf() == ${SECOND_ID}, "${LABEL_FINALLY}");
+    ${CLASS_NAME} p4 = ${FORWARD_NAME}(true);
+    check(p4.idOf() == ${SECOND_ID}, "${LABEL_FORWARD}");
+    ${CLASS_NAME} p5, ${CLASS_NAME} p6 = ${UNPACK_NAME}(true);
+    check(p5.idOf() == ${SECOND_ID} && p6.idOf() == ${SECOND_ID} + 1, "${LABEL_UNPACK}");
+    ${CLASS_NAME} p7 = ${ONCE_NAME}();
+    check(p7.idOf() == ${ONCE_ID}, "${LABEL_ONCE}");
+    ${CLASS_NAME} p8 = ${SELF_NAME}(true);
+    check(p8.idOf() == ${FIRST_ID}, "${LABEL_SELF}");
+
+    cpart { sr_reset(); }
+    int ig1 = ${LOOP_REWRITE}(${ROUNDS});
+    cpart { sr_verdict("${LABEL_REWRITE}", ${ROUNDS} * 2); }
+    cpart { sr_reset(); }
+    int ig2 = ${LOOP_READWRITE}(${ROUNDS});
+    cpart { sr_verdict("${LABEL_READWRITE}", ${ROUNDS} * 2); }
+    cpart { sr_reset(); }
+    int ig3 = ${LOOP_FINALLY}(${ROUNDS});
+    cpart { sr_verdict("${LABEL_FINALLY}", ${ROUNDS} * 2); }
+    cpart { sr_reset(); }
+    int ig4 = ${LOOP_FORWARD}(${ROUNDS});
+    cpart { sr_verdict("${LABEL_FORWARD}", ${ROUNDS} * 2); }
+    cpart { sr_reset(); }
+    int ig5 = ${LOOP_UNPACK}(${ROUNDS});
+    cpart { sr_verdict("${LABEL_UNPACK}", ${ROUNDS} * 4); }
+    cpart { sr_reset(); }
+    int ig6 = ${LOOP_SELF}(${ROUNDS});
+    cpart { sr_verdict("${LABEL_SELF}", ${ROUNDS}); }
+    cpart { sr_reset(); }
+    int ig7 = ${LOOP_ONCE}(${ROUNDS});
+    cpart { sr_verdict("${LABEL_ONCE}", ${ROUNDS}); }
+    print("done\n");
+}

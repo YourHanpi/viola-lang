@@ -1,0 +1,13 @@
+// 完整点分路径不隐式导入模块（见开发疑问记录196二.5）：
+// 期望报错：Module viola.util.functools is not imported: add `import viola.util.functools;` ...
+from viola.io import *;
+
+fn inc(int x) -> (int r) {
+    r = x + 1;
+}
+
+sq main() -> () {
+    int[] data = [1, 2, 3];
+    int[] doubled = viola.util.functools.map::<int, int>(data, inc, false);
+    print(doubled.length().toString() + "\n");
+}

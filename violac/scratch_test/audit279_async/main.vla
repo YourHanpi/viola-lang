@@ -1,0 +1,22 @@
+// 279轮审计探针1（83二.4）：模板体内的async调用——被调方是按名重载、
+// 实参含T。模板期按表达式类型建异步元组，实例化副本应刷新并按具体类型
+// 绑定重载。预期输出21。
+import viola.io;
+
+fn work(string v) -> (uint64 result) {
+    result = 1u64;
+}
+
+fn work(int64 v) -> (uint64 result) {
+    result = 2u64;
+}
+
+fn tagAsync::<T>(T v) -> (uint64 result) {
+    async uint64 r = work(v);
+    result = r;
+}
+
+sq main() -> () {
+    print(tagAsync::<int64>(5).toString());
+    print(tagAsync::<string>("x").toString());
+}

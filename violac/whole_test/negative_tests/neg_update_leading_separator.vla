@@ -1,0 +1,13 @@
+// 对象更新式：不允许前导分号（第256轮起，见开发疑问记录256二.9的答复）。
+// 期望报错：can not start with ';'
+class P {
+    public int32 x;
+    public sq __new__() -> (this) { this.x = 1; }
+}
+
+sq main() -> () {
+    P p = P();
+    P q = p => {
+        ; .x = 2
+    };
+}

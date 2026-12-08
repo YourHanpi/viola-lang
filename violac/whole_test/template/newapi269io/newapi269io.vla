@@ -1,0 +1,188 @@
+// newapi269io 模板：第269轮 file.truncate/fileno 与文本模式通用换行翻译的回归
+// （开发疑问记录269，73.txt二.7第三批API与二.8答复"可以"）。
+//
+// 覆盖（8个变体只改变数值、名字后缀与临时文件名）：
+//   (1) file.truncate：默认（当前位置）/缩小/扩展（\0填充）/返回值/负size的
+//       OSError/只读句柄的UnsupportedOperation/关闭后的ValueError；
+//   (2) file.fileno：描述符编号一致、异步、关闭后的ValueError；
+//   (3) 文本模式通用换行翻译：\r\n、孤立\r、混排、限长读取的\r待决与合并、
+//       readline序列、readlines、EOF处的孤立\r、二进制readBytes不受影响、
+//       seek重置换行状态；
+//   (4) 上述接口的异步调用。
+from viola.io import *;
+from viola.lang.exception import *;
+import viola.os;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq ${REMOVE}(string path) -> () {
+    try {
+        viola.os.remove(path);
+    } catch (Exception e) {
+    }
+}
+
+sq main() -> () {
+    // (1) truncate
+    string tp = "r269io_${PID}_trunc.txt";
+    file tf = open(tp, "w+");
+    write(tf, "0123456789abcdef");
+    tf.seek(10);
+    check(tf.truncate() == 10, "${LABEL_TRUNC_DEFAULT}");
+    check(tf.truncate(${SMALL}) == ${SMALL}, "${LABEL_TRUNC_SHRINK}");
+    check(tf.truncate(${BIG}) == ${BIG}, "${LABEL_TRUNC_EXTEND}");
+    tf.seek(0);
+    uint8[] raw = readBytes(tf);
+    check(raw.length() == ${BIG} && raw[${SMALL}] == 0 && raw[${BIG} - 1] == 0,
+          "${LABEL_TRUNC_ZEROS}");
+    try {
+        tf.truncate(-1);
+        check(false, "${LABEL_TRUNC_NEG}");
+    } catch (OSError e) {
+        check(true, "${LABEL_TRUNC_NEG}");
+    }
+    async int64 asyncTrunc = tf.truncate(${SMALL});
+    check(asyncTrunc == ${SMALL}, "${LABEL_ASYNC_TRUNC}");
+    tf.close();
+    try {
+        tf.truncate(2);
+        check(false, "${LABEL_TRUNC_CLOSED}");
+    } catch (ValueError e) {
+        check(e.what().find("closed") >= 0, "${LABEL_TRUNC_CLOSED}");
+    }
+    // 只读句柄上truncate：io.UnsupportedOperation（属OSError家族）
+    string rp = "r269io_${PID}_readonly.txt";
+    file rw = open(rp, "w");
+    write(rw, "abc");
+    rw.close();
+    file rr = open(rp, "r");
+    try {
+        rr.truncate(1);
+        check(false, "${LABEL_TRUNC_READONLY}");
+    } catch (UnsupportedOperation e) {
+        check(true, "${LABEL_TRUNC_READONLY}");
+    }
+    rr.close();
+    ${REMOVE}(rp);
+
+    // (2) fileno
+    string fp2 = "r269io_${PID}_fileno.txt";
+    file ff = open(fp2, "w+");
+    int32 fd = ff.fileno();
+    check(fd >= 0 && fd == ff.fileno(), "${LABEL_FILENO}");
+    async int32 asyncFd = ff.fileno();
+    check(asyncFd == fd, "${LABEL_ASYNC_FILENO}");
+    ff.close();
+    try {
+        ff.fileno();
+        check(false, "${LABEL_FILENO_CLOSED}");
+    } catch (ValueError e) {
+        check(e.what().find("closed") >= 0, "${LABEL_FILENO_CLOSED}");
+    }
+    ${REMOVE}(fp2);
+
+    // (3) 通用换行翻译：内容 a\r\n b\r c\n d\r（9字节，含三种行结束与末尾孤立\r）
+    string np = "r269io_${PID}_nl.txt";
+    file nb = open(np, "wb");
+    writeBytes(nb, [0x61, 0x0D, 0x0A, 0x62, 0x0D, 0x63, 0x0A, 0x64, 0x0D]);
+    nb.close();
+    // 整读：三种行结束都译为\n
+    file nt = open(np, "r");
+    check(read(nt) == "a\nb\nc\nd\n", "${LABEL_NL_READ}");
+    nt.close();
+    // readline序列：\r\n与孤立\r都是行结束，各折成一个\n
+    file nt1 = open(np, "r");
+    check(nt1.readline() == "a\n", "${LABEL_NL_READLINE1}");
+    check(nt1.readline() == "b\n", "${LABEL_NL_READLINE2}");
+    check(nt1.readline() == "c\n", "${LABEL_NL_READLINE3}");
+    check(nt1.readline() == "d\n", "${LABEL_NL_READLINE4}");
+    check(nt1.readline() == "", "${LABEL_NL_READLINE_EOF}");
+    nt1.close();
+    // readlines
+    file nt2 = open(np, "r");
+    string[] lines = nt2.readlines();
+    check(lines.length() == 4 && lines[0] == "a\n" && lines[1] == "b\n" &&
+          lines[2] == "c\n" && lines[3] == "d\n", "${LABEL_NL_READLINES}");
+    nt2.close();
+    // 限长读取的\r待决（长度仍按字节计，已知偏离见开发疑问记录269）：
+    // 前2字节"a\r"译出"a"、末尾\r暂存；下一读把它与紧跟的\n合并。
+    // 读足3字节恰好到EOF：EOF处不再待决，孤立\r立即译为\n一并交付，
+    // 故第4读为"\nd\n"、随后的全读为空（CPython在EOF同样不滞留\r）
+    file nt3 = open(np, "r");
+    check(read(nt3, 2) == "a", "${LABEL_NL_BOUND1}");
+    check(read(nt3, 2) == "\nb", "${LABEL_NL_BOUND2}");
+    check(read(nt3, 2) == "\nc", "${LABEL_NL_BOUND3}");
+    check(read(nt3, 3) == "\nd\n", "${LABEL_NL_BOUND4}");
+    check(read(nt3) == "", "${LABEL_NL_BOUND5}");
+    nt3.close();
+    // readline(size)截在\r上（270轮口径）：照常判定行结束——"\r\n"合并折成
+    //     一个'\n'（CPython的readline(2)对"x\r\ny"同样给"x\n"），返回行长度不变；
+    //     269轮原口径（'\n'留给下一读、拆成两行）已按CPython实测修订
+    string sp = "r269io_${PID}_nlsize.txt";
+    file sw = open(sp, "wb");
+    writeBytes(sw, [0x78, 0x0D, 0x0A, 0x79]);
+    sw.close();
+    file ns = open(sp, "r");
+    check(ns.readline(2) == "x\n", "${LABEL_NL_SIZE1}");
+    check(ns.readline() == "y", "${LABEL_NL_SIZE2}");
+    check(ns.readline() == "", "${LABEL_NL_SIZE3}");
+    ns.close();
+    ${REMOVE}(sp);
+    // 二进制不受影响：原样9字节
+    file nrb = open(np, "rb");
+    uint8[] rawNl = readBytes(nrb);
+    check(rawNl.length() == 9 && rawNl[1] == 13 && rawNl[2] == 10 &&
+          rawNl[4] == 13 && rawNl[8] == 13, "${LABEL_NL_BINARY}");
+    nrb.close();
+    // seek重置换行状态：暂存的\r被丢弃，重新整读
+    file nt4 = open(np, "r");
+    check(read(nt4, 2) == "a", "${LABEL_NL_SEEK_BOUND}");
+    nt4.seek(0);
+    check(read(nt4) == "a\nb\nc\nd\n", "${LABEL_NL_SEEK_RESET}");
+    nt4.close();
+    // EOF处的孤立\r与\r\n：都译为一个\n
+    string ep = "r269io_${PID}_nleof.txt";
+    file ew = open(ep, "wb");
+    writeBytes(ew, [0x71, 0x0D]);
+    ew.close();
+    file ef = open(ep, "r");
+    check(read(ef) == "q\n", "${LABEL_NL_EOF_CR}");
+    ef.close();
+    file ew2 = open(ep, "wb");
+    writeBytes(ew2, [0x71, 0x0D, 0x0A]);
+    ew2.close();
+    file ef2 = open(ep, "r");
+    check(read(ef2) == "q\n", "${LABEL_NL_EOF_CRLF}");
+    ef2.close();
+    ${REMOVE}(ep);
+    // 孤立\r分隔的两行
+    string mp = "r269io_${PID}_nlmac.txt";
+    file mw = open(mp, "wb");
+    writeBytes(mw, [0x6D, 0x0D, 0x6E]);
+    mw.close();
+    file mf = open(mp, "r");
+    check(mf.readline() == "m\n", "${LABEL_NL_MAC1}");
+    check(mf.readline() == "n", "${LABEL_NL_MAC2}");
+    mf.close();
+    ${REMOVE}(mp);
+    ${REMOVE}(np);
+    // 异步文本读取同样翻译
+    string ap = "r269io_${PID}_nlasync.txt";
+    file aw = open(ap, "wb");
+    writeBytes(aw, [0x7A, 0x0D, 0x0A, 0x62]);
+    aw.close();
+    file arf = open(ap, "r");
+    async string asyncText = read(arf);
+    check(asyncText == "z\nb", "${LABEL_ASYNC_NL}");
+    arf.close();
+    ${REMOVE}(ap);
+
+    print("newapi269io done ${PID}\n");
+}

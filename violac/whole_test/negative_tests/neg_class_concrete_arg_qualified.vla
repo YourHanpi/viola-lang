@@ -1,0 +1,13 @@
+// 限定名作类泛型参数时给出与其它具体类型实参一致的定向错误（58.txt二.15的
+// 答复"请统一"，开发疑问记录253二.15）：原先前端只接受单个标识符，`.`在
+// 泛型参数表里报`Unexpected token: .`。现在前端接受点号链，后端按"该名字
+// 当前能解析到一个类型"的同一判据拒绝。
+// 期望报错：cannot declare the concrete type argument helper_mods.neg_types.NegColor
+from viola.io import *;
+import helper_mods.neg_types;
+
+class NegClsQualifiedArg::<helper_mods.neg_types.NegColor> {
+    public int32 v;
+}
+
+sq main() -> () { }

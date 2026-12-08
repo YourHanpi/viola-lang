@@ -1,0 +1,7 @@
+// 模块级`cpart sq`的前缀面（见开发疑问记录224一.41、225二.4）：可见性修饰符
+// （public/protected/private）、static与export可组合（export使符号在生成的头文件里
+// 不带导入守卫、可被外部C链接）；abstract/final/unsafe/wrapper仍拒。
+// 期望报错：The prefix 'final' is not supported on a 'cpart sq' function
+final cpart sq m225_get9() -> (int32 r) {
+    *r = 9;
+}

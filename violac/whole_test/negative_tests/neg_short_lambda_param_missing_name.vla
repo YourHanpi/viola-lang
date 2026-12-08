@@ -1,0 +1,7 @@
+// 期望报错：must be a `type name` pair
+from viola.io import *;
+
+sq main() -> () {
+    auto f = (int32) -> (1);
+    print(f(1).toString());
+}

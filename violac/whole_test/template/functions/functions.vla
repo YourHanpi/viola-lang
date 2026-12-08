@@ -1,0 +1,96 @@
+from viola.io import *;
+import viola.os;
+// Viola Functions Test Template
+// Tests: function declaration, definition, calling, default values, anonymous functions
+
+// Sequential function (sq) - executes statements in order
+sq greet(string name) -> () {
+    print("${GREET_PREFIX}, ");
+    print(name);
+    print("${GREET_SUFFIX}");
+}
+
+// Demand-driven function (fn) - evaluates all results and returns
+fn add(int a, int b) -> (int result) {
+    result = a + b;
+}
+
+// Function with multiple return values
+fn divMod(int a, int b) -> (int quotient, int remainder) {
+    quotient = a / b;
+    remainder = a % b;
+}
+
+// Function with default parameter values
+fn power(double base, double exponent = ${DEFAULT_EXP}) -> (double result) {
+    // Simple power using multiplication for integer-like exponents
+    result = base;
+}
+
+// Named function that takes a function parameter
+fn apply(int x, (int) -> (int) func) -> (int result) {
+    result = func(x);
+}
+
+// A simple mapper function for apply
+fn doubleValue(int x) -> (int result) {
+    result = x * 2;
+}
+
+// 接收一个元组值的函数：多返回值调用出现在**值位置**时，它的值就是由各返回值
+// 构成的元组（见开发疑问记录225二.7）
+fn tupleSum((int, int) t) -> (int result) {
+    result = t[0] + t[1];
+}
+
+// 断言辅助：条件不成立时打印FAILED并以非0退出码结束（供测试脚本判定）
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq main() -> () {
+    // Call sequential function
+    greet("${NAME}");
+
+    // Call demand-driven function
+    int sum = add(${VAL_A}, ${VAL_B});
+    check(sum == ${VAL_A} + ${VAL_B}, "add");
+
+    // Call function with multiple returns
+    int q;
+    int r;
+    // 语句形式的多返回值调用（返回值全部丢弃）：原先只按一个返回槽位渲染，
+    // 生成的C报`too few arguments to function call`（见开发疑问记录224二.3）。
+    // 丢弃其中的返回值不影响后续调用。
+    divMod(${VAL_C}, ${VAL_D});
+    q, r = divMod(${VAL_C}, ${VAL_D});
+    check(q * ${VAL_D} + r == ${VAL_C}, "multiret");
+
+    // 多返回值调用出现在值位置：它的值是(T1, T2)元组——可作实参、作接收者
+    // （见开发疑问记录225二.7：上一轮对此形状直接报错）
+    check(tupleSum(divMod(${VAL_C}, ${VAL_D})) == q + r, "multiret tuple argument");
+    check(divMod(${VAL_C}, ${VAL_D}).toString() ==
+          "(" + q.toString() + ", " + r.toString() + ")", "multiret tuple receiver");
+
+    // Call function with default parameter
+    double p = power(${BASE_VAL});
+
+    // Call higher-order function
+    int doubled = apply(${APPLY_VAL}, doubleValue);
+    check(doubled == ${APPLY_VAL} * 2, "apply");
+
+    // 与C库函数同名的局部变量（`free`）：生成的C里局部变量按`free$c`改名，不再
+    // 遮蔽生成的清理代码`free(...)`（原先生成的C报`called object type ... is not
+    // a function`，见开发疑问记录224五.11）
+    auto free = sq(int x) -> (int r) { r = x * 3; };
+    int tripled = free(${APPLY_VAL});
+    check(tripled == ${APPLY_VAL} * 3, "c-library-name variable");
+
+    // Print verification
+    print("${PRINT_MESSAGE}");
+}

@@ -1,0 +1,13 @@
+// 248二.6：uint与uint32是同一个类型，两个声明是同一重载 -> 重复定义。
+// 期望报错：Function pick already exists.
+fn pick(uint x) -> (int32 r) {
+    r = 1;
+}
+
+fn pick(uint32 x) -> (int32 r) {
+    r = 2;
+}
+
+sq main() -> () {
+    print(pick(1u).toString() + "\n");
+}

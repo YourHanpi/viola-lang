@@ -1,0 +1,565 @@
+from viola.io import *;
+import viola.os;
+from viola.os import exit;
+import viola.lang.exception;
+// Viola 0.1 切片矩阵测试模板（slice_matrix，见开发疑问记录12.txt二.2与208）
+// 覆盖 scratch_projects/p208_slice_spec.md（负步长按CPython语义）的全部规格点：
+//   读切片   数组与字符串**同一套**期望值：省略下界/上界、写出的负数下界/上界、
+//            越界边界按方向截断（不报错）、步长为正/为负/省略、下界写出0与
+//            省略下界的区别（a[0::-1]与a[::-1]在CPython里不同）、下界/上界/步长
+//            都是运行期变量的形式、空容器与长度1的容器
+//   slice值  slice s = ...;  c[s]（含省略边界的切片值与含负步长的切片值）
+//   切片赋值 仅数组：step==1的拼接语义（含负数下标与长度可变）；step!=1的扩展
+//            切片赋值（正步长与负步长都按命中下标逐位置替换、长度不变、
+//            新数组个数必须与命中下标个数严格相等）
+//   异常      步长为0（读、赋值、切片值三条路径）、扩展切片赋值的个数不符、
+//            归一化后start>stop的拼接赋值（文本双写书写值与归一化值）
+// 每个变体的数组内容、字符串内容、边界取值与标识符由
+// template_runner/slice_matrix.py 随机化；**期望值全部来自真实CPython**——该
+// runner对下方每个方括号表达式在Python里求值（values[表达式]、digits[表达式]），
+// 并核对模板里出现的表达式与核对过的表达式集合一致，故断言检查的是具体的数值与
+// 字符串，不是"两边都算错也能通过"的对称写法。
+// 断言失败时打印FAILED并以非零退出码结束（供测试脚本判定）。
+//
+// 规格文件与CPython不一致之处以CPython为准（规格表的a[-100::-1]与a[100::-1]
+// 两行与CPython不符，见template_runner/slice_matrix.py顶部注释与报告）。
+
+sq ${CHECK_FN}(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 把int[]渲染成"[1,2,3]"（空数组为"[]"），便于对整个切片结果做字面量断言
+fn ${DUMP_FROM}(int[] a, size_t i) -> (string r) {
+    if (i >= a.length()) {
+        r = "";
+    } else {
+        if (i == 0) {
+            r = a[i].toString() + ${DUMP_FROM}(a, i + 1);
+        } else {
+            r = "," + a[i].toString() + ${DUMP_FROM}(a, i + 1);
+        }
+    }
+}
+
+fn ${DUMP_FN}(int[] a) -> (string r) {
+    r = "[" + ${DUMP_FROM}(a, 0) + "]";
+}
+
+// 把"数字串"渲染成"[1,2,3]"：每个码元一个元素，故与等长的数组逐元素对应
+// （数组的元素恰是一位数，见runner），用于验证数组与字符串的切片结果一致
+fn ${DUMP_STR_FROM}(string t, size_t i) -> (string r) {
+    if (i >= t.length()) {
+        r = "";
+    } else {
+        if (i == 0) {
+            r = t[i] + ${DUMP_STR_FROM}(t, i + 1);
+        } else {
+            r = "," + t[i] + ${DUMP_STR_FROM}(t, i + 1);
+        }
+    }
+}
+
+fn ${DUMP_STR_FN}(string t) -> (string r) {
+    r = "[" + ${DUMP_STR_FROM}(t, 0) + "]";
+}
+
+fn ${MK_ARR}() -> (int[] r) {
+    r = [${ARR_VALS}];
+}
+
+fn ${MK_STR}() -> (string r) {
+    r = "${DIG_VAL}";
+}
+
+// 函数体内的负步长切片（形参与实参都是运行期量，与字面量走同一条生成路径）
+fn ${REV_FN}(int[] a) -> (int[] r) {
+    r = a[::-1];
+}
+
+fn ${REV_FROM_FN}(int[] a, int64 k) -> (int[] r) {
+    r = a[k::-1];
+}
+
+fn ${REV_STEP_FN}(int[] a, int64 k, int64 st) -> (int[] r) {
+    r = a[k::-st];
+}
+
+fn ${REV_STR_FN}(string t) -> (string r) {
+    r = t[::-1];
+}
+
+// 类成员上的负步长切片
+class ${KEEPER} {
+    public int[] nums;
+
+    public sq __new__(int[] n) -> (this) {
+        this.nums = n;
+    }
+
+    public fn rev() -> (int[] r) {
+        r = this.nums[::-1];
+    }
+
+    public fn revFrom(int64 k) -> (int[] r) {
+        r = this.nums[k::-1];
+    }
+}
+
+sq main() -> () {
+    int[] ${ARR} = [${ARR_VALS}];
+    string ${DIG} = "${DIG_VAL}";
+
+    // ===================== 1. 数组：步长省略（=1）的边界 =====================
+    ${CHECK_FN}(${ARR}.length() == ${N}, "array length");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:]) == "${D_ALL}", "a[:] is the whole array");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[1:3]) == "${D_1_3}", "a[1:3]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:-1]) == "${D_HEAD}", "a[:-1] drops the last element");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-3:-1]) == "${D_NEG3_NEG1}", "a[-3:-1]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[2:]) == "${D_FROM2}", "a[2:] to the end");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:2]) == "${D_TO2}", "a[:2] from the beginning");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[3:1]) == "${D_3_1}",
+               "a reversed range reads as empty instead of raising");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[2:100]) == "${D_2_100}", "a[2:100] truncates the end");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[100:]) == "${D_100_}", "a[100:] is empty");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[100:100]) == "${D_100_100}", "a[100:100] is empty");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:-100]) == "${D_NEG100}", "a[:-100] is empty");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-100:2]) == "${D_NEG100_2}", "a[-100:2] truncates the start");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[::2]) == "${D_STEP2}", "a[::2]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[1::3]) == "${D_1__3}", "a[1::3]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[2:8:3]) == "${D_2_8_3}", "a[2:8:3]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-4:-1:2]) == "${D_NEG4_NEG1_2}", "a[-4:-1:2]");
+
+    // ===================== 2. 数组：负步长（CPython语义） =====================
+    // 负步长原先一律报可捕获异常（开发疑问记录206一.5），本轮按CPython语义实现
+    // （补上hasStart字段，见开发疑问记录208）；下列每个期望值都由runner在
+    // Python里对同一表达式求值得到
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[::-1]) == "${D_REV}", "a[::-1] reverses the whole array");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[::-2]) == "${D_REV2}", "a[::-2]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[::-3]) == "${D_REV3}", "a[::-3]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[::-100]) == "${D_REV100}",
+               "a step larger than the length still yields the first element");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[0::-1]) == "${D_0_REV}",
+               "a[0::-1] differs from a[::-1] (the start was written as 0)");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[2::-1]) == "${D_2_REV}", "a[2::-1]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-1::-1]) == "${D_NEG1_REV}", "a[-1::-1]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[5:1:-1]) == "${D_5_1_NEG1}", "a[5:1:-1]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[5:1:-2]) == "${D_5_1_NEG2}", "a[5:1:-2]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:1:-1]) == "${D_1_NEG1}", "a[:1:-1]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:5:-1]) == "${D_5_NEG1}", "a[:5:-1]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-1:-4:-1]) == "${D_NEG1_NEG4_NEG1}",
+               "a[-1:-4:-1] counts negative bounds from the end");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-3:-1:-1]) == "${D_NEG3_NEG1_NEG1}",
+               "a[-3:-1:-1] is empty (the start is below the stop)");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[3:3:-1]) == "${D_3_3_NEG1}", "a[3:3:-1] is empty");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-2:-2:-1]) == "${D_NEG2_NEG2_NEG1}", "a[-2:-2:-1] is empty");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[1:-100:-1]) == "${D_1_NEG100_NEG1}",
+               "a[1:-100:-1] truncates a negative stop to -1");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-100::-1]) == "${D_NEG100_REV}",
+               "a[-100::-1] truncates a negative start to -1 (empty in CPython)");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[100::-1]) == "${D_100_REV}",
+               "a[100::-1] truncates a start past the end to n-1");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[10:0:-1]) == "${D_10_0_NEG1}", "a[10:0:-1]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[0:10:-1]) == "${D_0_10_NEG1}",
+               "a[0:10:-1] is empty (the written stop is truncated to n-1)");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[9:0:-3]) == "${D_9_0_NEG3}", "a[9:0:-3]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[8::-1]) == "${D_8_REV}", "a[8::-1]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:-1:-1]) == "${D_NEG1_NEG1}", "a[:-1:-1] is empty");
+
+    // ===================== 3. 字符串：与数组同一套期望值 =====================
+    ${CHECK_FN}(${DIG}.length() == ${N}, "string length in code units");
+    ${CHECK_FN}(${DIG}[:] == "${S_ALL}", "s[:] is the whole string");
+    ${CHECK_FN}(${DIG}[1:3] == "${S_1_3}", "s[1:3]");
+    ${CHECK_FN}(${DIG}[:-1] == "${S_HEAD}", "s[:-1]");
+    ${CHECK_FN}(${DIG}[3:1] == "${S_3_1}", "s[3:1] is empty");
+    ${CHECK_FN}(${DIG}[::-1] == "${S_REV}", "s[::-1] reverses the whole string");
+    ${CHECK_FN}(${DIG}[::-2] == "${S_REV2}", "s[::-2]");
+    ${CHECK_FN}(${DIG}[::-3] == "${S_REV3}", "s[::-3]");
+    ${CHECK_FN}(${DIG}[0::-1] == "${S_0_REV}",
+               "s[0::-1] differs from s[::-1] (the start was written as 0)");
+    ${CHECK_FN}(${DIG}[2::-1] == "${S_2_REV}", "s[2::-1]");
+    ${CHECK_FN}(${DIG}[-1::-1] == "${S_NEG1_REV}", "s[-1::-1]");
+    ${CHECK_FN}(${DIG}[5:1:-1] == "${S_5_1_NEG1}", "s[5:1:-1]");
+    ${CHECK_FN}(${DIG}[5:1:-2] == "${S_5_1_NEG2}", "s[5:1:-2]");
+    ${CHECK_FN}(${DIG}[:1:-1] == "${S_1_NEG1}", "s[:1:-1]");
+    ${CHECK_FN}(${DIG}[:5:-1] == "${S_5_NEG1}", "s[:5:-1]");
+    ${CHECK_FN}(${DIG}[-1:-4:-1] == "${S_NEG1_NEG4_NEG1}", "s[-1:-4:-1]");
+    ${CHECK_FN}(${DIG}[-3:-1:-1] == "${S_NEG3_NEG1_NEG1}", "s[-3:-1:-1] is empty");
+    ${CHECK_FN}(${DIG}[3:3:-1] == "${S_3_3_NEG1}", "s[3:3:-1] is empty");
+    ${CHECK_FN}(${DIG}[1:-100:-1] == "${S_1_NEG100_NEG1}", "s[1:-100:-1]");
+    ${CHECK_FN}(${DIG}[-100::-1] == "${S_NEG100_REV}", "s[-100::-1]");
+    ${CHECK_FN}(${DIG}[100::-1] == "${S_100_REV}", "s[100::-1]");
+    ${CHECK_FN}(${DIG}[10:0:-1] == "${S_10_0_NEG1}", "s[10:0:-1]");
+    ${CHECK_FN}(${DIG}[0:10:-1] == "${S_0_10_NEG1}", "s[0:10:-1] is empty");
+    ${CHECK_FN}(${DIG}[9:0:-3] == "${S_9_0_NEG3}", "s[9:0:-3]");
+    ${CHECK_FN}(${DIG}[8::-1] == "${S_8_REV}", "s[8::-1]");
+    ${CHECK_FN}(${DIG}[:-1:-1] == "${S_NEG1_NEG1}", "s[:-1:-1] is empty");
+
+    // ===================== 4. 数组与字符串逐元素一致 =====================
+    // 两侧已分别与CPython的期望值比较（第2、3节），此处再直接对照两者
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[::-1]) == ${DUMP_STR_FN}(${DIG}[::-1]),
+               "a[::-1] and s[::-1] agree element by element");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[::-2]) == ${DUMP_STR_FN}(${DIG}[::-2]),
+               "a[::-2] and s[::-2] agree");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[0::-1]) == ${DUMP_STR_FN}(${DIG}[0::-1]),
+               "a[0::-1] and s[0::-1] agree");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[5:1:-2]) == ${DUMP_STR_FN}(${DIG}[5:1:-2]),
+               "a[5:1:-2] and s[5:1:-2] agree");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:1:-1]) == ${DUMP_STR_FN}(${DIG}[:1:-1]),
+               "a[:1:-1] and s[:1:-1] agree");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-100::-1]) == ${DUMP_STR_FN}(${DIG}[-100::-1]),
+               "a[-100::-1] and s[-100::-1] agree");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[9:0:-3]) == ${DUMP_STR_FN}(${DIG}[9:0:-3]),
+               "a[9:0:-3] and s[9:0:-3] agree");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}) == ${DUMP_STR_FN}(${DIG}),
+               "the container contents correspond element by element");
+
+    // ===================== 5. 下界/上界/步长都是运行期变量 =====================
+    // 切片字段以SIZE_T存放、按二补码int64解释，故负值可由有符号变量给出；
+    // "变量取0的下界"必须与"省略下界"区分开（hasStart由源码是否写了下界决定）
+    int64 ${LO1} = ${LO1_V};
+    int64 ${HI1} = ${HI1_V};
+    int64 ${ST1} = ${ST1_V};
+    int64 ${LO2} = ${LO2_V};
+    int64 ${HI2} = ${HI2_V};
+    int64 ${ST2} = ${ST2_V};
+    int64 ${LO3} = ${LO3_V};
+    int64 ${ST3} = ${ST3_V};
+    int64 ${ST4} = ${ST4_V};
+    int64 ${ZERO} = 0;
+    int64 ${ONE} = 1;
+    int64 ${BIG} = 100;
+    int64 ${NEG_BIG} = -100;
+    size_t ${SZ_ZERO} = 0;
+    size_t ${SZ_N} = ${ARR}.length();
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${LO1}:${HI1}:${ST1}]) == "${D_VAR1}",
+               "a[lo1:hi1:st1] with all three bounds in variables");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${LO2}:${HI2}:${ST2}]) == "${D_VAR2}",
+               "a[lo2:hi2:st2] with a positive variable step");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[::${ST4}]) == "${D_VAR_OMIT_LOWER}",
+               "an omitted lower bound with a negative variable step starts at n-1");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${ZERO}::${ST4}]) == "${D_VAR_ZERO_LOWER}",
+               "a lower bound variable holding 0 is not an omitted bound");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${SZ_ZERO}::${ST4}]) == "${D_VAR_ZERO_LOWER}",
+               "the same with a size_t variable holding 0");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:${HI1}:${ST1}]) == "${D_VAR_OMIT_UPPER}",
+               "an omitted upper bound with a negative step stops before the start");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:${ONE}:-1]) == "${D_VAR_ONE_UPPER}",
+               "an upper bound variable holding 1 with a literal negative step");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${LO3}::${ST3}]) == "${D_VAR3}",
+               "a negative lower bound variable with a negative step variable");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${NEG_BIG}:${ONE}:${ST4}]) == "${D_VAR_NEGBIG}",
+               "a lower bound variable far below 0");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${BIG}::-1]) == "${D_VAR_BIG}",
+               "a lower bound variable past the end with a negative step");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${SZ_N}::-1]) == "${D_VAR_LEN}",
+               "a lower bound computed from length() with a negative step");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${SZ_N}-3::-1]) == "${D_VAR_LEN_MINUS3}",
+               "a lower bound expression on a variable with a negative step");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${LO1}-1:${HI1}+1:${ST1}]) == "${D_VAR_EXPR}",
+               "a slice whose bounds are arithmetic on variables");
+
+    // ===================== 6. slice 值：slice s = ...;  c[s] =====================
+    // slice值只用于下标位置（a[s]）；省略下界的形式写在方括号之外时不能写作"::"
+    // （词法层把相邻两个冒号读作SCOPE记号，只有方括号内才会被拆开，见
+    //  global_parser._expand_scope_tokens），故省略下界的两个冒号之间留空格
+    slice ${SV1} = 1:5:2;
+    slice ${SV2} = -3:-1;
+    slice ${SV3} = :3;
+    slice ${SV4} = 2:;
+    slice ${SV5} = : :-1;
+    slice ${SV6} = 2: :-1;
+    slice ${SV7} = ${LO1}:${HI1}:${ST1};
+    slice ${SV8} = 0:-1:-1;
+    slice ${SV9} = -100:2;
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${SV1}]) == "${D_SV1}", "a[s] with a slice value 1:5:2");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${SV2}]) == "${D_SV2}", "a[s] with a slice value -3:-1");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${SV3}]) == "${D_SV3}", "a[s] with a slice value :3");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${SV4}]) == "${D_SV4}", "a[s] with a slice value 2:");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${SV5}]) == "${D_SV5}",
+               "a[s] with an omitted lower bound and step -1");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${SV6}]) == "${D_SV6}", "a[s] with a slice value 2: :-1");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${SV7}]) == "${D_SV7}",
+               "a[s] with a slice value built from variables");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${SV8}]) == "${D_SV8}", "a[s] with a slice value 0:-1:-1");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${SV9}]) == "${D_SV9}", "a[s] with a slice value -100:2");
+    ${CHECK_FN}(${DIG}[${SV5}] == "${S_SV5}", "s[s] with an omitted lower bound and step -1");
+    ${CHECK_FN}(${DIG}[${SV7}] == "${S_SV7}", "s[s] with a slice value built from variables");
+    ${CHECK_FN}(${DIG}[${SV3}] == "${S_SV3}", "s[s] with a slice value :3");
+    slice ${SV10} = 1:5:0;
+    try {
+        int[] ${T0} = ${ARR}[${SV10}];
+        ${CHECK_FN}(false, "a[s] with a slice value whose step is 0 raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_STEP_ZERO}",
+                    "a slice value with step 0 reports the step");
+    }
+
+    // ===================== 7. 空容器与长度1的容器 =====================
+    int[] ${EMPTY_ARR} = [];
+    string ${EMPTY_STR} = "";
+    int[] ${ONE_ARR} = [${ONE_VAL}];
+    string ${ONE_STR} = "${ONE_VAL}";
+    ${CHECK_FN}(${DUMP_FN}(${EMPTY_ARR}[::-1]) == "${D_E_REV}", "an empty array with step -1");
+    ${CHECK_FN}(${DUMP_FN}(${EMPTY_ARR}[0::-1]) == "${D_E_0_REV}", "an empty array with a written 0");
+    ${CHECK_FN}(${DUMP_FN}(${EMPTY_ARR}[-1::-1]) == "${D_E_NEG1_REV}",
+               "an empty array with a written -1");
+    ${CHECK_FN}(${DUMP_FN}(${EMPTY_ARR}[::2]) == "${D_E_STEP2}", "an empty array with step 2");
+    ${CHECK_FN}(${DUMP_FN}(${EMPTY_ARR}[1:3]) == "${D_E_1_3}",
+               "an empty array on the step-1 path");
+    ${CHECK_FN}(${EMPTY_STR}[::-1] == "${S_E_REV}", "an empty string with step -1");
+    ${CHECK_FN}(${EMPTY_STR}[0::-1] == "${S_E_0_REV}", "an empty string with a written 0");
+    ${CHECK_FN}(${DUMP_FN}(${ONE_ARR}[::-1]) == "${D_ONE_REV}",
+               "a one-element array with step -1");
+    ${CHECK_FN}(${DUMP_FN}(${ONE_ARR}[0::-1]) == "${D_ONE_0_REV}",
+               "a one-element array with a written 0");
+    ${CHECK_FN}(${DUMP_FN}(${ONE_ARR}[1::-1]) == "${D_ONE_1_REV}",
+               "a one-element array with a written 1 (truncated to n-1)");
+    ${CHECK_FN}(${DUMP_FN}(${ONE_ARR}[5::-1]) == "${D_ONE_5_REV}",
+               "a one-element array with a written 5 (truncated to n-1)");
+    ${CHECK_FN}(${DUMP_FN}(${ONE_ARR}[0:0:-1]) == "${D_ONE_0_0_REV}",
+               "a one-element array with an empty range");
+    ${CHECK_FN}(${DUMP_FN}(${ONE_ARR}[::2]) == "${D_ONE_STEP2}", "a one-element array with step 2");
+    ${CHECK_FN}(${ONE_STR}[::-1] == "${S_ONE_REV}", "a one-element string with step -1");
+    ${CHECK_FN}(${ONE_STR}[5::-1] == "${S_ONE_5_REV}", "a one-element string with a written 5");
+
+    // ===================== 8. 切片赋值：step==1的拼接语义 =====================
+    // （见规格2.2：长度可变，与改动前一致；归一化后start>stop仍报错，见第10节）
+    int[] ${A1} = ${ARR} => { [1:3] = [${V0}, ${V1}, ${V2}] };
+    ${CHECK_FN}(${DUMP_FN}(${A1}) == "${D_ASG_1_3}", "a[1:3] = [...] grows the array");
+    int[] ${A2} = ${ARR} => { [2:] = [] };
+    ${CHECK_FN}(${DUMP_FN}(${A2}) == "${D_ASG_2_}", "a[2:] = [] truncates");
+    int[] ${A3} = ${ARR} => { [:-1] = [${V0}, ${V1}] };
+    ${CHECK_FN}(${DUMP_FN}(${A3}) == "${D_ASG_HEAD}",
+               "a[:-1] = [...] replaces every element but the last");
+    int[] ${A4} = ${ARR} => { [-3:-1] = [${V0}] };
+    ${CHECK_FN}(${DUMP_FN}(${A4}) == "${D_ASG_NEG3_NEG1}",
+               "a[-3:-1] = [x] with negative bounds");
+    int[] ${A5} = ${ARR} => { [:] = [${V0}] };
+    ${CHECK_FN}(${DUMP_FN}(${A5}) == "${D_ASG_ALL}", "a[:] = [x]");
+    int[] ${A6} = ${ARR} => { [-100:-1] = [] };
+    ${CHECK_FN}(${DUMP_FN}(${A6}) == "${D_ASG_NEG100_HEAD}",
+               "a[-100:-1] = [] keeps the last element");
+    int[] ${A7} = ${ARR} => { [2:2] = [${V0}, ${V1}] };
+    ${CHECK_FN}(${DUMP_FN}(${A7}) == "${D_ASG_2_2}", "a[2:2] = [...] inserts in place");
+    int[] ${A8} = ${ARR} => { [0:0] = [${V0}] };
+    ${CHECK_FN}(${DUMP_FN}(${A8}) == "${D_ASG_0_0}", "a[0:0] = [x] inserts at the front");
+    int[] ${A9} = ${ARR} => { [2:-${N_MINUS_2}] = [${V0}] };
+    ${CHECK_FN}(${DUMP_FN}(${A9}) == "${D_ASG_INS_AT2}",
+               "a normalized empty range inserts at the start index");
+    int[] ${A10} = ${ARR} => { [${N}:${N}] = [${V0}] };
+    ${CHECK_FN}(${DUMP_FN}(${A10}) == "${D_ASG_END_END}", "a[length:length] = [x] appends");
+    int[] ${A11} = ${ARR} => { [100:] = [${V0}] };
+    ${CHECK_FN}(${DUMP_FN}(${A11}) == "${D_ASG_100_}", "a[100:] = [x] appends");
+    int[] ${A12} = ${ARR} => { [-100:2] = [${V0}] };
+    ${CHECK_FN}(${DUMP_FN}(${A12}) == "${D_ASG_NEG100_2}",
+               "a[-100:2] = [x] truncates the start");
+    int[] ${A13} = ${ARR} => { [0:${N}] = [${V0}, ${V1}, ${V2}] };
+    ${CHECK_FN}(${DUMP_FN}(${A13}) == "${D_ASG_0_N}", "a[0:length] = [...] replaces everything");
+    int[] ${A14} = ${ARR} => { [100:100] = [${V0}] };
+    ${CHECK_FN}(${DUMP_FN}(${A14}) == "${D_ASG_100_100}",
+               "both bounds truncated to the end still insert there");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}) == "${D_ALL}",
+               "the source array is unchanged by the step-1 assignments");
+
+    // ===================== 9. 切片赋值：step!=1的扩展切片赋值 =====================
+    // 按规格2.3：命中下标逐个替换、长度不变、个数必须严格相等（负步长同样成立）
+    int[] ${X1} = ${ARR} => { [1:5:2] = [${V0}, ${V1}] };
+    ${CHECK_FN}(${DUMP_FN}(${X1}) == "${D_X_1_5_2}",
+               "a[1:5:2] = [x, y] replaces the stepped positions only");
+    int[] ${X2} = ${ARR} => { [::2] = [${W0}, ${W1}, ${W2}, ${W3}, ${W4}] };
+    ${CHECK_FN}(${DUMP_FN}(${X2}) == "${D_X_STEP2}", "a[::2] = [...] on the even positions");
+    int[] ${X3} = ${ARR} => { [2:9:3] = [${V0}, ${V1}, ${V2}] };
+    ${CHECK_FN}(${DUMP_FN}(${X3}) == "${D_X_2_9_3}", "a[2:9:3] = [...]");
+    int[] ${X4} = ${ARR} => { [8:2:-2] = [${V0}, ${V1}, ${V2}] };
+    ${CHECK_FN}(${DUMP_FN}(${X4}) == "${D_X_8_2_NEG2}",
+               "a[8:2:-2] = [...] with a negative step");
+    int[] ${X5} = ${ARR} => { [::-1] = [${W0}, ${W1}, ${W2}, ${W3}, ${W4}, ${W5}, ${W6}, ${W7}, ${W8}, ${W9}] };
+    ${CHECK_FN}(${DUMP_FN}(${X5}) == "${D_X_REV}",
+               "a[::-1] = [...] assigns the elements in reverse order");
+    int[] ${X6} = ${ARR} => { [::-3] = [${W0}, ${W1}, ${W2}, ${W3}] };
+    ${CHECK_FN}(${DUMP_FN}(${X6}) == "${D_X_REV3}", "a[::-3] = [...]");
+    int[] ${X7} = ${ARR} => { [-1:2:-3] = [${V0}, ${V1}, ${V2}] };
+    ${CHECK_FN}(${DUMP_FN}(${X7}) == "${D_X_NEG1_2_NEG3}",
+               "a[-1:2:-3] = [...] with negative bounds");
+    int[] ${X8} = ${ARR} => { [9:0:-1] = [${W0}, ${W1}, ${W2}, ${W3}, ${W4}, ${W5}, ${W6}, ${W7}, ${W8}] };
+    ${CHECK_FN}(${DUMP_FN}(${X8}) == "${D_X_9_0_NEG1}", "a[9:0:-1] = [...]");
+    int[] ${X9} = ${ARR} => { [3:3:-1] = [] };
+    ${CHECK_FN}(${DUMP_FN}(${X9}) == "${D_X_NO_HIT}",
+               "an extended assignment hitting no index takes an empty array");
+    int[] ${X10} = ${ARR} => { [1:5:-1] = [] };
+    ${CHECK_FN}(${DUMP_FN}(${X10}) == "${D_X_NO_HIT}",
+               "a reversed range with a negative step hits no index");
+    int[] ${X11} = ${ARR} => { [0:0:5] = [] };
+    ${CHECK_FN}(${DUMP_FN}(${X11}) == "${D_X_NO_HIT}",
+               "an empty range with a positive step hits no index");
+    // 下界写在长度之外、上界写在0之下：归一化后被截到 n-1 与 -1，命中9,7,5,3,1
+    int[] ${X12} = ${ARR} => { [100:-100:-2] = [${W0}, ${W1}, ${W2}, ${W3}, ${W4}] };
+    ${CHECK_FN}(${DUMP_FN}(${X12}) == "${D_X_TRUNC_NEG2}",
+               "an extended assignment whose bounds are both truncated");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}) == "${D_ALL}",
+               "the source array is unchanged by the extended assignments");
+
+    // ===================== 10. 异常：步长为0 / 个数不符 / 范围非法 =====================
+    // 10a. 读取切片时步长为0：无条件上报（不受VIOLA_ARRAY_BOUNDS_CHECK控制）
+    try {
+        int[] ${T1} = ${ARR}[0:5:0];
+        ${CHECK_FN}(false, "reading a slice with step 0 raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_STEP_ZERO}",
+                    "reading a slice with step 0 reports the step");
+    }
+    try {
+        int[] ${T2} = ${ARR}[::${ZERO}];
+        ${CHECK_FN}(false, "reading a slice with a zero step variable raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_STEP_ZERO}",
+                    "a step variable holding 0 reports the step");
+    }
+    try {
+        string ${T3} = ${DIG}[::0];
+        ${CHECK_FN}(false, "reading a string slice with step 0 raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_STEP_ZERO}",
+                    "a string slice with step 0 reports the same text");
+    }
+    // 10b. 切片赋值时步长为0（拼接路径与扩展路径都不例外）
+    try {
+        int[] ${T4} = ${ARR} => { [1:5:0] = [${V0}, ${V1}] };
+        ${CHECK_FN}(false, "a slice assignment with step 0 raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_STEP_ZERO}",
+                    "a slice assignment with step 0 reports the step");
+    }
+    ${CHECK_FN}(${DUMP_FN}(${ARR}) == "${D_ALL}",
+               "the array is unchanged after a failed zero-step assignment");
+    // 10c. 扩展切片赋值的个数不符：文本与CPython的ValueError一致
+    try {
+        int[] ${T5} = ${ARR} => { [1:5:2] = [${V0}] };
+        ${CHECK_FN}(false, "an extended assignment with too few elements raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_SIZE_2_1}",
+                    "an extended assignment reports the given and the hit counts");
+    }
+    try {
+        int[] ${T6} = ${ARR} => { [1:5:2] = [${V0}, ${V1}, ${V2}] };
+        ${CHECK_FN}(false, "an extended assignment with too many elements raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_SIZE_2_3}",
+                    "an extended assignment reports both counts");
+    }
+    try {
+        int[] ${T7} = ${ARR} => { [8:2:-2] = [${V0}] };
+        ${CHECK_FN}(false, "a negative-step extended assignment with a wrong size raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_SIZE_NEG3_1}",
+                    "a negative-step extended assignment reports the hit count");
+    }
+    try {
+        int[] ${T8} = ${ARR} => { [3:3:-1] = [${V0}] };
+        ${CHECK_FN}(false, "an extended assignment hitting no index rejects a non-empty array");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_SIZE_0_1}",
+                    "an extended assignment with no hit index expects an empty array");
+    }
+    ${CHECK_FN}(${DUMP_FN}(${ARR}) == "${D_ALL}",
+               "the array is unchanged after the failed extended assignments");
+    // 10d. 步长为1的拼接赋值：归一化之后start>stop仍报错（与CPython的静默不同），
+    //      文本给出书写的起止值；与归一化值不同的一侧补"→归一化值"
+    try {
+        int[] ${T9} = ${ARR} => { [-1:-3] = [${V0}] };
+        ${CHECK_FN}(false, "a[-1:-3] = [...] raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_RANGE_NEG1_NEG3}",
+                    "a[-1:-3] = [...] reports the written and the normalized bounds");
+    }
+    try {
+        int[] ${T10} = ${ARR} => { [3:1] = [${V0}] };
+        ${CHECK_FN}(false, "a[3:1] = [...] raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_RANGE_3_1}",
+                    "a[3:1] = [...] reports the written bounds without arrows");
+    }
+    try {
+        int[] ${T11} = ${ARR} => { [-1:0] = [${V0}] };
+        ${CHECK_FN}(false, "a[-1:0] = [...] raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_RANGE_NEG1_0}",
+                    "only the side whose normalized value differs gets an arrow");
+    }
+    try {
+        int[] ${T12} = ${ARR} => { [${N_MINUS_2}:-100] = [${V0}] };
+        ${CHECK_FN}(false, "a[length-2:-100] = [...] raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_RANGE_N2_NEG100}",
+                    "a written end far below 0 is reported with its normalized value");
+    }
+    try {
+        int[] ${T13} = ${ARR} => { [-1:-3:1] = [${V0}] };
+        ${CHECK_FN}(false, "a[-1:-3:1] = [...] raises (a written step of 1 concatenates)");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_RANGE_NEG1_NEG3}",
+                    "a written step of 1 takes the concatenation path and reports the range");
+    }
+    try {
+        int[] ${T14} = ${ARR} => { [100:1] = [${V0}] };
+        ${CHECK_FN}(false, "a[100:1] = [...] raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_RANGE_100_1}",
+                    "an out-of-range written start is reported with its normalized value");
+    }
+    ${CHECK_FN}(${DUMP_FN}(${ARR}) == "${D_ALL}",
+               "the array is unchanged after the failed range assignments");
+
+    // ===================== 11. 函数与类成员里的切片 =====================
+    ${CHECK_FN}(${DUMP_FN}(${REV_FN}(${ARR})) == "${D_REV}",
+               "a[::-1] inside a function body");
+    ${CHECK_FN}(${DUMP_FN}(${REV_FROM_FN}(${ARR}, ${NEG3})) == "${D_REV_FROM_NEG3}",
+               "a[k::-1] with a negative argument");
+    ${CHECK_FN}(${DUMP_FN}(${REV_FROM_FN}(${ARR}, 0)) == "${D_0_REV}",
+               "a[k::-1] with the argument 0 is not the whole reverse");
+    ${CHECK_FN}(${DUMP_FN}(${REV_STEP_FN}(${ARR}, ${K_NEG2}, ${POS2})) == "${D_REV_STEP}",
+               "a[k::-st] with both a negative argument and a negated step argument");
+    ${CHECK_FN}(${REV_STR_FN}(${DIG}) == "${S_REV}", "s[::-1] inside a function body");
+    ${CHECK_FN}(${DUMP_FN}(${MK_ARR}()[::-1]) == "${D_REV}",
+               "a temporary array from a call with a negative step");
+    ${KEEPER} ${HOLDER}(${ARR});
+    ${CHECK_FN}(${DUMP_FN}(${HOLDER}.rev()) == "${D_REV}", "a member array with step -1");
+    ${CHECK_FN}(${DUMP_FN}(${HOLDER}.revFrom(0)) == "${D_0_REV}",
+               "a member array with an argument of 0 and step -1");
+    ${CHECK_FN}(${MK_STR}()[-1:-4:-1] == "${S_NEG1_NEG4_NEG1}",
+               "a temporary string with a negative-step slice");
+
+    // ===================== 12. 规格示例的逐字复现（长度5的容器） =====================
+    // 规格2.2的两条报错示例写在长度5的容器上，而双写文本里的归一化值随长度变化，
+    // 故另用一个长度5的容器把示例文本逐字钉住（规格表的a[-100::-1]与a[100::-1]
+    // 两行与CPython不符，此处按CPython断言，理由见文件头）
+    int[] ${FIVE} = [${FIVE_VALS}];
+    ${CHECK_FN}(${DUMP_FN}(${FIVE}[:]) == "${D_FIVE_ALL}", "a five-element container");
+    ${CHECK_FN}(${DUMP_FN}(${FIVE}[-100::-1]) == "${D_FIVE_NEG100_REV}",
+               "a[-100::-1] at length 5 (the spec table says the whole reverse)");
+    ${CHECK_FN}(${DUMP_FN}(${FIVE}[100::-1]) == "${D_FIVE_100_REV}",
+               "a[100::-1] at length 5 (the spec table says a single element)");
+    try {
+        int[] ${T15} = ${FIVE} => { [-1:-3] = [${V0}] };
+        ${CHECK_FN}(false, "a[-1:-3] = [x] at length 5 raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_RANGE_FIVE_NEG1_NEG3}",
+                    "the spec 2.2 example at length 5: start -1→4 > end -3→2");
+    }
+    try {
+        int[] ${T16} = ${FIVE} => { [3:1] = [${V0}] };
+        ${CHECK_FN}(false, "a[3:1] = [x] at length 5 raises");
+    } catch (Exception ${EXC}) {
+        ${CHECK_FN}(${EXC}.what() == "${MSG_RANGE_FIVE_3_1}",
+                    "the spec 2.2 example at length 5: start 3 > end 1");
+    }
+    ${CHECK_FN}(${DUMP_FN}(${FIVE}) == "${D_FIVE_ALL}",
+               "the five-element container is unchanged after the failed assignments");
+
+    print("slice matrix #${PID} completed\n");
+}

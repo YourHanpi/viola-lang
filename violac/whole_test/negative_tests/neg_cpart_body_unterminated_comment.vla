@@ -1,0 +1,9 @@
+// cpart 体内的块注释没有关闭：报注释本身（而不是让注释吞掉块的 `}` 之后报
+// `Unexpected EOF: expected '}'`——那会指向块首、与真实原因无关）。既有的
+// neg_unterminated_block_comment.vla 与 neg_unterminated_block_comment2.vla
+// 都不在 cpart 体内，本条补这个形状。
+// 期望报错：Unterminated block comment
+from viola.io import *;
+
+cpart {
+    /* comment never closed

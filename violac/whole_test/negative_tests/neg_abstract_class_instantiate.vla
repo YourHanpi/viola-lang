@@ -1,0 +1,13 @@
+// 抽象类不能被实例化（开发疑问记录247五·D2）：手册写明"使之成为抽象类（不能
+// 被实例化）"，而改前带自定义构造的抽象类会被正常构造出来；没有构造时又落到
+// 误导性的 `Method not found: A.__new__()`。
+// 期望报错：Abstract class NegAbsInst247 can not be instantiated
+abstract class NegAbsInst247 {
+    public int32 v;
+    public sq __new__(int32 x) -> (this) { this.v = x; }
+    public abstract fn m() -> (int32 r);
+}
+
+sq main() -> () {
+    NegAbsInst247 a(1);
+}

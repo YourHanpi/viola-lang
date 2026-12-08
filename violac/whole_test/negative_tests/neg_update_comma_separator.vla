@@ -1,0 +1,16 @@
+// 对象更新式：更新项只用分号分隔（第256轮起，见开发疑问记录256二.9的答复）。
+// 逗号分隔不再是等价写法。
+// 期望报错：separates its items with ';', not ','
+class P {
+    public int32 x;
+    public int32 y;
+    public sq __new__() -> (this) { this.x = 1; this.y = 2; }
+}
+
+sq main() -> () {
+    P p = P();
+    P q = p => {
+        .x = 3,
+        .y = 4
+    };
+}

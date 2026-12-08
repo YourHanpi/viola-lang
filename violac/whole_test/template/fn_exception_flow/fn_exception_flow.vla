@@ -1,0 +1,181 @@
+from viola.io import *;
+from viola.os import exit;
+import viola.lang.exception;
+from viola.lang.exception import *;
+
+// T68: exceptions are observable effects in fn dependency pruning. Catch order
+// remains source order and retained try statements always run their finally body.
+cpart {
+    static int t68_finally_count_${PID} = 0;
+    static int t68_caught_count_${PID} = 0;
+    static int t68_pure_call_count_${PID} = 0;
+}
+
+sq t68_check_${PID}(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+sq t68_mark_finally_${PID}() -> () {
+    cpart { t68_finally_count_${PID} = t68_finally_count_${PID} + 1; }
+}
+
+sq t68_mark_caught_${PID}() -> () {
+    cpart { t68_caught_count_${PID} = t68_caught_count_${PID} + 1; }
+}
+
+sq t68_read_finally_${PID}() -> (int32 result) {
+    cpart { *result = t68_finally_count_${PID}; }
+}
+
+sq t68_read_caught_${PID}() -> (int32 result) {
+    cpart { *result = t68_caught_count_${PID}; }
+}
+
+sq t68_read_pure_call_${PID}() -> (int32 result) {
+    cpart { *result = t68_pure_call_count_${PID}; }
+}
+
+// A locally known non-throwing sq call stays subject to the existing fn pruning
+// rule, so preserving exception flow does not make every unused side effect run.
+sq t68_nonthrowing_${PID}() -> (int32 result) {
+    cpart {
+        t68_pure_call_count_${PID} = t68_pure_call_count_${PID} + 1;
+        *result = 5;
+    }
+}
+
+sq t68_throw_value_${PID}() -> (int32 result) {
+    throw ValueError("t68 value");
+}
+
+sq t68_throw_void_${PID}() -> () {
+    throw ValueError("t68 void");
+}
+
+sq t68_divide_${PID}(int32 denominator) -> (int32 result) {
+    result = 1 / denominator;
+}
+
+fn t68_dropped_nonthrowing_${PID}() -> (int32 result) {
+    int32 unused = t68_nonthrowing_${PID}();
+    result = 9;
+}
+
+// The call has no return value to feed the result slot. It still must execute:
+// otherwise the caller's try cannot observe the exception.
+fn t68_propagate_void_${PID}() -> (int32 result) {
+    t68_throw_void_${PID}();
+    result = 99;
+}
+
+fn t68_propagate_zero_division_${PID}() -> (int32 result) {
+    t68_divide_${PID}(0);
+    result = 98;
+}
+
+// An Exception handler written before a ValueError handler wins. The finally
+// call has no return dependency, but is cleanup and must execute.
+fn t68_catch_order_${PID}() -> (int32 result) {
+    try {
+        result = t68_throw_value_${PID}();
+    } catch (Exception e) {
+        result = 11;
+    } catch (ValueError e) {
+        result = 22;
+    } finally {
+        t68_mark_finally_${PID}();
+    }
+}
+
+fn t68_normal_finally_${PID}() -> (int32 result) {
+    try {
+        result = 17;
+    } finally {
+        t68_mark_finally_${PID}();
+    }
+}
+
+// A new exception from a catch body replaces the handled one, then the same
+// try's finally still runs before the caller catches it.
+fn t68_catch_call_throws_${PID}() -> (int32 result) {
+    try {
+        result = t68_throw_value_${PID}();
+    } catch (ValueError handled) {
+        t68_throw_void_${PID}();
+        result = 31;
+    } finally {
+        t68_mark_finally_${PID}();
+    }
+}
+
+// Both nested finally bodies execute once while the outer catch handles the
+// exception propagated by the inner try.
+fn t68_nested_finally_${PID}() -> (int32 result) {
+    try {
+        try {
+            result = t68_throw_value_${PID}();
+        } finally {
+            t68_mark_finally_${PID}();
+        }
+    } catch (Exception e) {
+        result = 41;
+    } finally {
+        t68_mark_finally_${PID}();
+    }
+}
+
+sq main() -> () {
+    int32 unused_result = t68_dropped_nonthrowing_${PID}();
+    t68_check_${PID}(unused_result == 9, "known nonthrowing unused call remains pruned");
+    t68_check_${PID}(t68_read_pure_call_${PID}() == 0,
+                     "pruned nonthrowing call has no side effect");
+
+    int32 ordered = t68_catch_order_${PID}();
+    t68_check_${PID}(ordered == 11, "fn catch clauses match in source order");
+    t68_check_${PID}(t68_read_finally_${PID}() == 1,
+                     "fn finally runs after a caught exception");
+
+    int32 normal = t68_normal_finally_${PID}();
+    t68_check_${PID}(normal == 17, "fn normal try result is preserved");
+    t68_check_${PID}(t68_read_finally_${PID}() == 2,
+                     "fn finally runs on normal completion");
+
+    try {
+        int32 ignored = t68_propagate_void_${PID}();
+        t68_check_${PID}(false, "unused-result sq exception must propagate through fn");
+    } catch (ValueError e) {
+        t68_mark_caught_${PID}();
+    }
+    t68_check_${PID}(t68_read_caught_${PID}() == 1,
+                     "caller catches exception from unused-result sq call in fn");
+
+    try {
+        int32 ignored = t68_propagate_zero_division_${PID}();
+        t68_check_${PID}(false, "integer division exception must propagate through fn");
+    } catch (ZeroDivisionError e) {
+        t68_mark_caught_${PID}();
+    }
+    t68_check_${PID}(t68_read_caught_${PID}() == 2,
+                     "caller catches integer division exception propagated through fn");
+
+    try {
+        int32 ignored = t68_catch_call_throws_${PID}();
+        t68_check_${PID}(false, "exception from fn catch body must propagate");
+    } catch (ValueError e) {
+        t68_mark_caught_${PID}();
+    }
+    t68_check_${PID}(t68_read_caught_${PID}() == 3,
+                     "caller catches exception raised by fn catch body");
+    t68_check_${PID}(t68_read_finally_${PID}() == 3,
+                     "fn finally runs after catch-body exception");
+
+    int32 nested = t68_nested_finally_${PID}();
+    t68_check_${PID}(nested == 41, "outer fn catch handles inner exception");
+    t68_check_${PID}(t68_read_finally_${PID}() == 5,
+                     "nested fn finally bodies each run once");
+}

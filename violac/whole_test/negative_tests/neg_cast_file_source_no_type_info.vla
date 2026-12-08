@@ -1,0 +1,14 @@
+// 0.1起几乎所有对象类型都能参与运行期动态转换（见开发疑问记录216），但仍有
+// 类型在运行期无从判别、必须在编译期拒绝：viola.io.file是包装类，其C结构体
+// （viola$io$file）由C侧定义并创建，$$vtable恒为NULL（运行库不能引用编译器
+// 生成的类型信息常量），故转换的源侧读不到真实类型——放行会把实例内存按别的
+// 布局解释（见开发疑问记录215：原先实测0xC0000005崩溃）。
+// 期望报错：Cannot cast viola.io.file to viola.lang.exception.Exception: the source type has no runtime type information, so the conversion cannot be checked at run time
+import viola.lang.exception;
+from viola.io import *;
+
+sq main() -> () {
+    file fh = open("neg_cast_file_source_no_type_info.txt", "w");
+    write(fh, "x");
+    Exception e = (as Exception)fh;
+}

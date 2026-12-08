@@ -1,0 +1,10 @@
+// 切片语法读出的是数组，不能赋给viola.lang.slice（见开发疑问记录205与manual_zh.md
+// 的"数组的访问与操作"：viola.lang.slice表示一个区间，只用于下标位置）：
+// 期望报错：cannot be assigned to slice
+from viola.io import *;
+
+sq main() -> () {
+    int[] a = [1, 2, 3, 4];
+    slice bad = a[1:3];
+    print(bad.toString() + "\n");
+}

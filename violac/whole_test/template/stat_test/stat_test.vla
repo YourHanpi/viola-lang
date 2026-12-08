@@ -1,0 +1,190 @@
+// Viola 0.1 viola.stat 综合测试
+// 测试：S_IF*与S_IRWX*常量、S_IS*判断函数、filemode
+//
+// 216轮新增（开发疑问记录216，见报告对照表）：stat/lstat在Windows上的取值口径
+// 按CPython 3.14.7对齐后的回归断言——lstat对符号链接给S_IFLNK（改前Windows上
+// 恒不置该位）、对junction不给（bpo-37834）、目录的st_size取自句柄、
+// 可执行后缀（com/exe/bat/cmd）补三位执行位、只读文件清写位。
+// 这些规则**只存在于Windows**（POSIX本来就是stat(2)语义），故按平台分支。
+import viola.stat;
+import viola.lang.exception;
+from viola.lang.exception import RuntimeException;
+import viola.os;
+from viola.os import Stat;
+from viola.io import *;
+
+// 平台判据（写法与 template/os_test 的 ot_isWindows 相同）
+cpart {
+    static viola$lang$bool st_isWindows(void) \{
+#if defined(_WIN32)
+        return true;
+#else
+        return false;
+#endif
+    \}
+}
+
+sq stCheck(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq stCheckStr(string got, string want, string label) -> () {
+    stCheck(got == want, label + " [got |" + got + "| want |" + want + "|]");
+}
+
+// ===== 空（零值）Stat接收者的定向错误（第244轮，见开发疑问记录244五·30） =====
+// 零值Stat由"返回槽位在某条路径上未被写入"产生（Stat是源码里声明的wrapper类）
+fn maybeStat(bool ok, string path) -> (Stat r) {
+    if (ok) {
+        r = viola.os.stat(path);
+    }
+}
+sq stNullFieldMsg(Stat s) -> (string r) {
+    try {
+        uint64 v = s.st_size;
+        r = "value:" + v.toString();
+    } catch (RuntimeException e) {
+        r = "raised:" + e.what();
+    }
+}
+sq stNullUpdateMsg(Stat s) -> (string r) {
+    try {
+        Stat t = s => { .st_size = 7u64 };
+        r = "value:" + t.st_size.toString();
+    } catch (RuntimeException e) {
+        r = "raised:" + e.what();
+    }
+}
+sq stNullToStringMsg(Stat s) -> (string r) {
+    try {
+        r = "value:" + s.toString();
+    } catch (RuntimeException e) {
+        r = "raised:" + e.what();
+    }
+}
+fn stHasText(string text, string needle) -> (bool r) {
+    r = text.find(needle) != 0xFFFFFFFF;
+}
+
+sq main() -> () {
+    // 常量
+    uint32 ifDir = viola.stat.S_IFDIR;
+    uint32 ifReg = viola.stat.S_IFREG;
+    uint32 irUsr = viola.stat.S_IRUSR;
+    uint32 iwUsr = viola.stat.S_IWUSR;
+    uint32 ixUsr = viola.stat.S_IXUSR;
+    uint32 irGrp = viola.stat.S_IRGRP;
+    uint32 iwGrp = viola.stat.S_IWGRP;
+    uint32 ixGrp = viola.stat.S_IXGRP;
+    uint32 irOth = viola.stat.S_IROTH;
+    uint32 iwOth = viola.stat.S_IWOTH;
+    uint32 ixOth = viola.stat.S_IXOTH;
+    print("stat: constants ok");
+
+    // 创建文件并获取状态
+    viola.os.mkdir("stat_test_dir");
+    Stat dirStat = viola.os.stat("stat_test_dir");
+    bool isDir = viola.stat.S_ISDIR(dirStat.st_mode);
+    bool isReg = viola.stat.S_ISREG(dirStat.st_mode);
+    bool isBlk = viola.stat.S_ISBLK(dirStat.st_mode);
+    bool isChr = viola.stat.S_ISCHR(dirStat.st_mode);
+    bool isFifo = viola.stat.S_ISFIFO(dirStat.st_mode);
+    bool isLnk = viola.stat.S_ISLNK(dirStat.st_mode);
+    bool isSock = viola.stat.S_ISSOCK(dirStat.st_mode);
+    print("stat: predicates ok");
+
+    // filemode
+    string mode644 = viola.stat.filemode(ifReg | irUsr | iwUsr | irGrp | irOth);
+    string modeDir = viola.stat.filemode(dirStat.st_mode);
+    print("stat: filemode ok");
+
+    // ---- 216轮：stat/lstat的Windows口径 ----
+    bool isWin; cpart { isWin = st_isWindows(); }
+    if (isWin) {
+        // 可执行后缀：CPython的nt stat对basename最后一段后缀为com/exe/bat/cmd的
+        // 普通文件补上S_IXUSR|S_IXGRP|S_IXOTH（实测notepad.exe=0o100777、
+        // win.ini=0o100666），本库同（见os.c的pathHasExecutableExtension）
+        string exePath = "C:\\Windows\\notepad.exe";
+        if (viola.os.access(exePath, 0)) {
+            Stat exeStat = viola.os.stat(exePath);
+            stCheck(viola.stat.S_ISREG(exeStat.st_mode), "stat: stat(notepad.exe) is a regular file");
+            stCheck((exeStat.st_mode & 0o777) == 0o777,
+                    "stat: the .exe extension adds the three execute bits");
+            stCheckStr(viola.stat.filemode(exeStat.st_mode), "-rwxrwxrwx",
+                       "stat: filemode(notepad.exe) is -rwxrwxrwx");
+        }
+        // 同一台机器上的非可执行文件：没有执行位
+        viola.os.mkdir("stat_test_mode_dir");
+        int32 fdPlain = viola.os.open("stat_test_mode_dir/plain.txt", viola.os.O_WRONLY | viola.os.O_CREAT | viola.os.O_TRUNC, 0o666);
+        viola.os.close(fdPlain);
+        Stat plainStat = viola.os.stat("stat_test_mode_dir/plain.txt");
+        stCheck((plainStat.st_mode & 0o111) == 0, "stat: a .txt file gets no execute bits");
+        stCheckStr(viola.stat.filemode(plainStat.st_mode), "-rw-rw-rw-",
+                   "stat: filemode(plain.txt) is -rw-rw-rw-");
+        // 只读文件：清写位（CPython在Windows上把FILE_ATTRIBUTE_READONLY映射成没有w）
+        viola.os.chmod("stat_test_mode_dir/plain.txt", 0o444);
+        Stat roStat = viola.os.stat("stat_test_mode_dir/plain.txt");
+        stCheck((roStat.st_mode & 0o222) == 0, "stat: a read-only file has no write bits");
+        stCheckStr(viola.stat.filemode(roStat.st_mode), "-r--r--r--",
+                   "stat: filemode(read-only file) is -r--r--r--");
+        viola.os.chmod("stat_test_mode_dir/plain.txt", 0o666);
+        // 符号链接与junction：lstat**只把符号链接**认成S_IFLNK，
+        // 两者都要用系统自带的那两个重解析点（Windows安装时创建）
+        string sysLink = "C:\\Users\\All Users";
+        if (viola.os.access(sysLink, 0)) {
+            Stat linkLstat = viola.os.lstat(sysLink);
+            stCheck(viola.stat.S_ISLNK(linkLstat.st_mode),
+                    "stat: lstat of a symlink sets S_IFLNK on Windows");
+            stCheckStr(viola.stat.filemode(linkLstat.st_mode), "lrwxrwxrwx",
+                       "stat: filemode(lstat symlink) is lrwxrwxrwx");
+            Stat linkStat = viola.os.stat(sysLink);
+            stCheck(viola.stat.S_ISDIR(linkStat.st_mode),
+                    "stat: stat of a symlinked directory follows it");
+            stCheck(viola.stat.S_ISLNK(linkStat.st_mode) == false,
+                    "stat: stat of a symlink reports the target, not the link");
+        }
+        string sysJunction = "C:\\Documents and Settings";
+        if (viola.os.access(sysJunction, 0)) {
+            Stat jStat = viola.os.lstat(sysJunction);
+            stCheck(viola.stat.S_ISDIR(jStat.st_mode), "stat: lstat of a junction is a directory");
+            stCheck(viola.stat.S_ISLNK(jStat.st_mode) == false,
+                    "stat: lstat of a junction is NOT a link (bpo-37834)");
+        }
+        // 目录的st_size取自句柄（CRT的_wstat64恒给0）；只断言"非空目录给正数"，
+        // 具体值随机器变（C:\Windows实测16384）
+        string sysDir = "C:\\Windows";
+        if (viola.os.access(sysDir, 0)) {
+            Stat winStat = viola.os.stat(sysDir);
+            stCheck(winStat.st_size > 0, "stat: a non-empty directory has a positive st_size on Windows");
+        }
+        viola.os.unlink("stat_test_mode_dir/plain.txt");
+        viola.os.rmdir("stat_test_mode_dir");
+    }
+    print("stat: 216 Windows stat/lstat rules ok\n");
+
+    // ===== 空（零值）Stat接收者：字段读取/对象更新式/方法调用都报可捕获的定向
+    // 异常（第244轮，见开发疑问记录244五·30）——改前分别是进程崩溃（0xC0000005）
+    // 与静默值（toString打印(object@0)）
+    Stat stNul = maybeStat(false, "stat_test_no_such_path");
+    string stF = stNullFieldMsg(stNul);
+    stCheck(stHasText(stF, "raised:null receiver: cannot get 'viola.os.Stat.st_size' on a null viola.os.Stat"),
+            "stat: field read on a NULL Stat raises the directed null-receiver error");
+    string stU = stNullUpdateMsg(stNul);
+    stCheck(stHasText(stU, "raised:null receiver: cannot apply the object update form to a null viola.os.Stat"),
+            "stat: object update form on a NULL Stat raises the directed null-receiver error");
+    string stS = stNullToStringMsg(stNul);
+    stCheck(stHasText(stS, "raised:null receiver: cannot call") && stHasText(stS, "on a null viola.os.Stat"),
+            "stat: toString on a NULL Stat raises the directed null-receiver error");
+    // 对照：真Stat的三条路径照常
+    Stat stReal = viola.os.stat(".");
+    stCheck(stNullFieldMsg(stReal).find("value:") == 0, "stat: field read on a real Stat still works");
+    stCheck(stNullToStringMsg(stReal).find("value:") == 0, "stat: toString on a real Stat still works");
+
+    viola.os.rmdir("stat_test_dir");
+    print("stat: 0.1 stat module test completed");
+}

@@ -19,6 +19,16 @@ class SourceInfo:
         self._end_line: int = 0
         self._end_col: int = 0
 
+    @classmethod
+    def concat(cls, info_list: list["SourceInfo"]) -> "SourceInfo":
+        """
+        合并多个源代码信息对象为一个源代码信息对象。
+        :param info_list: 源代码信息对象列表。
+        """
+        result = SourceInfo(info_list[0]._src_file_name)
+        result.set_loc(info_list[0]._start_line, info_list[0]._start_col, info_list[-1]._end_line, info_list[-1]._end_col)
+        return result
+
     def copy(self) -> "SourceInfo":
         """
         复制源代码信息对象。
@@ -94,31 +104,38 @@ class SourceInfo:
         return self._start_col
 
     @property
-    def traceback(self) -> str:
-        """
-        获取回溯信息。
+    def _location_mark(self) -> str:
+        """获取插入符行（源码行下方用`^`标出跨度）。
+
+        跨行（end_line > start_line）时标到该行行尾。**空跨度（end_col <= start_col）
+        至少给一个`^`**：有4条负向用例的诊断正是这种形状（见开发疑问记录223二.5(a)），
+        原先 `"^" * 0` 使插入符行为空串，用户看到的诊断只有源码行与位置、
+        没有任何指向（`neg_cpart_in_fn.vla:15:11` 等）。指向该起点字符即可。
+        行尾余量（len(text) - end_col）为负时同样截到0，避免`" " * 负数`。
         """
         text: str = self._src_text
         if self._end_line > self._start_line:
             end_col: int = len(text)
         else:
             end_col = self._end_col
-        location_mark: str = " " * (self._start_col - 1) + "^" * (end_col - self._start_col) + " " * (len(text) - end_col)
-        location: str = f"file {self._src_file_name} line {self._start_line}"
-        return f"{text}\n{location_mark}\tat {location}"
+        caret_count: int = max(end_col - self._start_col, 1)
+        return " " * max(self._start_col - 1, 0) + "^" * caret_count \
+            + " " * max(len(text) - end_col, 0)
+
+    @property
+    def traceback(self) -> str:
+        """
+        获取回溯信息。
+        """
+        location: str = f"file {self._src_file_name} line {self._start_line} col {self._start_col}"
+        return f"{self._src_text}\n{self._location_mark}\n\tat {location}"
 
     @property
     def traceback_no_location(self) -> str:
         """
         获取无位置回溯信息。
         """
-        text: str = self._src_text
-        if self._end_line > self._start_line:
-            end_col: int = len(text)
-        else:
-            end_col = self._end_col
-        location_mark: str = " " * (self._start_col - 1) + "^" * (end_col - self._start_col) + " " * (len(text) - end_col)
-        return f"{text}\n{location_mark}"
+        return f"{self._src_text}\n{self._location_mark}"
 
 
 VIOLA_INIT = SourceInfo("<viola_init>")

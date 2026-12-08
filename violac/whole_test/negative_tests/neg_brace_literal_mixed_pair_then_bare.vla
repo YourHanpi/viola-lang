@@ -1,0 +1,8 @@
+// 期望报错：a dict literal takes `key: value` pairs
+from viola.io import *;
+import viola.util.hashmap;
+
+sq main() -> () {
+    viola.util.hashmap.dict::<string, int32> d = {"a": 1, "b"};
+    print(d.length());
+}

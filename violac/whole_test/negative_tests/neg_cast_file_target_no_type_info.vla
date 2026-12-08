@@ -1,0 +1,12 @@
+// 与neg_cast_file_source_no_type_info同一情形（见开发疑问记录216与215）：
+// 目标类型是viola.io.file时同样在编译期拒绝——file的结构体由C侧创建、
+// $$vtable恒为NULL，按$$vtable分派的检查会读实例内存里别的字段，C编译器
+// 也会先报"no member named '$$vtable'"。
+// 期望报错：Cannot cast viola.lang.exception.Exception to viola.io.file: the target type has no runtime type information, so the conversion cannot be checked at run time
+import viola.lang.exception;
+from viola.io import *;
+
+sq main() -> () {
+    Exception e = Exception("x");
+    file fh = (as file)e;
+}

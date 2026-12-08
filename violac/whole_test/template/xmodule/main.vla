@@ -1,0 +1,88 @@
+// 跨模块泛型模板继承（`class GX::<T> extends lib_items.GB::<T>`）与
+// 跨模块枚举项访问（`import lib_items; lib_items.Color.GREEN` /
+// `from lib_items import Color`）的回归模板（开发疑问记录248二.13/二.14）。
+// 8个变体只改变数值，断言集合不变；任一断言失败即 exit(1)。
+from viola.io import *;
+from viola.os import exit;
+import lib_items;
+from lib_items import Color;
+import lib_extras;
+
+// 派生模板：父类是**别的模块**的泛型实例，实例定义须由定义方模块生成
+class GX::<T> extends lib_items.GB::<T> {
+    public sq __new__(T v) -> (this) {
+        super = lib_items.GB::<T>(v);
+    }
+
+    public fn doubled() -> (T r) {
+        r = this.get() + this.get();
+    }
+
+    public fn kind() -> (string r) {
+        r = "GX";
+    }
+}
+
+// 继承**具体泛型实例**（同一父类的另一种写法，开发疑问记录248二.4）
+class IntBox extends lib_items.GB::<int32> {
+    public sq __new__(int32 v) -> (this) {
+        super = lib_items.GB::<int32>(v);
+    }
+
+    public fn doubled() -> (int32 r) {
+        r = this.get() * 2;
+    }
+}
+
+sq check(bool condition, string label) -> () {
+    if (!condition) {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 跨模块泛型实例的静态属性/默认值初始化读取定义方模块的模块级async变量：
+// 实例由本模块发起，初始化文本在定义方（lib_items）的初始化末尾求值，
+// 等待须前置（开发疑问记录250二.1）。本模块的模块级语句在 lib_items 的
+// 初始化之后执行，故读到的是已取回的值。
+int32 xmStatic${PID} = lib_items.GB::<int32>.S;
+int32 xmDefault${PID} = lib_items.GB::<int32>.withDefault();
+int32 xmGenDefault${PID} = lib_items.xmGen${PID}::<int32>();
+
+// 模块级构造**导入模块**的类/泛型实例（第258轮修复的误报，见开发疑问记录
+// 258五·258.6）：导入类的初始化由被导入模块的__global__先完成，不能按
+// 本模块的源码行号判定"声明在后"。
+lib_items.XmPlain${PID} xmPlainObj${PID}(${GV});
+lib_items.GB::<int32> xmModuleObj${PID}(lib_items.GB::<int32>.S);
+
+sq main() -> () {
+    GX::<int32> g(${GV});
+    check(g.get() == ${GV}, "generic derived get");
+    check(g.doubled() == ${GV} + ${GV}, "generic derived doubled");
+    check(g.kind() == "GX", "generic derived override");
+    // 基类方法里的 this 虚分派仍落在派生实现上
+    check(g.kind() != "GB", "virtual dispatch through derived");
+
+    IntBox b(${BV});
+    check(b.get() == ${BV}, "concrete class extends generic instance");
+    check(b.doubled() == ${BV} * 2, "concrete derived doubled");
+
+    // 跨模块枚举项：两种写法都要可用，且是同一个值
+    check(lib_items.Color.GREEN == Color.GREEN, "enum item via import and from-import");
+    check((as int32)Color.BLUE == 3, "enum to int");
+    check(lib_items.Color.RED != lib_items.Color.BLUE, "enum items distinct");
+
+    check(lib_extras.Extras.twice(${EV}) == ${EV} * 2, "second imported module call");
+    check(xmStatic${PID} == ${GV} + 1,
+          "cross-module generic static initializer waits for module-level async");
+    check(xmDefault${PID} == ${GV},
+          "cross-module generic default parameter waits for module-level async");
+    check(xmGenDefault${PID} == ${GV},
+          "cross-module generic function default parameter waits for module-level async");
+    // 模块级构造导入模块的普通类/泛型实例（第258轮修复的误报，见开发疑问记录
+    // 258五·258.6）：两类对象都在本模块的__global__里构造，值来自被导入模块
+    // 已完成的初始化。
+    check(xmPlainObj${PID}.get() == ${GV}, "module-level construction of an imported class");
+    check(xmModuleObj${PID}.get() == ${GV} + 1, "module-level construction of an imported generic instance");
+    print("xmodule ${PID} ok\n");
+}

@@ -1,0 +1,19 @@
+// 通过接口（或抽象类）的静态类型调用泛型方法：泛型方法没有虚表槽位、
+// 按静态类型调用，而接口声明没有函数体——改前生成空体、静默返回零值
+// （见开发疑问记录267五·E2）。现在在调用点拒绝。
+// 期望报错：is abstract and generic
+interface Conv {
+    fn conv::<U>(U x) -> (U r);
+}
+
+class Impl impl Conv {
+    public fn conv::<U>(U x) -> (U r) {
+        r = x;
+    }
+}
+
+sq main() -> () {
+    Impl m();
+    Conv c = m;
+    string s = c.conv::<string>("zz");
+}

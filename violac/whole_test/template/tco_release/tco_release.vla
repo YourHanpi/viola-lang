@@ -1,0 +1,447 @@
+// tco_release 模板：**catch 体以尾递归调用结束时，捕获到的异常必须在回跳前归还**
+// （见开发疑问记录221二.16）。
+//
+// 覆盖十五个形状（每个形状每轮抛/捕一次，跑 N 轮）：
+//   (1) catch体内只有尾递归（基线）；
+//   (2) catch体内先建局部对象再尾递归（局部对象与捕获变量都要在回跳前处理）；
+//   (3) 尾递归在catch体内的if分支里；
+//   (4) 捕获到的异常当实参传给尾递归调用（实参求值必须早于归还）；
+//   (5) 同一个try带finally（回跳被改写成"经finally体"，归还仍须在回跳之前）；
+//   (6) catch体内嵌套try/finally；
+//   (7) 内层catch里的尾递归（外层子句的捕获变量同样要归还）；
+//   (8) catch体内显式块+if里的尾递归（块级传播）；
+//   (9) catch体内先读捕获变量（e.what()）再尾递归；
+//   (10) 多个catch子句、各以尾递归结束（两条路径都会走到）；
+//   (11) 两个返回值槽位：catch体内多目标解包式的自递归写全部槽位；
+//   (12) catch体内建一个捕获了捕获变量的闭包，再尾递归；
+//   (13) 尾递归实参是数组字面量（回跳前要释放承载它的临时量）；
+//   (14) 泛型函数：catch体内以显式类型实参自递归（实例化后归还语句的C名）；
+//   (15) 泛型类的方法：catch体内自递归。
+//
+// 形状(16)-(19)是**回跳守卫**（`if ($$exc == NULL) { <回跳> }`，见开发疑问记录230
+// 五.17）的专项断言：尾调用写在try体里、实参求值抛出时，回跳不得把那句实参
+// 求值抛出的异常带出try（原先无条件回跳会跳过语句层的`if ($$exc) goto <catch/清理>;`
+// 检查）。四形状配对：
+//   (16) try/finally体内尾递归 + 实参抛出：外层catch接住、finally恰好执行一次、
+//        不得回跳继续循环（基线计数为0、调用后的语句未执行）；
+//   (17) 同形状的正常路径：返回值正确（守卫放行普通回跳）、finally每层各一次；
+//   (18) try/catch体内尾递归 + 实参抛出：本try的catch子句接住、结果-1、不继续循环
+//        （没有守卫时异常从catch上方逃逸，进程以未捕获异常退出）；
+//   (19) 同形状的正常路径：返回值正确、catch不进入。
+// 形状(16)的finally体自带"语句层异常检查"（finally执行完即查 $$exc），故即使去掉
+// 守卫也会在finally之后传播异常——它是形状回归断言，判别守卫失效的是形状(18)。
+//
+// 断言口径：异常对象的构造数必须等于析构数、其 message 字符串同理，且构造数不少于
+// 轮数（防止"因为压根没抛"而假绿）；形状(16)-(19)另按 finally执行次数/基线计数/
+// catch命中数逐项比对。计数与判定在cpart块里做（cpart里定义的C函数
+// 不能从Viola表达式调用，见手册），失败即非零退出。
+// 变体的类名、消息文本、函数名、轮数由template_runner按project_id随机化，
+// 避免"变体之间只差一个常量"的假绿。
+import cpart <stdio.h>;
+import cpart <stdlib.h>;
+from viola.io import *;
+import viola.os;
+from viola.os import exit;
+import viola.lang.exception;
+
+cpart {
+    static int tr_excNews = 0;
+    static int tr_excDels = 0;
+    static int tr_msgNews = 0;
+    static int tr_msgDels = 0;
+    // 回跳守卫专项（形状16-19）：finally体执行次数、基线分支到达次数、catch命中次数、
+    // 以及"尾调用之后的语句是否被执行"（守卫失效时会执行到/循环会继续）
+    static int tr_finallyRuns = 0;
+    static int tr_completed = 0;
+    static int tr_catchHit = 0;
+    static int tr_afterCall = 0;
+    static void tr_reset(void) { tr_excNews = 0; tr_excDels = 0; tr_msgNews = 0; tr_msgDels = 0;
+                                 tr_finallyRuns = 0; tr_completed = 0; tr_catchHit = 0; tr_afterCall = 0; }
+    static void tr_verdict(const char *label, int expected) {
+        printf("  %s exc=%d/%d msg=%d/%d (expected %d)\n",
+               label, tr_excNews, tr_excDels, tr_msgNews, tr_msgDels, expected);
+        fflush(stdout);
+        if (tr_excNews != tr_excDels || tr_msgNews != tr_msgDels || tr_excNews != expected) {
+            printf("FAILED %s (exc=%d/%d msg=%d/%d expected=%d)\n",
+                   label, tr_excNews, tr_excDels, tr_msgNews, tr_msgDels, expected);
+            fflush(stdout);
+            exit(1);
+        }
+    }
+    // 逐项比对（形状16-19）：actual与expected不等即打印FAILED并非零退出
+    static void tr_expect(const char *label, int actual, int expected) {
+        printf("  %s actual=%d expected=%d\n", label, actual, expected);
+        fflush(stdout);
+        if (actual != expected) {
+            printf("FAILED %s (actual=%d expected=%d)\n", label, actual, expected);
+            fflush(stdout);
+            exit(1);
+        }
+    }
+}
+
+// 自定义异常：构造与析构各自计数（异常对象本身与它的message字符串）
+wrapper class ${ERR_NAME} extends Exception {
+    public sq __new__(string m) -> (this) {
+        super = Exception(m);
+        cpart { tr_excNews = tr_excNews + 1; tr_msgNews = tr_msgNews + 1; }
+    }
+    public sq __del__() -> () {
+        cpart { tr_excDels = tr_excDels + 1; tr_msgDels = tr_msgDels + 1; }
+    }
+}
+
+// 第二个异常类型（形状(10)的两个catch子句各要接到一种）：共用同一组计数
+wrapper class ${ERR2_NAME} extends Exception {
+    public sq __new__(string m) -> (this) {
+        super = Exception(m);
+        cpart { tr_excNews = tr_excNews + 1; tr_msgNews = tr_msgNews + 1; }
+    }
+    public sq __del__() -> () {
+        cpart { tr_excDels = tr_excDels + 1; tr_msgDels = tr_msgDels + 1; }
+    }
+}
+
+// catch体内声明的局部对象（验证"同层局部对象"与捕获变量一起在回跳前释放）
+wrapper class ${OBJ_NAME} {
+    public int id;
+    public sq __new__(int i) -> (this) { this.id = i; }
+    public sq __del__() -> () { }
+}
+
+// (1) catch体内只有尾递归
+sq ${F1}(int n) -> (int r) {
+    if (n <= 0) { r = 0; } else {
+        try { throw ${ERR_NAME}("${MSG_A}"); }
+        catch (Exception e) { r = ${F1}(n - 1); }
+    }
+}
+
+// (2) catch体内先建局部对象再尾递归
+sq ${F2}(int n) -> (int r) {
+    if (n <= 0) { r = 0; } else {
+        try { throw ${ERR_NAME}("${MSG_B}"); }
+        catch (Exception e) {
+            ${OBJ_NAME} o(n);
+            r = ${F2}(n - 1);
+        }
+    }
+}
+
+// (3) 尾递归在catch体内的if分支里
+sq ${F3}(int n) -> (int r) {
+    if (n <= 0) { r = 0; } else {
+        try { throw ${ERR_NAME}("${MSG_C}"); }
+        catch (Exception e) {
+            if (n > 0) { r = ${F3}(n - 1); } else { r = 1; }
+        }
+    }
+}
+
+// (4) 捕获到的异常当实参传给尾递归调用
+sq ${F4}(int n, Exception extra) -> (int r) {
+    if (n <= 0) { r = 0; } else {
+        try { throw ${ERR_NAME}("${MSG_D}"); }
+        catch (Exception e) {
+            r = ${F4}(n - 1, e);
+        }
+    }
+}
+
+// (5) 同一个try带finally
+sq ${F5}(int n) -> (int r) {
+    if (n <= 0) { r = 0; } else {
+        try { throw ${ERR_NAME}("${MSG_E}"); }
+        catch (Exception e) { r = ${F5}(n - 1); }
+        finally {
+            cpart { fflush(NULL); }
+        }
+    }
+}
+
+// (6) catch体内嵌套try/finally
+sq ${F6}(int n) -> (int r) {
+    if (n <= 0) { r = 0; } else {
+        try { throw ${ERR_NAME}("${MSG_A}"); }
+        catch (Exception e) {
+            try {
+                ${OBJ_NAME} o(n);
+            }
+            finally {
+                cpart { fflush(NULL); }
+            }
+            r = ${F6}(n - 1);
+        }
+    }
+}
+
+// (7) 内层catch里的尾递归
+sq ${F7}(int n) -> (int r) {
+    if (n <= 0) { r = 0; } else {
+        try { throw ${ERR_NAME}("${MSG_B}"); }
+        catch (Exception e) {
+            try { throw ${ERR_NAME}("${MSG_C}"); }
+            catch (Exception f) { r = ${F7}(n - 1); }
+        }
+    }
+}
+
+// (8) catch体内显式块+if里的尾递归
+sq ${F8}(int n) -> (int r) {
+    if (n <= 0) { r = 0; } else {
+        try { throw ${ERR_NAME}("${MSG_D}"); }
+        catch (Exception e) {
+            {
+                ${OBJ_NAME} o(n);
+                if (n > 0) { r = ${F8}(n - 1); } else { r = 1; }
+            }
+        }
+    }
+}
+
+// (9) catch体内先读捕获变量再尾递归
+sq ${F9}(int n) -> (int r) {
+    if (n <= 0) { r = 0; } else {
+        try { throw ${ERR_NAME}("${MSG_E}"); }
+        catch (Exception e) {
+            int len = e.what().length;
+            r = ${F9}(n - 1) + (len - len);
+        }
+    }
+}
+
+// (10) 多个catch子句、各以尾递归结束（两条都会走到）
+sq ${F10}(int n) -> (int r) {
+    if (n <= 0) { r = 0; } else {
+        try {
+            if (n % 2 == 0) { throw ${ERR_NAME}("${MSG_A}"); }
+            else { throw ${ERR2_NAME}("${MSG_B}"); }
+        }
+        catch (${ERR_NAME} e) { r = ${F10}(n - 1); }
+        catch (Exception g) { r = ${F10}(n - 1); }
+    }
+}
+
+// (11) 两个返回值槽位：catch体内多目标解包式的自递归写全部槽位
+sq ${F11}(int n, int acc) -> (int a, int b) {
+    if (n <= 0) { a = acc; b = acc; } else {
+        try { throw ${ERR_NAME}("${MSG_E}"); }
+        catch (Exception e) {
+            a, b = *${F11}(n - 1, acc + n);
+        }
+    }
+}
+
+// (12) catch体内建一个捕获了捕获变量的闭包，再尾递归
+sq ${F12}(int n) -> (int r) {
+    if (n <= 0) { r = 0; } else {
+        try { throw ${ERR_NAME}("${MSG_A}"); }
+        catch (Exception e) {
+            auto peek = sq() -> (int v) { v = e.what().length; };
+            int len = peek();
+            r = ${F12}(n - 1) + (len - len);
+        }
+    }
+}
+
+// (13) 尾递归实参是数组字面量（回跳前要释放承载它的临时量）
+sq ${F13}(int[] arr, int n) -> (int r) {
+    if (n <= 0) { r = arr[0]; } else {
+        try { throw ${ERR_NAME}("${MSG_B}"); }
+        catch (Exception e) { r = ${F13}([n, n - 1, n - 2], n - 1); }
+    }
+}
+
+// (14) 泛型函数：catch体内以显式类型实参自递归
+sq ${G1}::<T>(T x, int n) -> (int r) {
+    if (n <= 0) { r = 0; } else {
+        try { throw ${ERR_NAME}("${MSG_C}"); }
+        catch (Exception e) { r = ${G1}::<T>(x, n - 1); }
+    }
+}
+
+// (15) 泛型类的方法：catch体内自递归
+class ${HOLDER}::<T> {
+    public T v;
+    public sq __new__(T x) -> (this) { this.v = x; }
+    public sq ${G2}(int n) -> (int r) {
+        if (n <= 0) { r = 0; } else {
+            try { throw ${ERR_NAME}("${MSG_D}"); }
+            catch (Exception e) { r = this.${G2}(n - 1); }
+        }
+    }
+}
+
+// (16)~(19)的实参抛出源：b==0时抛 ${ERR_NAME}，否则返回整除结果。
+// 抛在**实参求值**里（而不是被调方体内），正是回跳守卫要处理的时机。
+sq ${DIV}(int a, int b) -> (int r) {
+    if (b == 0) { throw ${ERR_NAME}("${MSG_F}"); }
+    r = a / b;
+}
+
+// (16) try/finally体内尾递归 + 实参抛出：回跳守卫必须让异常落到语句层检查，
+// 由外层catch接住；finally恰好执行一次（不得回跳继续，基线计数保持0）
+sq ${F14}(int n, int acc) -> (int r) {
+    if (n <= 0) {
+        cpart { tr_completed = tr_completed + 1; }
+        r = acc;
+    } else {
+        try {
+            r = ${F14}(n - 1, acc + ${DIV}(n, 0));
+        }
+        finally {
+            cpart { tr_finallyRuns = tr_finallyRuns + 1; }
+        }
+    }
+}
+
+// (17) 同形状的正常路径：守卫放行普通回跳，返回值正确，finally每层各一次
+sq ${F15}(int n, int acc) -> (int r) {
+    if (n <= 0) { r = acc; } else {
+        try {
+            r = ${F15}(n - 1, acc + n);
+        }
+        finally {
+            cpart { tr_finallyRuns = tr_finallyRuns + 1; }
+        }
+    }
+}
+
+// (18) try/catch体内尾递归 + 实参抛出：本try的catch子句接住，不回跳继续
+// （没有守卫时回跳把异常带出catch，进程以未捕获异常退出）
+sq ${F16}(int n, int acc) -> (int r) {
+    if (n <= 0) {
+        cpart { tr_completed = tr_completed + 1; }
+        r = acc;
+    } else {
+        try {
+            r = ${F16}(n - 1, acc + ${DIV}(n, 0));
+        }
+        catch (${ERR_NAME} e) {
+            cpart { tr_catchHit = tr_catchHit + 1; }
+            r = -1;
+        }
+    }
+}
+
+// (19) 同形状的正常路径：守卫放行普通回跳，返回值正确，catch不进入
+sq ${F17}(int n, int acc) -> (int r) {
+    if (n <= 0) { r = acc; } else {
+        try {
+            r = ${F17}(n - 1, acc + n);
+        }
+        catch (${ERR_NAME} e) {
+            cpart { tr_catchHit = tr_catchHit + 1; }
+            r = -1;
+        }
+    }
+}
+
+sq main() -> () {
+    cpart { tr_reset(); }
+    _ = ${F1}(${ROUNDS});
+    cpart { tr_verdict("F1 catch内仅尾递归", ${ROUNDS}); }
+
+    cpart { tr_reset(); }
+    _ = ${F2}(${ROUNDS});
+    cpart { tr_verdict("F2 catch内局部对象+尾递归", ${ROUNDS}); }
+
+    cpart { tr_reset(); }
+    _ = ${F3}(${ROUNDS});
+    cpart { tr_verdict("F3 回跳在if分支里", ${ROUNDS}); }
+
+    cpart { tr_reset(); }
+    _ = ${F4}(${ROUNDS}, ${ERR_NAME}("${MSG_E}"));
+    cpart { tr_verdict("F4 捕获变量作尾递归实参", ${ROUNDS} + 1); }
+
+    cpart { tr_reset(); }
+    _ = ${F5}(${ROUNDS});
+    cpart { tr_verdict("F5 同try带finally", ${ROUNDS}); }
+
+    cpart { tr_reset(); }
+    _ = ${F6}(${ROUNDS});
+    cpart { tr_verdict("F6 catch内嵌套try/finally", ${ROUNDS}); }
+
+    cpart { tr_reset(); }
+    _ = ${F7}(${ROUNDS});
+    cpart { tr_verdict("F7 内层catch里的尾递归", ${ROUNDS} * 2); }
+
+    cpart { tr_reset(); }
+    _ = ${F8}(${ROUNDS});
+    cpart { tr_verdict("F8 块+if里的尾递归", ${ROUNDS}); }
+
+    cpart { tr_reset(); }
+    _ = ${F9}(${ROUNDS});
+    cpart { tr_verdict("F9 先读捕获变量再尾递归", ${ROUNDS}); }
+
+    cpart { tr_reset(); }
+    _ = ${F10}(${ROUNDS});
+    cpart { tr_verdict("F10 多个catch各以尾递归结束", ${ROUNDS}); }
+
+    cpart { tr_reset(); }
+    int pa, int pb = *${F11}(${ROUNDS}, 0);
+    cpart { tr_verdict("F11 两个返回值槽位的尾递归", ${ROUNDS}); }
+
+    cpart { tr_reset(); }
+    _ = ${F12}(${ROUNDS});
+    cpart { tr_verdict("F12 catch内闭包捕获捕获变量", ${ROUNDS}); }
+
+    cpart { tr_reset(); }
+    _ = ${F13}([1, 2, 3], ${ROUNDS});
+    cpart { tr_verdict("F13 数组字面量实参的尾递归", ${ROUNDS}); }
+
+    cpart { tr_reset(); }
+    _ = ${G1}::<int>(${ID_A}, ${ROUNDS});
+    cpart { tr_verdict("G1 泛型函数catch内尾递归", ${ROUNDS}); }
+
+    cpart { tr_reset(); }
+    ${HOLDER}::<int> h(${ID_B});
+    _ = h.${G2}(${ROUNDS});
+    cpart { tr_verdict("G2 泛型类方法catch内尾递归", ${ROUNDS}); }
+
+    // ---- 回跳守卫专项（形状16-19，见开发疑问记录230五.17）----
+    // 形状16：try/finally体内尾递归、实参求值抛出（该try没有catch子句）。
+    // 异常必须经finally传到本层的catch接住，finally恰好执行一次，
+    // 且不得"当作调用正常返回"而回跳继续循环。
+    // trCaught16/tr_afterCall 两条语句都在尾调用之后：守卫失效时会被执行到。
+    cpart { tr_reset(); }
+    int trCaught16;
+    try {
+        _ = ${F14}(${ROUNDS}, 0);
+        trCaught16 = 0;
+        cpart { tr_afterCall = tr_afterCall + 1; }
+    }
+    catch (${ERR_NAME} e) {
+        trCaught16 = 1;
+    }
+    cpart { tr_verdict("F14 try/finally实参抛出", 1); }
+    cpart { tr_expect("F14 finally恰好一次", tr_finallyRuns, 1); }
+    cpart { tr_expect("F14 未回跳继续(基线计数)", tr_completed, 0); }
+    cpart { tr_expect("F14 被外层catch接住", trCaught16, 1); }
+    cpart { tr_expect("F14 调用后语句未执行", tr_afterCall, 0); }
+
+    // 形状17：同形状正常路径——守卫放行普通回跳：返回值正确，finally每层各一次
+    cpart { tr_reset(); }
+    int trV17 = ${F15}(${ROUNDS}, 0);
+    cpart { tr_expect("F15 正常路径和", trV17, ${ROUNDS} * (${ROUNDS} + 1) / 2); }
+    cpart { tr_expect("F15 finally每层一次", tr_finallyRuns, ${ROUNDS}); }
+    cpart { tr_verdict("F15 正常路径无异常", 0); }
+
+    // 形状18：try/catch体内尾递归、实参求值抛出——异常由本try的catch子句接住，
+    // 结果-1，不得回跳继续（没有守卫时异常从catch上方逃逸、进程直接退出）
+    cpart { tr_reset(); }
+    int trV18 = ${F16}(${ROUNDS}, 0);
+    cpart { tr_verdict("F16 try/catch实参抛出", 1); }
+    cpart { tr_expect("F16 catch命中一次", tr_catchHit, 1); }
+    cpart { tr_expect("F16 结果为-1", trV18, -1); }
+    cpart { tr_expect("F16 未回跳继续(基线计数)", tr_completed, 0); }
+
+    // 形状19：同形状正常路径——返回值正确、catch不进入
+    cpart { tr_reset(); }
+    int trV19 = ${F17}(${ROUNDS}, 0);
+    cpart { tr_expect("F17 正常路径和", trV19, ${ROUNDS} * (${ROUNDS} + 1) / 2); }
+    cpart { tr_expect("F17 catch未进入", tr_catchHit, 0); }
+    cpart { tr_verdict("F17 正常路径无异常", 0); }
+
+    print("tco_release ok\n");
+}

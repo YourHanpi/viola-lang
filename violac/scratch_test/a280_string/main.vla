@@ -1,0 +1,38 @@
+// 280轮：0.1计划一致性探针——string的27个计划方法。
+from viola.io import *;
+from viola.os import exit;
+
+sq check(bool ok, string label) -> () {
+    if (ok) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+sq main() -> () {
+    check("banana".count("an") == 2u32 && "banana".count("q") == 0u32, "count");
+    check("banana".find("na") == 2u32 && "banana".find("q") == 4294967295u32, "find");
+    check("banana".rfind("na") == 4u32, "rfind");
+    check("banana".index("na") == 2u32 && "banana".rindex("na") == 4u32, "index / rindex");
+    check("2.5".float() == 2.5 && "1e3".float() == 1000.0, "float");
+    check(string.fromFloat(2.5).length() > 0, "fromFloat");
+    check(string.fromInt(255) == "255" && string.fromInt(255, 16) == "ff"
+          && string.fromInt(10, 2) == "1010", "fromInt");
+    check("42".int() == 42 && "ff".int(16) == 255 && "1010".int(2) == 10, "int");
+    check("abc123".isalnum() && "abc".isalpha() && "123".isdecimal() && "123".isdigit()
+          && "abc_1".isidentifier() && "abc".islower() && "123".isnumeric()
+          && "abc".isprintable() && " \t".isspace() && "ABC".isupper(), "is* predicates");
+    check(!"a-b".isalnum() && !"123".isalpha() && !"abc".isupper() && !"1".isidentifier()
+          && !"a b".isidentifier(), "is* negative cases");
+    check("ab".ljust(4u32, "*") == "ab**" && "ab".rjust(4u32, "*") == "**ab", "ljust / rjust");
+    check("  x ".lstrip() == "x " && "  x ".rstrip() == "  x" && "  x ".strip() == "x", "strip family");
+    check("xxaxx".strip("x") == "a" && "xxa".lstrip("x") == "a" && "axx".rstrip("x") == "a",
+          "strip family with a character set");
+    check("aaa".replace("a", "b") == "bbb" && "aaa".replace("a", "b", 2u32) == "bba"
+          && "aaa".replace("a", "b", 0u32) == "aaa", "replace");
+    check("aBc".swapcase() == "AbC", "swapcase");
+    check("42".zfill(5u32) == "00042" && "-42".zfill(5u32) == "-0042", "zfill");
+    print("string done\n");
+}

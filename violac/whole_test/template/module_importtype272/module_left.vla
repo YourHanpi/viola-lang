@@ -1,0 +1,16 @@
+class Node {
+    public int32 value;
+
+    public sq __new__(int32 value) -> (this) {
+        this.value = value;
+    }
+
+    // The method type parameter intentionally has the same name as its owner class.
+    public fn select::<Node>(Node[] values) -> (Node result) {
+        result = values[0];
+    }
+}
+
+sq first(Node[] values) -> (Node result) {
+    result = values[0];
+}

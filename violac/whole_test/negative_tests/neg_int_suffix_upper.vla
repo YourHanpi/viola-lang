@@ -1,0 +1,3 @@
+// 后缀只允许小写u/i（68.txt二.7/B14的答复，开发疑问记录264）。
+// 期望报错：Invalid integer literal suffix: 'U'
+uint32 x = 1U;

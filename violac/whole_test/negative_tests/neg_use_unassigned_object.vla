@@ -1,0 +1,15 @@
+// 声明了对象变量但没有构造就使用它，必须报**编译期**错误（见开发疑问记录213二.3）：
+// 原先编过、运行期按NULL解引用崩溃（Windows实测rc=0xC0000005）。
+// 期望报错：Variable b is used before it is assigned
+from viola.io import *;
+
+class Box {
+    public sq get() -> (int32 v) {
+        v = 7;
+    }
+}
+
+sq main() -> () {
+    Box b;
+    print(b.get().toString());
+}

@@ -1,0 +1,4 @@
+// 自由函数不许写static（68.txt二.7/B20的答复，开发疑问记录264）。
+// 期望报错：'static' is not allowed on a free function
+static fn f() -> () {
+}

@@ -1,0 +1,38 @@
+// 278轮泛型特化的跨模块助手库：protected成员仅模块内可访问（模块内正向使用）。
+// main.vla通过本模块的public包装函数间接使用它们；直接跨模块使用protected
+// 成员由negative_tests/neg_protected_cross_module_*.vla覆盖。
+import viola.io;
+
+protected fn protFormat(int64 v) -> (string result) {
+    result = "int64:" + v.toString();
+}
+
+protected fn protFormat(string v) -> (string result) {
+    result = "string:" + v;
+}
+
+protected class ProtBox {
+    int64 v;
+
+    public sq __new__(int64 x) -> (this) {
+        this.v = x;
+    }
+
+    public fn value() -> (int64 result) {
+        result = this.v;
+    }
+}
+
+// 模块内使用protected函数（正向）：跨模块只能经本模块的public包装。
+public fn protEchoInt(int64 v) -> (string result) {
+    result = protFormat(v);
+}
+
+public fn protEchoStr(string v) -> (string result) {
+    result = protFormat(v);
+}
+
+public fn protBoxValue(int64 x) -> (int64 result) {
+    ProtBox b = ProtBox(x);
+    result = b.value();
+}

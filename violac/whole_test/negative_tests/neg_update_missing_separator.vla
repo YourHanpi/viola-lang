@@ -1,0 +1,16 @@
+// 对象更新式：更新项必须用分号分隔（第256轮起只允许分号），单独换行不是分隔符
+// （见手册"对象更新操作符"的"更新项之间的分隔符"，开发疑问记录254二.11）。
+// 期望报错：Unexpected token
+class P {
+    public int32 x;
+    public int32 y;
+    public sq __new__() -> (this) { this.x = 1; this.y = 2; }
+}
+
+sq main() -> () {
+    P p = P();
+    P q = p => {
+        .x = 3
+        .y = 4
+    };
+}

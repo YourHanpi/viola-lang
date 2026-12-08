@@ -1,0 +1,242 @@
+// newapi269os 模板：第269轮 os.scandir/os.walk 的回归（见开发疑问记录269）。
+//
+// 覆盖（8个变体只改变数值与文件名后缀）：
+//   (1) scandir 的 name/path/is_dir()/is_file()/is_symlink()；
+//   (2) 空目录、不存在目录（FileNotFoundError）、空路径、文件当目录
+//       （NotADirectoryError）；
+//   (3) 符号链接三种形态（指向文件/指向目录/悬空）；Windows上若无权限建链接
+//       则跳过这组断言（建链接失败属环境限制，不是库的失败）；
+//   (4) walk 的 topdown=true/false 顺序与内容、followlinks=false/true；
+//   (5) walk 顶层不存在（失败即抛，有意不同于CPython的静默口径）；
+//   (6) scandir/walk 的异步调用。
+from viola.io import *;
+from viola.lang.exception import *;
+import viola.os;
+import viola.os.path;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq containsName(string[] arr, string name, uint64 index) -> (bool result) {
+    if (index >= arr.length()) {
+        result = false;
+    } else {
+        if (arr[index] == name) {
+            result = true;
+        } else {
+            result = containsName(arr, name, index + 1u64);
+        }
+    }
+}
+
+sq findEntry(DirEntry[] entries, string name, uint64 index) -> (DirEntry result) {
+    if (entries[index].name == name) {
+        result = entries[index];
+    } else {
+        result = findEntry(entries, name, index + 1u64);
+    }
+}
+
+sq findWalk(WalkResult[] rs, string dirpath, uint64 index) -> (WalkResult result) {
+    if (rs[index].dirpath == dirpath) {
+        result = rs[index];
+    } else {
+        result = findWalk(rs, dirpath, index + 1u64);
+    }
+}
+
+sq hasWalk(WalkResult[] rs, string dirpath, uint64 index) -> (bool result) {
+    if (index >= rs.length()) {
+        result = false;
+    } else {
+        if (rs[index].dirpath == dirpath) {
+            result = true;
+        } else {
+            result = hasWalk(rs, dirpath, index + 1u64);
+        }
+    }
+}
+
+sq expectedBaseCount(bool linksOk) -> (uint64 result) {
+    if (linksOk) {
+        result = 5u64;
+    } else {
+        result = 2u64;
+    }
+}
+
+sq expectedFollowCount(bool linksOk) -> (uint64 result) {
+    if (linksOk) {
+        result = 5u64;
+    } else {
+        result = 3u64;
+    }
+}
+
+// 根层dirnames的期望个数：sub一个；链接齐全时还有"指向目录的lnkd"一个
+// （CPython同样把指向目录的符号链接列进dirnames）。
+sq expectedRootDirCount(bool linksOk) -> (uint64 result) {
+    if (linksOk) {
+        result = 2u64;
+    } else {
+        result = 1u64;
+    }
+}
+
+// 建三个符号链接；任一失败（Windows未开开发者模式/非管理员，WinError 1314）
+// 则按"链接不可用"返回false。Viola变量单次赋值，故try里赋true、catch里赋false。
+sq tryMakeLinks(string fname, string lnkf, string lnkd, string lnkbad) -> (bool result) {
+    try {
+        viola.os.symlink(fname, lnkf);
+        viola.os.symlink("sub", lnkd);
+        viola.os.symlink("missing", lnkbad);
+        result = true;
+    } catch (Exception e) {
+        result = false;
+    }
+}
+
+sq main() -> () {
+    string base = "r269os_${PID}";
+    string sub = viola.os.path.join([base, "sub"]);
+    string deep = viola.os.path.join([sub, "deep"]);
+    string fname = "f${A}.txt";
+    string gname = "g${B}.txt";
+    string fpath = viola.os.path.join([base, fname]);
+    string gpath = viola.os.path.join([sub, gname]);
+    string lnkf = viola.os.path.join([base, "lnkf"]);
+    string lnkd = viola.os.path.join([base, "lnkd"]);
+    string lnkbad = viola.os.path.join([base, "lnkbad"]);
+    string lnkdDeep = viola.os.path.join([lnkd, "deep"]);
+    string missing = viola.os.path.join([base, "nope"]);
+
+    viola.os.makedirs(deep);
+    file wf = open(fpath, "w");
+    write(wf, "x${A}");
+    wf.close();
+    file wg = open(gpath, "w");
+    write(wg, "y${B}");
+    wg.close();
+
+    // Windows未开开发者模式/非管理员时建不了符号链接（WinError 1314）：
+    // 跳过链接组断言，其余断言照常（见模板头注释(3)）。
+    bool linksOk = tryMakeLinks(fname, lnkf, lnkd, lnkbad);
+    uint64 baseCount = expectedBaseCount(linksOk);
+    uint64 followCount = expectedFollowCount(linksOk);
+    uint64 rootDirCount = expectedRootDirCount(linksOk);
+
+    // (1) scandir 基本形态：name/path与类型谓词
+    DirEntry[] entries = viola.os.scandir(base);
+    check(entries.length() == baseCount, "${LABEL_SCANDIR_COUNT}");
+    DirEntry fe = findEntry(entries, fname, 0u64);
+    check(fe.name == fname && fe.path == fpath, "${LABEL_SCANDIR_NAME_PATH}");
+    check(fe.is_file() && !fe.is_dir() && !fe.is_symlink(), "${LABEL_SCANDIR_FILE_KIND}");
+    DirEntry de = findEntry(entries, "sub", 0u64);
+    check(de.is_dir() && !de.is_file() && !de.is_symlink(), "${LABEL_SCANDIR_DIR_KIND}");
+
+    // (2) 空目录
+    DirEntry[] emptyEntries = viola.os.scandir(deep);
+    check(emptyEntries.length() == 0u64, "${LABEL_SCANDIR_EMPTY}");
+
+    // (3) 不存在的目录 -> FileNotFoundError
+    try {
+        viola.os.scandir(missing);
+        check(false, "${LABEL_SCANDIR_MISSING}");
+    } catch (FileNotFoundError e) {
+        check(true, "${LABEL_SCANDIR_MISSING}");
+    }
+    // 空路径 -> FileNotFoundError
+    try {
+        viola.os.scandir("");
+        check(false, "${LABEL_SCANDIR_EMPTY_PATH}");
+    } catch (FileNotFoundError e) {
+        check(true, "${LABEL_SCANDIR_EMPTY_PATH}");
+    }
+    // 文件当目录 -> NotADirectoryError
+    try {
+        viola.os.scandir(fpath);
+        check(false, "${LABEL_SCANDIR_NOTDIR}");
+    } catch (NotADirectoryError e) {
+        check(true, "${LABEL_SCANDIR_NOTDIR}");
+    }
+
+    // (4) 符号链接三种形态（is_dir/is_file跟随、is_symlink只看自身）
+    if (linksOk) {
+        DirEntry lf = findEntry(entries, "lnkf", 0u64);
+        check(lf.is_symlink() && lf.is_file() && !lf.is_dir(), "${LABEL_LINK_FILE}");
+        DirEntry ld = findEntry(entries, "lnkd", 0u64);
+        check(ld.is_symlink() && ld.is_dir() && !ld.is_file(), "${LABEL_LINK_DIR}");
+        DirEntry lb = findEntry(entries, "lnkbad", 0u64);
+        check(lb.is_symlink() && !lb.is_dir() && !lb.is_file(), "${LABEL_LINK_DANGLING}");
+    }
+
+    // (5) walk topdown=true：第一层是根；指向目录的链接列在dirnames但不进入
+    WalkResult[] rs = viola.os.walk(base);
+    check(rs.length() == 3u64, "${LABEL_WALK_LENGTH}");
+    check(rs[0].dirpath == base, "${LABEL_WALK_FIRST_ROOT}");
+    check(rs[0].dirnames.length() == rootDirCount,
+          "${LABEL_WALK_ROOT_DIRCOUNT}");
+    check(containsName(rs[0].dirnames, "sub", 0u64) &&
+          containsName(rs[0].filenames, fname, 0u64),
+          "${LABEL_WALK_ROOT_CONTENT}");
+    if (linksOk) {
+        check(containsName(rs[0].dirnames, "lnkd", 0u64) &&
+              containsName(rs[0].filenames, "lnkf", 0u64) &&
+              containsName(rs[0].filenames, "lnkbad", 0u64),
+              "${LABEL_WALK_ROOT_LINKS}");
+        check(!hasWalk(rs, lnkd, 0u64), "${LABEL_WALK_LINK_NOT_FOLLOWED}");
+    }
+    WalkResult subRs = findWalk(rs, sub, 0u64);
+    check(containsName(subRs.dirnames, "deep", 0u64) &&
+          containsName(subRs.filenames, gname, 0u64),
+          "${LABEL_WALK_SUB_CONTENT}");
+    WalkResult deepRs = findWalk(rs, deep, 0u64);
+    check(deepRs.dirnames.length() == 0u64 && deepRs.filenames.length() == 0u64,
+          "${LABEL_WALK_DEEP_EMPTY}");
+
+    // (6) walk followlinks=true：进入指向目录的链接
+    WalkResult[] frs = viola.os.walk(base, followlinks = true);
+    check(frs.length() == followCount, "${LABEL_WALK_FOLLOW_LENGTH}");
+    check(frs[0].dirpath == base, "${LABEL_WALK_FOLLOW_FIRST}");
+    if (linksOk) {
+        check(hasWalk(frs, lnkd, 0u64) && hasWalk(frs, lnkdDeep, 0u64),
+              "${LABEL_WALK_LINK_FOLLOWED}");
+    }
+
+    // (7) walk topdown=false：最后一层是根，内容不变
+    WalkResult[] brs = viola.os.walk(base, topdown = false);
+    check(brs.length() == 3u64, "${LABEL_WALK_BOTTOM_LENGTH}");
+    check(brs[brs.length() - 1u64].dirpath == base, "${LABEL_WALK_BOTTOM_LAST}");
+    check(hasWalk(brs, sub, 0u64) && hasWalk(brs, deep, 0u64),
+          "${LABEL_WALK_BOTTOM_CONTENT}");
+
+    // (8) walk 顶层不存在：失败即抛（有意不同于CPython的静默零结果，见269）
+    try {
+        viola.os.walk(missing);
+        check(false, "${LABEL_WALK_MISSING}");
+    } catch (FileNotFoundError e) {
+        check(true, "${LABEL_WALK_MISSING}");
+    }
+
+    // (9) 异步调用
+    async DirEntry[] aEntries = viola.os.scandir(base);
+    check(aEntries.length() == baseCount, "${LABEL_ASYNC_SCANDIR}");
+    async WalkResult[] aWalk = viola.os.walk(base);
+    check(aWalk.length() == 3u64, "${LABEL_ASYNC_WALK}");
+    async bool aIsDir = findEntry(entries, "sub", 0u64).is_dir();
+    check(aIsDir, "${LABEL_ASYNC_ISDIR}");
+
+    // 清理（rmtree对符号链接按"项"删除、不跟随，见226二.15）
+    try {
+        viola.os.rmtree(base);
+    } catch (Exception e) {
+    }
+
+    print("newapi269os done ${PID}\n");
+}

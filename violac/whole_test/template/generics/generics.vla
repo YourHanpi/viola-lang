@@ -1,0 +1,409 @@
+from viola.io import *;
+from viola.os import exit;
+// Viola Generics Test Template
+// Tests: generic classes
+
+// 泛型函数体内以**具体类型**实参调用另一个泛型函数（见开发疑问记录222二.1）：
+// 模板上的形参还是类型参数T，此时不能按具体类型判定"能不能转"——原先这报
+// `Argument 1 (x) of ...: int32 cannot be converted to T.`（误报，阻断合法代码）。
+// 现在模板上跳过、语句树实例化后按具体类型重查；本探针是回归守卫。
+fn genProbeInner::<T>(T x) -> (int32 result) {
+    result = 4;
+}
+
+fn genProbeOuter::<T>(T x) -> (int32 result) {
+    result = genProbeInner::<T>(0) + 1;
+}
+
+// 泛型类实例上的**方法默认形参**（见开发疑问记录222）：默认值在每个实例上有一份
+// 独立存储（C名 `<方法C名>$$default$<形参>`）、随实例类型实例化；省略实参时按实例取
+// 默认值。原先"非泛型方法 + 泛型类实例"这条路径丢失默认形参，`b.defd()` 报
+// `Method not found: ...defd()`（本探针是回归守卫）。
+class DefBox::<T> {
+    T v;
+
+    public sq __new__(T v) -> (this) {
+        this.v = v;
+    }
+
+    public fn defd(int32 k = 2) -> (int32 r) {
+        r = k + 1;
+    }
+}
+
+// 接收者本身是类型参数的成员访问/方法调用（见开发疑问记录223二.1）：
+// 泛型体内 `x.toString()`（x的类型是T）、`this.v.toString()`（成员v的类型是T）、
+// `a[0].toString()`（a的类型是T[]）在模板上无从解析（AttrOp.find_method要求
+// 接收者是类类型），原先报 `Variable to get attribute is not a class type`。
+// 现在与"被调方类型是占位符"同样推迟到实例化，按具体类型重做分派。
+fn genRecvToString::<T>(T x) -> (string r) {
+    r = x.toString();
+}
+
+fn genRecvFirst::<T>(T[] a) -> (string r) {
+    r = a[0].toString();
+}
+
+// 泛型**函数**的默认值需要临时量（string 字面量）时，每个实例各有一份默认值
+// 存储与临时量（开发疑问记录247五·D3）：改前两个实例都生成同名的
+// `viola$lang$string *$$_2`，合法程序在C阶段报 redefinition。
+fn genPad247::<T>(T x, string suffix = "!") -> (string r) {
+    r = genRecvToString::<T>(x) + suffix;
+}
+
+// 数组默认值按形参声明类型改写元素（开发疑问记录247五·D3附带缺陷）：改前
+// int32[]字面量被直接赋给uint8[]的默认值存储，zig cc只警告、gcc 14+报
+// incompatible-pointer-types，编过时元素也按错误宽度解释。
+fn genArrPad247::<T>(T x, uint8[] data = [1, 2]) -> (int32 r) {
+    r = (as int32)data.length();
+}
+
+class RecvBox::<T> {
+    T v;
+
+    public sq __new__(T v) -> (this) {
+        this.v = v;
+    }
+
+    public fn showMember() -> (string r) {
+        r = this.v.toString();
+    }
+}
+
+// 泛型体内的闭包捕获T型变量：每个实例的捕获结构体要有**各自的C名**
+// （原先沿用模板的号，两个实例生成同名不同成员类型的结构体，C编译器报
+// `redefinition of '$$_3$Capture'`，见开发疑问记录223）。
+fn genClosureCapture::<T>(T x) -> (string r) {
+    auto f = sq() -> (string s) {
+        T y = x;
+        s = y.toString() + "~";
+    };
+    r = f();
+}
+
+// 断言：不成立时打印并以致非零退出码结束
+sq checkGeneric(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// Generic class
+class ${GENERIC_CLASS}::<${TYPE_PARAM}> {
+    ${TYPE_PARAM} ${PROP_NAME_1};
+    int ${PROP_NAME_2};
+
+    public sq __new__(${TYPE_PARAM} ${PROP_NAME_1}, int ${PROP_NAME_2}) -> (this) {
+        this.${PROP_NAME_1} = ${PROP_NAME_1};
+        this.${PROP_NAME_2} = ${PROP_NAME_2};
+    }
+
+    // Non-generic method
+    public fn getValue() -> (${TYPE_PARAM} result) {
+        result = this.${PROP_NAME_1};
+    }
+
+    public fn getCount() -> (int result) {
+        result = this.${PROP_NAME_2};
+    }
+}
+
+// Generic pair class
+class Pair::<${TYPE_PARAM_A}, ${TYPE_PARAM_B}> {
+    ${TYPE_PARAM_A} first;
+    ${TYPE_PARAM_B} second;
+
+    public sq __new__(${TYPE_PARAM_A} first, ${TYPE_PARAM_B} second) -> (this) {
+        this.first = first;
+        this.second = second;
+    }
+
+    public fn getFirst() -> (${TYPE_PARAM_A} result) {
+        result = this.first;
+    }
+
+    public fn getSecond() -> (${TYPE_PARAM_B} result) {
+        result = this.second;
+    }
+}
+
+// 自嵌套泛型实例（见开发疑问记录240五/D1-D4）：
+// - `SwapPair::<A,B>`的`swap()`签名里出现`SwapPair::<B, A>`（同模板、不同实参，
+//   不是更深一层）：改前嵌套实参查不到实例，报`SwapPair::<string, int32> is not
+//   defined.`；
+// - `NestBox::<T>`的`lift()`签名里出现`NestBox::<NestBox::<T>>`（**更深一层**）：
+//   改前编译器会对模板无限展开、编译挂死（>150s不返回）；现在类型可写、显式写出
+//   的实例化按需补齐成员，模板体内需要更深层壳的方法体被丢弃并打印告警——下面只
+//   用`get()`，不调用`lift()`。
+class SwapPair::<A, B> {
+    public A first;
+    public B second;
+
+    public sq __new__(A a, B b) -> (this) {
+        this.first = a;
+        this.second = b;
+    }
+
+    public fn swap() -> (SwapPair::<B, A> r) {
+        r = SwapPair::<B, A>(this.second, this.first);
+    }
+}
+
+class NestWrapper::<T> {
+    public T inner;
+
+    public sq __new__(T v) -> (this) {
+        this.inner = v;
+    }
+
+    public fn unwrap() -> (T r) {
+        r = this.inner;
+    }
+}
+
+class NestBox::<T> {
+    public T value;
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+
+    public fn get() -> (T r) {
+        r = this.value;
+    }
+
+    public fn lift() -> (NestBox::<NestBox::<T>> r) {
+        r = NestBox::<NestBox::<T>>(NestBox::<T>(this.value));
+    }
+}
+
+// 互相引用的两个泛型类（成员声明层面，见开发疑问记录242二.7(a)）：
+// MirrorA::<T>的成员类型写MirrorB::<T>，MirrorB::<T>又反过来写MirrorA::<T>。
+// 两个模板都还没实例化就互指，解析成员类型时不得要求对方已完整展开（也不得
+// 因为没有实例就先报错）；实例化只按各自的类型实参替换。
+class MirrorA::<T> {
+    public T v;
+    public MirrorB::<T> peer;
+
+    public sq __new__(T x) -> (this) {
+        this.v = x;
+    }
+}
+
+class MirrorB::<T> {
+    public T w;
+    public MirrorA::<T> peer;
+
+    public sq __new__(T x) -> (this) {
+        this.w = x;
+    }
+}
+
+// 静态成员的类型提到"本类实例族"（见开发疑问记录242二.7(c)）：
+// `protos`的类型是`StaticBox::<T>[]`（伪实例），`sibs`是`T[]`。每个实例各有一份
+// C存储、类型随实例替换；而`StaticBox::<T>`这个伪实例可能在类体尚未读完时创建
+// （`protos`的类型串先于其后的成员被解析），拿出来用时其成员表必须已补齐，否则
+// 报`Method not found: StaticBox::<T>.seed()`。
+class StaticBox::<T> {
+    public T value;
+    static public T[] sibs = StaticBox::<T>.seed();
+    static public StaticBox::<T>[] protos = [];
+
+    public static fn seed() -> (T[] r) {
+        r = [];
+    }
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+}
+
+// 深度上限只约束"类体里提到"的自嵌套；源码里显式写出的类型要就地补齐
+// （见开发疑问记录242二.7(d)）。本类不定义lift这类返回自身嵌套的方法，避免
+// 生成"跳过的成员"警告（那些方法体里的更深层仍受上限约束，属既定行为）。
+class DeepBox::<T> {
+    public T value;
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+
+    public fn get() -> (T r) {
+        r = this.value;
+    }
+}
+
+// 静态成员的类型提到超过自动展开上限的更深层实例：声明本身可编译（该静态的
+// 存储不生成），**读取**它会按"未展开的壳"报出定向错误；先把该类型在源码里
+// 显式写出来（声明一个它的变量）即就地补齐，读取随之可用
+// （见开发疑问记录242五与neg_static_deep_shell_read）。
+class DeepStaticBox::<T> {
+    public T value;
+    static public DeepStaticBox::<DeepStaticBox::<DeepStaticBox::<DeepStaticBox::<DeepStaticBox::<T>>>>>[] deeps = [];
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+
+    public fn get() -> (T r) {
+        r = this.value;
+    }
+}
+
+// unit 作为泛型实参（开发疑问记录265二.4的答复"作为泛型参数应当支持"；
+// 第279轮起空元组类型名由void改为unit）：
+// `unit` 与 `()` 等价，`Pointer::<unit>`/`VoidArgBox::<unit>` 与
+// `Pointer::<()>`/`VoidArgBox::<()>` 同义。泛型实例的方法形参按类型实参变成
+// 空元组（如 Array::<unit> 的 append(T)）不构成"unit 形参"声明，实例化本身
+// 必须可用（这正是本席位的回归守卫）。
+class VoidArgBox::<T> {
+    public T value;
+}
+
+class VoidArrBox::<T> {
+    public T[] items;
+
+    public sq __new__(T[] items) -> (this) {
+        this.items = items;
+    }
+
+    public fn count() -> (int64 r) {
+        r = (as int64)this.items.length();
+    }
+}
+
+using EmptyElem = ();
+
+// 默认值表达式的类型含当前泛型形参（`Box::<T>()`，见开发疑问记录265五·D46）：
+// 泛型实例化原先不实例化默认值表达式本身，实例的默认值初始化引用从未生成的
+// 实例C名（C阶段 `use of undeclared identifier 'Box__1'`）。此处T=unit的方法
+// 与T=int32的自由函数各占一条回归。
+class DefaultBox::<T> {
+    public T value;
+
+    public sq __new__() -> (this) {
+    }
+}
+
+class DefaultTaker::<T> {
+    public fn take(DefaultBox::<T> b = DefaultBox::<T>()) -> (int32 r) {
+        r = 1;
+    }
+}
+
+fn defaultPad::<T>(DefaultBox::<T> b = DefaultBox::<T>()) -> (int32 r) {
+    r = 2;
+}
+
+sq checkVoidGenericArgs() -> () {
+    Pointer::<unit> voidPtr;
+    Pointer::<()> emptyPtr;
+    VoidArgBox::<unit> boxedVoid;
+    VoidArgBox::<()> boxedEmpty;
+    EmptyElem[] empties = [];
+    VoidArrBox::<unit> boxedVoidArr(empties);
+    VoidArrBox::<()> boxedEmptyArr(empties);
+    checkGeneric(boxedVoidArr.count() == 0 && boxedEmptyArr.count() == 0,
+                 "unit/() are equivalent generic arguments (instantiation, members, ctor)");
+    DefaultTaker::<unit> taker = DefaultTaker::<unit>();
+    checkGeneric(taker.take() == 1,
+                 "default value expression mentioning T instantiates with the method instance (T=unit)");
+    checkGeneric(defaultPad::<int32>() == 2,
+                 "default value expression mentioning T instantiates with the function instance (T=int32)");
+}
+
+sq main() -> () {
+    checkVoidGenericArgs();
+    // Use generic class with int
+    ${GENERIC_CLASS}::<int> ${INT_INST}(${INT_VAL}, ${COUNT_VAL});
+    int val1 = ${INT_INST}.getValue();
+    int cnt1 = ${INT_INST}.getCount();
+
+    // Use generic class with string
+    ${GENERIC_CLASS}::<string> ${STR_INST}("${STR_VAL}", ${COUNT_VAL});
+    string val2 = ${STR_INST}.getValue();
+
+    // Use generic pair
+    Pair::<int, string> pair(${PAIR_INT_VAL}, "${PAIR_STR_VAL}");
+    int first = pair.getFirst();
+    string second = pair.getSecond();
+
+    // 泛型体内以具体类型实参调用泛型函数（见上方genProbeOuter的说明）
+    checkGeneric(genProbeOuter::<int>(1) == 5, "generic body calls a generic function with a concrete argument");
+
+    // 泛型类实例上的方法默认形参（见上方DefBox的说明）：省略与显式两条路径
+    DefBox::<int32> db(${PAIR_INT_VAL});
+    checkGeneric(db.defd() == 3, "generic class method default parameter is used when omitted");
+    checkGeneric(db.defd(5) == 6, "generic class method explicit argument still works");
+    DefBox::<string> db2("${STR_VAL}");
+    checkGeneric(db2.defd() == 3, "a second instance of the generic class has its own default");
+
+    // 泛型函数的默认值临时量按实例隔离（开发疑问记录247五·D3）
+    checkGeneric(genPad247::<int32>(5) == "5!", "generic function default temp: int32 instance");
+    checkGeneric(genPad247::<string>("z") == "z!", "generic function default temp: string instance");
+    checkGeneric(genArrPad247::<int32>(1) == 2, "generic array default typed by the formal (int32 instance)");
+    checkGeneric(genArrPad247::<string>("s") == 2, "generic array default typed by the formal (string instance)");
+
+    // 接收者本身是类型参数的成员访问/方法调用（见上方genRecvToString的说明）
+    checkGeneric(genRecvToString::<int32>(7) == "7", "receiver is a type parameter: T.toString()");
+    checkGeneric(genRecvToString::<string>("${STR_VAL}") == "${STR_VAL}",
+                 "receiver is a type parameter: T.toString() on a string");
+    checkGeneric(genRecvFirst::<int32>([4, 5]) == "4", "receiver is a type parameter: T[] element");
+    RecvBox::<int32> rb(${PAIR_INT_VAL});
+    checkGeneric(rb.showMember() == "${PAIR_INT_VAL}", "receiver is a type parameter: member of a generic class");
+    RecvBox::<string> rb2("${STR_VAL}");
+    checkGeneric(rb2.showMember() == "${STR_VAL}", "a second instance of the receiver box works too");
+    // 泛型体内闭包捕获T型变量：两个实例的捕获结构体不得同名（见上方说明）
+    checkGeneric(genClosureCapture::<int32>(3) == "3~", "closure inside a generic body captures T (int32)");
+    checkGeneric(genClosureCapture::<string>("q") == "q~", "closure inside a generic body captures T (string)");
+
+    // 自嵌套泛型实例（见上方说明）
+    SwapPair::<int32, string> sp(3, "${STR_VAL}");
+    SwapPair::<string, int32> spSwapped = sp.swap();
+    checkGeneric(spSwapped.first == "${STR_VAL}" && spSwapped.second == 3,
+                 "nested generic instance from a swapped signature");
+    NestWrapper::<SwapPair::<int32, string>> nw(sp);
+    checkGeneric(nw.unwrap().first == 3, "nested generic instance as a type argument");
+    NestBox::<int32> nb(7);
+    checkGeneric(nb.get() == 7, "self-nesting generic signature does not hang the compiler");
+    NestBox::<NestBox::<int32>> nbb(NestBox::<int32>(8));
+    checkGeneric(nbb.get().get() == 8, "explicitly written nesting is materialized on demand");
+    // 显式写出的自嵌套比默认上限（4）更深：每一层都要就地补齐（见 242二.7(d)）
+    DeepBox::<DeepBox::<DeepBox::<DeepBox::<DeepBox::<int32>>>>> deep5(
+        DeepBox::<DeepBox::<DeepBox::<DeepBox::<int32>>>>(
+            DeepBox::<DeepBox::<DeepBox::<int32>>>(DeepBox::<DeepBox::<int32>>(DeepBox::<int32>(9)))));
+    checkGeneric(deep5.get().get().get().get().get() == 9,
+                 "explicitly written nesting deeper than the cap is materialized on demand");
+
+    // 互相引用的泛型类（成员声明层面，见上方说明）：两个方向都能构造/赋值/读回
+    MirrorA::<int32> ma(${PAIR_INT_VAL});
+    MirrorB::<int32> mb(${PAIR_INT_VAL});
+    MirrorA::<int32> ma2 = ma => { .peer = mb; };
+    MirrorB::<int32> mb2 = mb => { .peer = ma2; };
+    checkGeneric(ma2.peer.w == ${PAIR_INT_VAL}, "mutually referencing generic classes: peer of A reads back");
+    checkGeneric(mb2.peer.v == ${PAIR_INT_VAL}, "mutually referencing generic classes: peer of B reads back");
+
+    // 静态成员类型提到本类实例族（见上方StaticBox说明）：每个实例各一份、类型随实例
+    StaticBox::<int32> sb1(${PAIR_INT_VAL});
+    StaticBox::<string> sb2("${STR_VAL}");
+    int32[] sbInts = StaticBox::<int32>.sibs;
+    string[] sbStrs = StaticBox::<string>.sibs;
+    StaticBox::<int32>[] sbProtos = StaticBox::<int32>.protos;
+    checkGeneric(sbInts.length() == 0 && sbProtos.length() == 0 && sb1.value == ${PAIR_INT_VAL},
+                 "per-instance static of the instance family reads back (int32)");
+    checkGeneric(sbStrs.length() == 0 && StaticBox::<string>.protos.length() == 0 && sb2.value == "${STR_VAL}",
+                 "a second instance has its own statics of its own element type");
+
+    // 静态成员的类型是"超过上限的更深层实例"的数组：显式写出该类型后读取可用
+    // （见上方DeepStaticBox说明）
+    DeepStaticBox::<int32> dsb(${PAIR_INT_VAL});
+    DeepStaticBox::<DeepStaticBox::<DeepStaticBox::<DeepStaticBox::<DeepStaticBox::<int32>>>>> dsbDeep;
+    checkGeneric(DeepStaticBox::<int32>.deeps.length() == 0 && dsb.get() == ${PAIR_INT_VAL},
+                 "a static of an array-of-shell type reads back once the type is written out explicitly");
+
+    // Print verification
+    print("${PRINT_MESSAGE}");
+}

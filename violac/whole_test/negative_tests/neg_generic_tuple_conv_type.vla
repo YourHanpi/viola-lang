@@ -1,0 +1,20 @@
+// 泛型体里"源类型完全具体、目标元组含泛型成员"的异步整元组赋值：模板上
+// 无从判定可转换性，按同元数元组整体赋值；实例化后按具体类型复查
+// （第257轮起，见开发疑问记录257五·D2）。T实例化为string时int32成员不能
+// 转成string，应在实例化时按整元组类型报出——改前报无关的
+// "Too few targets for unpacking"。
+// 期望报错：cannot be assigned to (string, int32)
+sq negGtcPair(int32 a, double x) -> (int32 o, double d) {
+    o = a;
+    d = x;
+}
+
+sq negGtcGen::<T>(double x) -> (T o, int32 n) {
+    async (T, int32) d = negGtcPair(1, x);
+    o = d[0];
+    n = d[1];
+}
+
+sq main() -> () {
+    string o, int32 n = negGtcGen::<string>(1.5);
+}

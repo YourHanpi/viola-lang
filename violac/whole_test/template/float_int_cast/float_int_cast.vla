@@ -1,0 +1,1537 @@
+from viola.io import *;
+import viola.lang.exception;
+import viola.io;
+import viola.os;
+import viola.os.path;
+from viola.os import exit;
+
+// ============================================================================
+// Viola 浮点→整型转换的运行期检查测试模板（见开发疑问记录36二.3的答复"选(a)"）
+//
+// 口径：
+//   - NaN  -> ValueError("cannot convert float NaN to integer")
+//   - ±inf -> OverflowError("cannot convert float infinity to integer")
+//   - 有限越界 -> OverflowError("float value out of range for <T>")
+//     越界判据是**向零截断后**的值是否可表示（C11 6.3.1.4的转换定义域）：
+//     -128.5 -> int8 通过（截断为-128）；-0.5 -> uint8 通过（得0）；
+//     无符号的下界是 -1.0 的**开**区间（-1.0 -> uint8 抛）；
+//     有符号的下界是 lo-1 的开区间（-129.0 -> int8 抛、-128.5 通过）。
+//   - 范围内 -> 与 C/CPython 的 int() 一致（向零截断）
+//   - 折叠期可判定的按编译错误报出（本模板因此不用字面量直接转换）
+//   - -DVIOLA_FLOAT_INT_CONVERT_CHECK=0 关闭检查（退回纯 C 转换；模板不覆盖，
+//     由跑板的命令行覆盖项另行验证）
+//
+// 覆盖的转换路径（(e)要求至少4条，本模板覆盖6条）：
+//   (1) (as T) 显式转换
+//   (2) 声明/赋值的隐式转换
+//   (3) 实参传递（形参是整型、实参是运行期 float64）
+//   (4) 返回值（返回类型是整型、交回 float64）
+//   (5) 成员写入（构造器内 this.m = v；对象更新式 obj => { .m = v }）
+//   (6) 数组元素写入（更新式 arr => { [i] = v }；本语言数组按值语义，
+//       没有就地 a[i] = v 的写法）
+//
+// 所有被测浮点值都在**运行期**才可知：字面量一律经 ficFloat/ficNan/ficInf 这类
+// 形参转发函数传入（"常量初值的局部量"会被编译器折叠，转换点于是跑到编译期、
+// 变成编译错误，就测不到运行期检查了）。
+//
+// what() 末尾会追加位置行（"\n\tat <文件> line <行>"，见开发疑问记录216二.6），
+// 故异常文本一律用 startsWith/find 比较，绝不用 ==。
+// 异常族类名须显式 import viola.lang.exception（见开发疑问记录231三.1）。
+//
+// 期望值由 template_runner/float_int_cast.py 用本机 CPython 现算后填入。
+// ============================================================================
+
+// 逐节断言助手（风格照 edge_cases.vla）：不成立即打印并以非0码退出
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// ===== 运行期才可得的浮点值 =====
+// 形参转发：调用点在运行期才知道实参值，赋值给形参后既不是常量初值、也不能折叠
+sq ficFloat(float64 v) -> (float64 r) {
+    r = v;
+}
+
+// 0.0/0.0：由形参算出，运行期才是 NaN
+sq ficNan(float64 z) -> (float64 r) {
+    r = z / z;
+}
+
+// 1.0/0.0：运行期才是 +inf
+sq ficInf(float64 z) -> (float64 r) {
+    r = 1.0 / z;
+}
+
+// -1.0/0.0：运行期才是 -inf
+sq ficNegInf(float64 z) -> (float64 r) {
+    r = -1.0 / z;
+}
+
+// ===== 各条转换路径的载体函数 =====
+sq ficAsInt64(float64 v) -> (int64 r) {
+    r = (as int64)v;
+}
+
+sq ficAsInt32(float64 v) -> (int32 r) {
+    r = (as int32)v;
+}
+
+sq ficAsUint32(float64 v) -> (uint32 r) {
+    r = (as uint32)v;
+}
+
+sq ficAsUint64(float64 v) -> (uint64 r) {
+    r = (as uint64)v;
+}
+
+sq ficAsInt8(float64 v) -> (int8 r) {
+    r = (as int8)v;
+}
+
+sq ficAsInt16(float64 v) -> (int16 r) {
+    r = (as int16)v;
+}
+
+sq ficAsUint8(float64 v) -> (uint8 r) {
+    r = (as uint8)v;
+}
+
+sq ficAssignInt64(float64 v) -> (int64 r) {
+    int64 x = v;
+    r = x;
+}
+
+sq ficAssignInt32(float64 v) -> (int32 r) {
+    int32 x = v;
+    r = x;
+}
+
+// 实参路径：形参是 int32，实参是运行期 float64
+sq ficTakeInt32(int32 v) -> (int32 r) {
+    r = v;
+}
+
+// 返回路径：返回类型是 int32，交回的是 float64
+sq ficRetInt32(float64 v) -> (int32 r) {
+    r = v;
+}
+
+// 数组元素路径：更新式 [i] = v 的写入
+sq ficElemInt32(float64 v, int32 seed) -> (int32 r) {
+    int32[] a = [seed, seed + 1, seed + 2];
+    int32[] b = a => { [1] = v };
+    r = b[1];
+}
+
+// 成员写入路径（构造器内 this.m = v）
+class FicHolder${PID} {
+    public int32 m;
+    public sq __new__(float64 v) -> (this) {
+        this.m = v;
+    }
+}
+
+sq ficCtorMemberInt32(float64 v) -> (int32 r) {
+    FicHolder${PID} h = FicHolder${PID}(v);
+    r = h.m;
+}
+
+// 成员写入路径（对象更新式 obj => { .m = v }）
+sq ficUpdateMemberInt32(float64 v, int32 seed) -> (int32 r) {
+    FicHolder${PID} h = FicHolder${PID}(0.0);
+    FicHolder${PID} h2 = h => { .m = v };
+    r = h2.m;
+}
+
+// int32 返回槽位内部做浮点->整型转换：z/z 在 z=0 时为 NaN -> ValueError，
+// 赋值助手返回回退值0；改前这个0经调用方传入的成员地址写进成员。
+sq ficRetNan${PID}(float64 z) -> (int32 r) {
+    r = z / z;
+}
+
+// 失败赋值的成员保留旧值（开发疑问记录249二.4）：转换助手在 NaN/越界时上报
+// 异常并返回回退值，旧口径把这个回退值（0）写进了成员；现在转换失败不写入。
+unsafe class FicKeep${PID} {
+    public int32 n;
+    public sq __new__() -> (this) {
+        this.n = 5;
+    }
+
+    public sq setValue(float64 v) -> () {
+        this.n = v;
+    }
+
+    // 成员作为**被调方返回槽位**（开发疑问记录249五·A2）：转换在被调方体内的
+    // `r = <浮点>`处发生，调用点的守卫看不到；被调方槽位赋值同样"转换成功才写"，
+    // 成员旧值因而保留。
+    public sq setViaCall(float64 v) -> () {
+        this.n = ficRetNan${PID}(v);
+    }
+}
+
+sq ficMemberKeepsOld(float64 v) -> (int32 r) {
+    FicKeep${PID} h();
+    try {
+        h.setValue(v);
+    } catch (ValueError e) {
+    } catch (OverflowError e) {
+    }
+    r = h.n;
+}
+
+sq ficMemberKeepsOldViaCall(float64 v) -> (int32 r) {
+    FicKeep${PID} h();
+    try {
+        h.setViaCall(v);
+    } catch (ValueError e) {
+    } catch (OverflowError e) {
+    }
+    r = h.n;
+}
+
+// ===== 结果签名：catch 分支把"类名:文本"记进签名，无异常记 none: =====
+sq ficSigValueErrorNaN(string sig) -> (bool r) {
+    r = sig.startsWith("ValueError:${MSG_NAN}");
+}
+
+sq ficSigOverflowInf(string sig) -> (bool r) {
+    r = sig.startsWith("OverflowError:${MSG_INF}");
+}
+
+// 越界：类必须是 OverflowError，文本里要含"out of range for <目标类型>"
+// （本语言运行库的报文形如 "float value out of range for int32"）
+sq ficSigOverflowRange(string sig, string target) -> (bool r) {
+    r = sig.startsWith("OverflowError:")
+        && sig.find("out of range for " + target) != 0xFFFFFFFF;
+}
+
+// ============================================================================
+// 节1：范围内取值，(as T) 显式转换与 CPython int() 一致
+// ============================================================================
+sq ficSec1RangeAs() -> () {
+    int64 a = (as int64)ficFloat(3.7);
+    check(a == 3, "1: (as int64)3.7 -> 3");
+
+    int64 b = (as int64)ficFloat(-3.7);
+    check(b == -3, "1: (as int64)-3.7 -> -3 (toward zero)");
+
+    int32 c = (as int32)ficFloat(0.5);
+    check(c == 0, "1: 0.5 -> 0");
+
+    int32 d = (as int32)ficFloat(-0.5);
+    check(d == 0, "1: -0.5 -> 0");
+
+    int32 e = (as int32)ficFloat(2147483647.0);
+    check(e == 2147483647, "1: int32 max boundary is in range");
+
+    int32 f = (as int32)ficFloat(-2147483648.0);
+    check(f == -2147483648, "1: int32 min boundary is in range");
+
+    int64 g = (as int64)ficFloat(0.0);
+    check(g == 0, "1: 0.0 -> 0");
+
+    int64 gz = (as int64)ficFloat(-0.0);
+    check(gz == 0, "1: -0.0 -> 0");
+
+    int64 h = (as int64)ficFloat(${RND_IN64});
+    check(h == ${RND_IN64_INT}, "1: random in-range double -> int64");
+
+    int32 i = (as int32)ficFloat(${RND_IN32});
+    check(i == ${RND_IN32_INT}, "1: random in-range double -> int32");
+
+    uint64 j = (as uint64)ficFloat(${RND_U64});
+    check(j.toString() == "${RND_U64_STR}", "1: random in-range double -> uint64");
+
+    uint64 k = (as uint64)ficFloat(18000000000000000000.0);
+    check(k.toString() == "18000000000000000000", "1: 1.8e19 -> uint64 (unsigned range)");
+
+    // 负的下界小数：按"截断后可表示"的新口径（C11 6.3.1.4），这些都应通过
+    int8 n8 = ficAsInt8(ficFloat(-128.5));
+    check(n8 == -128, "1: -128.5 -> int8 = -128 (truncates into range)");
+
+    int16 n16 = ficAsInt16(ficFloat(-32768.9));
+    check(n16 == -32768, "1: -32768.9 -> int16 = -32768");
+
+    uint8 nu8 = ficAsUint8(ficFloat(-0.5));
+    check(nu8 == 0, "1: -0.5 -> uint8 = 0 (unsigned lower bound is -1.0 open)");
+
+    uint64 nu64 = ficAsUint64(ficFloat(-0.999));
+    check(nu64 == 0, "1: -0.999 -> uint64 = 0");
+
+    int32 n32 = (as int32)ficFloat(-2147483648.5);
+    check(n32 == -2147483648, "1: -2147483648.5 -> int32 = -2147483648");
+
+    int64 n64 = (as int64)ficFloat(-9223372036854775808.0);
+    check(n64 == -9223372036854775808, "1: int64 min boundary is in range");
+}
+
+// ============================================================================
+// 节2：范围内取值，其余五条转换路径与 CPython int() 一致
+// ============================================================================
+sq ficSec2RangePaths() -> () {
+    int64 a = ficFloat(${RND_A});
+    check(a == ${RND_A_INT}, "2: implicit assignment float64 -> int64");
+
+    int32 b = ficTakeInt32(ficFloat(${RND_B}));
+    check(b == ${RND_B_INT}, "2: implicit argument float64 -> int32");
+
+    int32 c = ficRetInt32(ficFloat(${RND_C}));
+    check(c == ${RND_C_INT}, "2: implicit return float64 -> int32");
+
+    int32 e = ficElemInt32(ficFloat(${RND_E}), 7);
+    check(e == ${RND_E_INT}, "2: array element write float64 -> int32");
+
+    int32 m = ficCtorMemberInt32(ficFloat(${RND_M}));
+    check(m == ${RND_M_INT}, "2: member write in constructor");
+
+    int32 u = ficUpdateMemberInt32(ficFloat(${RND_U}), 3);
+    check(u == ${RND_U_INT}, "2: member write via object update");
+
+    int32 v = ficAsInt32(ficFloat(${RND_V}));
+    check(v == ${RND_V_INT}, "2: (as int32) of a negative random double");
+}
+
+// ============================================================================
+// 节3：NaN -> ValueError("cannot convert float NaN to integer")
+// ============================================================================
+sq ficSec3Nan() -> () {
+    // (as int64)
+    string s1;
+    try {
+        int64 x = (as int64)ficNan(0.0);
+        s1 = "none:" + x.toString();
+    } catch (ValueError e) {
+        s1 = "ValueError:" + e.what();
+    } catch (OverflowError e) {
+        s1 = "OverflowError:" + e.what();
+    } catch (Exception e) {
+        s1 = "other:" + e.what();
+    }
+    check(ficSigValueErrorNaN(s1), "3: (as int64)NaN raises ValueError with CPython text");
+
+    // (as int32)
+    string s2;
+    try {
+        int32 x = (as int32)ficNan(0.0);
+        s2 = "none:" + x.toString();
+    } catch (ValueError e) {
+        s2 = "ValueError:" + e.what();
+    } catch (OverflowError e) {
+        s2 = "OverflowError:" + e.what();
+    } catch (Exception e) {
+        s2 = "other:" + e.what();
+    }
+    check(ficSigValueErrorNaN(s2), "3: (as int32)NaN raises ValueError");
+
+    // (as uint32)
+    string s3;
+    try {
+        uint32 x = (as uint32)ficNan(0.0);
+        s3 = "none:" + x.toString();
+    } catch (ValueError e) {
+        s3 = "ValueError:" + e.what();
+    } catch (OverflowError e) {
+        s3 = "OverflowError:" + e.what();
+    } catch (Exception e) {
+        s3 = "other:" + e.what();
+    }
+    check(ficSigValueErrorNaN(s3), "3: (as uint32)NaN raises ValueError");
+
+    // 赋值
+    string s4;
+    try {
+        int64 x = ficNan(0.0);
+        s4 = "none:" + x.toString();
+    } catch (ValueError e) {
+        s4 = "ValueError:" + e.what();
+    } catch (OverflowError e) {
+        s4 = "OverflowError:" + e.what();
+    } catch (Exception e) {
+        s4 = "other:" + e.what();
+    }
+    check(ficSigValueErrorNaN(s4), "3: implicit assignment NaN raises ValueError");
+
+    // 实参
+    string s5;
+    try {
+        int32 x = ficTakeInt32(ficNan(0.0));
+        s5 = "none:" + x.toString();
+    } catch (ValueError e) {
+        s5 = "ValueError:" + e.what();
+    } catch (OverflowError e) {
+        s5 = "OverflowError:" + e.what();
+    } catch (Exception e) {
+        s5 = "other:" + e.what();
+    }
+    check(ficSigValueErrorNaN(s5), "3: NaN as an int32 argument raises ValueError");
+
+    // 返回
+    string s6;
+    try {
+        int32 x = ficRetInt32(ficNan(0.0));
+        s6 = "none:" + x.toString();
+    } catch (ValueError e) {
+        s6 = "ValueError:" + e.what();
+    } catch (OverflowError e) {
+        s6 = "OverflowError:" + e.what();
+    } catch (Exception e) {
+        s6 = "other:" + e.what();
+    }
+    check(ficSigValueErrorNaN(s6), "3: NaN return value raises ValueError");
+
+    // 数组元素写入
+    string s7;
+    try {
+        int32 x = ficElemInt32(ficNan(0.0), 5);
+        s7 = "none:" + x.toString();
+    } catch (ValueError e) {
+        s7 = "ValueError:" + e.what();
+    } catch (OverflowError e) {
+        s7 = "OverflowError:" + e.what();
+    } catch (Exception e) {
+        s7 = "other:" + e.what();
+    }
+    check(ficSigValueErrorNaN(s7), "3: NaN array element write raises ValueError");
+
+    // 成员写入（构造器）
+    string s8;
+    try {
+        int32 x = ficCtorMemberInt32(ficNan(0.0));
+        s8 = "none:" + x.toString();
+    } catch (ValueError e) {
+        s8 = "ValueError:" + e.what();
+    } catch (OverflowError e) {
+        s8 = "OverflowError:" + e.what();
+    } catch (Exception e) {
+        s8 = "other:" + e.what();
+    }
+    check(ficSigValueErrorNaN(s8), "3: NaN member write raises ValueError");
+
+    // 成员写入（对象更新式）
+    string s9;
+    try {
+        int32 x = ficUpdateMemberInt32(ficNan(0.0), 1);
+        s9 = "none:" + x.toString();
+    } catch (ValueError e) {
+        s9 = "ValueError:" + e.what();
+    } catch (OverflowError e) {
+        s9 = "OverflowError:" + e.what();
+    } catch (Exception e) {
+        s9 = "other:" + e.what();
+    }
+    check(ficSigValueErrorNaN(s9), "3: NaN object-update member write raises ValueError");
+
+    // 失败赋值不写入成员、旧值保留（开发疑问记录249二.4）；成功时照常截断写入
+    check(ficMemberKeepsOld(ficNan(0.0)) == 5,
+          "3: failed member conversion keeps the old value");
+    check(ficMemberKeepsOld(ficFloat(7.9)) == 7,
+          "3: successful member conversion writes the truncated value");
+    check(ficMemberKeepsOldViaCall(ficNan(0.0)) == 5,
+          "3: callee return-slot conversion failure keeps the old member value");
+}
+
+// ============================================================================
+// 节4：+inf / -inf -> OverflowError("cannot convert float infinity to integer")
+// ============================================================================
+sq ficSec4Inf() -> () {
+    string s1;
+    try {
+        int64 x = (as int64)ficInf(0.0);
+        s1 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s1 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s1 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s1 = "other:" + e.what();
+    }
+    check(ficSigOverflowInf(s1), "4: (as int64)+inf raises OverflowError with CPython text");
+
+    string s2;
+    try {
+        int32 x = (as int32)ficInf(0.0);
+        s2 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s2 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s2 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s2 = "other:" + e.what();
+    }
+    check(ficSigOverflowInf(s2), "4: (as int32)+inf raises OverflowError");
+
+    string s3;
+    try {
+        uint64 x = (as uint64)ficInf(0.0);
+        s3 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s3 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s3 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s3 = "other:" + e.what();
+    }
+    check(ficSigOverflowInf(s3), "4: (as uint64)+inf raises OverflowError");
+
+    string s4;
+    try {
+        int64 x = ficNegInf(0.0);
+        s4 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s4 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s4 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s4 = "other:" + e.what();
+    }
+    check(ficSigOverflowInf(s4), "4: implicit assignment -inf raises OverflowError");
+
+    string s5;
+    try {
+        int32 x = ficTakeInt32(ficInf(0.0));
+        s5 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s5 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s5 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s5 = "other:" + e.what();
+    }
+    check(ficSigOverflowInf(s5), "4: +inf as an int32 argument raises OverflowError");
+
+    string s6;
+    try {
+        int32 x = ficRetInt32(ficNegInf(0.0));
+        s6 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s6 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s6 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s6 = "other:" + e.what();
+    }
+    check(ficSigOverflowInf(s6), "4: -inf return value raises OverflowError");
+
+    string s7;
+    try {
+        int32 x = ficElemInt32(ficInf(0.0), 5);
+        s7 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s7 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s7 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s7 = "other:" + e.what();
+    }
+    check(ficSigOverflowInf(s7), "4: +inf array element write raises OverflowError");
+
+    string s8;
+    try {
+        int32 x = ficCtorMemberInt32(ficNegInf(0.0));
+        s8 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s8 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s8 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s8 = "other:" + e.what();
+    }
+    check(ficSigOverflowInf(s8), "4: -inf member write raises OverflowError");
+
+    string s9;
+    try {
+        int32 x = ficUpdateMemberInt32(ficInf(0.0), 1);
+        s9 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s9 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s9 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s9 = "other:" + e.what();
+    }
+    check(ficSigOverflowInf(s9), "4: +inf object-update member write raises OverflowError");
+}
+
+// ============================================================================
+// 节5：有限越界 -> OverflowError("... out of range for <T>")
+// ============================================================================
+sq ficSec5Range() -> () {
+    string s1;
+    try {
+        int32 x = (as int32)ficFloat(${OOB32});
+        s1 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s1 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s1 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s1 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s1, "int32"), "5: ${OOB32} -> int32 raises OverflowError");
+
+    string s2;
+    try {
+        int32 x = (as int32)ficFloat(${OOB32_NEG});
+        s2 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s2 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s2 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s2 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s2, "int32"), "5: negative out-of-range -> int32 raises OverflowError");
+
+    string s3;
+    try {
+        int64 x = (as int64)ficFloat(${OOB64});
+        s3 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s3 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s3 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s3 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s3, "int64"), "5: big finite value -> int64 raises OverflowError");
+
+    string s4;
+    try {
+        int64 x = (as int64)ficFloat(${OOB64_NEG});
+        s4 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s4 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s4 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s4 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s4, "int64"), "5: negative big finite value -> int64 raises OverflowError");
+
+    string s5;
+    try {
+        uint32 x = (as uint32)ficFloat(${OOBU32});
+        s5 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s5 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s5 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s5 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s5, "uint32"), "5: big finite value -> uint32 raises OverflowError");
+
+    string s6;
+    try {
+        uint64 x = (as uint64)ficFloat(${OOBU64});
+        s6 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s6 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s6 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s6 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s6, "uint64"), "5: big finite value -> uint64 raises OverflowError");
+
+    // 隐式赋值路径的越界
+    string s7;
+    try {
+        int64 x = ficFloat(${OOB64});
+        s7 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s7 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s7 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s7 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s7, "int64"), "5: out-of-range implicit assignment raises OverflowError");
+
+    // 实参路径的越界
+    string s8;
+    try {
+        int32 x = ficTakeInt32(ficFloat(${OOB32}));
+        s8 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s8 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s8 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s8 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s8, "int32"), "5: out-of-range int32 argument raises OverflowError");
+
+    // 返回路径的越界
+    string s9;
+    try {
+        int32 x = ficRetInt32(ficFloat(${OOB32_NEG}));
+        s9 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s9 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s9 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s9 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s9, "int32"), "5: out-of-range int32 return raises OverflowError");
+
+    // 数组元素路径的越界
+    string s10;
+    try {
+        int32 x = ficElemInt32(ficFloat(${OOB32}), 5);
+        s10 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s10 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s10 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s10 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s10, "int32"), "5: out-of-range array element write raises OverflowError");
+
+    // 成员写入路径的越界
+    string s11;
+    try {
+        int32 x = ficCtorMemberInt32(ficFloat(${OOB32_NEG}));
+        s11 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s11 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s11 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s11 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s11, "int32"), "5: out-of-range member write raises OverflowError");
+
+    // 新的下界口径（见文件头的判据说明）：有符号下界是 lo-1 的开区间、
+    // 无符号下界是 -1.0 的开区间（下一条抽查 -1.5，因 -1.0 恰在开区间端点上）
+    string s12;
+    try {
+        int8 x = ficAsInt8(ficFloat(-129.0));
+        s12 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s12 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s12 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s12 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s12, "int8"), "5: -129.0 -> int8 raises OverflowError");
+
+    string s13;
+    try {
+        uint8 x = ficAsUint8(ficFloat(-1.0));
+        s13 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s13 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s13 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s13 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s13, "uint8"), "5: -1.0 -> uint8 raises OverflowError (open at -1.0)");
+
+    string s14;
+    try {
+        uint64 x = ficAsUint64(ficFloat(-1.5));
+        s14 = "none:" + x.toString();
+    } catch (OverflowError e) {
+        s14 = "OverflowError:" + e.what();
+    } catch (ValueError e) {
+        s14 = "ValueError:" + e.what();
+    } catch (Exception e) {
+        s14 = "other:" + e.what();
+    }
+    check(ficSigOverflowRange(s14, "uint64"), "5: -1.5 -> uint64 raises OverflowError");
+}
+
+// ============================================================================
+// 节6：异常族的形状（与分族口径一致，见开发疑问记录227/228）
+// ============================================================================
+sq ficSec6Family() -> () {
+    // OverflowError 不是 ValueError；ValueError 不是 OverflowError
+    bool a;
+    try {
+        int64 x = (as int64)ficNan(0.0);
+        a = false;
+    } catch (OverflowError e) {
+        a = false;
+    } catch (ValueError e) {
+        a = true;
+    }
+    check(a, "6: NaN ValueError is not caught by catch(OverflowError)");
+
+    bool b;
+    try {
+        int64 x = (as int64)ficInf(0.0);
+        b = false;
+    } catch (ValueError e) {
+        b = false;
+    } catch (OverflowError e) {
+        b = true;
+    }
+    check(b, "6: +inf OverflowError is not caught by catch(ValueError)");
+
+    // 两者都是 Exception 的子类（catch (Exception) 仍接得住）
+    bool c;
+    try {
+        int64 x = (as int64)ficNan(0.0);
+        c = false;
+    } catch (Exception e) {
+        c = true;
+    }
+    check(c, "6: conversion failure is an Exception subclass");
+
+    // 越界抛的是 OverflowError、不是 ValueError
+    bool d;
+    try {
+        int32 x = (as int32)ficFloat(${OOB32});
+        d = false;
+    } catch (ValueError e) {
+        d = false;
+    } catch (OverflowError e) {
+        d = true;
+    }
+    check(d, "6: out-of-range raises OverflowError (not ValueError)");
+
+    // catch体内重抛该异常不成自环、文本保持（见开发疑问记录229）
+    string rethrown;
+    try {
+        try {
+            int64 x = (as int64)ficNan(0.0);
+            rethrown = "none";
+        } catch (ValueError e) {
+            throw e;
+        }
+    } catch (ValueError e) {
+        rethrown = e.what();
+    }
+    check(rethrown.startsWith("${MSG_NAN}"), "6: rethrown conversion ValueError keeps its text");
+}
+
+// ============================================================================
+// 节7：多返回值调用的成员转换之间短路（见37.txt二.4的答复与开发疑问记录233）
+// 两个成员同时转换失败时，改前两次报告都在语句末尾的跳转之前发出：第二条按
+// "后抛优先"抢成主异常、第一条退到suppressed链上（主消息不是第一条）。
+// 现在第一条失败之后不再尝试后续转换。三条转换路径都要覆盖：
+//   (a) 同步调用的直接写回（调用把结果直写目标，见CallOp._ret_convert_text）；
+//   (b) 物化元组的解包（成员提取，见UnpackExpr.front_text）；
+//   (c) 整元组返回值的解包（whole_tuple_source分支）。
+// ============================================================================
+sq ficTwoFloats(float64 x, float64 y) -> (float64 a, float64 b) { a = x; b = y; }
+sq ficTwoTuple(float64 x, float64 y) -> ((float64, float64) r) { r = (x, y); }
+
+sq ficSec7ShortCircuit() -> () {
+    // (a) 直接多返回值调用：第一个成员NaN（ValueError）、第二个越界（OverflowError）
+    string s1;
+    try {
+        int8 m, int32 n = ficTwoFloats(ficNan(0.0), ${OOB32});
+        s1 = "none:" + m.toString() + "," + n.toString();
+    } catch (Exception e) {
+        s1 = e.what();
+    }
+    check(s1.startsWith("${MSG_NAN}"),
+          "7: direct call reports the first member's failure as the main message");
+    check(s1.find("suppressed") == 0xFFFFFFFF,
+          "7: direct call has no suppressed context");
+    check(s1.find("out of range for int32") == 0xFFFFFFFF,
+          "7: direct call never attempts the second conversion");
+
+    // (a') 反序：第一个越界、第二个NaN
+    string s2;
+    try {
+        int8 p, int32 q = ficTwoFloats(${OOB32}, ficNan(0.0));
+        s2 = "none:" + p.toString() + "," + q.toString();
+    } catch (Exception e) {
+        s2 = e.what();
+    }
+    check(s2.startsWith("float value out of range for int8"),
+          "7: direct call (reversed) reports the first member's range failure");
+    check(s2.find("suppressed") == 0xFFFFFFFF,
+          "7: direct call (reversed) has no suppressed context");
+
+    // (b) 物化元组的解包
+    string s3;
+    (float64, float64) t = (ficNan(0.0), ${OOB32});
+    try {
+        int8 r, int32 u = *t;
+        s3 = "none:" + r.toString() + "," + u.toString();
+    } catch (Exception e) {
+        s3 = e.what();
+    }
+    check(s3.startsWith("${MSG_NAN}"), "7: tuple unpack reports the first member's failure");
+    check(s3.find("suppressed") == 0xFFFFFFFF, "7: tuple unpack has no suppressed context");
+
+    // (c) 整元组返回值的解包（whole_tuple_source路径）
+    string s4;
+    try {
+        int8 v, int32 w = *ficTwoTuple(${OOB32}, ficNan(0.0));
+        s4 = "none:" + v.toString() + "," + w.toString();
+    } catch (Exception e) {
+        s4 = e.what();
+    }
+    check(s4.startsWith("float value out of range for int8"),
+          "7: whole-tuple unpack reports the first member's range failure");
+    check(s4.find("suppressed") == 0xFFFFFFFF,
+          "7: whole-tuple unpack has no suppressed context");
+
+    // (d) 只有单个成员失败：形状不变
+    string s5;
+    try {
+        int8 x, int32 y = ficTwoFloats(ficNan(0.0), ${RND_A});
+        s5 = "none:" + x.toString() + "," + y.toString();
+    } catch (Exception e) {
+        s5 = e.what();
+    }
+    check(s5.startsWith("${MSG_NAN}"), "7: single-member failure unchanged");
+
+    // (e) 全部成功：守卫不影响正常路径（第二个成员照常转换）
+    string s6;
+    try {
+        int8 z, int32 w2 = ficTwoFloats(3.7, -2.9);
+        s6 = z.toString() + "," + w2.toString();
+    } catch (Exception e) {
+        s6 = "raised:" + e.what();
+    }
+    check(s6 == "3,-2", "7: both members still convert on the success path");
+}
+
+// ============================================================================
+// 节8：异步等待后取回的成员转换之间短路（见38.txt二.1的答复"可以"）
+// 异步调用的取回分两条：直接多返回值（CallOp.restore_text）与整元组返回值的
+// 解包（UnpackExpr.restore_text）。改前两条都按成员逐段输出、不短路：两个成员
+// 同时失败时第二条按"后抛优先"抢成主异常、第一条退到suppressed链上，与同步的
+// "只报第一条"不一致。现在第一个转换成员取快照（$$convExc$N）、第二个及以后以
+// "快照未变"为守卫。取回代码会输出到多个等待点（正常/退出/清理路径），各点位于
+// 函数体同一C作用域，故整段自带一层花括号（见Expression.restore_scope_needed）。
+// ============================================================================
+sq ficSec8AsyncShortCircuit() -> () {
+    // (a) 异步直接多返回值：第一个NaN（ValueError）、第二个越界（OverflowError）
+    string s1;
+    try {
+        async int8 m, int32 n = ficTwoFloats(ficNan(0.0), ${OOB32});
+        s1 = "none:" + m.toString() + "," + n.toString();
+    } catch (Exception e) {
+        s1 = e.what();
+    }
+    check(s1.startsWith("${MSG_NAN}"),
+          "8: async direct call reports the first member's failure");
+    check(s1.find("suppressed") == 0xFFFFFFFF,
+          "8: async direct call has no suppressed context");
+    check(s1.find("out of range for int32") == 0xFFFFFFFF,
+          "8: async direct call never attempts the second conversion");
+
+    // (a') 反序：第一个越界、第二个NaN
+    string s2;
+    try {
+        async int8 p, int32 q = ficTwoFloats(${OOB32}, ficNan(0.0));
+        s2 = "none:" + p.toString() + "," + q.toString();
+    } catch (Exception e) {
+        s2 = e.what();
+    }
+    check(s2.startsWith("float value out of range for int8"),
+          "8: async direct call (reversed) reports the first member's range failure");
+    check(s2.find("suppressed") == 0xFFFFFFFF,
+          "8: async direct call (reversed) has no suppressed context");
+
+    // (b) 异步整元组返回值的解包
+    string s3;
+    try {
+        async int8 r, int32 u = *ficTwoTuple(${OOB32}, ficNan(0.0));
+        s3 = "none:" + r.toString() + "," + u.toString();
+    } catch (Exception e) {
+        s3 = e.what();
+    }
+    check(s3.startsWith("float value out of range for int8"),
+          "8: async whole-tuple unpack reports the first member's range failure");
+    check(s3.find("suppressed") == 0xFFFFFFFF,
+          "8: async whole-tuple unpack has no suppressed context");
+
+    // (c) 只有单个成员失败：形状不变
+    string s4;
+    try {
+        async int8 v, int32 w = ficTwoFloats(ficNan(0.0), ${RND_A});
+        s4 = "none:" + v.toString() + "," + w.toString();
+    } catch (Exception e) {
+        s4 = e.what();
+    }
+    check(s4.startsWith("${MSG_NAN}"), "8: async single-member failure unchanged");
+
+    // (d) 全部成功：守卫不影响正常路径（成员照常转换）
+    string s5;
+    try {
+        async int8 x, int32 y = ficTwoFloats(3.7, -2.9);
+        s5 = x.toString() + "," + y.toString();
+    } catch (Exception e) {
+        s5 = "raised:" + e.what();
+    }
+    check(s5 == "3,-2", "8: async both members still convert on the success path");
+
+    // (e) 同一语句在尾递归里多轮执行：每轮都要重新取快照（守卫不残留上一轮的状态；
+    //     循环回跳清理路径上的等待也会输出同一段取回代码，一并覆盖）
+    string s6;
+    try {
+        s6 = ficSec8LoopStep(3);
+    } catch (Exception e) {
+        s6 = "raised:" + e.what();
+    }
+    check(s6 == "3,-2", "8: async conversion in a loop keeps converting every round");
+
+    // (f) try/finally 里的异步取回：finally 体在正常路径执行，取回照常转换
+    string s7;
+    try {
+        try {
+            // 目标类型都取int32：${RND_A}是[-1000,1000]的随机值，用int8会随变体越界
+            async int32 c2, int32 d2 = ficTwoFloats(${RND_A}, ${RND_B});
+            s7 = c2.toString() + "," + d2.toString();
+        } finally {
+            s7 = s7 + "|fin";
+        }
+    } catch (Exception e) {
+        s7 = "raised:" + e.what();
+    }
+    check(s7 == "${RND_A_INT},${RND_B_INT}|fin",
+          "8: async conversion inside try/finally still converts");
+}
+
+// 尾递归执行的异步转换：每轮一条异步多返回值调用 + 逐成员转换
+sq ficSec8LoopStep(int32 n) -> (string r) {
+    if (n == 0) {
+        r = "3,-2";
+    } else {
+        async int8 a2, int32 b2 = ficTwoFloats(3.7, -2.9);
+        if (a2.toString() + "," + b2.toString() == "3,-2") {
+            r = ficSec8LoopStep(n - 1);
+        } else {
+            r = "wrong:" + a2.toString() + "," + b2.toString();
+        }
+    }
+}
+
+// ============================================================================
+// 节9：数组元素与元组成员的转换短路（见39.txt二.1的答复与开发疑问记录234）
+// 一**条**语句里的转换序列在第一次失败之后不再继续：
+//   - 数组逐元素转换（ArrayConvertExpr）：元素全为NaN的20000元素数组原先逐元素
+//     上报并挂在同一条被抑制链上（报文约154字节/元素、挂链超线性，实测卡死）；
+//     现在第一个失败元素之后跳出，并把未写入的元素槽位清零（元素是数组/元组时
+//     目标数组的析构会释放它们）。
+//   - 元组逐成员转换（TupleConvertExpr）：两个成员同时失败原先报告两条（第二条
+//     抢成主异常）；现在第一个失败成员之后不再转换，目标元组按零初始化分配
+//     （未写入的成员槽位是0）。
+// ============================================================================
+// 节9用的载体：元组字面量的成员类型名是字面量类型（double），与声明类型
+// （float64）拼出的字面量数组会被判"无公共父类"，故一律经形参转发构造
+sq ficPair(float64 x, string s) -> ((float64, string) t) {
+    t = (x, s);
+}
+
+sq ficNested(float64 a, float64 b, float64 c) -> ((float64, (float64, float64)) t) {
+    t = (a, (b, c));
+}
+
+sq ficSec9ShortCircuit() -> () {
+    // (a) 三个元素同时失败：只报第一条、无suppressed
+    float64[] arr = [ficNan(0.0), ficNan(0.0), ficNan(0.0)];
+    string s1;
+    try {
+        int8[] dst = arr;
+        s1 = "none:" + dst.length().toString();
+    } catch (Exception e) {
+        s1 = e.what();
+    }
+    check(s1.startsWith("${MSG_NAN}"), "9: array element conversion reports the first failure");
+    check(s1.find("suppressed") == 0xFFFFFFFF, "9: array element conversion has no suppressed context");
+
+    // (b) 元素含对象（元组）：第一个元素失败即跳出，未写入槽位可安全释放
+    (float64, string)[] pairs = [ficPair(ficNan(0.0), "a"), ficPair(2.5, "b"), ficPair(3.5, "c")];
+    string s2;
+    try {
+        (int32, string)[] dst2 = pairs;
+        s2 = "none:" + dst2.length().toString();
+    } catch (Exception e) {
+        s2 = e.what();
+    }
+    check(s2.startsWith("${MSG_NAN}"), "9: object-element array conversion reports the first failure");
+    check(s2.find("suppressed") == 0xFFFFFFFF,
+          "9: object-element array conversion has no suppressed context");
+
+    // (c) 元组两个成员同时失败：只报第一条
+    (float64, float64) tup = ficTwoFloats(ficNan(0.0), ${OOB32});
+    string s3;
+    try {
+        (int8, int32) u = tup;
+        s3 = "none";
+    } catch (Exception e) {
+        s3 = e.what();
+    }
+    check(s3.startsWith("${MSG_NAN}"), "9: tuple member conversion reports the first failure");
+    check(s3.find("suppressed") == 0xFFFFFFFF, "9: tuple member conversion has no suppressed context");
+
+    // (d) 嵌套子元组：外层成员成功、内层成员越界（第一个失败的是内层）
+    (float64, (float64, float64)) nested = ficNested(1.5, ${OOB32}, ficNan(0.0));
+    string s4;
+    try {
+        (int32, (int32, int32)) u2 = nested;
+        s4 = "none";
+    } catch (Exception e) {
+        s4 = e.what();
+    }
+    check(s4.startsWith("float value out of range for int32"),
+          "9: nested tuple member conversion reports the first failure");
+    check(s4.find("suppressed") == 0xFFFFFFFF,
+          "9: nested tuple member conversion has no suppressed context");
+
+    // (e) 成功路径：数组与元组（含对象成员）照常转换
+    (float64, string)[] okPairs = [ficPair(1.5, "x"), ficPair(2.5, "y")];
+    (int32, string)[] okDst = okPairs;
+    int32 a, string sa = *okDst[0];
+    int32 b, string sb = *okDst[1];
+    check(a.toString() + sa + b.toString() + sb == "1x2y", "9: object-element array conversion copies");
+
+    (float64, (float64, float64)) okNested = ficNested(2.6, 4.4, -1.6);
+    (int32, (int32, int32)) okU = okNested;
+    int32 x, (int32, int32) inner = okU;
+    int32 y, int32 z = inner;
+    check(x.toString() + "," + y.toString() + "," + z.toString() == "2,4,-1",
+          "9: nested tuple conversion keeps member values");
+}
+
+// ============================================================================
+// 节10：`super = 父类构造(浮点实参)` 的实参转换（开发疑问记录234五的缺陷）
+// super语句原先只取实参自身的文本（statement.py的超级语句分支），`super =
+// Base(<float>)`（父类形参int32）是裸C赋值：NaN是UB、越界是未定义值，既不抛
+// 可捕获异常也不走浮点->整型的运行期检查（zig cc在-O0下对这类生成C直接panic）。
+// 现在与普通调用点同一口径（implicit_cast_text），父类形参类型的转换照常检查。
+// ============================================================================
+class FicBase10 {
+    public int32 v;
+
+    public sq __new__(int32 v) -> (this) {
+        this.v = v;
+    }
+}
+
+class FicDerived10 extends FicBase10 {
+    public sq __new__(float64 x) -> (this) {
+        super = FicBase10(x);
+    }
+}
+
+sq ficSec10SuperConversion() -> () {
+    string s1;
+    try {
+        FicDerived10 d1 = FicDerived10(ficNan(0.0));
+        s1 = "none:" + d1.v.toString();
+    } catch (ValueError e) {
+        s1 = e.what();
+    }
+    check(s1.startsWith("${MSG_NAN}"), "10: super forward to an int32 parameter checks NaN");
+
+    string s2;
+    try {
+        FicDerived10 d2 = FicDerived10(${OOB32});
+        s2 = "none:" + d2.v.toString();
+    } catch (OverflowError e) {
+        s2 = e.what();
+    }
+    check(s2.startsWith("float value out of range for int32"),
+          "10: super forward to an int32 parameter checks range");
+
+    FicDerived10 d3 = FicDerived10(3.7);
+    check(d3.v == 3, "10: super forward converts in-range values");
+}
+
+// ============================================================================
+// 节11：尾递归回跳清理里的取回转换失败只报一次（开发疑问记录234五）
+// 尾递归函数的循环回跳清理先执行"监听器等待与返回值取回"、再回跳。取回转换
+// 失败时回跳原先不做异常检查：循环重新入队一个新任务、下一轮的语句继续执行，
+// 退出路径的等待又对新返回元组转换一次——同一条错误报两次（第二次成为主异常、
+// 第一次进suppressed），并多入队一个任务。现在回跳之前检查在飞异常，直接走
+// 函数清理（与正常退出同路；等待/释放都有守卫，重复执行为空操作）。
+// ============================================================================
+sq ficSec11TcoUnused(int32 n) -> (string r) {
+    if (n == 0) {
+        r = "zero";
+    } else {
+        async int8 a, int32 b = ficTwoFloats(ficNan(0.0), ${RND_A});
+        r = ficSec11TcoUnused(n - 1);
+    }
+}
+
+sq ficSec11TcoCleanup() -> () {
+    string s1;
+    try {
+        s1 = ficSec11TcoUnused(3);
+    } catch (ValueError e) {
+        s1 = e.what();
+    }
+    check(s1.startsWith("${MSG_NAN}"), "11: tco cleanup reports the conversion failure");
+    check(s1.find("suppressed") == 0xFFFFFFFF,
+          "11: tco cleanup reports it exactly once (no suppressed context)");
+}
+
+// ============================================================================
+// 节12：异步调用的实参求值失败时任务不得入队/执行（39.txt二.3的答复"请修复此问题"）
+// 改前入队无条件执行：实参转换失败（NaN->int32）或实参表达式自身throw时，任务
+// 仍带着未完成的实参运行。观察点用文件：任务体创建 ${SEC12_MARKER}，若任务
+// 执行过则该文件存在；实参失败的两条路径都断言文件不出现，正常路径作对照。
+// ============================================================================
+sq ficSec12Task(int32 x, float64 y) -> (float64 a, int32 b) {
+    viola.io.file f = viola.io.open("${SEC12_MARKER}", "w");
+    viola.io.write(f, "task-ran");
+    a = y;
+    b = x;
+}
+
+sq ficSec12ArgThrows() -> (float64 r) {
+    throw Exception("sec12-arg-throw");
+}
+
+sq ficSec12NoEnqueue() -> () {
+    // (a) 位置实参的转换失败（NaN -> int32）：任务不得执行
+    string s1;
+    try {
+        async float64 p, int32 q = ficSec12Task(ficNan(0.0), 2.5);
+        s1 = "none";
+    } catch (ValueError e) {
+        s1 = e.what();
+    }
+    check(s1.startsWith("${MSG_NAN}"), "12a: async arg conversion failure surfaces");
+    viola.os.sleep(200);
+    check(viola.os.path.exists("${SEC12_MARKER}") == false,
+          "12a: task must not run when the argument conversion failed");
+
+    // (b) 实参表达式自身抛出：任务同样不得执行
+    string s2;
+    try {
+        async float64 p, int32 q = ficSec12Task(1, ficSec12ArgThrows());
+        s2 = "none";
+    } catch (Exception e) {
+        s2 = e.what();
+    }
+    check(s2.startsWith("sec12-arg-throw"), "12b: argument throw surfaces");
+    viola.os.sleep(200);
+    check(viola.os.path.exists("${SEC12_MARKER}") == false,
+          "12b: task must not run when an argument threw");
+
+    // (c) 语句形式的异步调用：实参转换失败同样不入队
+    string s3;
+    try {
+        async ficSec12Task(ficNan(0.0), 3.5);
+        s3 = "none";
+    } catch (ValueError e) {
+        s3 = e.what();
+    }
+    check(s3.startsWith("${MSG_NAN}"), "12c: statement form surfaces the failure");
+    viola.os.sleep(200);
+    check(viola.os.path.exists("${SEC12_MARKER}") == false,
+          "12c: statement form must not enqueue");
+
+    // (d) 对照：正常路径照常入队执行
+    string s4;
+    try {
+        async float64 p, int32 q = ficSec12Task(7, 1.5);
+        s4 = p.toString() + "," + q.toString();
+    } catch (Exception e) {
+        s4 = "caught:" + e.what();
+    }
+    check(s4 == "1.5,7", "12d: normal async call still runs");
+    check(viola.os.path.exists("${SEC12_MARKER}"), "12d: task ran on the normal path");
+    viola.os.remove("${SEC12_MARKER}");
+}
+
+// ============================================================================
+// 节13：函数值调用的关键字实参按赋值的隐式转换口径（39.txt二.2的答复"可以放开"）
+// 手册说关键字实参的检查"与赋值允许的隐式转换一致"，而运行库的argumentMatches/
+// typeInfoAssignable原先要求基本类型之间类型信息指针相等——数值关键字实参因而
+// 被拒成TypeError、转换助手从不执行（位置实参同一表达式却正确转换）。
+// ============================================================================
+sq ficSec13TakeInt(int32 x) -> (int32 r) {
+    r = x;
+}
+
+sq ficSec13KwargConversion() -> () {
+    (int32) -> (int32) f = ficSec13TakeInt;
+    // (a) 关键字实参 NaN -> int32：抛浮点转换的ValueError（原先抛TypeError）
+    string s1;
+    try {
+        int32 v = f(x = ficNan(0.0));
+        s1 = "none:" + v.toString();
+    } catch (ValueError e) {
+        s1 = e.what();
+    }
+    check(s1.startsWith("${MSG_NAN}"), "13a: keyword arg NaN raises the conversion error");
+
+    // (b) 范围内：按向零截断转换
+    int32 v2 = f(x = 2.5);
+    check(v2 == 2, "13b: keyword arg converts in-range values");
+
+    // (c) 越界：抛转换的OverflowError
+    string s2;
+    try {
+        int32 v3 = f(x = ficFloat(${OOB32}));
+        s2 = "none:" + v3.toString();
+    } catch (OverflowError e) {
+        s2 = e.what();
+    }
+    check(s2.startsWith("float value out of range for int32"), "13c: keyword arg range check");
+
+    // (d) 位置实参对照：与关键字实参同一口径
+    string s3;
+    try {
+        int32 v4 = f(ficNan(0.0));
+        s3 = "none:" + v4.toString();
+    } catch (ValueError e) {
+        s3 = e.what();
+    }
+    check(s3.startsWith("${MSG_NAN}"), "13d: positional arg has the same behavior");
+}
+
+// ============================================================================
+// 节14：同步调用的实参求值失败时被调方不得执行（40.txt二.1的答复"按异步侧同一口径
+// 统一"）。改前转换助手内联在被守卫的调用表达式内部求值，`$$exc == 求值前快照`的
+// 守卫看不到本次上报——被调方仍带着助手给出的失败值（NaN/越界→0、除零→0）执行完
+// （实测`worker((as int32)anan(0.0))`打印"called x=0"）。现在含助手的实参在守卫
+// 之前提升为临时量并补一次异常同步。观察点用文件（同节12）：被调方执行过则文件存在。
+// ============================================================================
+sq ficSec14Callee(int32 x) -> () {
+    viola.io.file f = viola.io.open("${SEC14_MARKER}", "w");
+    viola.io.write(f, "called-" + x.toString());
+}
+
+sq ficSec14Zero() -> (int32 r) { r = 0; }
+
+sq ficSec14TakeTwo(int32 a, int32 b) -> (int32 r) {
+    viola.io.file f = viola.io.open("${SEC14_MARKER}", "w");
+    viola.io.write(f, "two-" + a.toString() + "-" + b.toString());
+    r = a * 100 + b;
+}
+
+sq ficSec14NoCall() -> () {
+    // (a) 位置实参转换失败（NaN -> int32）：被调方不得执行
+    string s1;
+    try {
+        ficSec14Callee(ficNan(0.0));
+        s1 = "none";
+    } catch (ValueError e) {
+        s1 = e.what();
+    }
+    check(s1.startsWith("${MSG_NAN}"), "14a: sync arg conversion failure surfaces");
+    check(viola.os.path.exists("${SEC14_MARKER}") == false,
+          "14a: callee must not run when the argument conversion failed");
+
+    // (b) 实参里的整数除零：同样不执行被调方
+    string s2;
+    try {
+        ficSec14Callee(10 / ficSec14Zero());
+        s2 = "none";
+    } catch (Exception e) {
+        s2 = e.what();
+    }
+    check(s2.startsWith("division by zero"),
+          "14b: divide-by-zero argument surfaces");
+    check(viola.os.path.exists("${SEC14_MARKER}") == false,
+          "14b: callee must not run when the argument divided by zero");
+
+    // (c) 多实参、失败的是第二个：被调方不得执行
+    string s3;
+    try {
+        ficSec14TakeTwo(1, (as int32)ficNan(0.0));
+        s3 = "none";
+    } catch (ValueError e) {
+        s3 = e.what();
+    }
+    check(s3.startsWith("${MSG_NAN}"), "14c: second-argument failure surfaces");
+    check(viola.os.path.exists("${SEC14_MARKER}") == false,
+          "14c: callee must not run when a later argument failed");
+
+    // (d) 对照：正常路径被调方照常执行、收到转换后的值
+    string s4;
+    try {
+        ficSec14Callee(3.7);
+        s4 = "ok";
+    } catch (Exception e) {
+        s4 = "caught:" + e.what();
+    }
+    check(s4 == "ok", "14d: normal sync call still runs");
+    check(viola.os.path.exists("${SEC14_MARKER}"), "14d: callee ran on the normal path");
+    viola.os.remove("${SEC14_MARKER}");
+}
+
+// 元组/数组字面量与更新式实参：转换助手由实参**子表达式自己的前代码**输出
+// （`$$tup->$1 = floatToInt32(...)`），不在实参文本里——只提升实参文本不够，
+// 子前代码同样要在守卫之前同步（探索会话agFix236发现，见render_sync_arg_texts
+// 的extra_report_text）。
+sq ficSec15TakeTup((int32, int32) t) -> () {
+    viola.io.file f = viola.io.open("${SEC14_MARKER}", "w");
+    viola.io.write(f, "tup-" + t[0].toString() + "-" + t[1].toString());
+}
+
+sq ficSec15TakeArr(int32[] a) -> () {
+    viola.io.file f = viola.io.open("${SEC14_MARKER}", "w");
+    viola.io.write(f, "arr-" + a[0].toString() + "-" + a[1].toString());
+}
+
+sq ficSec15NoCall() -> () {
+    // (a) 元组字面量实参里的转换失败：被调方不得执行
+    string s1;
+    try {
+        ficSec15TakeTup((1, (as int32)ficNan(0.0)));
+        s1 = "none";
+    } catch (ValueError e) {
+        s1 = e.what();
+    }
+    check(s1.startsWith("${MSG_NAN}"), "15a: tuple-literal argument failure surfaces");
+    check(viola.os.path.exists("${SEC14_MARKER}") == false,
+          "15a: callee must not run for a failing tuple literal");
+
+    // (b) 数组字面量实参里的整数除零
+    string s2;
+    try {
+        ficSec15TakeArr([1, 10 / ficSec14Zero()]);
+        s2 = "none";
+    } catch (Exception e) {
+        s2 = e.what();
+    }
+    check(s2.startsWith("division by zero"),
+          "15b: array-literal divide-by-zero surfaces");
+    check(viola.os.path.exists("${SEC14_MARKER}") == false,
+          "15b: callee must not run for a failing array literal");
+
+    // (c) 对照：字面量转换成功时被调方照常执行
+    string s3;
+    try {
+        ficSec15TakeTup((1, (as int32)2.9));
+        s3 = "ok";
+    } catch (Exception e) {
+        s3 = "caught:" + e.what();
+    }
+    check(s3 == "ok", "15c: successful tuple literal still calls");
+    check(viola.os.path.exists("${SEC14_MARKER}"), "15c: callee ran on the success path");
+    viola.os.remove("${SEC14_MARKER}");
+
+    // (d) 尾递归回跳的同一形状：字面量实参里的转换失败必须让回跳停下并上报
+    // （回跳检查原先只扫"转换赋值文本"，字面量的助手在其前代码里、看不到——
+    // 失败被吞掉后循环照常跑完，实测拿不到异常）
+    string s4;
+    try {
+        int32 v = ficSec15Spin(3, (1, 1));
+        s4 = "none:" + v.toString();
+    } catch (ValueError e) {
+        s4 = e.what();
+    }
+    check(s4.startsWith("${MSG_NAN}"), "15d: tail-recursive literal failure surfaces");
+}
+
+sq ficSec15Spin(int32 k, (int32, int32) t) -> (int32 r) {
+    if (k <= 0) {
+        r = t[0];
+        return;
+    }
+    r = ficSec15Spin(k - 1, ((as int32)ficNan(0.0), 1));
+}
+
+// ============================================================================
+// 节16：失败赋值不写回退值推广到**全部目标**（54.txt二.5/二.6的答复"可以"）：
+//   - 局部量的第二次写入（catch/finally 各写一次的形状）转换失败时保留旧值；
+//   - 整数除法/取模助手在上报除零之后同样不写回退值（局部量与成员目标）。
+// 用try/finally让同一局部量被写两次（单赋值检查对try/catch/finally分支是
+// 路径不敏感的）；finally里的失败异常向外传播，由外层catch接住后再读局部量。
+// ============================================================================
+sq ficSec16LocalKeepsOld(float64 v) -> (int32 r) {
+    int32 n;
+    try {
+        try {
+            n = 5;
+        } finally {
+            n = (as int32)v;
+        }
+    } catch (ValueError e) {
+    } catch (OverflowError e) {
+    }
+    r = n;
+}
+
+sq ficSec16LocalDiv(float64 a, float64 b) -> (int32 r) {
+    int32 n;
+    try {
+        try {
+            n = 7;
+        } finally {
+            n = (as int32)a / (as int32)b;
+        }
+    } catch (Exception e) {
+    }
+    r = n;
+}
+
+sq ficSec16LocalMod(int32 a, int32 b) -> (int32 r) {
+    int32 n;
+    try {
+        try {
+            n = 11;
+        } finally {
+            n = a % b;
+        }
+    } catch (Exception e) {
+    }
+    r = n;
+}
+
+unsafe class FicDivKeep${PID} {
+    public int32 n;
+    public sq __new__() -> (this) {
+        this.n = 9;
+    }
+    public sq divide(int32 a, int32 b) -> () {
+        this.n = a / b;
+    }
+}
+
+sq ficSec16MemberDiv(int32 a, int32 b) -> (int32 r) {
+    FicDivKeep${PID} h();
+    try {
+        h.divide(a, b);
+    } catch (Exception e) {
+    }
+    r = h.n;
+}
+
+sq ficSec16() -> () {
+    check(ficSec16LocalKeepsOld(ficNan(0.0)) == 5,
+          "16a: failed local conversion keeps the old value");
+    check(ficSec16LocalKeepsOld(ficFloat(4.9)) == 4,
+          "16b: successful local conversion still writes");
+    check(ficSec16LocalDiv(10.0, 0.0) == 7,
+          "16c: failed integer division keeps the old local value");
+    check(ficSec16LocalMod(10, 0) == 11,
+          "16d: failed integer modulo keeps the old local value");
+    check(ficSec16MemberDiv(10, 0) == 9,
+          "16e: failed member integer division keeps the old member value");
+}
+
+sq main() -> () {
+    ficSec1RangeAs();
+    ficSec2RangePaths();
+    ficSec3Nan();
+    ficSec4Inf();
+    ficSec5Range();
+    ficSec6Family();
+    ficSec7ShortCircuit();
+    ficSec8AsyncShortCircuit();
+    ficSec9ShortCircuit();
+    ficSec10SuperConversion();
+    ficSec11TcoCleanup();
+    ficSec12NoEnqueue();
+    ficSec13KwargConversion();
+    ficSec14NoCall();
+    ficSec15NoCall();
+    ficSec16();
+    print("${PRINT_MESSAGE}");
+}

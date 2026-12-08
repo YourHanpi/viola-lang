@@ -1,0 +1,410 @@
+// stdlib_edge —— 标准库边界探针模板（0.1，见开发疑问记录206）
+//
+// 目的：把本轮对标准库做的"穷尽式边界对照"固化成可重复运行的断言。与
+// stdlib_matrix（覆盖面矩阵）互补：本模板只放**边界与容易实现错**的取值，
+// 每条断言的依据在标签里注明（手册 / CPython / 实测）：
+//   [CPython] 期望值由 template_runner/stdlib_edge.py 用本机 CPython 3.14.7
+//             算出后写成字面量（字符串按 UTF-16 码元对照，因为Viola的字符串
+//             是UTF-16码元序列而CPython是码点，故运行时按码元串比较）
+//   [手册]    manual_zh.md 的原文口径（与CPython故意不同的地方）
+//   [实测]    仓库既有实现的实际行为（手册未写明处）
+//
+// 结构：
+//   1) 本文件提供全部检查辅助函数（render/cks/cki/cku/ckb/ckf）与
+//      **结构性的**文件/进程/线程用例（路径名与内容由runner随机化）；
+//   2) edgeCases()里的注入点由 template_runner/stdlib_edge.py 按本变体的种子
+//      从用例池里抽取若干条注入（每个变体抽不同的子集，8个变体合起来覆盖全池）。
+// 断言失败时打印FAILED并以非零退出码结束。
+//
+// 已修缺陷（本轮，见开发疑问记录207）：接收者为空串时，split/rsplit在
+// viola_libs/viola/lang/string.c 里曾做"NULL数据指针 + 0"的指针算术（未定义
+// 行为，--O0下以0xC000001D中止）；现已由subString助手统一规避，`--O0`亦通过。
+//
+// 口径说明：os.write/os.read是**字节口径**（每码元取低8位写1字节、每字节读回
+// 1个码元），故非ASCII的写入值读回来是其低8位——pipe用例的期望值由runner按同
+// 一规则算出（${PIPE_EXPECT}），不是原样往返。
+from viola.io import *;
+import viola.io;    // 写成viola.io.open(...)这类"模块限定"调用需要import模块本身
+import viola.os;
+import viola.os.path;
+import viola.stat;
+import viola.math as m;
+import viola.threads;
+import viola.lang;
+import viola.lang.exception;
+from viola.os import exit;
+
+// 把字符串渲染为可打印形式：可打印ASCII原样，其余码元写成<十进制>
+// （含孤立代理、\0、CJK都无歧义；runner 侧对期望值做同样的渲染）
+fn rnd(string s, size_t i, string acc) -> (string r) {
+    if (i >= s.length()) {
+        r = acc;
+    } else {
+        uint16 c = s.unicode()[i];
+        if (c >= 32 && c < 127) {
+            r = rnd(s, i + 1, acc + s[i]);
+        } else {
+            r = rnd(s, i + 1, acc + "<" + ((as int64)c).toString() + ">");
+        }
+    }
+}
+
+fn render(string s) -> (string r) {
+    r = rnd(s, 0, "");
+}
+
+sq bad(string label, string detail) -> () {
+    print("FAILED " + label + " " + detail + "\n");
+    exit(1);
+}
+
+sq ok(string label) -> () {
+    print("ok " + label + "\n");
+}
+
+sq cks(string label, string actual, string expected) -> () {
+    if (actual == expected) {
+        ok(label);
+    } else {
+        bad(label, "actual=[" + render(actual) + "] expected=[" + render(expected) + "]");
+    }
+}
+
+sq cki(string label, int64 actual, int64 expected) -> () {
+    if (actual == expected) {
+        ok(label);
+    } else {
+        bad(label, "actual=" + actual.toString() + " expected=" + expected.toString());
+    }
+}
+
+sq cku(string label, uint64 actual, uint64 expected) -> () {
+    if (actual == expected) {
+        ok(label);
+    } else {
+        bad(label, "actual=" + actual.toString() + " expected=" + expected.toString());
+    }
+}
+
+sq ckb(string label, bool actual, bool expected) -> () {
+    if (actual == expected) {
+        ok(label);
+    } else {
+        bad(label, "actual != expected");
+    }
+}
+
+// 浮点按绝对/相对容差比较；expected为nan/inf时按相应口径判定
+sq ckf(string label, float64 actual, float64 expected, float64 tol) -> () {
+    if (m.isnan(expected)) {
+        if (m.isnan(actual)) {
+            ok(label);
+        } else {
+            bad(label, "expected nan, actual=" + string.fromFloat(actual));
+        }
+    } else {
+        if (m.isinf(expected)) {
+            if (actual == expected) {
+                ok(label);
+            } else {
+                bad(label, "expected inf, actual=" + string.fromFloat(actual));
+            }
+        } else {
+            if (m.fabs(actual - expected) <= tol) {
+                ok(label);
+            } else {
+                bad(label, "actual=" + string.fromFloat(actual) + " expected=" + string.fromFloat(expected));
+            }
+        }
+    }
+}
+
+// 逐元素比较（递归版：语言没有while语句，见开发疑问记录206）
+fn allBytesEqFrom(uint8[] a, uint8[] b, size_t i) -> (bool r) {
+    if (i >= a.length()) {
+        r = true;
+    } else {
+        if (a[i] != b[i]) {
+            r = false;
+        } else {
+            r = allBytesEqFrom(a, b, i + 1);
+        }
+    }
+}
+
+// 码元串与字节数组逐元素比较（a[i]取低8位后与b[i]比）
+fn unitsEqBytesFrom(uint16[] a, uint8[] b, size_t i) -> (bool r) {
+    if (i >= a.length()) {
+        r = true;
+    } else {
+        if (a[i] != (as uint16)b[i]) {
+            r = false;
+        } else {
+            r = unitsEqBytesFrom(a, b, i + 1);
+        }
+    }
+}
+
+// 字节数组与码元串逐元素比较
+fn bytesEqUnitsFrom(uint8[] a, uint16[] b, size_t i) -> (bool r) {
+    if (i >= a.length()) {
+        r = true;
+    } else {
+        if ((as uint16)a[i] != b[i]) {
+            r = false;
+        } else {
+            r = bytesEqUnitsFrom(a, b, i + 1);
+        }
+    }
+}
+
+// 逐码元比较（用于os.read/os.write的字节口径）：actual是读出来的码元串，
+// expected是期望的字节值
+sq ckbytes(string label, uint16[] actual, uint8[] expected) -> () {
+    if (actual.length() != expected.length()) {
+        bad(label, "length actual=" + actual.length().toString() +
+                   " expected=" + expected.length().toString());
+    } else {
+        if (unitsEqBytesFrom(actual, expected, 0)) {
+            ok(label);
+        } else {
+            bad(label, "byte mismatch");
+        }
+    }
+}
+
+// 逐码元比较（actual是字节数组，expected是码元值：用于os.write写出的字节）
+sq ckbytesVsUnits(string label, uint8[] actual, uint16[] expected) -> () {
+    if (actual.length() != expected.length()) {
+        bad(label, "length actual=" + actual.length().toString() +
+                   " expected=" + expected.length().toString());
+    } else {
+        if (bytesEqUnitsFrom(actual, expected, 0)) {
+            ok(label);
+        } else {
+            bad(label, "unit mismatch");
+        }
+    }
+}
+
+// 把字符串数组用"|"连接（用于split/rsplit这类返回string[]的断言：
+// 用例池保证元素里不含"|"，见 template_runner/stdlib_edge.py）
+fn arrJoinFrom(string[] a, size_t i, string acc) -> (string r) {
+    if (i >= a.length()) {
+        r = acc;
+    } else {
+        if (i == 0) {
+            r = arrJoinFrom(a, i + 1, a[0]);
+        } else {
+            r = arrJoinFrom(a, i + 1, acc + "|" + a[i]);
+        }
+    }
+}
+
+fn arrJoin(string[] a) -> (string r) {
+    if (a.length() == 0) {
+        r = "";
+    } else {
+        r = arrJoinFrom(a, 0, "");
+    }
+}
+
+// ================= 1. 注入的边界断言（runner按变体抽取） =================
+sq edgeCases() -> () {
+${ASSERTIONS}
+}
+
+// ================= 2. 结构性的文件/进程/线程用例 =================
+// 这些用例的"形状"固定（句柄作用域、fd生命周期、路径生命周期），数据由runner随机化
+sq structuralCases() -> () {
+    string dir = "se_${PID}";
+    viola.os.makedirs(dir, 0o777);
+    string path = dir + "/${FILE_NAME}.txt";
+
+    // ---- 字节口径：writeBytes/readBytes往返（含边界字节与高位字节） ----
+    uint8[] payload = [${BYTES}];
+    int32 fd = viola.os.open(path, viola.os.O_CREAT | viola.os.O_WRONLY | viola.os.O_TRUNC, 0o644);
+    ckb("[手册] os.open成功返回非负fd", fd >= 0, true);
+    {
+        viola.io.file wf = viola.os.fdopen(fd, "w");
+        viola.io.writeBytes(wf, payload);
+    }
+    // 句柄在块结束处关闭，故这里重新打开读取
+    viola.io.file rf = viola.io.open(path, "rb", "utf-8");
+    uint8[] back = viola.io.readBytes(rf);
+    cku("[手册] writeBytes/readBytes往返长度", back.length(), ${BYTES_LEN});
+    ckb("[手册] writeBytes/readBytes逐字节相同",
+        back.length() == payload.length() && allBytesEqFrom(back, payload, 0), true);
+
+    // ---- os.read的字节口径：每个字节对应一个码元 ----
+    int32 rfd = viola.os.open(path, viola.os.O_RDONLY, 0o644);
+    string raw = viola.os.read(rfd, 4096);
+    cku("[手册] os.read按字节给出码元数", raw.length(), ${BYTES_LEN});
+    uint16[] rawUnits = raw.unicode();
+    ckbytes("[手册] os.read的码元值=原字节", rawUnits, back);
+    viola.os.close(rfd);
+
+    // ---- os.write的字节口径：每码元取低8位、按真实长度写（\0不截断） ----
+    string path2 = dir + "/${FILE_NAME}2.bin";
+    int32 wfd = viola.os.open(path2, viola.os.O_CREAT | viola.os.O_WRONLY | viola.os.O_TRUNC, 0o644);
+    viola.os.write(wfd, ${NUL_WORD});
+    viola.os.close(wfd);
+    viola.io.file wf2 = viola.io.open(path2, "rb", "utf-8");
+    uint8[] written = viola.io.readBytes(wf2);
+    cku("[手册] os.write按码元数写字节", written.length(), ${NUL_WORD_LEN});
+    uint16[] expectWritten = [${NUL_WORD_UNITS}];
+    ckbytesVsUnits("[手册] os.write每码元取低8位(\\0不截断)", written, expectWritten);
+
+    // ---- io的二进制模式：不折叠/不生成CRLF ----
+    string path3 = dir + "/crlf.bin";
+    viola.io.file wf3 = viola.io.open(path3, "wb", "utf-8");
+    viola.io.write(wf3, "a\r\nb");
+    viola.io.file rf3 = viola.io.open(path3, "rb", "utf-8");
+    uint8[] crlf = viola.io.readBytes(rf3);
+    cku("[手册] io.write不把\\n写成\\r\\n", crlf.length(), 4);
+    cki("[手册] io.write的CRLF逐字节保留(1)", (as int64)crlf[1], 13);
+    cki("[手册] io.write的CRLF逐字节保留(2)", (as int64)crlf[2], 10);
+
+    // ---- O_EXCL：文件已存在时抛可捕获异常 ----
+    // （os.open失败自开发疑问记录213二.5起抛异常，不再返回-1——0.1的既有口径
+    // 已被用户明确要求统一为抛出；异常文本给"函数名+动作+路径+strerror原因"）
+    try {
+        int32 excl = viola.os.open(path3, viola.os.O_CREAT | viola.os.O_EXCL | viola.os.O_WRONLY, 0o644);
+        viola.os.close(excl);
+        ckb("[手册] O_EXCL对已存在文件抛异常", false, true);
+    } catch (Exception exExcl) {
+        ckb("[手册] O_EXCL对已存在文件抛异常", exExcl.what().find("open failed: cannot open") != 0xFFFFFFFF, true);
+        ckb("[手册] O_EXCL异常文本含路径", exExcl.what().find(path3) != 0xFFFFFFFF, true);
+    }
+
+    // ---- stat/lstat：同一文件的身份字段稳定，fstat与stat一致 ----
+    viola.os.Stat s1 = viola.os.stat(path3);
+    viola.os.Stat s2 = viola.os.stat(path3);
+    ckb("[实测] stat两次的st_ino稳定", s1.st_ino == s2.st_ino, true);
+    ckb("[实测] stat两次的st_dev稳定", s1.st_dev == s2.st_dev, true);
+    cku("[实测] stat的st_size=写入字节数", s1.st_size, 4);
+    ckb("[实测] st_uid/st_gid匹配当前用户",
+        s1.st_uid == viola.os.getuid() && s1.st_gid == viola.os.getgid(), true);
+    int32 sfd = viola.os.open(path3, viola.os.O_RDONLY, 0o644);
+    viola.os.Stat s3 = viola.os.fstat(sfd);
+    ckb("[实测] fstat与stat的st_ino一致", s3.st_ino == s1.st_ino, true);
+    ckb("[实测] fstat与stat的st_size一致", s3.st_size == s1.st_size, true);
+    viola.os.close(sfd);
+    // 不存在的路径：os.stat 抛可捕获异常（见开发疑问记录209二.6；CPython 抛
+    // FileNotFoundError），异常文本里含该路径与 strerror 给出的原因
+    string missingPath = dir + "/nope_${PID}.txt";
+    try {
+        viola.os.Stat missingStat = viola.os.stat(missingPath);
+        ckb("[实测] 不存在路径的stat抛异常", false, true);
+    } catch (Exception exStatMissing) {
+        ckb("[实测] 不存在路径的stat异常文本含路径", exStatMissing.what().find(missingPath) != 0xFFFFFFFF, true);
+        ckb("[实测] 不存在路径的stat异常文本含原因", exStatMissing.what().find(${REASON_NOENT}) != 0xFFFFFFFF, true);
+    }
+
+    // ---- access：mode=0是存在性检查；不存在的路径为false ----
+    ckb("[手册] access(mode=0)存在->true", viola.os.access(path3, 0), true);
+    ckb("[手册] access(mode=0)不存在->false", viola.os.access(dir + "/nope_${PID}.txt", 0), false);
+    ckb("[实测] access(不存在的路径, R_OK=4)->false", viola.os.access(dir + "/nope_${PID}.txt", 4), false);
+
+    // ---- pipe/dup/dup2/fdopen ----
+    int32 rp, int32 wp = viola.os.pipe();
+    ckb("[实测] pipe给出两个有效fd", rp >= 0 && wp >= 0, true);
+    viola.os.write(wp, ${PIPE_WORD});
+    viola.os.close(wp);
+    string piped = viola.os.read(rp, 64);
+    // os.write/os.read是**字节口径**（见手册"操作系统接口"一节）：写入时每个码元取其
+    // 低8位写成1个字节，读回时每个字节映射为一个码元。故非ASCII的写入值读回来是它的
+    // 低8位（"中"的0x4E2D读回为0x2D即"-"、😀的代理码元读回为"="与U+0000），
+    // 期望值由runner按同一口径算出（${PIPE_EXPECT}）
+    cks("[实测] pipe写入后可读回", piped, ${PIPE_EXPECT});
+    int32 dupfd = viola.os.dup(rp);
+    ckb("[实测] dup返回非负fd", dupfd >= 0, true);
+    viola.os.close(rp);
+    cks("[实测] dup出的fd在关闭原fd后仍可读", viola.os.read(dupfd, 64), "");
+    viola.os.close(dupfd);
+
+    // ---- 句柄在作用域结束时自动关闭：能删掉文件说明句柄未泄漏 ----
+    {
+        viola.io.file tmp = viola.io.open(path3, "ab", "utf-8");
+        viola.io.write(tmp, "x");
+    }
+    viola.os.remove(path3);
+    ckb("[实测] 句柄离开作用域后文件可删除(句柄已关闭)", viola.os.path.exists(path3), false);
+
+    // ---- 目录生命周期与路径查询 ----
+    string sub = dir + "/sub";
+    viola.os.mkdir(sub, 0o777);
+    ckb("[实测] isdir(新建目录)", viola.os.path.isdir(sub), true);
+    ckb("[实测] isfile(目录)", viola.os.path.isfile(sub), false);
+    ckb("[实测] islink(Windows恒false)", viola.os.path.islink(sub), false);
+    viola.os.rmdir(sub);
+    ckb("[实测] rmdir后目录消失", viola.os.path.exists(sub), false);
+
+    // ---- threads：期望数立即更新、实际数向其收敛 ----
+    uint32 base = viola.threads.getThreadsNum();
+    if (base > 8) {
+        viola.threads.delThread(base - 4);
+    } else {
+        viola.threads.addThread(4);
+    }
+    uint32 want = viola.threads.getExpectedThreadsNum();
+    waitThreads(want);
+    cku("[手册] addThread/delThread后实际线程数收敛到期望数",
+        viola.threads.getThreadsNum(), want);
+    ckb("[手册] 期望线程数含主线程且不小于1", want >= 1, true);
+    uint32 settle = viola.threads.getThreadsNum();
+    if (settle > 1) {
+        viola.threads.delThread(settle - 1);
+    }
+    waitThreads(viola.threads.getExpectedThreadsNum());
+    cku("[实测] 线程数可收敛回1", viola.threads.getThreadsNum(), 1);
+
+    // ---- math：本轮对照过CPython的边界值 ----
+    ckb("[CPython] math.sqrt(-1)是nan", m.isnan(m.sqrt(-1.0)), true);
+    ckb("[CPython] math.log(0)=-inf", m.isinf(m.log(0.0)) && m.log(0.0) < 0.0, true);
+    ckb("[CPython] math.fmod(5,0)是nan", m.isnan(m.fmod(5.0, 0.0)), true);
+    ckf("[CPython] math.hypot([])=0", m.hypot([]), 0.0, 0.0);
+    ckf("[CPython] math.dist([],[])=0", m.dist([], []), 0.0, 0.0);
+    cki("[CPython] math.gcd(0,0)=0", m.gcd(0, 0), 0);
+    cki("[CPython] math.comb(5,6)=0", (as int64)m.comb(5, 6), 0);
+
+    // ---- 清理 ----
+    viola.os.remove(path);
+    viola.os.remove(path2);
+    viola.os.rmdir(dir);
+    ckb("[实测] 目录清理完成", viola.os.path.exists(dir), false);
+}
+
+// 等待实际线程数收敛到期望值（有界等待：最多${WAIT_STEPS}轮，每轮${WAIT_MS}毫秒）
+sq waitThreadsFrom(uint32 expected, uint32 spins) -> () {
+    if (spins < ${WAIT_STEPS}) {
+        if (viola.threads.getThreadsNum() != expected) {
+            viola.os.sleep(${WAIT_MS});
+            waitThreadsFrom(expected, spins + 1);
+        }
+    }
+}
+
+sq waitThreads(uint32 expected) -> () {
+    waitThreadsFrom(expected, 0);
+}
+
+sq main() -> () {
+    // 边界的断言池（runner注入）
+    edgeCases();
+    // 结构性的文件/进程/线程用例
+    structuralCases();
+    // 进程与环境的进程内用例
+    viola.os.sleep(0);
+    ckb("[实测] sleep(0)立即返回", viola.os.time() > 0, true);
+    ckb("[手册] getEnv不存在的变量返回空串",
+        viola.os.getEnv("SE_NO_SUCH_ENV_${PID}") == "", true);
+    // 使用宿主上始终存在的环境变量（Windows=SystemRoot，POSIX=PATH）。
+    ckb("[手册] getEnv存在的变量返回非空值",
+        viola.os.getEnv("${EXISTING_ENV}").length() > 0, true);
+    viola.os.system("mkdir ${SYS_DIR}");
+    ckb("[手册] system执行的命令确实生效",
+        viola.os.path.isdir("${SYS_DIR}"), true);
+    viola.os.rmdir("${SYS_DIR}");
+    print("stdlib_edge ${PID} done\n");
+}

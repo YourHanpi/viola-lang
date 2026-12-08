@@ -1,0 +1,11 @@
+// 228轮新增的异常类名（LookupError/TypeError）与Exception及227轮的9个类一样是
+// 编译器的内置类名：它们由运行库提供结构体、虚表与实现，编译器侧登记为内置类
+// （见symbol._register_exception_subclass与开发疑问记录228二.1），用户不能声明
+// 同名类——否则同名类型会有两个来源（内置的那个与用户写的那个），
+// catch的$parent链到底指向哪一个将无从确定。
+// 期望报错：Class TypeError can not be declared: the name is already used by a class
+import viola.lang.exception;
+
+class TypeError { }
+
+sq main() -> () { }

@@ -1,0 +1,13 @@
+// 枚举项的取值必须是基于类型（默认int32）可转换的表达式；函数调用返回值
+// 同样参与检查（第257轮起取值表达式按值渲染，见开发疑问记录257五·D3）。
+// 期望报错：string is not convertible to int32
+sq negEvcString() -> (string r) {
+    r = "x";
+}
+
+enum NegEvcBad {
+    A = negEvcString();
+}
+
+sq main() -> () {
+}

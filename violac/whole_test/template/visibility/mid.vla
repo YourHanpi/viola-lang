@@ -1,0 +1,22 @@
+// visibility模板：中间模块——直接导入dep.vla并调用它，入口模块只导入本模块
+// （见开发疑问记录230二.3：模块导入a、a调用b时，b不应对导入方可见）。
+from viola.io import *;
+import dep;
+
+// 模块级可见性（第263轮起，见开发疑问记录263）：public 的变量与类型别名
+// 可被导入方按限定名使用（private/protected 的跨模块使用见开发疑问记录
+// 263二·7 与探针；本模板只做正例）
+public int32 midPub_${PID} = 11;
+public using MidAlias_${PID} = int32;
+
+public fn midValue_${PID}(int x) -> (int r) {
+    // 裸名与限定名两条路径都可用：dep是本模块**直接**导入的
+    int a = dep.depValue_${PID}(x);
+    int b = depValue_${PID}(x);
+    r = a + b;
+}
+
+public fn midBoxValue_${PID}(int v) -> (int r) {
+    dep.DepBox_${PID} box(v);
+    r = box.get();
+}

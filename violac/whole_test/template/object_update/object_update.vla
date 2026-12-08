@@ -1,0 +1,247 @@
+from viola.io import *;
+import viola.os;
+import cpart <malloc.h>;
+// Viola Object Update Operator Test Template
+// Tests: object update operator for classes and arrays
+//
+// 存活堆字节探针（与template/arg_owner同一手法，见开发疑问记录213二.15）
+cpart {
+    typedef unsigned long long ou_size;
+    static ou_size ou_live(void) {
+#if defined(_WIN32)
+        _HEAPINFO info;
+        ou_size total = 0;
+        info._pentry = NULL;
+        while (_heapwalk(&info) == _HEAPOK) {
+            if (info._useflag == _USEDENTRY) {
+                total += (ou_size)info._size;
+            }
+        }
+        return total;
+#elif defined(__GLIBC__)
+        struct mallinfo2 mi = mallinfo2();
+        return (ou_size)mi.uordblks;
+#else
+#error "object_update: no heap-usage probe for this platform"
+#endif
+    }
+}
+
+// ---- 更新式成员写入的类型适配与释放（第243轮，见开发疑问记录243五·4/5/6）----
+// 成员写入的值经与"声明/赋值、实参"同一入口适配：数组/元组按目标逐元素转换、
+// 字面量按目标元素（成员）类型改写；转交所有权的值不再额外retain；源是临时量时
+// 归还源对象（改前四者分别导致静默错值、按次泄漏与源对象泄漏）。
+using OUInts = int32[];
+
+class OUWide {
+    public int64[] d;
+    public int32 v;
+
+    public sq __new__() -> (this) {
+    }
+}
+
+class OUNarrow {
+    public int32[] d;
+
+    public sq __new__() -> (this) {
+    }
+}
+
+// 对象更新式经基类静态类型复制（253二.8的答复(b)，开发疑问记录253二.8）：
+// 副本必须按源对象的**实际类型**分配/复制，保留派生类成员；按静态类型复制
+// 却复制动态vtable会让派生类方法读到分配块之外（Windows 0xC0000374）。
+class OUBase {
+    public int32 x;
+
+    public sq __new__(int32 k) -> (this) {
+        this.x = k;
+    }
+
+    public fn tag() -> (int32 r) {
+        r = this.x;
+    }
+}
+
+class OUDerived extends OUBase {
+    public int64 extra;
+
+    public sq __new__(int32 k, int64 e) -> (this) {
+        super = OUBase(k);
+        this.extra = e;
+    }
+
+    public fn tag() -> (int32 r) {
+        r = this.x + (as int32)this.extra;
+    }
+}
+
+// 链式更新（253二.10，开发疑问记录253二.10）
+class OUChain {
+    public int32 n;
+
+    public sq __new__(int32 k) -> (this) {
+        this.n = k;
+    }
+}
+
+// 带unsafe成员的wrapper类：其析构由用户书写（编译器的对象回收照常追加）
+wrapper class OUTick {
+    unsafe int32 v;
+
+    public sq __new__(int32 x) -> (this) {
+        this.v = x;
+    }
+
+    public fn get() -> (int32 r) {
+        r = this.v;
+    }
+
+    public sq __del__() -> () {
+    }
+}
+
+sq ouMaybeWide(bool ok) -> (OUWide result) {
+    if (ok) {
+        result = OUWide();
+    }
+}
+
+// 每轮做一次"临时量接收者 + 字面量成员"的更新式（见开发疑问记录243五·5/6）
+sq ouLoopTempReceiver(int32 n, int32 acc) -> (int32 r) {
+    if (n <= 0) {
+        r = acc;
+        return;
+    }
+    OUTick t = OUTick(n) => { .v = n + 1 };
+    r = ouLoopTempReceiver(n - 1, acc + t.get());
+}
+
+sq ouLoopLiteralMember(OUWide base, int32 n, int64 acc) -> (int64 r) {
+    if (n <= 0) {
+        r = acc;
+        return;
+    }
+    OUWide each = base => { .d = [n, n + 1, n + 2] };
+    r = ouLoopLiteralMember(base, n - 1, acc + each.d[0]);
+}
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+class ${CLASS_NAME} {
+    public ${PROP_TYPE_1} ${PROP_NAME_1};
+    public ${PROP_TYPE_2} ${PROP_NAME_2};
+    public ${PROP_TYPE_3} ${PROP_NAME_3};
+
+    public sq __new__(${PROP_TYPE_1} ${PROP_NAME_1}, ${PROP_TYPE_2} ${PROP_NAME_2}, ${PROP_TYPE_3} ${PROP_NAME_3}) -> (this) {
+        this.${PROP_NAME_1} = ${PROP_NAME_1};
+        this.${PROP_NAME_2} = ${PROP_NAME_2};
+        this.${PROP_NAME_3} = ${PROP_NAME_3};
+    }
+}
+
+sq main() -> () {
+    // Original object
+    ${CLASS_NAME} ${ORIG_OBJ}(${VAL_1}, ${VAL_2}, ${VAL_3});
+
+    // Object update - change properties
+    ${CLASS_NAME} ${UPDATED_OBJ_1} = ${ORIG_OBJ} => {
+        .${PROP_NAME_1} = ${NEW_VAL_1}
+    };
+
+    // Object update - change multiple properties
+    ${CLASS_NAME} ${UPDATED_OBJ_2} = ${ORIG_OBJ} => {
+        .${PROP_NAME_1} = ${NEW_VAL_1};
+        .${PROP_NAME_2} = ${NEW_VAL_2}
+    };
+
+    // Object update - change all properties
+    ${CLASS_NAME} ${UPDATED_OBJ_3} = ${ORIG_OBJ} => {
+        .${PROP_NAME_1} = ${NEW_VAL_1};
+        .${PROP_NAME_2} = ${NEW_VAL_2};
+        .${PROP_NAME_3} = ${NEW_VAL_3}
+    };
+
+    // Array object update - single index
+    int[] ${ORIG_ARR} = [${ARR_VALS}];
+    int[] ${UPDATED_ARR_1} = ${ORIG_ARR} => {
+        [${ARR_IDX_1}] = ${ARR_NEW_VAL_1}
+    };
+
+    // Array object update - multiple indices
+    int[] ${UPDATED_ARR_2} = ${ORIG_ARR} => {
+        [${ARR_IDX_1}] = ${ARR_NEW_VAL_1};
+        [${ARR_IDX_2}] = ${ARR_NEW_VAL_2}
+    };
+
+    // Array object update - slice replacement
+    int[] ${UPDATED_ARR_3} = ${ORIG_ARR} => {
+        [${SLICE_START}:${SLICE_END}] = [${SLICE_VALS}]
+    };
+
+    // ---- 更新式成员写入的类型适配（见开发疑问记录243五·4）----
+    OUWide w = OUWide();
+    OUWide w1 = w => { .d = [7, 8, 9]; };
+    check(w1.d[0] + w1.d[1] + w1.d[2] == 24, "update member accepts an int32 literal for int64[]");
+    check(w1.d[0] == 7, "each element converted, not reinterpreted");
+    OUInts src32 = [7, 8, 9];
+    OUWide w2 = w => { .d = src32; };
+    check(w2.d[0] + w2.d[1] + w2.d[2] == 24, "update member converts int32[] to int64[]");
+    OUNarrow n = OUNarrow();
+    int64[] src64 = [7, 8, 9];
+    OUNarrow n1 = n => { .d = src64; };
+    check(n1.d[0] + n1.d[1] + n1.d[2] == 24, "update member converts int64[] to int32[]");
+    OUWide w3 = w => { .v = 5 };
+    check(w3.v == 5, "scalar member update still works");
+
+    // ---- 经基类静态类型的更新式按动态类型复制（253二.8）----
+    OUDerived derived(7, 4);
+    OUBase base = derived;
+    OUBase cloned = base => { .x = 9; };
+    check(cloned.tag() == 13, "update through a base static type keeps derived members");
+    check(derived.tag() == 11, "update does not modify the source object");
+    check(cloned.x == 9, "base member update applied to the clone");
+
+    // ---- 链式更新：内层只求值一次，裸链式与括号形式等价（253二.10）----
+    OUChain chainBase(1);
+    OUChain chainBare = chainBase => { .n = 2; } => { .n = 3; };
+    check(chainBare.n == 3, "bare chained update applies both steps");
+    check(chainBase.n == 1, "chained update leaves the source unchanged");
+    OUChain chainParen = (chainBase => { .n = 4; }) => { .n = 5; };
+    check(chainParen.n == 5, "parenthesized chained update applies both steps");
+    // 括号包裹的**源**本身（见开发疑问记录256五·D256-3）：与不带括号同义。
+    // 改前括号内的直接值被当作需要物化，源临时量从未赋值，空源上报null receiver
+    OUChain parenSrcBase(6);
+    OUChain parenSrc = (parenSrcBase) => { .n = 7; };
+    check(parenSrc.n == 7, "parenthesized update source applies the update");
+    check(parenSrcBase.n == 6, "parenthesized update source is not modified");
+    int32 parenFirst = ${ORIG_ARR}[0];
+    int[] parenArr = (${ORIG_ARR}) => { [0] = ${ARR_NEW_VAL_1}; };
+    check(parenArr[0] == ${ARR_NEW_VAL_1}, "parenthesized array update source applies");
+    check(${ORIG_ARR}[0] == parenFirst, "parenthesized array source is not modified");
+
+    // ---- 重复执行的净增（见开发疑问记录243五·5/6）----
+    // 预热一轮（首轮的堆段增长不算泄漏），再测两次读数的差
+    int64 warm = (as int64)ouLoopTempReceiver(50, 0) + ouLoopLiteralMember(w, 50, 0);
+    uint64 h0; cpart { h0 = (viola$lang$uint64)ou_live(); }
+    int32 a1 = ouLoopTempReceiver(2000, 0);
+    uint64 h1; cpart { h1 = (viola$lang$uint64)ou_live(); }
+    int64 a2 = ouLoopLiteralMember(w, 2000, 0);
+    uint64 h2; cpart { h2 = (viola$lang$uint64)ou_live(); }
+    int64 d1; cpart { d1 = (viola$lang$int64)(h1 - h0); }
+    int64 d2; cpart { d2 = (viola$lang$int64)(h2 - h1); }
+    check(a1 == 2003000, "temporary receivers update correctly");
+    check(a2 == 2001000, "literal member updates correctly");
+    check(d1 < 32768, "temporary receivers do not leak per call");
+    check(d2 < 32768, "literal members do not leak per call");
+
+    // Print verification
+    print("${PRINT_MESSAGE}");
+}

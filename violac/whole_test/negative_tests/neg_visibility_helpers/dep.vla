@@ -1,0 +1,5 @@
+// 传递依赖不可见性用例的底层模块（目录以neg_开头但**不是**用例文件本身：
+// run_negative_test.py只扫描本目录下的*.vla文件，故本目录不会被当作用例）。
+public fn depVal(int x) -> (int r) {
+    r = x + 1;
+}

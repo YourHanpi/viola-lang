@@ -1,0 +1,12 @@
+// 对象更新项的值不能是闭包字面量（见开发疑问记录256五·D256-4）：闭包只能用
+// `auto name = sq/fn(...) -> (...) { ... };` 的声明语句引入。
+// 期望报错：can not be a closure literal
+class P {
+    public int32 x;
+    public sq __new__() -> (this) { this.x = 1; }
+}
+
+sq main() -> () {
+    P p = P();
+    P q = p => { .x = sq(int32 a) -> (int32 out) { out = a + 1; }; };
+}

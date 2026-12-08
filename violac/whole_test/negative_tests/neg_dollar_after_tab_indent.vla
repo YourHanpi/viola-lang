@@ -1,0 +1,7 @@
+// 位置口径回归：Tab 缩进记 1 列，`$` 报在第 9 列（见开发疑问记录221(e)与222二.5）。
+// 期望报错：line 6 col 9 ... Unexpected character $
+from viola.io import *;
+
+sq main() -> () {
+	int32 x$ = 1;
+}

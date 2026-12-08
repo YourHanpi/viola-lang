@@ -1,0 +1,11 @@
+// neg_wildcard_import_ambiguous 的辅助模块（不以.vla顶层用例运行：位于子目录，
+// run_negative_test只遍历negative_tests顶层）。
+from viola.io import *;
+
+class WildName {
+    public sq __new__() -> (this) { }
+
+    public fn tag() -> (string r) { r = "a"; }
+}
+
+fn wildFn() -> (int32 r) { r = 1; }

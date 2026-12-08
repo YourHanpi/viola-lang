@@ -1,0 +1,9 @@
+// 标准库里的`viola.os.O_CREAT`这类"模块级常量"（模块级变量只赋值一次，手册
+// manual_zh.md第178行）不是可赋值目标：给常量赋值在语法层就被拒（解析到`=`时报错），
+// 而不是静默写坏模块存储。
+// 期望报错：Unexpected token: =
+import viola.os;
+
+sq main() -> () {
+    viola.os.O_CREAT = 1;
+}

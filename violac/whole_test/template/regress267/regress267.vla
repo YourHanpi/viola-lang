@@ -1,0 +1,217 @@
+// regress267 模板：第267轮新语义与修复的回归（开发疑问记录267三）。
+//
+// 覆盖：
+//   (1) `()` 是合法的数据变量类型（71.txt二.7的答复"考虑支持`()`类型变量"）：
+//       局部裸声明、模块级别名变量、类字段、静态字段、从`()`字面量与元组成员
+//       赋值、toString一律为"()"；
+//   (2) 写不出空元组类型名时（第279轮起`unit`是类型名、void已成为普通
+//       标识符）相关的负例在negative_tests里；
+//   (3) 泛型数据槽：`Box::<()>`与`Box::<unit>`的字段、泛型函数体内的`T x;`
+//       在T=()/unit时可编译（71.txt二.1的答复"考虑同时支持空元组的数据槽"）；
+//   (4) `()[]` 数组的toString与长度；
+//   (5) `os.path.splitdrive`（Windows按ntpath、POSIX按posixpath口径，71.txt二.9）；
+//   (6) `os.replace`（目标存在时静默替换、缺失源抛可捕获异常，71.txt二.9）。
+//
+// 8个变体只改变数值、名字后缀与临时文件名；断言集合不变；任一断言失败即 exit(1)。
+from viola.io import *;
+from viola.os import exit;
+from viola.lang.exception import *;
+import viola.os;
+import viola.os.path;
+
+// 裸C名绑定：名字首尾字符相同（第267轮修复，见267五·E1）——改前被当作
+// 字符串引号剥掉首尾，`b${PID}b`会绑到不存在的`${PID}`上（链接失败）。
+cpart {
+    static void b${PID}b(int32_t x, int32_t *result, void *listener) {
+        (void)listener;
+        *result = x + 1;
+    }
+}
+fn ${BINDFN}(int32 x) -> (int32 r) = cpart sq b${PID}b;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+sq ${NOVALUE}() -> () {
+}
+
+using ${EMPTYALIAS} = ();
+${EMPTYALIAS} ${GMOD};
+
+class ${BOX}::<T> {
+    public T value;
+    public int32 tag;
+
+    public sq __new__(T v, int32 t) -> (this) {
+        this.value = v;
+        this.tag = t;
+    }
+
+    public fn getTag() -> (int32 r) {
+        r = this.tag;
+    }
+}
+
+class ${HOLDER} {
+    public () v;
+    public int32 n;
+
+    public sq __new__(int32 n0) -> (this) {
+        this.v = ();
+        this.n = n0;
+    }
+
+    public static () s = ();
+}
+
+// 静态属性写在构造函数**之后**：初值的表达式切片与命令流顺序不同（静态属性
+// 命令被提到方法之前），第267轮修复了按顺序配对导致的错位（D1）。本类同时
+// 覆盖"静态属性初值"与"构造函数形参"同时存在的形状。
+class ${STATICORDER} {
+    public int32 n;
+
+    public sq __new__(int32 n0) -> (this) {
+        this.n = n0;
+    }
+
+    public static int32 s = ${C};
+}
+
+// 泛型函数体内声明T类型的局部量：声明处是类型参数，实例化成()/void都合法
+fn ${GENPROBE}::<T>() -> (int32 r) {
+    T x;
+    r = ${A};
+}
+
+// 泛型返回槽：T实例化成void/()时仍然是一个真实的返回槽（可赋值、可读）
+fn ${MAKEPROBE}::<T>() -> (T r) {
+    T x;
+    r = x;
+}
+
+// 同名方法重载 + 关键字实参（第267轮修复，见267五·E3）：带关键字实参的
+// 方法调用按"位置实参+关键字实参"覆盖的形参个数选重载，优先不靠默认值的。
+class ${PICKER} {
+    public fn pick(int32 x) -> (int32 r) {
+        r = x;
+    }
+    public fn pick(int32 x, int32 y = 2) -> (int32 r) {
+        r = x + y;
+    }
+}
+
+sq ${WRITEFILE}(string path, string text) -> () {
+    file f = open(path, "w");
+    write(f, text);
+}
+
+sq ${READFILE}(string path) -> (string result) {
+    file f = open(path, "r");
+    result = read(f);
+}
+
+// 失败返回false、成功返回true（两个分支互斥，符合单次赋值）
+sq ${TRYREPLACE}(string a, string b) -> (bool ok) {
+    try {
+        viola.os.replace(a, b);
+        ok = true;
+    } catch (Exception e) {
+        ok = false;
+    }
+}
+
+sq main() -> () {
+    // (1) 局部裸声明 + 空元组字面量赋值
+    () x;
+    x = ();
+    check(x.toString() == "()", "${LABEL_LOCAL}");
+    // (3) 从元组成员取值为()
+    ((), int32) t = (${NOVALUE}(), ${A});
+    () y = t[0];
+    check(y.toString() == "()", "${LABEL_ELEM}");
+    check(t.toString() == "((), ${A})", "${LABEL_TUPLE}");
+    // 模块级别名变量
+    ${GMOD} = ();
+    check(${GMOD}.toString() == "()", "${LABEL_GLOBAL}");
+    // 类字段与静态字段
+    ${HOLDER} h(${B});
+    check(h.v.toString() == "()", "${LABEL_FIELD}");
+    check(h.n == ${B}, "${LABEL_FIELD_INT}");
+    check(${HOLDER}.s.toString() == "()", "${LABEL_STATIC}");
+    // 静态属性写在构造函数之后：初值按自己的表达式解析（D1 的回归）
+    ${STATICORDER} so(${B});
+    check(${STATICORDER}.s == ${C}, "${LABEL_STATIC_ORDER}");
+    check(so.n == ${B}, "${LABEL_STATIC_ORDER_CTOR}");
+    // (4) ()[] 数组
+    ()[] xs = [(), ()];
+    check(xs.toString() == "[(), ()]", "${LABEL_ARR}");
+    check(xs.length() == 2, "${LABEL_ARR_LEN}");
+    // (3) 泛型数据槽：Box::<()> 与 Box::<unit>，泛型函数 T=()/unit
+    ${BOX}::<()> b1((), ${B});
+    check(b1.getTag() == ${B}, "${LABEL_BOX_EMPTY}");
+    ${BOX}::<unit> b2((), ${B});
+    check(b2.getTag() == ${B}, "${LABEL_BOX_VOID}");
+    check(b2.value.toString() == "()", "${LABEL_BOX_VOID_VALUE}");
+    int32 g1 = ${GENPROBE}::<()>();
+    int32 g2 = ${GENPROBE}::<unit>();
+    check(g1 == ${A} && g2 == ${A}, "${LABEL_GENPROBE}");
+    // auto推断的是**值**的类型：元组成员写作unit、泛型返回槽实例化成unit
+    // 都得到可用的`()`值（第267轮；"没有返回值"的调用仍被拒绝，见负向用例）
+    (unit, int32) tv = (${NOVALUE}(), ${A});
+    auto av = tv[0];
+    check(av.toString() == "()", "${LABEL_AUTO_VOID_ELEM}");
+    auto am = ${MAKEPROBE}::<unit>();
+    check(am.toString() == "()", "${LABEL_AUTO_GENERIC_RET}");
+    // 空元组值的相等：NULL槽位（元组成员未写入）与`()`字面量都是"()"，
+    // 必须相等（第267轮；见267五·H1的相邻形状）
+    ((), int32) tv2 = (${NOVALUE}(), ${A});
+    () zv = tv2[0];
+    check(zv == () && !(zv != ()), "${LABEL_EMPTY_NULL_EQ}");
+    // 裸C名绑定首尾同字符（267五·E1）
+    check(${BINDFN}(41) == 42, "${LABEL_BIND_NAME}");
+    // 方法重载 + 关键字实参（267五·E3）
+    ${PICKER} pk();
+    check(pk.pick(x = 3) == 3, "${LABEL_KW_OVERLOAD1}");
+    check(pk.pick(1, y = 5) == 6, "${LABEL_KW_OVERLOAD2}");
+    // (5) splitdrive：期望值随生成平台切换（marker防止跨平台复用旧产物）。
+    if (${IS_WINDOWS}) {
+        string[] d1 = viola.os.path.splitdrive("C:/tmp/x");
+        check(d1[0] == "C:" && d1[1] == "/tmp/x", "${LABEL_SD_DRIVE}");
+        string unc = "\\\\server\\share\\x";
+        string[] d2 = viola.os.path.splitdrive(unc);
+        check(d2[0] == "\\\\server\\share" && d2[1] == "\\x", "${LABEL_SD_UNC}");
+        string extUnc = "\\\\?\\UNC\\srv\\share\\x";
+        string[] d3 = viola.os.path.splitdrive(extUnc);
+        check(d3[0] == "\\\\?\\UNC\\srv\\share" && d3[1] == "\\x", "${LABEL_SD_EXTUNC}");
+    } else {
+        string driveLike = "C:/tmp/x";
+        string[] d1 = viola.os.path.splitdrive(driveLike);
+        check(d1[0] == "" && d1[1] == driveLike, "${LABEL_SD_DRIVE}");
+        string unc = "\\\\server\\share\\x";
+        string[] d2 = viola.os.path.splitdrive(unc);
+        check(d2[0] == "" && d2[1] == unc, "${LABEL_SD_UNC}");
+        string extUnc = "\\\\?\\UNC\\srv\\share\\x";
+        string[] d3 = viola.os.path.splitdrive(extUnc);
+        check(d3[0] == "" && d3[1] == extUnc, "${LABEL_SD_EXTUNC}");
+    }
+    string[] d4 = viola.os.path.splitdrive("rel/path");
+    check(d4[0] == "" && d4[1] == "rel/path", "${LABEL_SD_REL}");
+    string[] d5 = viola.os.path.splitdrive("");
+    check(d5[0] == "" && d5[1] == "", "${LABEL_SD_EMPTY}");
+    // (6) os.replace：文件替换 + 缺失源抛异常
+    string pa = "r267_${PID}_a.txt";
+    string pb = "r267_${PID}_b.txt";
+    ${WRITEFILE}(pa, "hello267-${A}");
+    viola.os.replace(pa, pb);
+    check(${READFILE}(pb) == "hello267-${A}", "${LABEL_REPLACE}");
+    viola.os.remove(pb);
+    bool missingThrew = ${TRYREPLACE}("r267_${PID}_missing.txt", pb);
+    check(!missingThrew, "${LABEL_REPLACE_MISSING}");
+    print("regress267 done ${PID}\n");
+}

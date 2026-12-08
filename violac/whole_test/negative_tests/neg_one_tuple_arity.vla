@@ -1,0 +1,11 @@
+// 一元组的目标数与值数必须一致：把二元组值写入`(int,)`目标是编译错误
+// （值与目标的成员个数不同，见开发疑问记录219二.6；同一形状的二元组写法
+// 由neg_unpack_arity一类用例覆盖）。
+// 期望报错：Too few targets for unpacking
+from viola.io import *;
+
+sq main() -> () {
+    (int,) t = (1, 2);
+    print(t[0].toString());
+    print("\n");
+}

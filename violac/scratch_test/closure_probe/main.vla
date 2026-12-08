@@ -1,0 +1,52 @@
+// 278轮探针C：自动哈希构造的机制验证（B9声明语句形式的闭包）。
+// dict仿制品：0参__new__（自动哈希，闭包经auto局部量赋给hasher字段）与
+// 1参__new__（显式哈希）并存。预期输出：11 7 11。
+from viola.io import *;
+
+fn hashOf(int64 v) -> (uint64 result) {
+    result = 11u64;
+}
+
+fn hashOf(string v) -> (uint64 result) {
+    result = 13u64;
+}
+
+fn zeroOfK::<K>() -> (K result) {
+    K zero;
+    result = zero;
+}
+
+fn hashStr(string v) -> (uint64 result) {
+    result = 7u64;
+}
+
+class Box::<K> {
+    K v;
+    (K) -> (uint64) hasher;
+
+    public sq __new__() -> (this) {
+        K zero = zeroOfK::<K>();
+        this.v = zero;
+        auto dispatch = sq(K key) -> (uint64 result) { result = hashOf(key); };
+        this.hasher = dispatch;
+    }
+
+    public sq __new__((K) -> (uint64) hasher) -> (this) {
+        K zero = zeroOfK::<K>();
+        this.v = zero;
+        this.hasher = hasher;
+    }
+
+    public fn probe() -> (uint64 result) {
+        result = this.hasher(this.v);
+    }
+}
+
+sq main() -> () {
+    Box::<int64> autoBox = Box::<int64>();
+    Box::<string> explicit = Box::<string>(hashStr);
+    print(autoBox.probe().toString());
+    print(explicit.probe().toString());
+    Box::<int64> autoBox2 = Box::<int64>();
+    print(autoBox2.probe().toString());
+}

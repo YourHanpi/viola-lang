@@ -1,0 +1,21 @@
+// cpart名字映射：导入类名Foo（裸名，作类型）与另一个类的字段Foo（成员名）
+// 同名时，宏无法两全：编译器报定向错误并提示成员访问写C名`Foo$f`
+// （见开发疑问记录254五·255.3）。
+// 期望报错：both as a member name
+from helper_mods.ambiguous_foo import *;
+
+class Holder {
+    public int32 Foo;
+    public int32 other;
+    public sq __new__(int32 a, int32 b) -> (this) { this.Foo = a; this.other = b; }
+}
+
+sq touch(Holder h, Foo f) -> (int32 r) {
+    cpart {
+        Foo *q = f;
+        h->Foo = h->Foo + q->v;
+    }
+    r = h.Foo;
+}
+
+sq main() -> () { Holder h(1, 2); Foo f(3); touch(h, f); }

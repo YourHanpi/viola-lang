@@ -1,0 +1,12 @@
+// 对象更新块在文件末尾仍未闭合：报"对象更新块没有配对的}"并指回左花括号，
+// 而不是裸的"Unexpected EOF: expected ';'"（见开发疑问记录254五·255.11）。
+// 期望报错：the object update block starting at
+class Box {
+    public int32 x;
+    public int32 y;
+    public sq __new__(int32 a, int32 b) -> (this) { this.x = a; this.y = b; }
+}
+
+sq main() -> () {
+    Box b(1, 2);
+    Box c = b => { .x = 3;

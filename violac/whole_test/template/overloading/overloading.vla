@@ -1,0 +1,265 @@
+from viola.io import *;
+from viola.os import exit;
+// Viola Overloading Test Template
+// Tests: function overloading and operator overloading
+//        + 混合数值类型的重载解析（数值提升，见开发疑问记录227二.3）
+
+// Function overloading - same name, different parameter types
+sq printValue(int value) -> () {
+    print("${INT_PREFIX}");
+    print("${SEPARATOR}");
+}
+
+sq printValue(double value) -> () {
+    print("${FLOAT_PREFIX}");
+    print("${SEPARATOR}");
+}
+
+sq printValue(string value) -> () {
+    print("${STR_PREFIX}");
+    print("${SEPARATOR}");
+}
+
+// Operator overloading example class
+class Vector2D {
+    double x;
+    double y;
+
+    public sq __new__(double x, double y) -> (this) {
+        this.x = x;
+        this.y = y;
+    }
+
+    // Overload + operator
+    public fn __add__(Vector2D other) -> (Vector2D result) {
+        result = Vector2D(this.x + other.x, this.y + other.y);
+    }
+
+    // Overload - operator
+    public fn __sub__(Vector2D other) -> (Vector2D result) {
+        result = Vector2D(this.x - other.x, this.y - other.y);
+    }
+
+    // Overload * operator (scalar multiplication)
+    public fn __mul__(double scalar) -> (Vector2D result) {
+        result = Vector2D(this.x * scalar, this.y * scalar);
+    }
+
+    // Overload == operator
+    public fn __eq__(Vector2D other) -> (bool result) {
+        result = (this.x == other.x) && (this.y == other.y);
+    }
+}
+
+// ================= 数值提升（见开发疑问记录227二.3） =================
+// 没有精确匹配时按C的通常算术转换选出"形参表逐参数都等于共同类型"的那个重载：
+// min(1.5f, 2.0)→float64重载、min(1, int64变量)→int64重载。下面一组标记重载
+// 用来确认选中的究竟是哪一个（返回值就是标记串）：
+//   int32+int32 → "i32"（精确匹配，**不能**被提升规则抢走）
+//   int32+int64 → "i64"、float32+float64 → "f64"、int32+float64 → "f64"、
+//   uint32+int32 → "u32"（同秩时无符号胜出，C的口径）
+fn ${PROMO_FUNC}(int32 x, int32 y) -> (string result) { result = "i32"; }
+fn ${PROMO_FUNC}(int64 x, int64 y) -> (string result) { result = "i64"; }
+fn ${PROMO_FUNC}(uint32 x, uint32 y) -> (string result) { result = "u32"; }
+fn ${PROMO_FUNC}(float32 x, float32 y) -> (string result) { result = "f32"; }
+fn ${PROMO_FUNC}(float64 x, float64 y) -> (string result) { result = "f64"; }
+
+// 单实参数值重载：字面量的类型恰等于某个形参类型时选中该重载（见开发疑问记录240/
+// 44.txt二.5的答复"可以"）；实参是变量时维持原有歧义行为（不在此处断言，见负向用例）
+fn ${PROMO_FUNC}One(float64 v) -> (string result) { result = "d"; }
+fn ${PROMO_FUNC}One(int64 v) -> (string result) { result = "i"; }
+
+class LitPicker {
+    public sq __new__() -> (this) {
+    }
+
+    public fn pick(float64 v) -> (string result) { result = "d"; }
+    public fn pick(int64 v) -> (string result) { result = "i"; }
+}
+
+// 重载名作值（见开发疑问记录241二.10/二.11）：在声明、赋值与实参三个位置，
+// 按已知的函数类型自动选定重载
+fn ovPick(int32 x) -> (int32 r) {
+    r = x + 1;
+}
+
+fn ovPick(string x) -> (string r) {
+    r = x + "!";
+}
+
+fn callOv((int32) -> (int32) fn2, int32 v) -> (int32 r) {
+    r = fn2(v);
+}
+
+// 重载方法作值的实参位置（见开发疑问记录46二.2(b)）：被调方相应形参的类型是
+// (OvPick, int32) -> (int32)，传 OvPick.pick 时按它选出int32重载
+fn applyPick(OvPick o, (OvPick, int32) -> (int32) f, int32 v) -> (int32 r) {
+    r = f(o, v);
+}
+
+// 方法名作值（见开发疑问记录241二.9）：类名上的方法作值，调用时接收者作第一个实参
+class OvPick {
+    public int32 base;
+
+    public sq __new__(int32 b) -> (this) {
+        this.base = b;
+    }
+
+    public fn pickOne(int32 x) -> (int32 r) {
+        r = this.base + x;
+    }
+
+    // 重载方法作值（见开发疑问记录46二.2(b)）：按声明类型选定重载时用
+    public fn pick(int32 x) -> (int32 r) {
+        r = this.base + x;
+    }
+
+    public fn pick(string x) -> (string r) {
+        r = x + "!";
+    }
+}
+
+// 覆写链上的方法作值（见开发疑问记录241五；本轮对抗探索发现：子类方法表里
+// 同时留着基类与覆写两份条目，方法作值误报"multiple overloads"且候选重复）
+class OvBase {
+    public int32 b;
+
+    public sq __new__(int32 x) -> (this) {
+        this.b = x;
+    }
+
+    public fn touch(int32 d) -> (int32 r) {
+        r = this.b + d;
+    }
+}
+
+class OvDerived extends OvBase {
+    public sq __new__(int32 x) -> (this) {
+        super = OvBase(x);
+    }
+
+    public fn touch(int32 d) -> (int32 r) {
+        r = this.b * d;
+    }
+}
+
+// 函数值数组（见开发疑问记录241五：数组字面量的元素签名检查此前缺失，
+// 不符的元素会在运行期按错误签名调用而崩溃；这里放同签名的元素）
+fn dblIt(int32 x) -> (int32 r) {
+    r = x * 2;
+}
+
+fn triIt(int32 x) -> (int32 r) {
+    r = x * 3;
+}
+
+sq check(bool condition, string label) -> () {
+    if (condition) { print("ok " + label + "\n"); }
+    else { print("FAILED " + label + "\n"); exit(1); }
+}
+
+sq main() -> () {
+    // Test function overloading
+    int ${INT_VAR} = ${INT_VAL};
+    double ${FLOAT_VAR} = ${FLOAT_VAL};
+    string ${STR_VAR} = "${STR_VAL}";
+
+    printValue(${INT_VAR});
+    printValue(${FLOAT_VAR});
+    printValue(${STR_VAR});
+
+    // Test operator overloading
+    Vector2D v1(${V1_X}, ${V1_Y});
+    Vector2D v2(${V2_X}, ${V2_Y});
+
+    Vector2D v3 = v1 + v2;
+    Vector2D v4 = v1 - v2;
+    Vector2D v5 = v1 * ${SCALAR_VAL};
+    bool areEqual = v1 == v2;
+
+    // 数值提升（见开发疑问记录227二.3）：精确匹配优先，混合类型按共同类型选
+    int32 ${PROMO_A} = ${PROMO_A_VAL};
+    int64 ${PROMO_B} = ${PROMO_B_VAL};
+    uint32 ${PROMO_U} = ${PROMO_U_VAL};
+    float32 ${PROMO_F} = ${PROMO_F_VAL};
+    float64 ${PROMO_D} = ${PROMO_D_VAL};
+    check(${PROMO_FUNC}(${PROMO_A}, ${PROMO_A}) == "i32", "exact int32 overload wins");
+    check(${PROMO_FUNC}(${PROMO_A}, ${PROMO_B}) == "i64", "int32+int64 -> int64");
+    check(${PROMO_FUNC}(${PROMO_B}, ${PROMO_A}) == "i64", "int64+int32 -> int64");
+    check(${PROMO_FUNC}(${PROMO_F}, ${PROMO_D}) == "f64", "float32+float64 -> float64");
+    check(${PROMO_FUNC}(${PROMO_A}, ${PROMO_D}) == "f64", "int32+float64 -> float64");
+    check(${PROMO_FUNC}(${PROMO_U}, ${PROMO_A}) == "u32", "uint32+int32 -> uint32");
+    check(${PROMO_FUNC}(${PROMO_F}, ${PROMO_F}) == "f32", "exact float32 overload wins");
+
+    // 单实参字面量（见开发疑问记录240/44.txt二.5）：`1.5`的内部类型名是double、
+    // 形参声明写作float64，两者按C算术口径归一，因此恰等判定生效；函数与方法、
+    // 位置与关键字两种形式都覆盖
+    check(${PROMO_FUNC}One(1.5) == "d", "single float literal -> float64 overload");
+    check(${PROMO_FUNC}One(v = 1.5) == "d", "single float literal kw -> float64 overload");
+    check(${PROMO_FUNC}One(3i64) == "i", "single int64 literal -> int64 overload");
+    LitPicker litPicker = LitPicker();
+    check(litPicker.pick(1.5) == "d", "method single float literal -> float64 overload");
+    check(litPicker.pick(v = 1.5) == "d", "method single float literal kw -> float64 overload");
+
+    // 方法名作值（见开发疑问记录241二.9）：类名上的方法取为值，接收者作第一个实参；
+    // 显式函数类型声明同样可用
+    OvPick ovPicker(0);
+    auto staticPick = OvPick.pickOne;
+    check(staticPick(ovPicker, ${INT_VAL}) == ${INT_VAL},
+          "method as value (class-level, receiver as first argument)");
+    (OvPick, int32) -> (int32) typedPick = OvPick.pickOne;
+    check(typedPick(ovPicker, ${INT_VAL}) == ${INT_VAL},
+          "method as value with explicit function type (receiver is the first parameter)");
+
+    // 实例接收者上的方法作值（见开发疑问记录46二.2(a)）：**绑定值**，接收者被
+    // 值捕获、不出现在签名里（`obj.m`的类型是方法类型去掉接收者），调用由值自己
+    // 提供接收者并按接收者的实际类型动态派发。241轮此形状（`auto s = c.sm;`）被
+    // 拒绝、由负向用例neg_method_value_instance断言，本轮按口径退役，改在这里
+    // 正向断言（该负向用例文件已删除）
+    auto boundOne = ovPicker.pickOne;
+    check(boundOne(${INT_VAL}) == ${INT_VAL}, "bound method value (auto-inferred)");
+    (int32) -> (int32) boundOneTyped = ovPicker.pickOne;
+    check(boundOneTyped(${INT_VAL}) == ${INT_VAL},
+          "bound method value (explicit function type, receiver not in the signature)");
+    check(callOv(ovPicker.pickOne, ${INT_VAL}) == ${INT_VAL},
+          "bound method value as an argument");
+
+    // 重载方法作值按声明类型选定（见开发疑问记录46二.2(b)）：声明位置（未绑定
+    // 的签名含接收者、绑定的不含）、赋值位置与实参位置三处都生效
+    (OvPick, int32) -> (int32) mDecl = OvPick.pick;
+    check(mDecl(ovPicker, ${INT_VAL}) == ${INT_VAL},
+          "overloaded method by declared type (unbound, declaration)");
+    (string) -> (string) mBoundDecl = ovPicker.pick;
+    check(mBoundDecl("${STR_VAL}") == "${STR_VAL}!",
+          "overloaded method by declared type (bound, declaration)");
+    (OvPick, string) -> (string) mAssign;
+    mAssign = OvPick.pick;
+    check(mAssign(ovPicker, "${STR_VAL}") == "${STR_VAL}!",
+          "overloaded method by declared type (assignment)");
+    check(applyPick(ovPicker, OvPick.pick, ${INT_VAL}) == ${INT_VAL},
+          "overloaded method by callee parameter type (argument position)");
+
+    // 重载名作值（见开发疑问记录241二.10/二.11）：声明位置按声明类型、
+    // 赋值位置按左侧已声明的函数类型、实参位置按被调方相应形参的类型选定重载
+    (string) -> (string) ovDecl = ovPick;
+    check(ovDecl("${STR_VAL}") == "${STR_VAL}!", "overload by declared type (declaration)");
+    (int32) -> (int32) ovAssign;
+    ovAssign = ovPick;
+    check(ovAssign(${INT_VAL}) == ${INT_VAL} + 1, "overload by declared type (assignment)");
+    check(callOv(ovPick, ${INT_VAL}) == ${INT_VAL} + 1,
+          "overload by callee parameter type (argument position)");
+
+    // 覆写链上的方法作值（241五）：取到的是最派生的覆写
+    OvDerived ovDerived(40);
+    auto derivedPick = OvDerived.touch;
+    check(derivedPick(ovDerived, 2) == 80,
+          "method value on an overriding subclass picks the override");
+    check(ovDerived.touch(2) == 80, "direct call still dispatches to the override");
+
+    // 函数值数组（241五：元素签名检查）
+    (int32) -> (int32)[] fnArr = [dblIt, triIt];
+    check(fnArr[0](21) == 42 && fnArr[1](14) == 42, "array of function values");
+
+    // Print verification
+    print("${PRINT_MESSAGE}");
+}

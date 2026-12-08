@@ -1,0 +1,27 @@
+// `del(super)`已在216轮删除（见开发疑问记录216二.11(e)）：wrapper/unsafe类的非unsafe
+// 成员的释放与对象回收改由编译器在用户__del__体之后自动完成（尾部：虚分派转发+
+// 成员释放+free(_this)），用户不再书写该语句；未书写__del__的wrapper/unsafe类由
+// 编译器补出析构。故书写`del(super)`是编译错误（本用例即该错误的反例）。
+// 与del相关的另一个写法`del(变量)`在Viola里从未存在（`del`只作为该语句的关键字出现，
+// 见global_parser的ParseDel），故本用例覆盖的是`del`唯一的既有含义。
+// 期望报错：has been removed: the compiler now releases the non-unsafe members of wrapper/unsafe classes automatically
+// （片段里不能出现左括号：run_negative_test.py按第一个左括号截断该行，故上面的片段
+//   从"has been removed:"起——报错全文是"Unexpected token: super. del(super) has been
+//   removed: ..."，见global_parser._parse_del_stmt）
+wrapper class Holder216 {
+    unsafe uint32 raw;
+    string name;
+
+    public sq __new__(string n) -> (this) {
+        this.raw = 1;
+        this.name = n;
+    }
+
+    public sq __del__() -> () {
+        del(super);
+    }
+}
+
+sq main() -> () {
+    Holder216 h = Holder216("n");
+}

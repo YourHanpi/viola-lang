@@ -1,0 +1,45 @@
+from viola.io import *;
+import viola.os;
+from viola.os import exit;
+import helper;
+// Viola增量编译回归测试的入口（非入口模块见helper.vla，运行器见run_incremental_test.py）
+// 覆盖：第二次编译（不带--clear-cache）跳过已是最新的模块后，被跳过模块的登记项
+// 仍被恢复——模块级初始化照常执行、跨模块泛型实例可用、元组类型仍有实现
+// （见开发疑问记录200二.7）。
+
+// 断言：条件不成立时打印并以致非零退出码结束（供测试脚本判定）
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+sq main() -> () {
+    // 被跳过模块的模块级初始化：counter在helper的__global__中被赋为42
+    check(helper.get_counter() == 42, "module init of the skipped module");
+    // 跨模块泛型函数实例
+    int number = helper.identity::<int>(5);
+    string text = helper.identity::<string>("hello");
+    check(number == 5 && text == "hello", "cross-module generic function");
+    // 跨模块泛型类实例：其实例初始化文本写在helper的__global__中
+    helper.Box::<int> box(number + 2);
+    check(box.get() == 7, "cross-module generic class");
+    // 多数值返回（元组类型）
+    int left, int right = helper.split_pair(box.get());
+    check(left == 7 && right == 8, "tuple type");
+    // 跨模块异步调用：包装体在helper的.c中，而返回值的元组类型在入口模块的.c中
+    // 被引用、实现按登记方生成——第二次编译跳过helper后它必须仍在（否则链接报
+    // Tuple$viola$lang$int32$viola$lang$string$__del__$_0未定义）
+    async int pair_number, string pair_label = helper.labeled_pair(box.get());
+    check(pair_number == 8 && pair_label == "pair", "async wrapper tuple");
+    // 跨模块的值相等：元组的__eq__/__ne__由helper的调用点请求、实现按元素类型
+    // 生成在入口的__main__.c中（见开发疑问记录261）
+    check(helper.compare_pairs(box.get()), "tuple equality across skipped module");
+    check(helper.describe_pair(box.get()) == "(7, 8)", "tuple toString across skipped module");
+    // 跨模块的数组toString：登记发生在helper、实现生成在入口的__main__.c中
+    check(helper.describe_values(box.get()) == "[7, 8]", "array toString across skipped module");
+    print("incremental test finished\n");
+}

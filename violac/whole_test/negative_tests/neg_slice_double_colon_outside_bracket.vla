@@ -1,0 +1,11 @@
+// 方括号外（不是切片位置）的`::`仍是SCOPE记号，不按两个冒号拆开，故不能当切片写：
+// 语言里模块限定用点号（如viola.lang.function.Function），`::`只用于泛型起点`::<`，
+// 单独的`::`此前是词法错、现在是语法错，不会被静默当成省略上界（见开发疑问记录206一.5(b)）：
+// 期望报错：Unexpected token: ::
+from viola.io import *;
+
+sq main() -> () {
+    int x = 1;
+    int y = x::2;
+    print(y.toString() + "\n");
+}

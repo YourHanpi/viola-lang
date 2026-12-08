@@ -1,0 +1,14 @@
+// 具名函数值变量在模块级初始化期调用时同样判前向（58.txt二.3的答复"可以"，
+// 开发疑问记录253二.3）：`FP = late;`只取函数值，调用点没有`_func`（函数值
+// 调用），原先整条形状不检。
+// 期望报错：Module-level initialization at line 8 calls function late, which is declared later
+from viola.io import *;
+
+(int32) -> (int32) FP = late;
+int32 V = FP(4);
+
+sq late(int32 x) -> (int32 r) {
+    r = x + 1;
+}
+
+sq main() -> () { }

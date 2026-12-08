@@ -1,0 +1,18 @@
+// 249二.11：泛型接口的实现方法返回类型与**替换后**的接口签名不符 -> 编译错误。
+// 期望报错：Class C implements G::<int32>.get() with a different return type: the interface declares () -> (int32) but the class implements () -> (string)
+from viola.io import *;
+
+interface G::<T> {
+    fn get() -> (T r);
+}
+
+class C impl G::<int32> {
+    public sq __new__() -> (this) { }
+
+    public fn get() -> (string r) {
+        r = "x";
+    }
+}
+
+sq main() -> () {
+}

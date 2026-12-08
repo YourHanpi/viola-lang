@@ -1,0 +1,12 @@
+// 数组成员是unsafe成员（Pointer::<T>，C层是裸指针）时，数组转换必须保持不变
+// （见开发疑问记录203一.12的答复）。裸指针没有$$vtable，其类型信息是ptr这一
+// 共用常量（见runtime_type_tag_expression）：Pointer::<uint8>[]与
+// Pointer::<uint16>[]在运行期分不出来，按数组自身类型信息检查会把两者判成同一
+// 个类型而**错误放行**，故仍为编译期错误。
+//（报错文本中的两边类型名都是viola.lang.Pointer：指针类型的source_name按
+//  "命名空间+类名"给出，不含类型实参，见PointerTypeName.source_name）
+// 期望报错：Cannot cast ...: the array element types must be identical unless they are classes whose runtime type is known
+sq main() -> () {
+    Pointer::<uint8>[] raw = [];
+    Pointer::<uint16>[] raw2 = (as Pointer::<uint16>[])raw;
+}

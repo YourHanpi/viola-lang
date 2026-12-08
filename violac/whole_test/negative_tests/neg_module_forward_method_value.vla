@@ -1,0 +1,13 @@
+// 方法值在模块级初始化期调用时，静态方法/构造按所属类的声明行号判前向
+// （58.txt二.3的答复"可以"，开发疑问记录253二.3）。
+// 期望报错：Module-level initialization at line 7 calls static method NegMvCls.stat, whose class is declared later
+from viola.io import *;
+
+(int32) -> (int32) M = NegMvCls.stat;
+int32 V = M(1);
+
+class NegMvCls {
+    public static fn stat(int32 x) -> (int32 r) { r = x + 1; }
+}
+
+sq main() -> () { }

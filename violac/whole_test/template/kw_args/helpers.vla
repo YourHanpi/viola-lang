@@ -1,0 +1,181 @@
+// 关键字实参、重载与默认参数的跨模块测试模块（见开发疑问记录202二.5、二.13）。
+// 本模块的函数/方法/构造函数都由入口模块以关键字实参调用，覆盖：
+// 按参数个数重载、按参数类型重载、泛型函数、默认参数、构造函数重载、方法重载。
+from viola.io import *;
+
+// 按参数个数重载
+public fn describe${PID}(int a) -> (string r) {
+    r = "one";
+}
+
+public fn describe${PID}(int a, int b) -> (string r) {
+    r = "two:" + (a + b).toString();
+}
+
+// 按参数类型重载
+public fn kindOf${PID}(int v) -> (string r) {
+    r = "int";
+}
+
+public fn kindOf${PID}(string v) -> (string r) {
+    r = "string";
+}
+
+// 泛型函数（显式类型实参）
+public fn idOf${PID}::<T>(T v) -> (T r) {
+    r = v;
+}
+
+public fn firstOf${PID}::<A, B>(A a, B b) -> (A r) {
+    r = a;
+}
+
+// 供函数值调用
+public fn bump${PID}(int v) -> (int r) {
+    r = v + 1;
+}
+
+// 无返回值函数（供语句形式的异步调用）
+public sq note${PID}(int v) -> () {
+    print("note " + v.toString() + "\n");
+}
+
+// 默认参数：只写实参名时取默认值
+public fn padTo${PID}(string text, int width = ${W}, string fill = "-") -> (string r) {
+    r = text + fill + width.toString();
+}
+
+class Shape${PID} {
+    public int sides;
+
+    public sq __new__(int sides) -> (this) {
+        this.sides = sides;
+    }
+
+    // 按参数个数重载的方法
+    public fn area${PID}(int a) -> (int r) {
+        r = a * 2;
+    }
+
+    public fn area${PID}(int a, int b) -> (int r) {
+        r = a * b;
+    }
+}
+
+class Pair${PID} {
+    public int first;
+    public int second;
+
+    // 构造函数重载
+    public sq __new__(int first, int second) -> (this) {
+        this.first = first;
+        this.second = second;
+    }
+
+    public sq __new__(int only) -> (this) {
+        this.first = only;
+        this.second = only * ${MUL};
+    }
+}
+
+// 泛型类（跨模块实例化）+ 关键字实参的构造调用
+class Box${PID}::<T> {
+    public T value;
+
+    public sq __new__(T value) -> (this) {
+        this.value = value;
+    }
+}
+
+// ---- 关键字实参的类型转换与位置实参**同一方向**（见开发疑问记录239/43.txt二.7）----
+// 子类实例按关键字传给基类形参必须与按位置传递同为合法（改前关键字过滤用
+// "形参->实参"方向，`legCount${PID}(a = 狗实例)`被整条判否、报"找不到重载"）。
+public class Animal${PID} {
+    public int legs;
+
+    public sq __new__() -> (this) {
+        this.legs = 4;
+    }
+}
+
+public class Dog${PID} extends Animal${PID} {
+    public sq __new__() -> (this) {
+        super = Animal${PID}();
+    }
+}
+
+public fn legCount${PID}(Animal${PID} a) -> (int r) {
+    r = a.legs;
+}
+
+// 两个重载：迫使关键字调用走find_functions的重载解析（单一函数会命中按名
+// 直接解析的路径，覆盖不到本判据）
+public fn kindOfLegs${PID}(Animal${PID} a) -> (string r) {
+    r = "animal";
+}
+
+public fn kindOfLegs${PID}(int x) -> (string r) {
+    r = "int";
+}
+
+class Keeper${PID} {
+    public int legs;
+
+    public sq __new__() -> (this) {
+        this.legs = 4;
+    }
+
+    public fn count${PID}(Animal${PID} a) -> (int r) {
+        r = a.legs;
+    }
+}
+
+// ---- 关键字实参的其余路径（见开发疑问记录239）----
+// 函数值形参：关键字实参传函数名。改前函数值的同步/异步包装入口会被输出两遍
+// （关键字实参同时登记在位置实参表与关键字表里、两处都收集outer_text），
+// 生成的C报`redefinition of '$$_N$$syncWrap'`（见开发疑问记录239五的r3_dupwrap_kw）
+public fn applyTwice${PID}((int) -> (int) f, int v) -> (int r) {
+    r = f(f(v));
+}
+
+// 数值重载：关键字形式与位置形式必须选中同一个重载（见开发疑问记录239二.7的
+// "与CPython行为更接近"：共同类型折算原先对带关键字实参的调用直接放弃）
+public fn pickNum${PID}(float64 v) -> (string r) {
+    r = "float64";
+}
+
+public fn pickNum${PID}(int64 v) -> (string r) {
+    r = "int64";
+}
+
+public fn pickPair${PID}(float64 v, float64 w) -> (string r) {
+    r = "float64";
+}
+
+public fn pickPair${PID}(int64 v, int64 w) -> (string r) {
+    r = "int64";
+}
+
+// 关键字实参求值顺序探针（见开发疑问记录244二.2）：wrapper类的unsafe成员当可写的
+// 计数板，每次next()取一个递增号——求值顺序由"哪个实参拿到几号"观察。
+// next()是sq方法（见开发疑问记录245二.2的答复"fn不应当允许对unsafe成员赋值"）：
+// fn体的语句会按依赖排序重排/丢弃，unsafe成员的写入在那里没有确定的执行时点，
+// 编译器对该写法报定向错误，故本探针按建议写成sq
+public wrapper class OrderProbe${PID} {
+    unsafe int32 seq;
+    public sq __new__() -> (this) { this.seq = 0; }
+    public sq next() -> (int32 r) { this.seq = this.seq + 1; r = this.seq; }
+}
+
+// 参数按声明位置传（a在前），故书写顺序可由a、b各自拿到的号反推
+public fn orderPair${PID}(int32 a, int32 b) -> (int32 r) {
+    r = a * 10 + b;
+}
+
+public class OrderHost${PID} {
+    public int32 base;
+    public sq __new__(int32 base) -> (this) { this.base = base; }
+    public fn orderPair${PID}(int32 a, int32 b) -> (int32 r) {
+        r = a * 10 + b + this.base;
+    }
+}

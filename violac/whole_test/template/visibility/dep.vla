@@ -1,0 +1,20 @@
+// visibility模板：被"中间模块"导入的底层模块（见开发疑问记录230二.3）。
+// 入口模块**只**导入mid.vla，故本模块的符号对入口模块不可见（传递依赖）；
+// mid.vla 自己直接导入本模块，故它能照常按限定名与裸名调用。
+public fn depValue_${PID}(int x) -> (int r) {
+    r = x * 3 + ${DEP_ADD};
+}
+
+// 传递依赖的另一面：本模块的类型在入口模块里也不可见（同名类在入口模块里
+// 可以照常定义，见main.vla的保留名一节）
+public class DepBox_${PID} {
+    public int value;
+
+    public sq __new__(int v) -> (this) {
+        this.value = v;
+    }
+
+    public fn get() -> (int r) {
+        r = this.value;
+    }
+}

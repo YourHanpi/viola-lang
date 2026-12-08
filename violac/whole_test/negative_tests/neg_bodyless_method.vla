@@ -1,0 +1,14 @@
+// 普通类里无体的方法声明（漏写函数体、也不是抽象方法）：改前被静默接受并当成
+// "实现由运行库提供"的原生方法，调用/取值时才在C链接阶段报`undefined symbol`。
+// 现在在**声明处**报出定向错误（见开发疑问记录243五·10）。
+// 期望报错：has no body: a method declaration without a body is only allowed in a wrapper class
+public class BodylessC {
+    public int32 v;
+
+    public fn read() -> (int32 r);
+}
+
+sq main() -> () {
+    BodylessC c();
+    int32 r = c.read();
+}

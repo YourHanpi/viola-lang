@@ -1,0 +1,14 @@
+// 表达式后残留记号（and不是Viola的运算符）：
+// 期望报错：Unexpected token: and（原先静默丢弃and b，含义被改变，见开发疑问记录197）
+from viola.io import *;
+
+fn getId(int i) -> (int r) {
+    r = i;
+}
+
+sq main() -> () {
+    int a = getId(1);
+    int b = getId(2);
+    bool ok = a >= 0 and b >= 0;
+    if (ok) { print("ok\n"); } else { print("bad\n"); }
+}

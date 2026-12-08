@@ -1,0 +1,216 @@
+from viola.io import *;
+import viola.lang.exception;
+import viola.os;
+from viola.os import exit;
+import viola.util.array as array;
+// Viola 0.1 回归测试模板：异步调用与跨模块泛型实例的分派
+// 覆盖：
+//   - 跨模块泛型类实例（viola.util.array的Array::<T>）的虚分派：其$$vtable的
+//     初始化文本必须补入定义模块的__global__，否则虚函数表为NULL（见开发疑问
+//     记录6.txt"三"第9条）；
+//   - 异步数组方法在异常路径上必须正常返回（原先生成的包装体会原地死循环，
+//     工作线程永不返回，见开发疑问记录6.txt"三"第10条）；
+//   - 函数值调用的关键字名与关键字实参类型检查（见6.txt"三"第8条）；
+//   - 兄弟块中的同名局部变量（见6.txt"三"第1、2条）。
+
+// 断言：条件不成立时打印并以致非零退出码结束
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+fn addPair(int left, int right) -> (int r) {
+    r = left + right;
+}
+
+// 异步串行化判据的探针（见开发疑问记录244二.1的答复(b)）：wrapper类的方法写自己的
+// unsafe成员，且先sleep一段——该子句若退化为同步，紧随其后的读取必然看到结果；
+// 若仍按异步入队，任务不可能在读取前完成（sleep保证时间差）
+wrapper class AsyncProbeC${PID} {
+    unsafe int32 n;
+    public sq __new__(int32 start) -> (this) { this.n = start; }
+    public sq slowBump(int32 step) -> () {
+        viola.os.sleep(${SERIAL_MS});
+        this.n = this.n + step;
+    }
+    public fn read() -> (int32 r) { r = this.n; }
+}
+
+// 接口静态类型接收者的运行期串行化探针（见开发疑问记录245二.9的答复"应当按照
+// 前者尽快实现"）：接收者的静态类型是接口`Mover${PID}`，动态实现在wrapper类上
+// ——判据看不到静态类型，只能按**动态类型**判定（见"unsafe与wrapper"一节）。
+// 同一形状的sleep用于观察：动态类型命中wrapper实现时该调用在**调用方线程**上
+// 就地执行，紧随其后的读取必然看到结果
+interface Mover${PID} {
+    sq slowBump(int32 step) -> ();
+    fn read() -> (int32 r);
+}
+
+wrapper class IfaceProbeC${PID} impl Mover${PID} {
+    unsafe int32 n;
+    public sq __new__(int32 start) -> (this) { this.n = start; }
+    public sq slowBump(int32 step) -> () {
+        viola.os.sleep(${SERIAL_MS});
+        this.n = this.n + step;
+    }
+    public fn read() -> (int32 r) { r = this.n; }
+}
+
+// 对照：同一接口的**普通类**实现（非wrapper）——动态类型不是wrapper/unsafe类，
+// 该调用仍真异步（本探针只用于断言"不崩溃、结果最终正确"，不检查时点）。
+// 注意普通类的成员只能在构造函数里赋值（`slowBump`因此不改状态；要改状态就得用
+// wrapper类或cpart块），故对照只断言返回值的正确性
+class PlainMover${PID} impl Mover${PID} {
+    public int32 base;
+    public sq __new__(int32 start) -> (this) { this.base = start; }
+    public sq slowBump(int32 step) -> () {
+        _ = step;
+        viola.os.sleep(1);
+    }
+    public fn read() -> (int32 r) { r = this.base; }
+}
+
+// 方法值经实参传给别的函数后在其体内调用（第245轮补，见开发疑问记录245三·12）：
+// 绑定方法值在创建处按接收者类型置`$managed`标记（wrapper/unsafe类⇒1），该标记随
+// 值走，故被调方里的`f(...)`同样按"就地执行"处理
+sq callFnArg${PID}((int32) -> () f, int32 step) -> () {
+    f(step);
+}
+
+fn pairUp(int base) -> (int first, int second) {
+    first = base + ${A};
+    second = base + ${B};
+}
+
+sq main() -> () {
+    // 1. 跨模块泛型类实例：构造、方法调用（均经虚分派）、异步调用
+    int[] numbers = [${A}, ${B}, ${C}];
+    array.Array::<int> wrapped(numbers);
+    check(wrapped.length() == 3, "cross-module generic instance length");
+    array.Array::<int> extended = wrapped.append(${D});
+    check(extended.length() == 4, "cross-module generic instance append");
+    check(extended[3] == ${D}, "cross-module generic instance getitem");
+
+    // 2. 异步数组方法：正常路径与异常路径都必须返回
+    async uint64 lengthNow = wrapped.length();
+    check(lengthNow == 3, "async generic instance method");
+    try {
+        async int[] bad = numbers => {
+            [${BAD_INDEX}] = 1
+        };
+        int[] got = bad;
+        check(got.length() == -1, "async out-of-range assignment must raise");
+    } catch Exception e {
+        check(e.what().length() > 0, "async out-of-range assignment raises");
+    }
+
+    // 3. 函数值调用：按参数名传参、未知关键字名、关键字实参类型不符
+    (int, int) -> (int) adder = addPair;
+    int named = adder(left = ${A}, right = ${B});
+    check(named == ${A} + ${B}, "function value call by keyword name");
+    try {
+        int dropped = adder(left = 1, missing${PID} = 2);
+        check(dropped == -1, "unknown keyword name must not be ignored");
+    } catch (TypeError e2) {
+        // 运行库的keywordNameError按TypeError上报（见开发疑问记录228二.1）
+        check(e2.what().length() > 0, "unknown keyword name raises TypeError");
+    } catch (Exception e2b) {
+        check(false, "unknown keyword name must raise TypeError, not a base Exception");
+    }
+    try {
+        string wrongType = "text";
+        int bad2 = adder(left = wrongType, right = 2);
+        check(bad2 == -1, "keyword argument type mismatch must not pass");
+    } catch (TypeError e3) {
+        // 运行库的argumentTypeError按TypeError上报（见开发疑问记录228二.1）
+        check(e3.what().length() > 0, "keyword argument type mismatch raises TypeError");
+    } catch (Exception e3b) {
+        check(false, "keyword argument type mismatch must raise TypeError, not a base Exception");
+    }
+
+    // 5. 异步调用点的实参检查异常必须被所在try接住（见开发疑问记录228五.1）：
+    //    等待点改前只发布**任务**的异常，不采纳槽位上实参检查（未知名/类型不符）
+    //    留下的那条，异常因而逃离try一路带到调用方。
+    try {
+        async int v${PID} = adder(left = 1, nope${PID} = 2);
+        int used${PID} = v${PID};
+        check(used${PID} == -1, "async bad keyword call must raise");
+    } catch (TypeError e4) {
+        // 文本按CPython口径（见开发疑问记录229二.1）：`f() got an unexpected
+        // keyword argument 'x'`
+        check(e4.what().find("got an unexpected keyword argument") != 0xFFFFFFFF,
+              "async keyword error is a TypeError caught by the enclosing try");
+    } catch (Exception e4b) {
+        check(false, "async keyword error must be a TypeError");
+    }
+
+    // 4. 兄弟块中的同名局部变量（块内可见、C名唯一）
+    {
+        int each = ${A};
+        check(each == ${A}, "sibling block variable 1");
+    }
+    {
+        int each = ${B};
+        check(each == ${B}, "sibling block variable 2");
+    }
+    if (${A} > 0) {
+        int each = ${C};
+        check(each == ${C}, "branch block variable");
+    } else {
+        int each = ${D};
+        check(each == ${D}, "else branch variable");
+    }
+
+    // 6. 异步调用的单目标元组形状（见开发疑问记录241二.8的答复"是的"）：
+    //    单个目标、值为元组时推断/接收整个元组（与同步侧240轮的口径一致）；
+    //    改前两者都报 `Too few targets for unpacking`（226轮曾把显式形状留作
+    //    "另行设计"，241轮一并放开）。
+    async auto tupA${PID} = pairUp(0);
+    check(tupA${PID}[0] == ${A} && tupA${PID}[1] == ${B},
+          "async auto target infers the whole tuple");
+    async (int, int) tupB${PID} = pairUp(${C});
+    check(tupB${PID}[0] == ${C} + ${A} && tupB${PID}[1] == ${C} + ${B},
+          "async explicit tuple target receives the whole tuple");
+
+    // 7. 涉及wrapper/unsafe类对象的async语句退化为同步（见开发疑问记录244二.1的
+    //    答复(b)）：`ap.slowBump(...)`声明在wrapper类上，故该语句在调用方线程
+    //    就地执行——方法先sleep一段，未退化时紧随其后的读取必然看不到结果
+    AsyncProbeC${PID} ap(${A});
+    async ap.slowBump(${B});
+    check(ap.read() == ${A} + ${B},
+          "async call on a wrapper-class method executes synchronously");
+    // 对照：实参都是基本类型的自由函数调用仍异步执行（判据不扩大到自由函数）
+    async int freeRes = addPair(${A}, ${C});
+    check(freeRes == ${A} + ${C}, "an async free function call still returns its value");
+
+    // 8. 接收者静态类型是**接口**、动态落到wrapper实现的async调用同样串行化
+    //    （见开发疑问记录245二.9的答复"应当按照前者尽快实现"）：判据只看静态类型
+    //    时看不到该实现，第245轮起按**动态类型**判定——命中wrapper/unsafe实现时
+    //    在调用方线程上就地执行，紧随其后的读取必然看到结果
+    IfaceProbeC${PID} ipc(${A});
+    Mover${PID} mp = ipc;
+    async mp.slowBump(${B});
+    check(ipc.read() == ${A} + ${B},
+          "async call on an interface receiver with a wrapper implementation executes synchronously");
+    // 对照：同一接口的普通类实现（动态类型不是wrapper/unsafe类）照常按异步执行，
+    //       结果最终正确（不断言时点）
+    PlainMover${PID} pm(${C});
+    Mover${PID} mp2 = pm;
+    async int32 plainRes = mp2.read();
+    check(plainRes == ${C}, "async call on an interface receiver with a plain class still works");
+
+    // 9. 方法值经实参传给**别的函数**、在函数体内调用（第245轮补）：方法值结构体
+    //    带`$managed`标记（绑定处按接收者类型置位、随值走），故该async调用同样在
+    //    调用方线程上就地执行——slowBump先sleep再写，未就地执行时紧随其后的读取
+    //    看不到结果（见开发疑问记录245三·12与五·F7）
+    AsyncProbeC${PID} apmv(${A});
+    auto bvmv = apmv.slowBump;
+    async callFnArg${PID}(bvmv, ${B});
+    check(apmv.read() == ${A} + ${B},
+          "async call through a method value passed as an argument executes synchronously");
+    print("async dispatch test #${PID} completed\n");
+}

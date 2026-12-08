@@ -1,0 +1,13 @@
+// `cpart` 语句只允许出现在模块级与函数体内，枚举体内必须拒绝
+// （见开发疑问记录222二.5的区域跟踪；枚举体不是原始C文本区域）。
+// 期望报错：Unexpected token: cpart
+from viola.io import *;
+
+enum E10 {
+    cpart { static int a10_f(void) { return 10; } }
+    A
+}
+
+sq main() -> () {
+    print("ok\n");
+}

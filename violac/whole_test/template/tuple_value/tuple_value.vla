@@ -1,0 +1,203 @@
+// tuple_value 模板：**值位置上的多返回值调用**（见开发疑问记录225二.7）。
+//
+// 多返回值调用出现在子表达式位置时，它的值是"由各返回值构成的元组"：可作实参、
+// 作接收者、可下标读取、可嵌套。上一轮（224二.3）对这种写法直接报错。
+// 覆盖：
+//   (1) 整型元组作实参（借用）＋作接收者（toString）＋下标读取；
+//   (2) 嵌套元组 `((int, int) t, int c)` 的成员访问；
+//   (3) 对象成员的元组：作实参、作接收者、语句形式丢弃、多目标解包四条路径的
+//       "构造数==析构数"（元组持有对象成员的一份计数，见开发疑问记录190/192）；
+//   (4) 被调方写返回值之后抛异常：元组值已建立但调用方跳过使用，计数仍平衡；
+//   (5) 尾递归回跳里每轮构造元组值：回跳清理能引用到返回槽位与元组临时量
+//       （`$$_N`命名使其能被提升到函数作用域，见开发疑问记录224二.3/225二.10）。
+// 断言口径与slot_release模板一致：wrapper对象的构造计数与析构计数在N轮后必须相等；
+// 计数判定在cpart块里做（cpart里定义的C函数不能从Viola表达式调用，见手册）。
+// 变体的类名、函数名、常量与轮数由template_runner按project_id随机化，
+// 避免"变体之间只差一个常量"的假绿。
+import cpart <stdio.h>;
+import cpart <stdlib.h>;
+from viola.io import *;
+import viola.os;
+from viola.os import exit;
+import viola.lang.exception;
+
+cpart {
+    static int tv_news = 0;
+    static int tv_dels = 0;
+    static void tv_reset(void) { tv_news = 0; tv_dels = 0; }
+    static void tv_verdict(const char *label, int expectedNews) {
+        printf("  %s news=%d dels=%d\n", label, tv_news, tv_dels);
+        fflush(stdout);
+        if (tv_news != tv_dels || tv_news != expectedNews) {
+            printf("FAILED %s (news=%d dels=%d expected=%d)\n",
+                   label, tv_news, tv_dels, expectedNews);
+            fflush(stdout);
+            exit(1);
+        }
+    }
+}
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+wrapper class ${CLASS_NAME} {
+    public int id;
+    public sq __new__(int i) -> (this) { this.id = i; cpart { tv_news = tv_news + 1; } }
+    public sq __del__() -> () { cpart { tv_dels = tv_dels + 1; } }
+    public fn idOf() -> (int r) { r = this.id; }
+}
+
+// (1) 整型多返回值：值位置的三种用法
+fn ${PAIR_NAME}(int a, int b) -> (int x, int y) {
+    x = a;
+    y = b;
+}
+
+fn ${PAIR_SUM}((int, int) t) -> (int r) {
+    r = t[0] + t[1];
+}
+
+// (2) 嵌套元组：值是 ((int, int), int)
+// 注：226二.1起`t = ${PAIR_NAME}(a, a + 1);`（把多返回值调用的元组值写进元组类型的
+// 变量）也已支持，见(6)；此处仍按元组字面量构造，两条路径都要覆盖。
+fn ${NESTED_NAME}(int a) -> ((int, int) t, int c) {
+    t = (a, a + 1);
+    c = a + ${NESTED_OFFSET};
+}
+
+// (6) 单目标接收多返回值调用的元组值（226二.1）：返回槽位是元组类型
+sq ${PAIR_SLOT}(int a, int b) -> ((int, int) r) {
+    r = ${PAIR_NAME}(a, b);
+}
+
+// (3) 对象成员的元组
+fn ${OBJS_NAME}(int a) -> (${CLASS_NAME} p, ${CLASS_NAME} q) {
+    p = ${CLASS_NAME}(a);
+    q = ${CLASS_NAME}(a + 1);
+}
+
+fn ${OBJ_SUM}((${CLASS_NAME}, ${CLASS_NAME}) t) -> (int r) {
+    r = t[0].idOf() + t[1].idOf();
+}
+
+// (4) 写返回值之后抛：元组值已由返回槽位建立，异常沿语句的清理路径传播
+sq ${THROW_NAME}(int a) -> (${CLASS_NAME} p, ${CLASS_NAME} q) {
+    p = ${CLASS_NAME}(a);
+    q = ${CLASS_NAME}(a + 1);
+    throw RuntimeException("${MSG_A}");
+}
+
+// (5) 尾递归回跳：每轮的实参里都有一个元组值
+sq ${LOOP_NAME}(int n, int acc) -> (int r) {
+    if (n <= 0) {
+        r = acc;
+    } else {
+        r = ${LOOP_NAME}(n - 1, acc + ${OBJ_SUM}(${OBJS_NAME}(n)));
+    }
+}
+
+// 尾递归回跳：实参里的整型元组值（每轮构造一次元组）
+sq ${LOOP_PAIR}(int n, int acc) -> (int r) {
+    if (n <= 0) {
+        r = acc;
+    } else {
+        r = ${LOOP_PAIR}(n - 1, acc + ${PAIR_SUM}(${PAIR_NAME}(n, n + 1)));
+    }
+}
+
+sq main() -> () {
+    cpart { setvbuf(stdout, NULL, _IONBF, 0); }
+    int a = ${BASE_A};
+    int b = ${BASE_B};
+
+    // (1) 值位置：实参 / 接收者 / 下标
+    check(${PAIR_SUM}(${PAIR_NAME}(a, b)) == a + b, "${LABEL_ARG}");
+    check(${PAIR_NAME}(a, b).toString() ==
+          "(" + a.toString() + ", " + b.toString() + ")", "${LABEL_TOSTRING}");
+    check(${PAIR_NAME}(a, b)[0] == a && ${PAIR_NAME}(a, b)[1] == b, "${LABEL_INDEX}");
+    check(${PAIR_NAME}(a, b).toString() ==
+          ${PAIR_NAME}(a, b).toString(), "${LABEL_STABLE}");
+
+    // (2) 嵌套元组的成员访问
+    check(${NESTED_NAME}(a)[0][1] == a + 1 && ${NESTED_NAME}(a)[1] == a + ${NESTED_OFFSET},
+          "${LABEL_NESTED}");
+
+    // (3a) 对象成员作实参（形参只借用）：元组与对象都由语句的临时变量路径归还
+    cpart { tv_reset(); }
+    check(${OBJ_SUM}(${OBJS_NAME}(${OBJ_ID})) == ${OBJ_ID} * 2 + 1, "${LABEL_OBJARG}");
+    cpart { tv_verdict("${LABEL_OBJARG}", 2); }
+
+    // (3b) 对象成员作接收者
+    cpart { tv_reset(); }
+    string rendered = ${OBJS_NAME}(${OBJ_ID}).toString();
+    check(rendered.startsWith("("), "${LABEL_OBJSTR}");
+    cpart { tv_verdict("${LABEL_OBJSTR}", 2); }
+
+    // (3c) 语句形式丢弃：不构造元组（对照；丢弃路径一直是"按返回值建立丢弃槽位"）
+    cpart { tv_reset(); }
+    ${OBJS_NAME}(${OBJ_ID});
+    cpart { tv_verdict("${LABEL_DISCARD}", 2); }
+
+    // (3d) 多目标解包（既有形状）：与值位置路径的计数口径必须一致
+    cpart { tv_reset(); }
+    ${CLASS_NAME} p1, ${CLASS_NAME} p2 = *${OBJS_NAME}(${OBJ_ID});
+    check(p1.idOf() == ${OBJ_ID} && p2.idOf() == ${OBJ_ID} + 1, "${LABEL_UNPACK}");
+    cpart { tv_verdict("${LABEL_UNPACK}", 2); }
+
+    // (5) 尾递归回跳：元组值（对象成员）
+    cpart { tv_reset(); }
+    int loopSum = ${LOOP_NAME}(${ROUNDS}, 0);
+    cpart { tv_verdict("${LABEL_LOOP}", ${ROUNDS} * 2); }
+    check(loopSum == ${ROUNDS} * ${ROUNDS} + ${ROUNDS} * 2, "${LABEL_LOOP_VALUE}");
+
+    // (5b) 尾递归回跳：元组值（整型成员）
+    // 局部变量的名字不要与随机挑选的函数名池同名（原先叫pairSum：池里选中
+    // "pairSum"的变体下，下面(7)段对新函数的调用会被这个局部变量遮蔽，
+    // 报"The value of type int32 is not callable"，见233轮测试资产修正）
+    int tvLoopPairSum = ${LOOP_PAIR}(${ROUNDS}, 0);
+    check(tvLoopPairSum == ${ROUNDS} * ${ROUNDS} + ${ROUNDS} * 2, "${LABEL_LOOP_PAIR}");
+
+    // (7) 嵌套调用作实参（233轮修复的缺陷）：被解包的调用是"整元组返回值"时，
+    //     它的head_text原先没有输出，实参里的调用拿不到返回值目标——生成
+    //     `f(x, listener); g(NULL, ...)`（丢值调用 + NULL实参，C编译不过，见
+    //     233轮探索缺陷）。两个形状各钉一条：`*g(f(...), b)`与直接多返回值。
+    int na, int nb = *${PAIR_SLOT}(${PAIR_SUM}((a, b)), b);
+    check(na == a + b && nb == b, "${LABEL_NESTED_CALL}");
+    int da, int db = ${PAIR_NAME}(${PAIR_SUM}((a, b)), b);
+    check(da == a + b && db == b, "${LABEL_NESTED_CALL}");
+
+    // (6) 把多返回值调用的元组值写进单个元组类型的目标（226二.1）
+    (int, int) tdecl = ${PAIR_NAME}(a, b);
+    check(tdecl[0] == a && tdecl[1] == b, "${LABEL_TARGET_DECL}");
+    (int, int) tstar = *${PAIR_NAME}(a, b);
+    check(tstar[0] == a && tstar[1] == b, "${LABEL_TARGET_STAR}");
+    (int, int) tslot = ${PAIR_SLOT}(a, b);
+    check(tslot[0] == a && tslot[1] == b, "${LABEL_TARGET_SLOT}");
+    (int, int) tassign;
+    tassign = ${PAIR_NAME}(a, b);
+    check(tassign[0] == a && tassign[1] == b, "${LABEL_TARGET_ASSIGN}");
+
+    // (6b) 对象成员的元组值：目标持有元组的一份计数，元组临时量由语句归还
+    cpart { tv_reset(); }
+    (${CLASS_NAME}, ${CLASS_NAME}) odecl = ${OBJS_NAME}(${OBJ_ID});
+    check(odecl[0].idOf() == ${OBJ_ID} && odecl[1].idOf() == ${OBJ_ID} + 1,
+          "${LABEL_TARGET_OBJ}");
+    cpart { tv_verdict("${LABEL_TARGET_OBJ}", 2); }
+
+    // (4) 被调方写返回值之后抛：使用元组值的调用被跳过，对象仍被归还
+    cpart { tv_reset(); }
+    try {
+        check(${OBJ_SUM}(${THROW_NAME}(${OBJ_ID})) == 0, "${LABEL_THROW_SKIPPED}");
+    } catch (Exception e) {
+        check(e.what().startsWith("${MSG_A}"), "${LABEL_THROW}");
+    }
+    cpart { tv_verdict("${LABEL_THROW}", 2); }
+
+    print("${PRINT_MESSAGE}\n");
+}

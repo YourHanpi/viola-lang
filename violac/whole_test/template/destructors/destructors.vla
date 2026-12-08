@@ -1,0 +1,450 @@
+// destructors 模板：析构/栈展开语义（见开发疑问记录216二.10/11/12与217二.2/二.10）
+//
+// 覆盖七件事：
+//   (1) 正常路径上析构体完整执行（用户体逐步计数 + 编译器生成的尾部释放成员、回收对象）；
+//   (2) 栈展开路径（异常正在传播）上析构体同样完整执行（二.12：体不因在飞异常被截断）；
+//   (3) 析构里抛出的异常成为**主异常**，先抛的退到`what()`的`suppressed:`行（二.10：
+//       调用点的保护式同步按"后抛优先"合并）；
+//   (4) wrapper/unsafe 的成员释放与对象回收由编译器生成的尾部完成，源头不再写`del(super)`
+//       （二.11：`del(super)`已删除，书写它是编译错误——反例见
+//       negative_tests/neg_del_super.vla，由run_negative_test.py跑，本模板里不能有）；
+//   (5) 原生声明的`__del__`（以`;`给出、C侧实现，如运行库的viola.io.file）不与编译器
+//       生成的析构重名——本模板的file读写既覆盖这一条，也覆盖"wrapper没有__del__时
+//       编译器补出析构"（二.11(c)(d)）；
+//   (8) wrapper/unsafe 类**允许有子类**（217二.2的答复）：子类实例（以子类类型声明）只走
+//       子类自己的析构体、成员释放一次；以**基类类型的变量**释放子类实例时先跑基类体、
+//       再由基类析构体尾部的虚分派前缀转交给子类体。`super = 父类(...)`不再构造临时
+//       父类对象（217五.2）；
+//   (9) 同一作用域两个对象、先析构的那个抛出异常时，兄弟对象的析构**仍然到达**
+//       （217二.10：析构必达；观测走cpart计数器，stdout会被传播中的异常吞掉）。
+//
+// 断言用"可观测的析构副作用"：析构体里给C静态计数器加数（cpart块），
+// 对象回收用存活堆字节数（tt_live，Windows走_heapwalk、glibc走mallinfo2、
+// macOS走malloc_zone_statistics，见开发疑问记录213二.15）。
+// 各变体的类名、方法名、消息文本、步数、轮数、堆上限均由template_runner按
+// project_id随机化，避免"变体之间只差一个常量"的假绿。
+import cpart <malloc.h>;
+from viola.io import *;
+import viola.os;
+from viola.os import exit;
+import viola.lang.exception;
+
+cpart {
+    typedef unsigned long long dt_size;
+    /* 析构体执行的步数：步数==预期才说明"体跑完"（展开路径上被截断时步数偏少） */
+    static long long dt_steps = 0;
+    /* 成员对象的析构次数：成员由编译器生成的尾部释放 */
+    static long long dt_member = 0;
+    /* unsafe类成员的析构次数：同上（unsafe类实例的内存由用户管理，
+       但作为wrapper的非unsafe成员被尾部释放时其析构会执行） */
+    static long long dt_part = 0;
+    /* wrapper/unsafe 子类的析构次数（子类的体、基类的体各一个计数器）：
+       基类的计数除"父类构造的临时对象"之外，还有"经基类类型的变量释放子类实例"
+       那一次——释放点按变量的静态类型先走基类析构，再由基类析构尾部的虚分派
+       前缀转交给子类析构（见开发疑问记录217二.2） */
+    static long long dt_sub = 0;
+    static long long dt_base = 0;
+    /* 同作用域两个对象、先析构的那个抛出时，兄弟对象是否仍被析构（217二.10） */
+    static long long dt_sibling = 0;
+    static long long dt_sibling_throw = 0;
+    static void dt_reset(void) \{
+        dt_steps = 0; dt_member = 0; dt_part = 0;
+        dt_sub = 0; dt_base = 0; dt_sibling = 0; dt_sibling_throw = 0;
+    \}
+    /* 存活堆字节数（跨平台口径，见开发疑问记录213二.15） */
+    static dt_size dt_live(void) \{
+#if defined(_WIN32)
+        _HEAPINFO info;
+        dt_size total = 0;
+        info._pentry = NULL;
+        while (_heapwalk(&info) == _HEAPOK) \{
+            if (info._useflag == _USEDENTRY) \{
+                total += (dt_size)info._size;
+            \}
+        \}
+        return total;
+#elif defined(__GLIBC__)
+        struct mallinfo2 mi = mallinfo2();
+        return (dt_size)mi.uordblks;
+#elif defined(__APPLE__)
+        malloc_statistics_t stats;
+        malloc_zone_statistics(malloc_default_zone(), &stats);
+        return (dt_size)stats.size_in_use;
+#else
+#error "destructors: no heap-usage probe for this platform (see 开发疑问记录213二.15)"
+#endif
+    \}
+}
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 成员对象的观察者：析构时给计数加1（其析构由持有者的尾部触发）
+wrapper class ${TICK} {
+    unsafe uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = 1;
+    }
+
+    public sq __del__() -> () {
+        cpart { dt_member = dt_member + 1; }
+    }
+}
+
+// unsafe类的观察者：同上；unsafe类实例的内存由用户管理（见开发疑问记录191第4条），
+// 作为wrapper的成员被释放时其析构照常执行
+unsafe class ${UPART} {
+    public uint32 tag;
+
+    public sq __new__() -> (this) {
+        this.tag = ${TAG};
+    }
+
+    public sq __del__() -> () {
+        cpart { dt_part = dt_part + 1; }
+    }
+}
+
+// 主题对象：用户__del__给出可数的步（体完整执行即步数对），
+// 非unsafe成员（对象成员/unsafe类成员/字符串）由编译器生成的尾部释放
+wrapper class ${WRAP} {
+    unsafe uint32 marker;
+    string name;
+    ${TICK} tick;
+    ${UPART} part;
+
+    public sq __new__(string n) -> (this) {
+        this.marker = 1;
+        this.name = n;
+        this.tick = ${TICK}();
+        this.part = ${UPART}();
+    }
+
+    public sq __del__() -> () {
+${STEP_LINES}
+    }
+}
+
+// 未书写__del__的wrapper类：编译器必须补出析构（体即尾部：释放成员+回收对象）
+wrapper class ${BARE} {
+    unsafe uint32 marker;
+    string label;
+    ${TICK} tick;
+    ${UPART} part;
+
+    public sq __new__(string n) -> (this) {
+        this.marker = 2;
+        this.label = n;
+        this.tick = ${TICK}();
+        this.part = ${UPART}();
+    }
+}
+
+// 未书写__del__的unsafe类：同样要求编译通过（其内存由用户管理，故只断言可用）
+unsafe class ${UNSAFE} {
+    public uint32 tag;
+
+    public sq __new__() -> (this) {
+        this.tag = ${TAG} + 1;
+    }
+}
+
+fn ${STOP}() -> (bool r) {
+    r = true;
+}
+
+// 析构里抛出的异常：后抛者应成为主异常，先抛的退到suppressed链
+wrapper class ${THROWER} {
+    unsafe uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = 1;
+    }
+
+    public sq __del__() -> () {
+        if (${STOP}()) {
+            throw Exception("${DTOR_MSG}");
+        }
+    }
+}
+
+sq ${BOOM}() -> (int r) {
+    throw Exception("${OLD_MSG}");
+}
+
+// ---- wrapper/unsafe 的子类（开发疑问记录217二.2的答复"应当允许子类"）----
+//
+// 基类：wrapper，只有unsafe成员（不引入动态属性），构造由用户给出
+wrapper class ${WBASE} {
+    unsafe uint32 marker;
+
+    public sq __new__(uint32 m) -> (this) {
+        this.marker = m;
+    }
+
+    public sq __del__() -> () {
+        cpart { dt_base = dt_base + 1; dt_steps = dt_steps * 10 + 1; }
+    }
+}
+
+// 子类：父类构造由用户给出，故必须显式写super = ${WBASE}(...)；
+// 子类自己的析构体与基类的析构体都执行（顺序：子类体在前、基类体在后，
+// 见开发疑问记录218二.5），其成员只释放一次
+wrapper class ${WSUB} extends ${WBASE} {
+    public ${TICK} t;
+
+    public sq __new__(uint32 m) -> (this) {
+        super = ${WBASE}(m);
+        this.t = ${TICK}();
+    }
+
+    public sq __del__() -> () {
+        cpart { dt_sub = dt_sub + 1; dt_steps = dt_steps * 10 + 2; }
+    }
+}
+
+// unsafe类的子类同样允许（内存由用户管理，故只断言可用、不断言自动回收）
+unsafe class ${UBASE} {
+    public uint32 tag;
+
+    public sq __new__(uint32 v) -> (this) {
+        this.tag = v;
+    }
+}
+
+unsafe class ${USUB} extends ${UBASE} {
+    public uint32 extra;
+
+    public sq __new__(uint32 v) -> (this) {
+        super = ${UBASE}(v);
+        this.extra = v + 1;
+    }
+}
+
+// ---- 同作用域两个对象、先析构的那个抛出：兄弟对象仍应被析构（二.10）----
+//
+// 析构顺序与声明顺序相反：先声明的后析构。先析构的${SIB_BOOM}抛出后，
+// ${SIB_QUIET}的析构仍须到达（"析构必达"）。观测靠cpart计数器（stdout会被
+// 传播中的异常吞掉）。
+wrapper class ${SIB_BOOM} {
+    unsafe uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = 1;
+    }
+
+    public sq __del__() -> () {
+        cpart { dt_sibling_throw = dt_sibling_throw + 1; }
+        throw Exception("${SIB_MSG}");
+    }
+}
+
+wrapper class ${SIB_QUIET} {
+    unsafe uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = 1;
+    }
+
+    public sq __del__() -> () {
+        cpart { dt_sibling = dt_sibling + 1; }
+    }
+}
+
+sq ${SIB_PROBE}() -> (string result) {
+    try {
+        {
+            ${SIB_QUIET} q = ${SIB_QUIET}();
+            ${SIB_BOOM} b = ${SIB_BOOM}();
+            int x = (as int)q.marker + (as int)b.marker;
+        }
+        result = "no-exception";
+    } catch (Exception e) {
+        result = e.what();
+    }
+}
+
+// 让THROWER对象在抛出点之后仍被使用：其析构发生在退出路径上
+sq ${TOUCH}(${THROWER} t) -> (int r) {
+    r = (as int)t.marker;
+}
+
+// 正常路径：对象在语句末尾释放（无在飞异常），析构体应逐步跑完
+sq ${ROUND_NORM}(int64 n, uint64 acc) -> (uint64 r) {
+    if (n <= 0) {
+        r = acc;
+        return;
+    }
+    ${WRAP} w = ${WRAP}("${NAME_A}");
+    uint64 v = (as uint64)w.marker + (as uint64)w.name.length();
+    r = ${ROUND_NORM}(n - 1, acc + v);
+}
+
+// 展开路径：先抛异常，析构在退出路径上执行（体仍应跑完：二.12）
+sq ${ROUND_UNWIND}(int64 n, uint64 acc) -> (uint64 r) {
+    if (n <= 0) {
+        r = acc;
+        return;
+    }
+    uint64 len;
+    try {
+        ${WRAP} w = ${WRAP}("${NAME_B}");
+        int x = ${BOOM}();
+        len = (as uint64)w.name.length();
+    } catch (Exception e) {
+        len = (as uint64)e.what().length();
+    }
+    r = ${ROUND_UNWIND}(n - 1, acc + len);
+}
+
+// 未写__del__的wrapper：编译器生成的尾部负责释放成员与回收对象
+sq ${ROUND_BARE}(int64 n, uint64 acc) -> (uint64 r) {
+    if (n <= 0) {
+        r = acc;
+        return;
+    }
+    ${BARE} b = ${BARE}("${NAME_C}");
+    uint64 v = (as uint64)b.marker + (as uint64)b.label.length();
+    r = ${ROUND_BARE}(n - 1, acc + v);
+}
+
+// 主异常先抛、析构在展开路径上再抛：返回what()文本（主异常+suppressed链）
+sq ${MERGE_PROBE}() -> (string result) {
+    try {
+        ${THROWER} t = ${THROWER}();
+        int x = ${BOOM}();
+        int y = ${TOUCH}(t);
+        result = "no-exception";
+    } catch (Exception e) {
+        result = e.what();
+    }
+}
+
+sq main() -> () {
+    int64 expectedSteps = ${STEPS} * ${N};
+
+    // (1) 正常路径：析构体完整执行 + 尾部释放成员（对象成员与unsafe类成员）
+    cpart { dt_reset(); }
+    uint64 v1 = ${ROUND_NORM}(${N}, 0);
+    int64 s1; int64 m1; int64 p1;
+    cpart { s1 = dt_steps; m1 = dt_member; p1 = dt_part; }
+    print("normal: steps=" + s1.toString() + "/" + expectedSteps.toString()
+          + " member=" + m1.toString() + "/" + ${N}.toString()
+          + " part=" + p1.toString() + "/" + ${N}.toString()
+          + " acc=" + v1.toString() + "\n");
+    check(s1 == expectedSteps, "destructor body runs to completion on the normal path");
+    check(m1 == ${N}, "generated tail releases an object member on the normal path");
+    check(p1 == ${N}, "generated tail releases an unsafe-class member on the normal path");
+
+    // (2) 展开路径：在飞异常不截断析构体（二.12）
+    cpart { dt_reset(); }
+    uint64 v2 = ${ROUND_UNWIND}(${N}, 0);
+    int64 s2; int64 m2; int64 p2;
+    cpart { s2 = dt_steps; m2 = dt_member; p2 = dt_part; }
+    print("unwind: steps=" + s2.toString() + "/" + expectedSteps.toString()
+          + " member=" + m2.toString() + "/" + ${N}.toString()
+          + " part=" + p2.toString() + "/" + ${N}.toString()
+          + " acc=" + v2.toString() + "\n");
+    check(s2 == expectedSteps, "destructor body runs to completion on the unwinding path");
+    check(m2 == ${N}, "generated tail releases members on the unwinding path");
+
+    // (3) 未写__del__的wrapper类：编译器补出的尾部同样释放成员（二.11(c)）
+    cpart { dt_reset(); }
+    uint64 v3 = ${ROUND_BARE}(${N}, 0);
+    int64 s3; int64 m3; int64 p3;
+    cpart { s3 = dt_steps; m3 = dt_member; p3 = dt_part; }
+    print("bare: member=" + m3.toString() + "/" + ${N}.toString()
+          + " part=" + p3.toString() + "/" + ${N}.toString()
+          + " steps=" + s3.toString() + " acc=" + v3.toString() + "\n");
+    check(m3 == ${N}, "wrapper without __del__ releases an object member");
+    check(p3 == ${N}, "wrapper without __del__ releases an unsafe-class member");
+    check(s3 == 0, "wrapper without __del__ has no user destructor body");
+
+    // (4) 析构里抛出的异常成为主异常、旧的退到suppressed行（二.10）
+    string merged = ${MERGE_PROBE}();
+    print("merge: [" + merged + "]\n");
+    check(merged.find("${DTOR_MSG}") == 0, "the destructor's exception becomes the primary one");
+    check(merged.find("suppressed: ${OLD_MSG}") != 0xFFFFFFFF,
+          "the earlier exception moves to the suppressed line of what()");
+    check(merged.find("${OLD_MSG}") != 0xFFFFFFFF, "the earlier exception's text is not lost");
+
+    // (5) 回收：wrapper对象在正常路径/展开路径/无__del__三条路径上都归还内存
+    uint64 warm = ${ROUND_NORM}(${WARM}, 0) + ${ROUND_UNWIND}(${WARM}, 0)
+        + ${ROUND_BARE}(${WARM}, 0);
+    uint64 h0; cpart { h0 = (viola$lang$uint64)dt_live(); }
+    uint64 a1 = ${ROUND_NORM}(${N}, 0);
+    uint64 h1; cpart { h1 = (viola$lang$uint64)dt_live(); }
+    uint64 a2 = ${ROUND_UNWIND}(${N}, 0);
+    uint64 h2; cpart { h2 = (viola$lang$uint64)dt_live(); }
+    uint64 a3 = ${ROUND_BARE}(${N}, 0);
+    uint64 h3; cpart { h3 = (viola$lang$uint64)dt_live(); }
+    print("reclaim: warm=" + warm.toString() + " progress " + a1.toString() + " "
+          + a2.toString() + " " + a3.toString() + "\n");
+    print("reclaim bytes: normal=" + ((as int64)(h1 - h0)).toString()
+          + " unwind=" + ((as int64)(h2 - h1)).toString()
+          + " bare=" + ((as int64)(h3 - h2)).toString() + "\n");
+    check((as int64)(h1 - h0) <= ${BOUND}, "wrapper objects are reclaimed on the normal path");
+    check((as int64)(h2 - h1) <= ${BOUND}, "wrapper objects are reclaimed on the unwinding path");
+    check((as int64)(h3 - h2) <= ${BOUND}, "wrapper without __del__ is reclaimed");
+
+    // (6) 原生声明的__del__（`;`、C侧实现，如viola.io.file）不与生成的析构重名（二.11(d)）
+    string path = "${LOG_FILE}";
+    {
+        file out = open(path, "w");
+        write(out, "${PAYLOAD}");
+    }
+    file inp = open(path, "r");
+    string got = read(inp);
+    check(got == "${PAYLOAD}", "native __del__ (viola.io.file) coexists with generated ones");
+
+    // (7) 未写__del__的unsafe类可用（其内存由用户管理，故不断言自动回收）
+    ${UNSAFE} u = ${UNSAFE}();
+    check((as int64)u.tag == ${TAG} + 1, "unsafe class without __del__ compiles and is usable");
+
+    // (8) wrapper/unsafe 的子类（二.2：应当允许子类）
+    cpart { dt_reset(); }
+    {
+        ${WSUB} s = ${WSUB}(${TAG});
+        check((as int)s.marker == ${TAG}, "wrapper subclass inherits the base member");
+    }
+    {
+        ${WBASE} b = ${WSUB}(${TAG} + 1);
+        check((as int)b.marker == ${TAG} + 1, "wrapper subclass instance via a base-typed variable");
+    }
+    int64 sub8; int64 base8; int64 mem8; int64 steps8;
+    cpart { sub8 = dt_sub; base8 = dt_base; mem8 = dt_member; steps8 = dt_steps; }
+    print("subclass: sub=" + sub8.toString() + " base=" + base8.toString()
+          + " member=" + mem8.toString() + " steps=" + steps8.toString() + "\n");
+    check(sub8 == 2, "the subclass destructor runs for both release paths");
+    check(mem8 == 2, "the subclass instance's own member is released exactly once per instance");
+    // 基类体与子类体都恰好执行一次，与释放点是哪一级的静态类型无关（C++口径，
+    // 见开发疑问记录218二.5：入口先转发到实际类型，再由$__del__super链按"最派生
+    // 在前、基类在后"逐级执行各体）
+    check(base8 == 2, "the base destructor runs once per instance on either release path");
+    check(steps8 == 2121, "each instance runs its own body then the base body, in that order");
+    ${USUB} ur = ${USUB}(${TAG});
+    check((as int)ur.tag == ${TAG} && (as int)ur.extra == ${TAG} + 1, "unsafe subclass is usable");
+
+    // (9) 同作用域两个对象、先析构的那个抛出：兄弟对象的析构仍须到达（二.10）
+    cpart { dt_reset(); }
+    string sibOutcome = ${SIB_PROBE}();
+    int64 sibQuiet; int64 sibThrow;
+    cpart { sibQuiet = dt_sibling; sibThrow = dt_sibling_throw; }
+    print("sibling: quiet=" + sibQuiet.toString() + " thrower=" + sibThrow.toString()
+          + " outcome=[" + sibOutcome + "]\n");
+    check(sibThrow == 1, "the throwing destructor ran once");
+    check(sibQuiet == 1, "the sibling object is still destroyed when the earlier destructor throws");
+    check(sibOutcome.find("${SIB_MSG}") != 0xFFFFFFFF,
+          "the throwing destructor's exception reaches the catcher");
+    check(sibOutcome.find("suppressed:") == 0xFFFFFFFF,
+          "the sibling case reports a single primary exception");
+
+    print("0.1 destructors test completed\n");
+}

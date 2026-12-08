@@ -1,0 +1,6 @@
+// 形参表没有unit特例（68.txt二.7/B5，开发疑问记录264）：`unit`是类型名，
+// 形参仍须写成"类型 名字"，`fn f(unit)`按缺少形参名拒绝
+// （第268轮起`fn f(unit x)`合法；第279轮起类型名由void改为unit）。
+// 期望报错：Unexpected token: )
+fn f(unit) -> () {
+}

@@ -1,0 +1,724 @@
+from viola.io import *;
+import viola.os;
+import viola.lang.exception;
+// Viola I/O Test Template
+// Tests: print, perror, input, file open/read/write
+//
+// 本模板的检查一律写成"自身断言"：通过时进程退出码0，任一失败打印 FAILED 并以
+// 退出码1结束（run_full_test.py 按退出码判定该工程PASS/FAIL）。
+//
+// 新增一节（开发疑问记录212二.17 / 一.33 / 五.31）：写失败、关闭失败、路径含内嵌NUL
+// 必须抛**可被 catch 捕获**的异常。原先这几种失败是静默丢弃（fwrite/fflush/fclose
+// 的返回值被丢弃、NUL按"之前那段"打开），故本节是新语义的回归断言。
+//
+// 本轮再新增一节（开发疑问记录214二.7 / 二.8 / 二.9 / 二.10）：
+//  二.7  readWithCount：与read同口径，多一个"本次读走的**字节数**"返回槽count；
+//  二.8  length==0 不碰流，故底层fd已关闭时它仍给确定空结果、不报错（见(g0)）；
+//  二.9  读失败时**已读到的部分数据先写进接收变量、随后才抛异常**（catch处理程序
+//        里因此能保住这部分，见(l)(m)(n)）；EOF空读不是失败；
+//  二.10/215二.3 句柄析构处的close失败与正在传播的读失败同时出现时，按"后抛优先 +
+//        上下文链"（开发疑问记录215二.3的答复）报出：后抛的close失败成为主异常、
+//        先抛的read failed作为上下文挂在它后面（$suppressed链），两条文本都不丢；
+//        单独出现时照旧是主异常（见(o)(p)）。
+//
+// 写这类检查代码的两个坑（踩过，见 scratch_projects/p212io_write_fail 头部的说明）：
+//  1) 辅助函数要写 sq 而不是 fn：fn 函数体里"返回值用不到的调用语句"会被编译器
+//     整体丢弃（只给一条 UnreachableWarning），被测的 io.write 于是根本没执行；
+//  2) file.__del__ 里抛出的异常在**所在语句块的末尾**才被取出，要捕获它就得让句柄
+//     在某个函数内析构、由该函数的调用方用 try 包住那次调用；因此下面把"写入的
+//     结果"存进全局变量再断言（其后的 close 失败会跳过调用方的赋值语句）。
+
+uint32 ioChecksPass;
+uint32 ioChecksFail;
+// 无读者管道上写入的结果（由被调方写入全局：其后的 close 异常会跳过调用方语句）
+string ioPipeWriteOutcome;
+string ioPipeWriteBytesOutcome;
+// 底层fd已关闭时写入的结果（同上）
+string ioClosedFdWriteOutcome;
+// 底层fd已关闭时读取的结果（同上；开发疑问记录213二.4：原先读路径静默）
+string ioClosedFdReadOutcome;
+string ioClosedFdReadBytesOutcome;
+// 只给"读到的内容"的原始结果（不套"value:"前缀），供分段读的拼接断言用
+string ioRawReadError;
+// 读失败时"已读到的部分"是否交给调用方（开发疑问记录214二.9）：先把3字节读进流的
+// 内建缓冲区、再在背后关掉底层fd，之后再读一次——fread先交付缓冲区里已有的字节、
+// 同时置ferror，"读到一半才失败"于是稳定复现（两个平台一致，见（l)(m)(n)）
+string ioPartialReadHead;    // read 形状：第一次读（3字节）的内容
+string ioPartialReadValue;   // read 形状：失败时接收变量里的部分数据
+string ioPartialReadError;   // read 形状：捕获到的异常文本
+string ioPartialBytesHead;   // readBytes 形状：第一次读（3字节）的内容
+uint32 ioPartialBytesLen;    // readBytes 形状：失败时结果数组的元素个数
+string ioPartialBytesError;  // readBytes 形状：捕获到的异常文本
+string ioPartialRwcHead;     // readWithCount 形状：第一次读（3字节）的内容
+string ioPartialRwcValue;    // readWithCount 形状：失败时result里的部分数据
+int64 ioPartialRwcCount;     // readWithCount 形状：失败时count给出的字节数
+string ioPartialRwcError;    // readWithCount 形状：捕获到的异常文本
+// 未捕获的读取失败 + 句柄析构处的close失败（开发疑问记录214二.10）
+string ioPriorityHead;       // 析构前那3字节（让该读"被使用"）
+string ioPriorityPartial;    // 未捕获路径上read的接收变量（异常传播前已写入）
+
+sq ioCheck(bool condition, string label) -> () {
+    if (condition) {
+        ioChecksPass = ioChecksPass + 1;
+        print("io_template check ok: " + label + "\n");
+    } else {
+        ioChecksFail = ioChecksFail + 1;
+        print("io_template check FAILED: " + label + "\n");
+    }
+}
+
+// 逐字节比较两个字节数组（递归；Viola没有循环语句）。i为当前下标。
+fn ioBytesEqual(uint8[] a, uint8[] b, int64 i) -> (bool r) {
+    if (i >= a.length()) {
+        r = true;
+    } elif (a[i] != b[i]) {
+        r = false;
+    } else {
+        r = ioBytesEqual(a, b, i + 1);
+    }
+}
+
+fn ioHasText(string text, string needle) -> (bool r) {
+    if (text.find(needle) == 0xFFFFFFFF) {
+        r = false;
+    } else {
+        r = true;
+    }
+}
+
+// 结果串的口径：抛出为"raised:<异常文本>"，未抛为"value:..."
+fn ioRaised(string outcome) -> (bool r) {
+    if (outcome.find("raised:") == 0) {
+        r = true;
+    } else {
+        r = false;
+    }
+}
+
+// io.write 结果的包装（异常文本直接取自被捕获的异常）
+sq ioWriteOutcome(file h, string content) -> (string r) {
+    try {
+        write(h, content);
+        r = "value:";
+    } catch (Exception e) {
+        r = "raised:" + e.what();
+    }
+}
+
+// io.open 结果的包装
+sq ioOpenOutcome(string path, string mode) -> (string r) {
+    try {
+        file f = open(path, mode);
+        r = "value:";
+    } catch (Exception e) {
+        r = "raised:" + e.what();
+    }
+}
+
+// viola.os.write 结果的包装（同场景对照基准）
+sq ioOsWriteOutcome(int32 fd, string data) -> (string r) {
+    try {
+        uint32 n = viola.os.write(fd, data);
+        r = "value:" + n.toString();
+    } catch (Exception e) {
+        r = "raised:" + e.what();
+    }
+}
+
+// io.writeBytes 结果的包装
+sq ioWriteBytesOutcome(file h, uint8[] data) -> (string r) {
+    try {
+        writeBytes(h, data);
+        r = "value:";
+    } catch (Exception e) {
+        r = "raised:" + e.what();
+    }
+}
+
+// 无读者管道上写：句柄 h 在本函数内析构，故 h 的 close 失败由调用方捕获
+// （ioWriteOutcome 捕获的是那次写入本身的失败）
+//
+// 这里连写两次是有意的：第一次失败的fflush并不保证把数据从缓冲区里拿走（本机CRT
+// 上flush失败后缓冲区可能已空，此时fclose不会再失败），再写一次既复现"每次写失败
+// 都必须上报"，也让句柄析构时缓冲区里仍有未落盘的数据——fclose于是也失败。
+sq ioPipeWriteBody(int32 wr) -> () {
+    file h = viola.os.fdopen(wr, "w");
+    ioPipeWriteOutcome = ioWriteOutcome(h, "abc");
+    ioPipeWriteBytesOutcome = ioWriteBytesOutcome(h, [0x61, 0x62]);
+}
+
+// 返回"close:none"或"close:raised:<异常文本>"
+sq ioPipeWriteCloseOutcome(int32 wr) -> (string r) {
+    try {
+        ioPipeWriteBody(wr);
+        r = "close:none";
+    } catch (Exception e) {
+        r = "close:raised:" + e.what();
+    }
+}
+
+// 底层fd已关闭时写入：h 以"被使用"收尾，否则编译器在声明处就把它释放
+// （那时 fd 还没关，fclose 会成功）；写入结果存全局，close 失败由调用方捕获
+sq ioClosedFdBody(int32 fd) -> () {
+    file h = viola.os.fdopen(fd, "w");
+    viola.os.close(fd);
+    ioClosedFdWriteOutcome = ioWriteOutcome(h, "xyz");
+}
+
+sq ioClosedFdCloseOutcome(int32 fd) -> (string r) {
+    try {
+        ioClosedFdBody(fd);
+        r = "close:none";
+    } catch (Exception e) {
+        r = "close:raised:" + e.what();
+    }
+}
+
+// io.read 结果的包装（length为字节数；异常文本直接取自被捕获的异常）
+sq ioReadOutcome(file h, int64 length) -> (string r) {
+    try {
+        string s = read(h, length);
+        r = "value:" + s;
+    } catch (Exception e) {
+        r = "raised:" + e.what();
+    }
+}
+
+// io.readBytes 结果的包装（以元素个数表示）
+sq ioReadBytesOutcome(file h, int64 length) -> (string r) {
+    try {
+        uint8[] b = readBytes(h, length);
+        r = "value:len=" + b.length().toString();
+    } catch (Exception e) {
+        r = "raised:" + e.what();
+    }
+}
+
+// 只给"读到的内容"（不套前缀）：失败时返回空串并把异常文本记进全局，
+// 供"分段读拼起来等于全读"这类需要拼接内容本身的断言使用
+sq ioRawReadOutcome(file h, int64 length) -> (string r) {
+    try {
+        r = read(h, length);
+    } catch (Exception e) {
+        ioRawReadError = e.what();
+        r = "";
+    }
+}
+
+// 底层fd已关闭时读取：h 以"被使用"收尾，故其析构处的 fclose 也会失败；
+// 读取结果存全局（其后的 close 异常会跳过调用方的赋值语句）
+sq ioClosedFdReadBody(int32 fd, int64 length) -> () {
+    file h = viola.os.fdopen(fd);
+    viola.os.close(fd);
+    ioClosedFdReadOutcome = ioReadOutcome(h, length);
+    ioClosedFdReadBytesOutcome = ioReadBytesOutcome(h, length);
+}
+
+// 返回"close:none"或"close:raised:<异常文本>"
+sq ioClosedFdReadCloseOutcome(int32 fd, int64 length) -> (string r) {
+    try {
+        ioClosedFdReadBody(fd, length);
+        r = "close:none";
+    } catch (Exception e) {
+        r = "close:raised:" + e.what();
+    }
+}
+
+// ===== readWithCount（开发疑问记录214二.7）：多一个"读走多少字节"的返回槽 =====
+// 成功/失败都用"value:count=<n>:<内容>"或"raised:<异常文本>"表示
+sq ioReadWithCountOutcome(file h, int64 length) -> (string r) {
+    try {
+        string content, int64 count = readWithCount(h, length);
+        r = "value:count=" + count.toString() + ":" + content;
+    } catch (Exception e) {
+        r = "raised:" + e.what();
+    }
+}
+
+// ===== 零值（NULL）句柄的探针（开发疑问记录244二.5） =====
+// 空句柄由"返回槽位在某条路径上未被写入"产生（file是wrapper类，零值即NULL）
+fn ioMaybeFile(bool ok, string path) -> (file r) {
+    if (ok) {
+        r = open(path);
+    }
+}
+
+// ===== 读失败时"已读到的部分"是否交给调用方（开发疑问记录214二.9） =====
+// 三个形状各自独立（各用一个新fd）：先把整个文件读进流的内建缓冲区（读3字节），再在
+// 背后关掉底层fd，然后再读一次——fread先交付缓冲区里已有的那33字节、同时置ferror，
+// "读到一半才失败"于是稳定复现（与 scratch_io214/partial_probe2.c 的实测形状一致）。
+// 结果写全局：句柄在Body里析构，其close失败由 ioPartialOutcome 捕获。
+//
+// 观察放在*不持有句柄*的Inner函数里是有意的：句柄析构处的close失败会置上异常，
+// 而编译器会在"可能抛出的语句"之后插"异常已置则跳过其后语句"的跳转，一旦析构
+// 排在观察语句之前，观察就会整个被跳过（踩过：readWithCount的count先是被记成0——
+// 运行库其实已把33写进槽位，是紧随其后的赋值语句被跳过）。句柄由Body持有、观察由
+// Inner做，两者不互相干扰。
+sq ioPartialReadInner(file h) -> () {
+    try {
+        ioPartialReadValue = read(h, -1);
+    } catch (Exception e) {
+        ioPartialReadError = e.what();
+    }
+}
+
+sq ioPartialBytesInner(file h) -> () {
+    // 先声明、在try内置值、try之后再取长度：局部接收变量同样应拿到"读到的部分"，
+    // 但不变量规则要求每个变量只有一处赋值，故长度另存全局
+    uint8[] part;
+    try {
+        part = readBytes(h, -1);
+    } catch (Exception e) {
+        ioPartialBytesError = e.what();
+    }
+    ioPartialBytesLen = part.length();
+}
+
+sq ioPartialRwcInner(file h) -> () {
+    string rwcValue;
+    int64 rwcCount;
+    try {
+        rwcValue, rwcCount = readWithCount(h, -1);
+    } catch (Exception e) {
+        ioPartialRwcError = e.what();
+    }
+    ioPartialRwcValue = rwcValue;
+    ioPartialRwcCount = rwcCount;
+}
+
+sq ioPartialReadBody(int32 fd) -> () {
+    file h = viola.os.fdopen(fd);
+    ioPartialReadHead = read(h, 3);
+    viola.os.close(fd);
+    ioPartialReadInner(h);
+}
+
+sq ioPartialBytesBody(int32 fd) -> () {
+    file h = viola.os.fdopen(fd);
+    ioPartialBytesHead = read(h, 3);
+    viola.os.close(fd);
+    ioPartialBytesInner(h);
+}
+
+sq ioPartialRwcBody(int32 fd) -> () {
+    file h = viola.os.fdopen(fd);
+    ioPartialRwcHead = read(h, 3);
+    viola.os.close(fd);
+    ioPartialRwcInner(h);
+}
+
+// which 0/1/2 分别跑上面三个形状；返回"close:none"或"close:raised:<异常文本>"
+// （读失败在body内被捕获，故这里的close失败是"单独出现"，应照旧是主异常）
+sq ioPartialOutcome(int32 fd, int32 which) -> (string r) {
+    try {
+        if (which == 0) {
+            ioPartialReadBody(fd);
+        } else {
+            if (which == 1) {
+                ioPartialBytesBody(fd);
+            } else {
+                ioPartialRwcBody(fd);
+            }
+        }
+        r = "close:none";
+    } catch (Exception e) {
+        r = "close:raised:" + e.what();
+    }
+}
+
+// ===== 未捕获的读取失败 + 句柄析构处的close失败（开发疑问记录214二.10、215二.3） =====
+// 读失败不在此捕获、任其传播出本函数，句柄于是在清理路径上析构、fclose也失败；
+// 调用方看到的是"后抛的那条（close failed）"——按215二.3的答复（与CPython的
+// __context__一致），新抛出的那条成为主异常，先抛的read failed作为上下文挂在它后面
+// （$suppressed链），故两条报错的文本都能拿到
+sq ioPriorityReadBody(int32 fd) -> () {
+    file h = viola.os.fdopen(fd);
+    ioPriorityHead = read(h, 3);
+    viola.os.close(fd);
+    ioPriorityPartial = read(h, -1);
+    print("io_template: [记录] 214二.10 本行不可达（读取失败未被捕获）\n");
+}
+
+sq ioPriorityReadOutcome(int32 fd) -> (string r) {
+    try {
+        ioPriorityReadBody(fd);
+        r = "none";
+    } catch (Exception e) {
+        r = e.what();
+    }
+}
+
+sq main() -> () {
+    // Standard output
+    print("${PRINT_MSG_1}");
+    print("${PRINT_MSG_2}");
+    print("");
+
+    // Standard error output
+    perror("${PERROR_MSG}");
+
+    // File writing
+    file f1 = open("${OUTPUT_FILE}", "${WRITE_MODE}", "${ENCODING}");
+    write(f1, "${FILE_CONTENT_LINE1}\n");
+    write(f1, "${FILE_CONTENT_LINE2}\n");
+    write(f1, "${FILE_CONTENT_LINE3}\n");
+
+    // File reading
+    file f2 = open("${OUTPUT_FILE}", "${READ_MODE}", "${ENCODING}");
+    string fileContent = read(f2);
+    ioCheck(fileContent == "${FILE_CONTENT_LINE1}\n${FILE_CONTENT_LINE2}\n${FILE_CONTENT_LINE3}\n",
+            "write+read 往返内容一致（含长度，\\n不被改写成\\r\\n）");
+
+    // Print the read content
+    print("${READ_MSG}");
+    print(fileContent);
+
+    // Binary file operations
+    uint8[] ${BIN_DATA} = [${BIN_VALUES}];
+    file f3 = open("${BIN_FILE}", "${BIN_MODE}");
+    writeBytes(f3, ${BIN_DATA});
+
+    file f4 = open("${BIN_FILE}", "${BIN_READ_MODE}");
+    uint8[] readBinData = readBytes(f4);
+    ioCheck(readBinData.length() == ${BIN_DATA}.length(), "writeBytes+readBytes 往返长度一致");
+
+    // ===== (226二.10(f)) 非法/截断UTF-8的读→写往返必须逐字节保真 =====
+    // 口径与CPython的surrogateescape一致：无法解码的每个字节在字符串里表示为孤立代理
+    // U+DC00+字节值，写出时还原成原字节。改前非法字节被替换成c3 bf、过长编码丢成00，
+    // 即read→write不是恒等变换（实测e4b8ad ff 41往返成e4b8ad c3bf 41）。
+    // 字节序列：e4 b8 ad（合法CJK） ff（非法） 41（ASCII） c3 28（截断+非法）
+    //           80（孤立续字节） 0a（LF，验证不被折成CRLF）
+    uint8[] rawBytes = [228, 184, 173, 255, 65, 195, 40, 128, 10];
+    file rawOut = open("${RAW_FILE}", "wb");
+    writeBytes(rawOut, rawBytes);
+    file rawIn = open("${RAW_FILE}", "rb");
+    string rawText = read(rawIn);
+    file rawBackOut = open("${RAW_BACK_FILE}", "wb");
+    write(rawBackOut, rawText);
+    file rawBackIn = open("${RAW_BACK_FILE}", "rb");
+    uint8[] rawBack = readBytes(rawBackIn);
+    ioCheck(rawBack.length() == rawBytes.length(), "非法UTF-8：读→写往返长度一致");
+    ioCheck(ioBytesEqual(rawBytes, rawBack, 0), "非法UTF-8：读→写逐字节保真（surrogateescape）");
+    // 解码后的UTF-16码元数：中(1) + 代理DCFF(1) + A(1) + 代理DCC3(1) + "("(1)
+    //                       + 代理DC80(1) + LF(1) = 7
+    ioCheck(rawText.length() == 7, "非法UTF-8：解码后的码元数（surrogateescape）");
+
+    // ===== 写失败/关闭失败/含内嵌NUL路径：必须抛可捕获异常 =====
+    // （开发疑问记录212二.17：原先 fwrite/fflush/fclose 的返回值被丢弃，这几种失败
+    //   是静默的；一.33：路径含NUL时原先按"NUL之前那段"打开）
+    print("io_template: 写失败/关闭失败/含NUL路径 的异常上报检查\n");
+
+    // (f) 同场景对照：viola.os.write 在无读者管道上也抛可捕获异常（两者的文本风格
+    //     一致："write failed: <动作短语> <描述符>: <errno文本>"）
+    int32 osPipeRd, int32 osPipeWr = viola.os.pipe();
+    viola.os.close(osPipeRd);
+    string osWriteOutcome = ioOsWriteOutcome(osPipeWr, "abc");
+    print("io_template: [记录] os.write(无读者管道) -> " + osWriteOutcome + "\n");
+    ioCheck(ioRaised(osWriteOutcome) == true,
+            "os.write 无读者管道 抛可捕获异常（对照基准）");
+    viola.os.close(osPipeWr);
+
+    // (b) 无读者的管道：写入失败抛可捕获异常；写失败后缓冲里仍有数据，句柄析构处
+    //     的 fclose 也会失败（与CPython"close再抛一次"一致），同样可捕获
+    int32 pipeRd, int32 pipeWr = viola.os.pipe();
+    viola.os.close(pipeRd);
+    string pipeClose = ioPipeWriteCloseOutcome(pipeWr);
+    print("io_template: [记录] io.write(无读者管道) -> " + ioPipeWriteOutcome + "\n");
+    print("io_template: [记录] io.writeBytes(无读者管道) -> " + ioPipeWriteBytesOutcome + "\n");
+    print("io_template: [记录] 句柄析构处的 fclose -> " + pipeClose + "\n");
+    ioCheck(ioRaised(ioPipeWriteOutcome) == true,
+            "io.write 无读者管道 抛可捕获异常（不再静默丢数据）");
+    ioCheck(ioHasText(ioPipeWriteOutcome, "write failed") == true,
+            "io.write 异常文本含 write failed");
+    // 句柄析构处的 fclose 是否失败取决于本机CRT在flush失败后是否仍留有未落盘的数据
+    // （实测：写失败发生在flush这一步，flush失败后缓冲区已清空，故fclose不再失败。
+    //  "fclose失败必须可捕获"由下面(d)确定性地断言：底层fd已关闭时fclose必然失败）
+    print("io_template: [记录] 句柄析构处的 fclose（本机不高频失败，不断言）\n");
+
+    // (e) 路径含内嵌NUL：抛可捕获异常，文本与CPython 3.14逐字一致
+    //     （233轮前是本库形状"...(path contains a NUL character)"，见37.txt二.5）
+    string nulOutcome = ioOpenOutcome("${OUTPUT_FILE}" + "\0tail", "r");
+    print("io_template: [记录] io.open(真实路径+\"\\0tail\") -> " + nulOutcome + "\n");
+    ioCheck(ioRaised(nulOutcome) == true,
+            "io.open 路径含内嵌NUL 抛可捕获异常（不再按NUL之前那段打开）");
+    ioCheck(ioHasText(nulOutcome, "embedded null character") == true,
+            "io.open NUL路径 异常文本与CPython一致");
+
+    // (f) 打开失败（不存在）：文本为CPython的"[Errno 2] ...: '<路径>'"形状
+    //     （233轮统一，见37.txt二.5/一.41）
+    string missingOutcome = ioOpenOutcome("${OUTPUT_FILE}" + ".definitely_missing", "r");
+    print("io_template: [记录] io.open(不存在的文件) -> " + missingOutcome + "\n");
+    ioCheck(ioRaised(missingOutcome) == true, "io.open 不存在文件 抛可捕获异常");
+    ioCheck(ioHasText(missingOutcome, "[Errno 2] No such file or directory: '") == true,
+            "io.open 不存在文件 文本为CPython的[Errno 2]形状");
+    ioCheck(ioHasText(missingOutcome, "open failed") == false,
+            "io.open 不存在文件 不再给本库的open failed形状");
+
+    // (d) fclose 失败路径：把fd包成FILE*（os.fdopen）之后在背后关掉该fd，
+    //     句柄析构时运行的正是 handleClose → fclose，此时失败
+    int32 closedFd = viola.os.open("${OUTPUT_FILE}", viola.os.O_RDWR, 0o666);
+    string closedFdClose = ioClosedFdCloseOutcome(closedFd);
+    print("io_template: [记录] 底层fd已关闭时的写入 -> " + ioClosedFdWriteOutcome + "\n");
+    print("io_template: [记录] fclose 失败 -> " + closedFdClose + "\n");
+    ioCheck(ioRaised(ioClosedFdWriteOutcome) == true,
+            "io.write 底层fd已关闭 抛可捕获异常");
+    ioCheck(ioHasText(closedFdClose, "close failed") == true,
+            "fclose 失败抛可捕获异常（异常文本含 close failed）");
+
+    // (a) 走完上面这些失败之后，正常写入仍然可用（进程未崩、内容与长度正确）
+    {
+        file f5 = open("${OUTPUT_FILE}", "a");
+        write(f5, "appended\n");
+    }
+    file f6 = open("${OUTPUT_FILE}", "r");
+    string afterContent = read(f6);
+    ioCheck(afterContent == "${FILE_CONTENT_LINE1}\n${FILE_CONTENT_LINE2}\n${FILE_CONTENT_LINE3}\nappended\n",
+            "若干失败之后正常写入仍可用（内容与长度）");
+
+    // ===== 读失败/长度参数/EOF边界：必须抛可捕获异常，EOF空读不得报错 =====
+    // （开发疑问记录213二.4：原先底层描述符已被关闭时 read/readBytes 静默给空串/空数组；
+    //   长度参数为本轮新增，默认-1＝读到EOF，单位是**字节**；EOF与真失败靠ferror区分
+    //   ——EOF只置feof，故EOF空读是合法语义、不报错）
+    print("io_template: 读失败/长度参数/EOF边界 的检查\n");
+
+    // (g0) 底层fd已关闭 + length==0：按CPython read(0)口径"不碰流"，故不报错。
+    //      这一例放在(g)之前，因为它会重写上面两个全局；每一例都在调用之后立刻断言。
+    int32 zeroFd = viola.os.open("${OUTPUT_FILE}", viola.os.O_RDONLY, 0o666);
+    string zeroFdClose = ioClosedFdReadCloseOutcome(zeroFd, 0);
+    print("io_template: [记录] 底层fd已关闭 + length=0 -> read=" + ioClosedFdReadOutcome
+          + " / readBytes=" + ioClosedFdReadBytesOutcome + " / " + zeroFdClose + "\n");
+    ioCheck(ioClosedFdReadOutcome == "value:", "底层fd已关闭 + length=0：read不报错（CPython read(0)口径）");
+    ioCheck(ioClosedFdReadBytesOutcome == "value:len=0", "底层fd已关闭 + length=0：readBytes不报错且给空数组");
+
+    // (g) 底层fd已关闭：read/readBytes 都抛可捕获异常，文本与write/close同风格
+    int32 readClosedFd = viola.os.open("${OUTPUT_FILE}", viola.os.O_RDONLY, 0o666);
+    string closedFdReadClose = ioClosedFdReadCloseOutcome(readClosedFd, -1);
+    print("io_template: [记录] io.read(底层fd已关闭) -> " + ioClosedFdReadOutcome + "\n");
+    print("io_template: [记录] io.readBytes(底层fd已关闭) -> " + ioClosedFdReadBytesOutcome + "\n");
+    print("io_template: [记录] 读取失败之后句柄析构处的 fclose -> " + closedFdReadClose + "\n");
+    ioCheck(ioRaised(ioClosedFdReadOutcome) == true, "io.read 底层fd已关闭 抛可捕获异常（不再静默给空串）");
+    ioCheck(ioHasText(ioClosedFdReadOutcome, "read failed") == true, "io.read 异常文本含 read failed");
+    ioCheck(ioHasText(ioClosedFdReadOutcome, "cannot read file descriptor") == true,
+            "io.read 异常文本含 cannot read file descriptor");
+    ioCheck(ioRaised(ioClosedFdReadBytesOutcome) == true,
+            "io.readBytes 底层fd已关闭 抛可捕获异常（不再静默给空数组）");
+    ioCheck(ioHasText(ioClosedFdReadBytesOutcome, "read failed") == true, "io.readBytes 异常文本含 read failed");
+    ioCheck(ioHasText(closedFdReadClose, "close failed") == true,
+            "读取失败之后句柄析构处的 fclose 失败仍可捕获");
+
+    // (h) EOF空读是合法语义：同一句柄上读到EOF后再读，给空值且**不报错**
+    {
+        file eofHandle = open("${OUTPUT_FILE}", "r");
+        string eofFirst = ioReadOutcome(eofHandle, -1);
+        string eofSecond = ioReadOutcome(eofHandle, -1);
+        print("io_template: [记录] EOF边界：read(1st)=" + eofFirst + " / read(2nd)=" + eofSecond + "\n");
+        ioCheck(ioHasText(eofFirst, "value:") == true, "EOF前的全读给内容");
+        ioCheck(eofSecond == "value:", "EOF空读给空串且不报错（EOF与真失败可区分）");
+    }
+
+    // (i) length 参数按**字节**计：分段读拼起来等于全读 / 超长读到EOF即止 / length==0不碰流
+    //     （ioRawReadError只在真失败时有值：那时拼接结果不等于全文，下面第一条断言即失败）
+    string wholeContent = "${FILE_CONTENT_LINE1}\n${FILE_CONTENT_LINE2}\n${FILE_CONTENT_LINE3}\nappended\n";
+    {
+        file lenHandle = open("${OUTPUT_FILE}", "r");
+        string part1 = ioRawReadOutcome(lenHandle, 3);
+        string part2 = ioRawReadOutcome(lenHandle, -1);
+        ioCheck(part1 + part2 == wholeContent,
+                "length参数：read(h,3)+read(h,-1) 拼起来等于全读（流位置前进3字节）");
+    }
+    {
+        file lenHandle2 = open("${OUTPUT_FILE}", "r");
+        string overRead = ioReadOutcome(lenHandle2, 100000);
+        ioCheck(overRead == "value:" + wholeContent, "length=100000 超过文件长度：读到EOF即止、不报错");
+    }
+    {
+        file zeroHandle = open("${OUTPUT_FILE}", "r");
+        string zeroOutcome = ioReadOutcome(zeroHandle, 0);
+        string afterZero = ioReadOutcome(zeroHandle, -1);
+        ioCheck(zeroOutcome == "value:", "length=0 给空串");
+        ioCheck(afterZero == "value:" + wholeContent, "length=0 不碰流（其后全读仍拿到全部内容）");
+    }
+    {
+        // 字节口径：二进制文件上 length 就是元素个数（超出长度时到EOF即止）
+        file binLenHandle = open("${BIN_FILE}", "rb");
+        string twoBytes = ioReadBytesOutcome(binLenHandle, 2);
+        string overBytes = ioReadBytesOutcome(binLenHandle, 100);
+        string atEofBytes = ioReadBytesOutcome(binLenHandle, 1);
+        print("io_template: [记录] readBytes length：2->" + twoBytes + " / 100->" + overBytes
+              + " / EOF处1->" + atEofBytes + "\n");
+        ioCheck(twoBytes == "value:len=2", "readBytes(length=2) 给2个元素（按字节切）");
+        ioCheck(overBytes == "value:len=" + (${BIN_DATA}.length() - 2).toString(),
+                "readBytes(length=100) 超长读：到EOF即止、不报错");
+        ioCheck(atEofBytes == "value:len=0", "readBytes 在EOF处再读给空数组且不报错");
+    }
+
+    // (j) 不可seek的流（管道）：length大于现有数据时读到EOF即止，不挂起、不报错
+    {
+        int32 pipeReadFd, int32 pipeWriteFd = viola.os.pipe();
+        file pipeHandle = viola.os.fdopen(pipeReadFd);
+        uint32 pipeWritten = viola.os.write(pipeWriteFd, "abcde");
+        viola.os.close(pipeWriteFd);
+        string pipeRead = ioReadOutcome(pipeHandle, 100);
+        print("io_template: [记录] 管道（写端已关）read(100) -> " + pipeRead
+              + "（os.write=" + pipeWritten.toString() + "）\n");
+        ioCheck(pipeRead == "value:abcde", "不可seek的流：length大于现有数据时读到EOF即止");
+    }
+
+    // (k) 走完上面这些读取失败之后，正常读取仍然可用
+    {
+        file okHandle = open("${OUTPUT_FILE}", "r");
+        ioCheck(ioReadOutcome(okHandle, -1) == "value:" + wholeContent, "若干读取失败之后正常读仍可用");
+    }
+
+    // ===== (l) readWithCount：count返回槽的几种取值（开发疑问记录214二.7） =====
+    // 与read完全同口径（实现上read就是丢掉count槽的readWithCount），这里只看count：
+    // 成功=实际读走的字节数、length==0与EOF空读=0；失败=已读到的部分（见(n)）。
+    print("io_template: readWithCount（count返回槽）的检查\n");
+    {
+        // "真实字节数"用readBytes的数组长度衡量（字符串length()是解码后的码元数，
+        // 非ASCII内容时不等于字节数；本模板的文件内容是ASCII，两者恰好相等）
+        uint8[] wholeBytes;
+        {
+            file byteHandle = open("${OUTPUT_FILE}", "r");
+            wholeBytes = readBytes(byteHandle, -1);
+        }
+        int64 wholeByteLen = wholeBytes.length();
+        ioCheck(wholeByteLen > 0, "readWithCount 检查的前置条件：文件字节数大于0");
+
+        file rwcFullHandle = open("${OUTPUT_FILE}", "r");
+        string rwcFull = ioReadWithCountOutcome(rwcFullHandle, -1);
+        print("io_template: [记录] readWithCount(h,-1) -> " + rwcFull + "\n");
+        ioCheck(rwcFull == "value:count=" + wholeByteLen.toString() + ":" + wholeContent,
+                "readWithCount(h,-1)：count=整读的字节数、result与read全读一致");
+
+        file rwcHalfHandle = open("${OUTPUT_FILE}", "r");
+        string rwcHalf = ioReadWithCountOutcome(rwcHalfHandle, 3);
+        file halfRefHandle = open("${OUTPUT_FILE}", "r");
+        string halfRef = ioRawReadOutcome(halfRefHandle, 3);
+        print("io_template: [记录] readWithCount(h,3) -> " + rwcHalf + "\n");
+        ioCheck(rwcHalf == "value:count=3:" + halfRef,
+                "readWithCount(length=3)：count=3、内容与read(3)相同");
+
+        file rwcZeroHandle = open("${OUTPUT_FILE}", "r");
+        string rwcZero = ioReadWithCountOutcome(rwcZeroHandle, 0);
+        string rwcAfterZero = ioReadWithCountOutcome(rwcZeroHandle, -1);
+        ioCheck(rwcZero == "value:count=0:", "readWithCount(length=0)：count=0、结果空串");
+        ioCheck(rwcAfterZero == "value:count=" + wholeByteLen.toString() + ":" + wholeContent,
+                "readWithCount(length=0) 不碰流（其后全读仍是全部内容）");
+
+        file rwcEofHandle = open("${OUTPUT_FILE}", "r");
+        string rwcEofFirst = ioReadWithCountOutcome(rwcEofHandle, -1);
+        string rwcEofSecond = ioReadWithCountOutcome(rwcEofHandle, -1);
+        ioCheck(rwcEofFirst == "value:count=" + wholeByteLen.toString() + ":" + wholeContent,
+                "readWithCount EOF前的全读：count=全部字节数");
+        ioCheck(rwcEofSecond == "value:count=0:",
+                "readWithCount EOF空读：count=0、不报错（EOF不是失败）");
+
+        // 二进制文件上count=元素个数（按字节切，与readBytes口径相同）
+        file rwcBinHandle = open("${BIN_FILE}", "rb");
+        string rwcBinTwo = ioReadWithCountOutcome(rwcBinHandle, 2);
+        ioCheck(rwcBinTwo.find("value:count=2:") == 0,
+                "readWithCount 在二进制文件上 length=2：count=2（按字节计）");
+    }
+
+    // ===== (m) 读失败时"已读到的部分"先写进接收变量、随后才抛异常（214二.9） =====
+    // 形状见 ioPartialReadBody 的注释：先读3字节让其余33字节进流的缓冲区，再在背后
+    // 关掉底层fd，之后那次读会"交付缓冲区里的数据+置ferror" ⇒ 部分数据与失败同时出现。
+    print("io_template: 读失败时部分数据交给调用方 的检查\n");
+    string partialPath = "${OUTPUT_FILE}" + ".partial";
+    string partialWhole = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    string partialRest = "3456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    {
+        file partialWriter = open(partialPath, "w");
+        write(partialWriter, partialWhole);
+    }
+    int32 partialFd = viola.os.open(partialPath, viola.os.O_RDONLY, 0o666);
+    string partialClose = ioPartialOutcome(partialFd, 0);
+    print("io_template: [记录] read 读失败 -> head=[" + ioPartialReadHead + "] value=["
+          + ioPartialReadValue + "] error=[" + ioPartialReadError + "]\n");
+    ioCheck(ioPartialReadHead == "012", "部分数据检查的前置条件：先读到3字节（其余进入流缓冲区）");
+    ioCheck(ioPartialReadValue == partialRest, "read 失败时已读到的部分数据在catch处理程序里可见");
+    ioCheck(ioHasText(ioPartialReadError, "read failed") == true, "read 失败仍抛可捕获异常（read failed）");
+    ioCheck(ioHasText(ioPartialReadError, "cannot read file descriptor") == true,
+            "read 失败文本不变（含 cannot read file descriptor）");
+
+    int32 partialBytesFd = viola.os.open(partialPath, viola.os.O_RDONLY, 0o666);
+    string partialBytesClose = ioPartialOutcome(partialBytesFd, 1);
+    print("io_template: [记录] readBytes 读失败 -> head=[" + ioPartialBytesHead + "] len="
+          + ioPartialBytesLen.toString() + " error=[" + ioPartialBytesError + "]\n");
+    ioCheck(ioPartialBytesHead == "012", "readBytes 部分数据检查的前置条件：先读到3字节");
+    ioCheck(ioPartialBytesLen == 33, "readBytes 失败时已读到的部分数据交给调用方（33个元素）");
+    ioCheck(ioHasText(ioPartialBytesError, "read failed") == true, "readBytes 失败仍抛可捕获异常");
+
+    int32 partialRwcFd = viola.os.open(partialPath, viola.os.O_RDONLY, 0o666);
+    string partialRwcClose = ioPartialOutcome(partialRwcFd, 2);
+    print("io_template: [记录] readWithCount 读失败 -> head=[" + ioPartialRwcHead + "] count="
+          + ioPartialRwcCount.toString() + " value=[" + ioPartialRwcValue + "] error=["
+          + ioPartialRwcError + "]\n");
+    ioCheck(ioPartialRwcHead == "012", "readWithCount 部分数据检查的前置条件：先读到3字节");
+    ioCheck(ioPartialRwcValue == partialRest, "readWithCount 失败时result=已读到的部分数据");
+    ioCheck(ioPartialRwcCount == 33, "readWithCount 失败时count=已读到的字节数");
+    ioCheck(ioHasText(ioPartialRwcError, "read failed") == true, "readWithCount 失败仍抛可捕获异常");
+
+    // (m2) 三例的句柄都在被调函数内析构：读失败已被捕获（无异常在传播），故close失败
+    //      照旧是主异常、单独可捕获、文本不带suppressed链——这是二.10的对照面
+    print("io_template: [记录] 部分数据三例的close失败 -> " + partialClose + " / "
+          + partialBytesClose + " / " + partialRwcClose + "\n");
+    ioCheck(ioHasText(partialClose, "close failed") == true,
+            "close失败单独可捕获（读失败的对照：异常文本含 close failed）");
+    ioCheck(ioHasText(partialClose, "suppressed") == false,
+            "close失败单独出现时是主异常（文本不含suppressed链）");
+    ioCheck(ioHasText(partialBytesClose, "close failed") == true, "readBytes 一例的close失败同样可捕获");
+    ioCheck(ioHasText(partialRwcClose, "close failed") == true, "readWithCount 一例的close失败同样可捕获");
+
+    // ===== (n) 未捕获的读失败 + 析构期close失败：后抛优先 + 上下文链（215二.3） =====
+    int32 priorityFd = viola.os.open(partialPath, viola.os.O_RDONLY, 0o666);
+    string priorityText = ioPriorityReadOutcome(priorityFd);
+    print("io_template: [记录] 未捕获读失败+close失败 -> [" + priorityText + "]\n");
+    ioCheck(ioPriorityPartial == partialRest, "未捕获路径上已读到的部分同样写入接收变量");
+    ioCheck(priorityText.find("close failed") == 0, "后抛的异常（close failed）成为主异常");
+    ioCheck(ioHasText(priorityText, "suppressed: read failed") == true,
+            "先抛的read failed成为它的上下文一并报出（$suppressed链）");
+    ioCheck(ioHasText(priorityText, "cannot close file descriptor") == true,
+            "主异常的文本完整（含描述符与errno文本）");
+    ioCheck(ioHasText(priorityText, "read failed") == true
+            && ioHasText(priorityText, "close failed") == true,
+            "两条报错都在：close失败为主、read failed为它的上下文（各自的信息都不丢）");
+
+    // (二.8) length==0 在底层fd已关闭时仍不报错：由上面的(g0)两条断言覆盖（read与
+    //        readBytes各一条）——native侧length==0的分支在任何流操作之前就返回，
+    //        故"不碰流"对已关闭的fd同样成立（与CPython的 read(0)→b'' 一致）。
+    //        readWithCount走的是同一处分支（read就是丢掉count槽的readWithCount），
+    //        其length==0的count=0由(l)断言。
+
+    // ===== 零值（NULL）句柄上的操作报可捕获异常（开发疑问记录244二.5）=====
+    // 改前这些调用静默当空文件成功：read给空串、write当作写完、readBytes给空数组。
+    // 现在按"空接收者"同族的RuntimeException上报（报文带null receiver前缀），
+    // 并给出该操作的确定结果（空串/空数组/不动作）。
+    file ioNul = ioMaybeFile(false, "io_template_null_handle.txt");
+    string ioNulRead = ioReadOutcome(ioNul, -1);
+    ioCheck(ioRaised(ioNulRead) == true
+            && ioHasText(ioNulRead, "null receiver: cannot call 'file.read' on a null file") == true,
+            "read on a NULL handle raises the directed null-receiver error");
+    string ioNulWrite = ioWriteOutcome(ioNul, "x");
+    ioCheck(ioRaised(ioNulWrite) == true
+            && ioHasText(ioNulWrite, "null receiver: cannot call 'file.write' on a null file") == true,
+            "write on a NULL handle raises the directed null-receiver error");
+    string ioNulBytes = ioReadBytesOutcome(ioNul, -1);
+    ioCheck(ioRaised(ioNulBytes) == true
+            && ioHasText(ioNulBytes, "null receiver: cannot call 'file.readBytes' on a null file") == true,
+            "readBytes on a NULL handle raises the directed null-receiver error");
+    string ioNulCount = ioReadWithCountOutcome(ioNul, -1);
+    ioCheck(ioRaised(ioNulCount) == true
+            && ioHasText(ioNulCount, "null receiver: cannot call 'file.readWithCount' on a null file") == true,
+            "readWithCount on a NULL handle raises the directed null-receiver error");
+
+    // Print verification
+    print("${PRINT_MESSAGE}");
+    print("io_template: checks pass=" + ioChecksPass.toString()
+          + " fail=" + ioChecksFail.toString());
+    if (ioChecksFail > 0) {
+        print("io_template: THERE WERE CHECK FAILURES");
+        viola.os.exit(1);
+    }
+}

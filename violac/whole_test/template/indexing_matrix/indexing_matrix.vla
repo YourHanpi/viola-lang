@@ -1,0 +1,528 @@
+from viola.io import *;
+import viola.os;
+from viola.os import exit;
+import viola.lang.exception;
+import viola.util.array as array;
+// Viola 0.1 下标与切片矩阵测试模板（indexing_matrix，见开发疑问记录205）
+// 覆盖 manual_zh.md 的"数组的访问与操作"与"字符串的访问与操作"这两节的语义：
+//   数组下标   一维/二维/嵌套数组的负数下标（从末尾计数）；uint64max按有符号数解释
+//              （等价于-1）；越界单索引仍报IndexError（消息中给出书写的原始下标）
+//   数组切片   省略下界/上界、负数下界/上界、越界起点/终点按边界截断（不报错）、
+//              归一化后start>end的读切片为空数组、步长组合
+//   字符串     与数组同一套口径；省略上界（到末尾）与显式-1（不含最后一个码元）
+//              是两个不同的值；slice(start,end)与切片语法完全等价
+//   一致性     同一组边界在等长的数组与字符串上切出相同的元素个数，逐元素对应
+//   切片赋值   函数式更新里的负数下标与负数区间、归一化后start>end报sliceError、
+//              原数组保持不变
+//   方法       insert(location,...)的负数从末尾计数（Python的list.insert语义）、append、length
+//   场景组合   类成员、函数返回的临时量、元组内嵌数组/字符串、
+//              泛型包装 viola.util.array.Array::<T>、自定义泛型类的成员方法、
+//              泛型函数、async调用
+// 每个变体的数组内容、字符串内容、边界取值与标识符由
+// template_runner/indexing_matrix.py 随机化，期望值在Python侧算出后写进本文件；
+// 断言失败时打印FAILED并以非零退出码结束（供测试脚本判定）。
+
+sq ${CHECK_FN}(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 把int[]渲染成"[1,2,3]"（空数组为"[]"），便于对整个切片结果做字面量断言
+fn ${DUMP_FROM}(int[] a, size_t i) -> (string r) {
+    if (i >= a.length()) {
+        r = "";
+    } else {
+        if (i == 0) {
+            r = a[i].toString() + ${DUMP_FROM}(a, i + 1);
+        } else {
+            r = "," + a[i].toString() + ${DUMP_FROM}(a, i + 1);
+        }
+    }
+}
+
+fn ${DUMP_FN}(int[] a) -> (string r) {
+    r = "[" + ${DUMP_FROM}(a, 0) + "]";
+}
+
+fn ${ARREQ_FROM}(int[] a, int[] b, size_t i) -> (bool r) {
+    if (i >= a.length()) {
+        r = true;
+    } else {
+        if (a[i] != b[i]) {
+            r = false;
+        } else {
+            r = ${ARREQ_FROM}(a, b, i + 1);
+        }
+    }
+}
+
+// 数组没有__eq__（`a == b`报方法未定义），相等性在此逐个元素比较
+fn ${ARREQ_FN}(int[] a, int[] b) -> (bool r) {
+    if (a.length() != b.length()) {
+        r = false;
+    } else {
+        r = ${ARREQ_FROM}(a, b, 0);
+    }
+}
+
+fn ${MK_ARR}() -> (int[] r) {
+    r = [${ARR_VALS}];
+}
+
+fn ${MK_STR}() -> (string r) {
+    r = "${DIG_VAL}";
+}
+
+fn ${MK_ROWS}() -> (int[][] r) {
+    r = [[${M0}], [${M1}], [${M2}]];
+}
+
+// ===================== 场景：类成员 =====================
+class ${KEEPER} {
+    public int[] nums;
+    public string text;
+
+    public sq __new__(int[] n, string t) -> (this) {
+        this.nums = n;
+        this.text = t;
+    }
+
+    public fn numsTail() -> (int[] r) {
+        r = this.nums[-2:];
+    }
+
+    public fn numsHead() -> (int[] r) {
+        r = this.nums[:-1];
+    }
+
+    public fn numsSlice(int first) -> (int[] r) {
+        r = this.nums[first:];
+    }
+
+    public fn textHead() -> (string r) {
+        r = this.text[:-1];
+    }
+
+    public fn textMid() -> (string r) {
+        r = this.text[-3:-1];
+    }
+
+    public fn patchTail(int x, int y) -> (int[] r) {
+        r = this.nums => { [-2:] = [x, y] };
+    }
+}
+
+// ===================== 场景：自定义泛型类 =====================
+class ${BOX}::<T> {
+    public T[] data;
+
+    public sq __new__(T[] v) -> (this) {
+        this.data = v;
+    }
+
+    public fn __getitem__(size_t i) -> (T r) {
+        r = this.data[i];
+    }
+
+    public fn __getitem__(slice s) -> (T[] r) {
+        r = this.data[s];
+    }
+
+    public fn last() -> (T r) {
+        r = this.data[-1];
+    }
+
+    public fn tail(size_t k) -> (T[] r) {
+        r = this.data[-k:];
+    }
+
+    public fn dropLast() -> (T[] r) {
+        r = this.data[:-1];
+    }
+
+    public fn patchLast(T v) -> (T[] r) {
+        r = this.data => { [-1] = v };
+    }
+}
+
+// ===================== 场景：泛型函数 =====================
+fn ${GEN_TAIL}::<T>(T[] src, size_t k) -> (T[] r) {
+    r = src[-k:];
+}
+
+fn ${GEN_DROP}::<T>(T[] src) -> (T[] r) {
+    r = src[:-1];
+}
+
+// ===================== 场景：async =====================
+fn ${ASYNC_TAIL}() -> (int r) {
+    async int[] got = ${MK_ARR}();
+    async string gs = ${MK_STR}();
+    r = got[-1] + got[-2:].length() + gs[:-1].length() + gs[-3:-1].length();
+}
+
+sq main() -> () {
+    int[] ${ARR} = [${ARR_VALS}];
+    string ${DIG} = "${DIG_VAL}";
+    uint64 umax = 18446744073709551615u64;
+
+    // ===================== 1. 一维数组：负数下标 =====================
+    ${CHECK_FN}(${ARR}.length() == ${N}, "array length");
+    ${CHECK_FN}(${ARR}[0] == ${FIRST} && ${ARR}[${IDX_POS}] == ${VAL_AT_POS},
+               "array positive subscripts");
+    ${CHECK_FN}(${ARR}[-1] == ${LAST}, "a[-1] is the last element");
+    ${CHECK_FN}(${ARR}[-2] == ${SECOND_LAST}, "a[-2] is the second to last element");
+    ${CHECK_FN}(${ARR}[${NEG_N}] == ${FIRST}, "a[-length] is the first element");
+    ${CHECK_FN}(${ARR}[umax] == ${LAST} && ${ARR}[umax - 1u64] == ${SECOND_LAST},
+               "uint64max is interpreted as signed: a[uint64max] == a[-1]");
+    ${CHECK_FN}(${ARR}[${N} - 1] == ${LAST}, "an index computed from length");
+
+    // 越界单索引仍报IndexError：消息里的下标是用户书写的原始（有符号）值
+    // （内部访问用归一化后的下标，见开发疑问记录206一.4(b)）
+    try {
+        int ${OOB_VAR1} = ${ARR}[${NEG_OOB}];
+        ${CHECK_FN}(false, "reading a[-length-1] raises IndexError");
+    } catch (Exception e) {
+        ${CHECK_FN}(e.what() == "${MSG_NEG_OOB}",
+                    "reading a[-length-1] raises IndexError with the written index");
+    }
+    try {
+        int ${OOB_VAR2} = ${ARR}[${N}];
+        ${CHECK_FN}(false, "reading a[length] raises IndexError");
+    } catch (Exception e) {
+        ${CHECK_FN}(e.what() == "${MSG_POS_OOB}",
+                    "reading a[length] raises IndexError with the written index");
+    }
+    try {
+        int ${OOB_VAR3} = ${ARR}[-100];
+        ${CHECK_FN}(false, "reading a[-100] raises IndexError");
+    } catch (Exception e) {
+        ${CHECK_FN}(e.what() == "${MSG_NEG_OOB2}",
+                    "an index below -length still raises IndexError with the written index");
+    }
+
+    // ===================== 2. 一维数组：切片省略/负数/越界 =====================
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:]) == "${D_ALL}", "a[:] is the whole array");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[1:]) == "${D_FROM1}", "a[1:] up to the end");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:-1]) == "${D_HEAD}", "a[:-1] drops the last element");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[2:]) == "${D_TAIL_FROM2}", "a[2:] up to the end");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-2:]) == "${D_TAIL2}", "a[-2:] is the last two elements");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-3:-1]) == "${D_MID}", "a[-3:-1] excludes the last element");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${NEG_N}:-1]) == "${D_HEAD}",
+               "a[-length:-1] equals a[:-1]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${NEG_N}:]) == "${D_ALL}",
+               "an omitted end differs from an explicit -1");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:2]) == "${D_HEAD2}", "a[:2] from the beginning");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-100:2]) == "${D_HEAD2}", "a[-100:2] clamps the start");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[2:100]) == "${D_TAIL_FROM2}", "a[2:100] clamps the end");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-100:]) == "${D_ALL}", "a[-100:] clamps the start");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[100:]) == "[]", "a[100:] is empty");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:-100]) == "[]", "a[:-100] is empty");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[2:-100]) == "[]", "a[2:-100] is empty and does not raise");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[3:3]) == "[]", "an empty range");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[3:1]) == "[]", "a reversed range reads as empty");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-2:-4]) == "[]", "a reversed negative range reads as empty");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[umax:]) == "${D_TAIL1}",
+               "a[uint64max:] equals a[-1:]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:umax]) == "${D_HEAD}",
+               "a[:uint64max] equals a[:-1]");
+
+    // ===================== 3. 一维数组：步长组合 =====================
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:4:2]) == "${D_STEP1}", "a[:4:2]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[1:5:3]) == "${D_STEP2}", "a[1:5:3]");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-4:-1:2]) == "${D_STEP3}", "a[-4:-1:2] with negative bounds");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[::2]) == "${D_STEP_OMIT2}",
+               "a[::2] omits both bounds and keeps the step");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[1::3]) == "${D_STEP_1_3}",
+               "a[1::3] omits the upper bound");
+
+    // ===================== 3b. 负步长：按CPython语义（见开发疑问记录208） =====================
+    // 负步长从末尾向前取元素（a[::-1]即整个数组逆序）；下界/上界"是否被写出"由
+    // 切片对象的hasStart/hasEnd字段给出。省略下界与写出下界0是两个不同的结果
+    // （a[::-1]从末尾开始、a[0::-1]只取下标0），本轮改动之前运行期不可区分，
+    // 故当时负步长一律报可捕获异常；补上hasStart后按CPython语义实现。
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[::-1]) == "${D_REV}",
+               "a[::-1] reverses the array");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[0::-1]) == "${D_REV_FROM_0}",
+               "a[0::-1] starts from index 0");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[:1:-1]) == "${D_REV_TO_1}",
+               "a[:1:-1] runs from the end down to index 2");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${N_MINUS_1}:1:-2]) == "${D_REV_STEP2}",
+               "a[last:1:-2] steps backwards by two");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[-3::-1]) == "${D_REV_FROM_NEG3}",
+               "a[-3::-1] with a written negative bound");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[::2]) == "${D_STEP_OMIT2}",
+               "a forward step still reads left to right");
+    ${CHECK_FN}(${DIG}[::-1] == "${S_REV}", "s[::-1] reverses the string");
+    ${CHECK_FN}(${DIG}[::-2] == "${S_REV_STEP2}", "s[::-2] steps backwards by two");
+    // 步长与下界都是运行期变量（负数在size_t里是其二补码）
+    size_t ${NEG_STEP_VAR1} = 2;
+    size_t ${NEG_STEP_VAR2} = 0 - 3;
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[::-${NEG_STEP_VAR1}]) == "${D_REV_STEP2_ALL}",
+               "a[::-variable] with a variable step");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}[${NEG_STEP_VAR2}::-1]) == "${D_REV_FROM_VAR_NEG3}",
+               "a[variable negative bound::-1]");
+    // 切片赋值：负步长的扩展切片赋值按CPython口径逐位置替换（长度不变、
+    // 命中个数必须与给出的个数相等）
+    ${CHECK_FN}(${DUMP_FN}(${ARR} => { [${N_MINUS_1}:1:-2] = [${PATCH_NEG_VALS}] })
+               == "${D_PATCH_NEGSTEP}",
+               "a[last:1:-2] = [...] patches the hit positions only");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}) == "${D_ALL}",
+               "the array is unchanged by the functional update");
+    try {
+        int[] ${NEG_STEP_VAR4} = ${ARR} => { [${N_MINUS_1}:1:-2] = [${P0}] };
+        ${CHECK_FN}(false, "a negative-step patch with a wrong size raises");
+    } catch (Exception e) {
+        ${CHECK_FN}(e.what() == "${MSG_SLICE_SIZE_NEG}",
+                    "a negative-step patch with a wrong size reports the CPython message");
+    }
+
+    // ===================== 4. slice(start,end) 与切片语法等价 =====================
+    ${CHECK_FN}(${ARREQ_FN}(${ARR}.slice(1, 3), ${ARR}[1:3]), "a.slice(1,3) == a[1:3]");
+    ${CHECK_FN}(${ARREQ_FN}(${ARR}.slice(-3, -1), ${ARR}[-3:-1]),
+               "a.slice(-3,-1) == a[-3:-1]");
+    ${CHECK_FN}(${ARREQ_FN}(${ARR}.slice(-100, 100), ${ARR}[-100:100]),
+               "a.slice(-100,100) == a[-100:100]");
+    ${CHECK_FN}(${ARREQ_FN}(${ARR}.slice(2, 100), ${ARR}[2:100]),
+               "a.slice(2,100) == a[2:100]");
+    ${CHECK_FN}(${ARREQ_FN}(${ARR}.slice(3, 1), ${ARR}[3:1]),
+               "a.slice(3,1) == a[3:1] (both empty, no error)");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}.slice(0, ${N})) == "${D_ALL}", "a.slice(0,length)");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}.slice(-2, ${N})) == "${D_TAIL2}", "a.slice(-2,length)");
+
+    // ===================== 5. 字符串：与数组同一口径 =====================
+    ${CHECK_FN}(${DIG}.length() == ${N}, "string length in code units");
+    ${CHECK_FN}(${DIG}[-1] == "${S_LAST}", "s[-1] is the last code unit");
+    ${CHECK_FN}(${DIG}[${NEG_N}] == "${S_FIRST}", "s[-length] is the first code unit");
+    ${CHECK_FN}(${DIG}[2:] == "${S_TAIL_FROM2}", "s[2:] up to the end");
+    ${CHECK_FN}(${DIG}[:-1] == "${S_HEAD}", "s[:-1] drops the last code unit");
+    ${CHECK_FN}(${DIG}[-3:-1] == "${S_MID}", "s[-3:-1] excludes the last code unit");
+    ${CHECK_FN}(${DIG}[:2] == "${S_HEAD2}", "s[:2] from the beginning");
+    ${CHECK_FN}(${DIG}[-100:] == "${DIG_VAL}", "s[-100:] clamps the start");
+    ${CHECK_FN}(${DIG}[100:] == "", "s[100:] is empty");
+    ${CHECK_FN}(${DIG}[-100:2] == "${S_HEAD2}", "s[-100:2] clamps the start");
+    ${CHECK_FN}(${DIG}[2:100] == "${S_TAIL_FROM2}", "s[2:100] clamps the end");
+    ${CHECK_FN}(${DIG}[3:1] == "", "a reversed string range is empty");
+    ${CHECK_FN}(${DIG}[:] == "${DIG_VAL}", "s[:] is the whole string");
+    ${CHECK_FN}(${DIG}[2:] != ${DIG}[:-1], "an omitted end and an explicit -1 differ");
+    ${CHECK_FN}(${DIG}.slice(-3, -1) == "${S_MID}", "s.slice(-3,-1) == s[-3:-1]");
+    ${CHECK_FN}(${DIG}.slice(1, 3) == ${DIG}[1:3], "s.slice(1,3) == s[1:3]");
+    ${CHECK_FN}(${DIG}.slice(2, 100) == ${DIG}[2:100], "s.slice(2,100) == s[2:100]");
+    ${CHECK_FN}(${DIG}.slice(3, 1) == "", "s.slice(3,1) is empty");
+    ${CHECK_FN}(${DIG}.slice(0, ${N}) == "${DIG_VAL}", "s.slice(0,length)");
+
+    // ===================== 6. 数组与字符串的切片语义一致 =====================
+    ${CHECK_FN}(${ARR}[-100:2].length() == ${DIG}[-100:2].length()
+                && ${ARR}[-100:2][0].toString() == ${DIG}[-100:2][0],
+               "a[-100:2] and s[-100:2] agree");
+    ${CHECK_FN}(${ARR}[2:100].length() == ${DIG}[2:100].length()
+                && ${ARR}[2:100][${N} - 3].toString() == ${DIG}[2:100][${N} - 3],
+               "a[2:100] and s[2:100] agree");
+    ${CHECK_FN}(${ARR}[-3:-1].length() == ${DIG}[-3:-1].length()
+                && ${ARR}[-3:-1][0].toString() == ${DIG}[-3:-1][0]
+                && ${ARR}[-3:-1][1].toString() == ${DIG}[-3:-1][1],
+               "a[-3:-1] and s[-3:-1] agree element by element");
+    ${CHECK_FN}(${ARR}[:-1].length() == ${DIG}[:-1].length(), "a[:-1] and s[:-1] agree");
+    ${CHECK_FN}(${ARR}[2:].length() == ${DIG}[2:].length(), "a[2:] and s[2:] agree");
+    ${CHECK_FN}(${ARR}[3:1].length() == ${DIG}[3:1].length(), "reversed ranges agree");
+    ${CHECK_FN}(${ARR}[100:].length() == ${DIG}[100:].length(), "past-the-end ranges agree");
+
+    // ===================== 7. 二维数组 / 数组的数组 =====================
+    int[][] ${ROWS} = [[${M0}], [${M1}], [${M2}]];
+    ${CHECK_FN}(${DUMP_FN}(${ROWS}[-1]) == "${D_M_LAST_ROW}", "m[-1] is the last row");
+    ${CHECK_FN}(${DUMP_FN}(${ROWS}[-2]) == "${D_M_MID_ROW}", "m[-2] is the middle row");
+    ${CHECK_FN}(${ROWS}[-1][-1] == ${M_LAST_LAST}, "m[-1][-1]");
+    ${CHECK_FN}(${ROWS}[-1][-2] == ${M_LAST_2ND}, "m[-1][-2]");
+    ${CHECK_FN}(${DUMP_FN}(${ROWS}[-1][-2:]) == "${D_M_LAST_ROW_TAIL2}",
+               "a slice of a row taken by a negative subscript");
+    ${CHECK_FN}(${DUMP_FN}(${ROWS}[-1][:-1]) == "${D_M_LAST_ROW_HEAD}",
+               "m[-1][:-1] drops the last element of the last row");
+    ${CHECK_FN}(${ROWS}[-2:].length() == 2, "m[-2:] keeps two rows");
+    ${CHECK_FN}(${ROWS}[:-1].length() == 2, "m[:-1] drops the last row");
+    ${CHECK_FN}(${DUMP_FN}(${ROWS}[:-1][0]) == "${D_M_FIRST_ROW}", "m[:-1][0]");
+    ${CHECK_FN}(${DUMP_FN}(${ROWS}[:][-1]) == "${D_M_LAST_ROW}", "m[:][-1]");
+    ${CHECK_FN}(${ROWS}[-2][0] == ${M_MID_FIRST}, "m[-2][0] of the middle row");
+    ${CHECK_FN}(${ROWS}[1:][-1][-1] == ${M_LAST_LAST},
+               "m[1:][-1][-1] chains three subscripts");
+    int[][] ${ROWS_PATCH} = ${ROWS} => { [-1] = ${ROWS}[-2][-2:] };
+    ${CHECK_FN}(${DUMP_FN}(${ROWS_PATCH}[-1]) == "${D_M_PATCH}", "a slice update reads a slice");
+    ${CHECK_FN}(${DUMP_FN}(${ROWS_PATCH}[0]) == "${D_M_FIRST_ROW}",
+               "the untouched rows are copied unchanged");
+
+    // ===================== 8. 类成员 =====================
+    ${KEEPER} ${HOLDER_VAR}(${ARR}, ${DIG});
+    ${CHECK_FN}(${HOLDER_VAR}.nums[-1] == ${LAST}, "a member array with a negative subscript");
+    ${CHECK_FN}(${HOLDER_VAR}.nums[-2:-1][0] == ${SECOND_LAST},
+               "a member array slice with negative bounds");
+    ${CHECK_FN}(${DUMP_FN}(${HOLDER_VAR}.numsTail()) == "${D_TAIL2}",
+               "a method returning a negative-bounded slice");
+    ${CHECK_FN}(${DUMP_FN}(${HOLDER_VAR}.numsHead()) == "${D_HEAD}", "a method returning a[:-1]");
+    ${CHECK_FN}(${DUMP_FN}(${HOLDER_VAR}.numsSlice(${NEG_N})) == "${D_ALL}",
+               "a method with a negative slice bound");
+    ${CHECK_FN}(${HOLDER_VAR}.textHead() == "${S_HEAD}", "a member string without its last unit");
+    ${CHECK_FN}(${HOLDER_VAR}.textMid() == "${S_MID}", "a member string slice");
+    ${CHECK_FN}(${DUMP_FN}(${HOLDER_VAR}.patchTail(${P0}, ${P1})) == "${D_PATCH_TAIL2}",
+               "a slice update inside a method");
+
+    // ===================== 9. 函数返回的临时量 =====================
+    ${CHECK_FN}(${MK_ARR}()[-1] == ${LAST}, "a temporary array from a call");
+    ${CHECK_FN}(${DUMP_FN}(${MK_ARR}()[-2:]) == "${D_TAIL2}", "a negative slice of a temporary");
+    ${CHECK_FN}(${DUMP_FN}(${MK_ARR}()[:-1]) == "${D_HEAD}", "a[:-1] of a temporary");
+    ${CHECK_FN}(${DUMP_FN}(${MK_ARR}().slice(1, 3)) == "${D_TMP_SLICE_13}",
+               "slice() of a temporary");
+    ${CHECK_FN}(${MK_STR}()[:-1] == "${S_HEAD}", "a temporary string without its last unit");
+    ${CHECK_FN}(${MK_STR}()[-3:-1] == "${S_MID}", "a negative slice of a temporary string");
+    ${CHECK_FN}(${DUMP_FN}(${MK_ROWS}()[-1]) == "${D_M_LAST_ROW}",
+               "the last row of a temporary two-dimensional array");
+
+    // ===================== 10. 元组内的数组与字符串 =====================
+    (int[], string) ${TUPLE} = (${ARR}, ${DIG});
+    ${CHECK_FN}(${TUPLE}[0][-1] == ${LAST}, "an array member of a tuple");
+    ${CHECK_FN}(${DUMP_FN}(${TUPLE}[0][-2:]) == "${D_TAIL2}", "a slice of a tuple member");
+    ${CHECK_FN}(${TUPLE}[1][:-1] == "${S_HEAD}", "a string member of a tuple");
+    ${CHECK_FN}(${TUPLE}[1][-3:-1] == "${S_MID}", "a negative slice of a tuple member");
+    (int, int, int) ${TUPLE3} = (${T0}, ${T1}, ${T2});
+    ${CHECK_FN}(${TUPLE3}[0] == ${T0} && ${TUPLE3}[1] == ${T1} && ${TUPLE3}[2] == ${T2},
+               "tuple members with constant subscripts");
+    ${CHECK_FN}(${TUPLE3}[0] + ${TUPLE3}[1] + ${TUPLE3}[2] == ${T_SUM}, "tuple member sum");
+
+    // ===================== 11. insert =====================
+    ${CHECK_FN}(${DUMP_FN}(${ARR}.insert(-1, ${INS})) == "${D_INS_BEFORE_LAST}",
+               "insert(-1,...) inserts before the last element");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}.insert(-100, ${INS})) == "${D_INS_FRONT}",
+               "insert(-100,...) clamps to the front");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}.insert(0, ${INS})) == "${D_INS_FRONT}", "insert(0,...)");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}.insert(2, ${INS})) == "${D_INS_AT2}", "insert(2,...)");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}.insert(${N}, ${INS})) == "${D_INS_END}",
+               "insert(length,...) appends");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}.insert(100, ${INS})) == "${D_INS_END}",
+               "insert(100,...) clamps to the end");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}.append(${INS})) == "${D_INS_END}", "append");
+    ${CHECK_FN}(${DUMP_FN}(${ARR}.concat(${ARR})) == "${D_CONCAT}", "concat");
+
+    // ===================== 12. 切片赋值（函数式更新） =====================
+    int[] ${PATCH_TAIL} = ${ARR} => { [-2:] = [${P0}, ${P1}] };
+    ${CHECK_FN}(${DUMP_FN}(${PATCH_TAIL}) == "${D_PATCH_TAIL2}",
+               "a => { [-2:] = [...] }");
+    int[] ${PATCH_MID} = ${ARR} => { [-3:-1] = [${P0}, ${P1}] };
+    ${CHECK_FN}(${DUMP_FN}(${PATCH_MID}) == "${D_PATCH_MID}", "a => { [-3:-1] = [...] }");
+    int[] ${PATCH_ALL} = ${ARR} => { [:] = [${P0}, ${P1}] };
+    ${CHECK_FN}(${DUMP_FN}(${PATCH_ALL}) == "${D_PATCH_ALL}", "a => { [:] = [...] }");
+    int[] ${PATCH_FROM1} = ${ARR} => { [1:] = [${P0}, ${P1}] };
+    ${CHECK_FN}(${DUMP_FN}(${PATCH_FROM1}) == "${D_PATCH_FROM1}", "a => { [1:] = [...] }");
+    int[] ${PATCH_HEAD} = ${ARR} => { [-100:] = [${P0}] };
+    ${CHECK_FN}(${DUMP_FN}(${PATCH_HEAD}) == "${D_PATCH_HEAD}", "a => { [-100:] = [...] }");
+    int[] ${PATCH_TRUNC} = ${ARR} => { [2:100] = [] };
+    ${CHECK_FN}(${DUMP_FN}(${PATCH_TRUNC}) == "${D_PATCH_TRUNC}", "a => { [2:100] = [] }");
+    int[] ${PATCH_KEEP} = ${ARR} => { [-100:-1] = [] };
+    ${CHECK_FN}(${DUMP_FN}(${PATCH_KEEP}) == "${D_PATCH_KEEP}", "a => { [-100:-1] = [] }");
+    int[] ${PATCH_GROW} = ${ARR} => { [1:3] = [${P0}, ${P1}, ${P2}] };
+    ${CHECK_FN}(${DUMP_FN}(${PATCH_GROW}) == "${D_PATCH_GROW}",
+               "a slice assignment may change the length");
+    int[] ${PATCH_ONE} = ${ARR} => { [-1] = ${SET}};
+    ${CHECK_FN}(${DUMP_FN}(${PATCH_ONE}) == "${D_SET_LAST}",
+               "a => { [-1] = x } on a negative single subscript");
+    ${CHECK_FN}(${ARREQ_FN}(${ARR}, [${ARR_VALS}]),
+               "the source array is unchanged by the updates");
+
+    // 归一化之后start > end仍报sliceError（与Python的空操作不同）；
+    // 消息里给的是书写的起止值（见开发疑问记录206一.4(b)）
+    try {
+        int[] ${BAD_VAR1} = ${ARR} => { [3:1] = [${P0}] };
+        ${CHECK_FN}(false, "a => { [3:1] = [...] } raises sliceError");
+    } catch (Exception e) {
+        ${CHECK_FN}(e.what() == "${MSG_SLICE_31}",
+                    "a => { [3:1] = [...] } raises sliceError with the written range");
+    }
+    try {
+        int[] ${BAD_VAR2} = ${ARR} => { [2:-100] = [${P0}] };
+        ${CHECK_FN}(false, "a => { [2:-100] = [...] } raises sliceError");
+    } catch (Exception e) {
+        ${CHECK_FN}(e.what() == "${MSG_SLICE_2NEG}",
+                    "a written end past the start raises with the written range");
+    }
+    // 归一化后start == end是合法范围（插入语义），不报错
+    int[] ${PATCH_INS} = ${ARR} => { [2:-${N_MINUS_2}] = [${P0}] };
+    ${CHECK_FN}(${DUMP_FN}(${PATCH_INS}) == "${D_PATCH_INS}",
+               "a normalized empty range inserts without an error");
+
+    // 步长不为1（且为正）是**扩展切片赋值**：按CPython口径逐位置替换指定下标，
+    // 新数组的个数必须与目标下标的个数严格相等（见开发疑问记录207五.11）。
+    // 原先该路径完全忽略步长、按步长1的拼接处理（[1:5:2] = [x, y]曾被当成
+    // [1:5] = [x, y]，即静默错值）
+    int[] ${PATCH_STEP} = ${ARR} => { [1:5:2] = [${P0}, ${P1}] };
+    ${CHECK_FN}(${DUMP_FN}(${PATCH_STEP}) == "${D_PATCH_STEP}",
+               "an extended slice assignment replaces only the stepped positions");
+    try {
+        int[] ${BAD_VAR3} = ${ARR} => { [1:5:2] = [${P0}] };
+        ${CHECK_FN}(false, "an extended slice assignment with a wrong length raises");
+    } catch (Exception e) {
+        ${CHECK_FN}(e.what() == "${MSG_SLICE_SIZE}",
+                    "an extended slice assignment reports both sizes");
+    }
+    try {
+        int[] ${BAD_VAR4} = ${ARR} => { [1:5:0] = [${P0}, ${P1}] };
+        ${CHECK_FN}(false, "a zero-step slice assignment raises");
+    } catch (Exception e) {
+        ${CHECK_FN}(e.what().startswith("array slice step must not be 0"),
+                    "a zero-step slice assignment reports the step");
+    }
+
+    // ===================== 13. 泛型包装 viola.util.array.Array::<T> =====================
+    int32[] ${RAW} = [${ARR_VALS}];
+    array.Array::<int32> ${WRAP}(${RAW});
+    ${CHECK_FN}(${WRAP}.length() == ${N}, "Array::<T> length");
+    ${CHECK_FN}(${WRAP}[-1] == ${LAST}, "Array::<T> with a negative subscript");
+    ${CHECK_FN}(${WRAP}[${NEG_N}] == ${FIRST}, "Array::<T> with -length");
+    ${CHECK_FN}(${WRAP}[${NEG_N}:].length() == ${N} && ${WRAP}[-2:][0] == ${SECOND_LAST},
+               "Array::<T> indexing a temporary slice");
+    ${CHECK_FN}(${WRAP}[-3:-1].length() == 2 && ${WRAP}[-3:-1][0] == ${THIRD_LAST},
+               "Array::<T> with negative slice bounds");
+    ${CHECK_FN}(${WRAP}[:-1].length() == ${N_MINUS_1}, "Array::<T> with an omitted end");
+    ${CHECK_FN}(${WRAP}[-100:].length() == ${N}, "Array::<T> clamps the slice start");
+    ${CHECK_FN}(${WRAP}[100:].length() == 0, "Array::<T> past the end is empty");
+    ${CHECK_FN}(${WRAP}[3:1].length() == 0, "Array::<T> reads a reversed range as empty");
+    ${CHECK_FN}(${WRAP}.insert(-1, ${INS}).length() == ${N_PLUS_1}
+                && ${WRAP}.insert(-1, ${INS})[${N_MINUS_1}] == ${INS},
+               "Array::<T> insert(-1,...) inserts before the last element");
+    ${CHECK_FN}(${WRAP}.append(${INS})[-1] == ${INS}, "Array::<T> append and a negative read");
+    ${CHECK_FN}(${WRAP}.append(${INS})[-2:].length() == 2,
+               "a negative slice of the result of append");
+
+    // ===================== 14. 自定义泛型类与泛型函数 =====================
+    ${BOX}::<int32> ${BOX_VAR}(${ARR});
+    ${CHECK_FN}(${BOX_VAR}[-1] == ${LAST}, "a generic class with a negative subscript");
+    ${CHECK_FN}(${BOX_VAR}[-2:].length() == 2 && ${BOX_VAR}[-2:][0] == ${SECOND_LAST},
+               "a generic class with a negative slice");
+    ${CHECK_FN}(${BOX_VAR}.last() == ${LAST}, "a generic class method reading a[-1]");
+    ${CHECK_FN}(${DUMP_FN}(${BOX_VAR}.dropLast()) == "${D_HEAD}", "a generic method a[:-1]");
+    ${CHECK_FN}(${DUMP_FN}(${BOX_VAR}.tail(2)) == "${D_TAIL2}",
+               "a generic method with a computed negative bound");
+    ${CHECK_FN}(${DUMP_FN}(${BOX_VAR}.patchLast(${SET})) == "${D_SET_LAST}",
+               "a generic method with a negative slice update");
+    ${BOX}::<string> ${BOX_STR}(["${S_HEAD2}", "${S_TAIL_FROM2}"]);
+    ${CHECK_FN}(${BOX_STR}[-1] == "${S_TAIL_FROM2}", "a generic class of strings");
+    ${CHECK_FN}(${BOX_STR}.dropLast().length() == 1, "a[:-1] of a generic class of strings");
+    ${CHECK_FN}(${DUMP_FN}(${GEN_TAIL}::<int>(${ARR}, 2)) == "${D_TAIL2}",
+               "a negative bound inside a generic function");
+    ${CHECK_FN}(${DUMP_FN}(${GEN_DROP}::<int>(${ARR})) == "${D_HEAD}",
+               "a[:-1] inside a generic function");
+    ${CHECK_FN}(${GEN_TAIL}::<string>(["${S_HEAD2}", "${S_TAIL_FROM2}"], 1)[0] == "${S_TAIL_FROM2}",
+               "a generic function instantiated with strings");
+
+    // ===================== 15. async =====================
+    ${CHECK_FN}(${ASYNC_TAIL}() == ${ASYNC_EXPECT},
+               "negative subscripts and slices inside an async call");
+    async int[] ${ASYNC_ARR} = ${MK_ARR}();
+    ${CHECK_FN}(${ASYNC_ARR}[-1] == ${LAST}, "a negative subscript of an async array");
+    ${CHECK_FN}(${DUMP_FN}(${ASYNC_ARR}[-2:]) == "${D_TAIL2}", "an async array slice");
+    async string ${ASYNC_STR} = ${MK_STR}();
+    ${CHECK_FN}(${ASYNC_STR}[:-1] == "${S_HEAD}", "an async string without its last unit");
+    ${CHECK_FN}(${ASYNC_STR}[-3:-1] == "${S_MID}", "a negative slice of an async string");
+
+    print("indexing matrix #${PID} completed\n");
+}

@@ -1,0 +1,904 @@
+// Viola哈希表库（270轮起：持久化HAMT风格基数trie实现）。
+//
+// 命名空间：viola.util.hashmap
+// 使用方法：import viola.util.hashmap; 然后使用
+//   viola.util.hashmap.autoDict::<K, V>()（自动哈希，278轮泛型特化，支持
+//   string/int32/int64/uint32/uint64/bool六类键）或
+//   viola.util.hashmap.dict::<K, V>(hasher)（自定义键类型传哈希器）；
+//   或用newStringDict::<V>()等工厂函数；viola.util.hashmap.autoSet::<E>()/
+//   set::<E>(hasher)。模块成员引用须带完整点路径前缀（与viola.os等的口径一致）。
+//   字典/集合花括号字面量`{k: v}`/`{e}`/`{}`按期望类型展开为autoDict/autoSet
+//   +链式put/add（275轮起；278轮起走泛型特化的自动构造）。
+// 269轮新增API（开发疑问记录269；语义不变）：
+//   dict.get(key, default)（键缺失时返回default）、dict.putAll(keys, values)、
+//   hashmap.fromPairs::<K, V>(keys, values, hasher)、set.addAll(values)、
+//   set.removeAll(values)。
+//
+// 语义（与viola.util.array.Array::<T>一致，**函数式/不可变**）：
+//   - 每个修改操作都返回**新对象**，原对象不变。270轮起内部实现是持久化trie：
+//     put/remove沿键的哈希路径复制分支节点（path copying），未涉及的子树
+//     **结构共享**（新旧对象指向同一个子节点），旧版本因此保持原样。分支路径
+//     最多13层、每层子节点数组至多32个；哈希分布良好时操作期望O(1)，完整哈希
+//     碰撞时碰撞列表的扫描/复制为O(n)（见下文）。
+//   - 键用语言内置的`==`比较（实例化时按K的具体类型解析），因此K必须支持`==`
+//     （字符串按内容比较；数值/布尔按值；类类型按引用相等，除非该类定义了
+//     `__eq__`，见手册"类与对象"）。
+//   - 哈希默认由键的类型派发（278轮泛型特化）：自动哈希构造的实例按K的具体
+//     类型调用本模块的hashOf重载（string用SipHash、数值/布尔按位模式，见下文）；
+//     自定义键类型须用带哈希器的构造传入`(K) -> (uint64)`。自定义哈希函数必须
+//     **纯**；所有哈希器（包括内置hashString）都必须**稳定**：
+//     相等的键必须给出相等的哈希（`a == b`蕴含`hasher(a) == hasher(b)`）；
+//     同一进程内同一个键的哈希不得变化。哈希表不校验这一契约，违反时
+//     查找/删除会找不到键（trie按查找时算出的哈希分段路由）。内置hashString
+//     首次调用时从操作系统随机源初始化进程级SipHash key，之后在该进程内保持稳定。
+//
+// 结构（HAMT风格持久化基数trie，270轮）：
+//   - 分支宽度32：uint64哈希按5位一段分层，深度d的节点用位[5d, 5d+4)选分支；
+//     分支节点持有位图uint32（bit i为1表示第i个子节点存在）与**紧凑**子节点
+//     数组（长度=位图里1的个数，子节点下标=更低位段里1的个数）。路径复制时
+//     每层只需复制一个节点与其子节点数组（长度以32为上界），是常数。
+//   - 深度上限13：5位×13=65>64；第12层用到位60..63（最高分段的高位恒0），
+//     哈希位在第13层耗尽。**严禁**计算`hash >> 65`（C里移位量≥类型宽度是
+//     未定义行为）：实现在depth==13处不再取分段，直接落入碰撞列表节点。
+//   - 叶子：单个键值对（冗余存完整哈希——与别的键分裂成分支时要按它重新分段）。
+//   - 碰撞列表：**完整哈希相同**的多个键（哈希器质量差，或13层分段全同的
+//     不同键）共存于一个节点，键/值平行数组线性扫`==`。碰撞列表在浅层也可能
+//     出现（两条同哈希键在某个叶子相遇即成列表，恒0哈希器则全体聚在根）；
+//     此时若来了"前缀分段相同但完整哈希不同"的键，列表会被摊开成分支节点
+//     （见putNode里"摊开成分支"的两个分支：旧叶子按原哈希重插+新条目下探、
+//     以及collisionIntoBranch）。碰撞列表的操作是
+//     O(列表长度)：哈希器质量差（如恒返回0）时全部键落进一个列表、整体
+//     退化为线性——正确性不受影响，性能口径记录于此。
+//
+// 复杂度（270轮起）：哈希分布良好时put/get/has/remove为**期望O(1)**——沿哈希路径
+// 至多13层、每层复制一个节点（字段定长，子节点数组长度以32为上界）。
+// 最坏情形为O(n)：不同键哈希相同会落入碰撞列表并线性扫描（见上文）；n次操作
+// 在哈希分布良好时为期望O(n)。
+// （269轮及以前：数组是值语义，单次put/remove要复制整个槽位数组，是
+// O(capacity)，n次操作O(n^2)，数千规模即见瓶颈。）keys()/values()的收集是
+// O(n)遍历；toString()的逐段字符串拼接仍是O(n^2)（语言与标准库都没有
+// string builder或join原语，维持269轮口径，待内建容器落地一并解决）。
+//
+// 遍历序（270轮起，**实现相关**）：keys()/values()/toString()按trie的深度优先
+// 遍历给出——分支节点按位图位升序（即5位分段值升序）递归，碰撞列表按其内部
+// 顺序（通常是进入列表的先后）。这是**实现相关的遍历序**：不保证插入顺序，
+// 与269轮及以前"槽位顺序（探测顺序）"**也不相同**。同一个trie的遍历序是确定
+// 的（同进程内两次遍历一致），但依赖具体遍历顺序的代码不可移植。
+//
+// 持久化trie没有容量/grow API。fromPairs逐个put（没有容量可预算）。
+//   - 本文件的排列：trieNode类定义在一切签名引用它的函数之前。开发过程中
+//     曾观察到（未能复现成因的疑似编译器侧现象）：同一份内容在某种中间状态下
+//     稳定报"Type trieNode::<K,V>[] not found"（报错位置落在导入方模块、
+//     行号为0），把类挪到文件前部并重写后消失；最终内容在多个工程目录与模块
+//     名下都能稳定编译。若再遇到同类报错，先清缓存重编（--clear-cache）并把
+//     类定义挪到签名引用者之前，见开发疑问记录75。
+//
+// 哈希默认按键类型派发（278轮泛型特化，见文件头）；自定义键类型用带哈希器的
+// 构造传入。内置的hashString/hashInt64/hashBool是便利工厂（可单独取用）。
+// hashString对UTF-16LE码元做SipHash-2-4，孤立代理也有效；
+// 它首次调用时用操作系统CSPRNG生成128-bit进程级key（并发安全），该进程内
+// 同一字符串哈希稳定，不承诺跨进程一致。随机源失败时运行库拒绝退回固定key。
+
+import viola.lang.exception;
+
+// SipHash-2-4 over the string's UTF-16LE code units using a process-local OS-random key
+// (implementation in hashmap.c). This preserves lone surrogates and matches the runtime
+// string equality representation; the key is initialized on first use.
+fn hashString(string value) -> (uint64 result) = cpart sq "viola$util$hashmap$hashString";
+
+// 数值便捷哈希（Hashable约束、按类型默认派发、数组/类默认哈希均未实现）。
+fn hashInt64(int64 value) -> (uint64 result) {
+    result = (as uint64)value;
+}
+
+fn hashBool(bool value) -> (uint64 result) {
+    if (value) {
+        result = 1u64;
+    } else {
+        result = 0u64;
+    }
+}
+
+// 窄/无符号整数键的便捷哈希（275轮，字面量默认哈希支持集）：值先升位到
+// int64再复用hashInt64（int32/uint32→int64无损）；uint64哈希其自身位模式
+// （(as int64)对>INT64_MAX的uint64是错误转换，不能那样写）。
+fn hashInt32(int32 value) -> (uint64 result) {
+    result = hashInt64((as int64)value);
+}
+
+fn hashUint32(uint32 value) -> (uint64 result) {
+    result = hashInt64((as int64)value);
+}
+
+fn hashUint64(uint64 value) -> (uint64 result) {
+    result = value;
+}
+
+// 按键类型的默认哈希派发（278轮泛型特化）。
+// dict/set的自动哈希构造（不带哈希器的__new__）经闭包调用hashOf(key)，键的
+// 类型是泛型参数：调用在模板上推迟（278轮 CallOp._resolve_overload_call 机制），
+// 每个实例按K的具体类型绑定到对应重载——hashmap的dict/set因此**不需要手动
+// 传入哈希函数**（string/int32/int64/uint32/uint64/bool六类键）。
+// 本组函数只服务本模块的自动哈希派发，**protected**：仅模块内可访问（278轮
+// 起模块级protected强制）。自定义键类型没有对应重载，put/get等首次计算哈希时
+// 报"No matching overload: hashOf(...)"，此时应改用带哈希器的构造。
+protected fn hashOf(string value) -> (uint64 result) {
+    result = hashString(value);
+}
+
+protected fn hashOf(int64 value) -> (uint64 result) {
+    result = hashInt64(value);
+}
+
+protected fn hashOf(int32 value) -> (uint64 result) {
+    result = hashInt32(value);
+}
+
+protected fn hashOf(uint32 value) -> (uint64 result) {
+    result = hashUint32(value);
+}
+
+protected fn hashOf(uint64 value) -> (uint64 result) {
+    result = hashUint64(value);
+}
+
+protected fn hashOf(bool value) -> (uint64 result) {
+    result = hashBool(value);
+}
+
+// 自动哈希器（278轮泛型特化）：返回"按K特化到hashOf重载"的哈希闭包。闭包体内的
+// hashOf(key)在模板上推迟（键的类型是泛型参数K）、实例化后按具体类型解析——
+// K=string/int32/...各实例各自绑定到对应重载。本函数与autoDict/autoSet都是
+// **自由函数**，只在被调用时实例化：自定义键类型走显式哈希器构造
+// （dict::<K, V>(hasher)/set::<E>(hasher)），autoDict/autoSet不被调用就不会
+// 实例化，hashOf(自定义类型)也就不会被要求存在。
+fn autoHasherOf::<K>() -> ((K) -> (uint64) result) {
+    auto dispatch = sq(K key) -> (uint64 result) { result = hashOf(key); };
+    result = dispatch;
+}
+
+// 任意类型的零值（裸声明由编译器按实例化类型填零）。
+fn zeroOf::<T>() -> (T result) {
+    T zero;
+    result = zero;
+}
+
+// ---------------------------------------------------------------------------
+// trie节点 trieNode::<K, V>
+// ---------------------------------------------------------------------------
+
+// 节点三态（kind）：0=分支（位图+紧凑子节点数组），1=叶子（单个键值对），
+// 2=碰撞列表（完整哈希相同的键/值平行数组）。
+// 分支节点只建在深度0..12；叶子与碰撞列表可在任意层（包括第13层的"哈希位
+// 耗尽"处，见文件头"结构"）。未用到的字段保持零值/空数组，从不读写。
+class trieNode::<K, V> {
+    uint8 kind;
+    uint32 bitmap;
+    trieNode::<K, V>[] kids;
+    uint64 hash;
+    K key;
+    V value;
+    K[] collKeys;
+    V[] collValues;
+
+    public sq __new__(uint8 nodeKind, uint32 nodeBitmap, trieNode::<K, V>[] nodeKids,
+                      uint64 nodeHash, K nodeKey, V nodeValue,
+                      K[] nodeCollKeys, V[] nodeCollValues) -> (this) {
+        this.kind = nodeKind;
+        this.bitmap = nodeBitmap;
+        this.kids = nodeKids;
+        this.hash = nodeHash;
+        this.key = nodeKey;
+        this.value = nodeValue;
+        this.collKeys = nodeCollKeys;
+        this.collValues = nodeCollValues;
+    }
+}
+
+// 空分支节点：位图0、无子节点，表示"空trie"（根不为NULL，查找/遍历对它
+// 自然得到"什么都没有"）。
+fn emptyNode::<K, V>() -> (trieNode::<K, V> result) {
+    trieNode::<K, V>[] noKids = [];
+    K[] noKeys = [];
+    V[] noValues = [];
+    result = trieNode::<K, V>(0u8, 0u32, noKids, 0u64, zeroOf::<K>(), zeroOf::<V>(), noKeys, noValues);
+}
+
+// 两个条目的碰撞列表（旧叶子条目+新条目；两者完整哈希相同）。
+fn collisionOfTwo::<K, V>(trieNode::<K, V> leaf, uint64 hash, K key, V value) -> (trieNode::<K, V> result) {
+    trieNode::<K, V>[] noKids = [];
+    K[] keys = [leaf.key, key];
+    V[] values = [leaf.value, value];
+    result = trieNode::<K, V>(2u8, 0u32, noKids, leaf.hash, zeroOf::<K>(), zeroOf::<V>(), keys, values);
+}
+
+// 碰撞列表里key的下标（线性扫`==`）；没有时返回keys.length()作哨兵。
+fn collisionIndexOf::<K, V>(K[] keys, K key, uint64 index) -> (uint64 result) {
+    if (index >= keys.length()) {
+        result = keys.length();
+    } else {
+        if (keys[index] == key) {
+            result = index;
+        } else {
+            result = collisionIndexOf::<K, V>(keys, key, index + 1u64);
+        }
+    }
+}
+
+// 碰撞列表的插入/替换（调用方保证到达时的完整哈希与列表哈希相同）。
+fn putIntoCollision::<K, V>(trieNode::<K, V> node, K key, V value) -> (trieNode::<K, V> result) {
+    uint64 found = collisionIndexOf::<K, V>(node.collKeys, key, 0u64);
+    if (found >= node.collKeys.length()) {
+        result = node => {
+            .collKeys = node.collKeys.append(key);
+            .collValues = node.collValues.append(value);
+        };
+    } else {
+        result = node => {
+            .collValues = node.collValues => { [found] = value; };
+        };
+    }
+}
+
+// 把碰撞列表的条目逐个插入target（把浅层列表摊开成分支时用）。
+fn collisionIntoBranch::<K, V>(trieNode::<K, V> target, trieNode::<K, V> coll, uint64 index, uint64 depth) -> (trieNode::<K, V> result) {
+    if (index >= coll.collKeys.length()) {
+        result = target;
+    } else {
+        trieNode::<K, V> next = putNode::<K, V>(target, coll.hash, coll.collKeys[index], coll.collValues[index], depth);
+        result = collisionIntoBranch::<K, V>(next, coll, index + 1u64, depth);
+    }
+}
+
+// 第depth层的5位分段（只允许depth <= 12调用：移位量至多60，不会越界）。
+fn chunkAt(uint64 hash, uint64 depth) -> (uint64 result) {
+    result = (hash >> (depth * 5u64)) & 31u64;
+}
+
+// 位图里比chunk低的位共有几个1（即chunk在紧凑子节点数组里的下标）。
+fn childIndex(uint32 bitmap, uint64 chunk) -> (uint64 result) {
+    uint64 bit = 1u64 << chunk;
+    result = popcount32((as uint32)(((as uint64)bitmap) & (bit - 1u64)));
+}
+
+// uint32位图里1的个数（位技巧并行累加，常数步）。
+fn popcount32(uint32 value) -> (uint64 result) {
+    uint64 v = (as uint64)value;
+    uint64 pairs = v - ((v >> 1u64) & 0x5555555555555555u64);
+    uint64 quads = (pairs & 0x3333333333333333u64) + ((pairs >> 2u64) & 0x3333333333333333u64);
+    uint64 bytes = (quads + (quads >> 4u64)) & 0x0f0f0f0f0f0f0f0fu64;
+    result = (bytes * 0x0101010101010101u64) >> 56u64;
+}
+
+// 紧凑子节点数组的插入：在下标index处插入kid（原下标>=index的元素后移）。
+// 注意尾部从index起（不是index+1：插入不动原index处的元素，删除才是）。
+fn kidsInsert::<K, V>(trieNode::<K, V>[] kids, uint64 index, trieNode::<K, V> kid) -> (trieNode::<K, V>[] result) {
+    int64 head = (as int64)index;
+    result = kids[0:head].concat([kid]).concat(kids[head:]);
+}
+
+// 单键值叶子。
+fn newLeafNode::<K, V>(uint64 hash, K key, V value) -> (trieNode::<K, V> result) {
+    trieNode::<K, V>[] noKids = [];
+    K[] noKeys = [];
+    V[] noValues = [];
+    result = trieNode::<K, V>(1u8, 0u32, noKids, hash, key, value, noKeys, noValues);
+}
+
+// 紧凑子节点数组的删除：去掉下标index的元素。
+fn kidsRemove::<K, V>(trieNode::<K, V>[] kids, uint64 index) -> (trieNode::<K, V>[] result) {
+    int64 head = (as int64)index;
+    uint64 next = index + 1u64;
+    result = kids[0:head].concat(kids[next:]);
+}
+
+// 普通数组的按下标删除（碰撞列表的键/值平行数组用）。
+fn arrayRemoveAt::<T>(T[] items, uint64 index) -> (T[] result) {
+    int64 head = (as int64)index;
+    uint64 next = index + 1u64;
+    result = items[0:head].concat(items[next:]);
+}
+
+// 碰撞列表的删除；列表删空时返回空分支节点（调用方据此摘除整个子节点）。
+fn removeFromCollision::<K, V>(trieNode::<K, V> node, K key) -> (trieNode::<K, V> result) {
+    uint64 found = collisionIndexOf::<K, V>(node.collKeys, key, 0u64);
+    if (found >= node.collKeys.length()) {
+        result = node;
+    } else {
+        if (node.collKeys.length() == 1u64) {
+            result = emptyNode::<K, V>();
+        } else {
+            result = node => {
+                .collKeys = arrayRemoveAt::<K>(node.collKeys, found);
+                .collValues = arrayRemoveAt::<V>(node.collValues, found);
+            };
+        }
+    }
+}
+
+// 删除：返回路径复制后的新子树根。
+// 删除：返回路径复制后的新子树根。调用方保证键存在（dict.remove先用has确认），
+// 键不在时防御性返回原节点。
+// 摘除策略（270轮记录）：叶子直接摘槽位；碰撞列表删到空才摘槽位；更深处的
+// 分支子树删空时保留空的分支节点、不做"链提升"（多复制几层常数节点，换取
+// 实现简单；查找代价不受影响——位图0的分支两步内判出"不存在"）。
+fn removeNode::<K, V>(trieNode::<K, V> node, uint64 hash, K key, uint64 depth) -> (trieNode::<K, V> result) {
+    if (node.kind == 0u8) {
+        if (depth >= 13u64) {
+            result = node;
+        } else {
+            uint64 chunk = chunkAt(hash, depth);
+            uint64 bit = 1u64 << chunk;
+            if (((as uint64)node.bitmap & bit) == 0u64) {
+                result = node;
+            } else {
+                uint64 slotIdx = childIndex(node.bitmap, chunk);
+                trieNode::<K, V> child = node.kids[slotIdx];
+                if (child.kind == 0u8) {
+                    trieNode::<K, V> newChild = removeNode::<K, V>(child, hash, key, depth + 1u64);
+                    result = node => {
+                        .kids = node.kids => { [slotIdx] = newChild; };
+                    };
+                } else {
+                    if (child.kind == 1u8) {
+                        if (child.hash == hash && child.key == key) {
+                            result = node => {
+                                .bitmap = node.bitmap ^ (as uint32)bit;
+                                .kids = kidsRemove::<K, V>(node.kids, slotIdx);
+                            };
+                        } else {
+                            result = node;
+                        }
+                    } else {
+                        if (child.kind == 2u8) {
+                            trieNode::<K, V> shrunk = removeFromCollision::<K, V>(child, key);
+                            if (shrunk.kind == 2u8) {
+                                result = node => {
+                                    .kids = node.kids => { [slotIdx] = shrunk; };
+                                };
+                            } else {
+                                result = node => {
+                                    .bitmap = node.bitmap ^ (as uint32)bit;
+                                    .kids = kidsRemove::<K, V>(node.kids, slotIdx);
+                                };
+                            }
+                        } else {
+                            result = node;
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        if (node.kind == 1u8) {
+            if (node.hash == hash && node.key == key) {
+                result = emptyNode::<K, V>();
+            } else {
+                result = node;
+            }
+        } else {
+            if (node.kind == 2u8) {
+                result = removeFromCollision::<K, V>(node, key);
+            } else {
+                result = node;
+            }
+        }
+    }
+}
+
+// 插入/替换：返回路径复制后的新子树根。
+// ---------------------------------------------------------------------------
+// trie的核心操作（路径复制；depth只增不减，分段移位量至多60，不会越界）
+// ---------------------------------------------------------------------------
+
+// 插入/替换：返回路径复制后的新子树根。深度至多13层，每层分支节点复制为常数；
+// 哈希分布良好时操作期望O(1)，碰撞列表的扫描/复制最坏O(n)（见putIntoCollision）。
+fn putNode::<K, V>(trieNode::<K, V> node, uint64 hash, K key, V value, uint64 depth) -> (trieNode::<K, V> result) {
+    if (depth >= 13u64) {
+        if (node.kind == 1u8) {
+            if (node.key == key) {
+                result = newLeafNode::<K, V>(hash, key, value);
+            } else {
+                result = collisionOfTwo::<K, V>(node, hash, key, value);
+            }
+        } else {
+            if (node.kind == 2u8) {
+                result = putIntoCollision::<K, V>(node, key, value);
+            } else {
+                result = node;
+            }
+        }
+    } else {
+        if (node.kind == 0u8) {
+            uint64 chunk = chunkAt(hash, depth);
+            uint64 bit = 1u64 << chunk;
+            if (((as uint64)node.bitmap & bit) != 0u64) {
+                uint64 slotIdx = childIndex(node.bitmap, chunk);
+                trieNode::<K, V> newChild = putNode::<K, V>(node.kids[slotIdx], hash, key, value, depth + 1u64);
+                result = node => {
+                    .kids = node.kids => { [slotIdx] = newChild; };
+                };
+            } else {
+                uint64 insIdx = childIndex(node.bitmap, chunk);
+                trieNode::<K, V> leaf = newLeafNode::<K, V>(hash, key, value);
+                result = node => {
+                    .bitmap = node.bitmap | (as uint32)bit;
+                    .kids = kidsInsert::<K, V>(node.kids, insIdx, leaf);
+                };
+            }
+        } else {
+            if (node.kind == 1u8) {
+                if (node.key == key) {
+                    result = newLeafNode::<K, V>(hash, key, value);
+                } else {
+                    if (node.hash == hash) {
+                        result = collisionOfTwo::<K, V>(node, hash, key, value);
+                    } else {
+                        trieNode::<K, V> withOld = putNode::<K, V>(emptyNode::<K, V>(), node.hash, node.key, node.value, depth);
+                        result = putNode::<K, V>(withOld, hash, key, value, depth);
+                    }
+                }
+            } else {
+                if (node.kind == 2u8) {
+                    if (node.hash == hash) {
+                        result = putIntoCollision::<K, V>(node, key, value);
+                    } else {
+                        trieNode::<K, V> spread = collisionIntoBranch::<K, V>(emptyNode::<K, V>(), node, 0u64, depth);
+                        result = putNode::<K, V>(spread, hash, key, value, depth);
+                    }
+                } else {
+                    result = node;
+                }
+            }
+        }
+    }
+}
+
+// 键是否存在（只读，不复制）。
+// 键是否存在（只读，不复制）。
+fn hasKeyNode::<K, V>(trieNode::<K, V> node, uint64 hash, K key, uint64 depth) -> (bool result) {
+    if (node.kind == 0u8) {
+        if (depth >= 13u64) {
+            result = false;
+        } else {
+            uint64 chunk = chunkAt(hash, depth);
+            uint64 bit = 1u64 << chunk;
+            if (((as uint64)node.bitmap & bit) == 0u64) {
+                result = false;
+            } else {
+                uint64 slotIdx = childIndex(node.bitmap, chunk);
+                result = hasKeyNode::<K, V>(node.kids[slotIdx], hash, key, depth + 1u64);
+            }
+        }
+    } else {
+        if (node.kind == 1u8) {
+            result = node.hash == hash && node.key == key;
+        } else {
+            if (node.kind == 2u8) {
+                if (node.hash == hash) {
+                    uint64 found = collisionIndexOf::<K, V>(node.collKeys, key, 0u64);
+                    result = found < node.collKeys.length();
+                } else {
+                    result = false;
+                }
+            } else {
+                result = false;
+            }
+        }
+    }
+}
+
+// 键对应的值；不存在时给V的零值。
+// 键对应的值；不存在时给V的零值（与既有get的口径一致，不抛异常）。
+fn getValueNode::<K, V>(trieNode::<K, V> node, uint64 hash, K key, uint64 depth) -> (V result) {
+    if (node.kind == 0u8) {
+        if (depth >= 13u64) {
+            result = zeroOf::<V>();
+        } else {
+            uint64 chunk = chunkAt(hash, depth);
+            uint64 bit = 1u64 << chunk;
+            if (((as uint64)node.bitmap & bit) == 0u64) {
+                result = zeroOf::<V>();
+            } else {
+                uint64 slotIdx = childIndex(node.bitmap, chunk);
+                result = getValueNode::<K, V>(node.kids[slotIdx], hash, key, depth + 1u64);
+            }
+        }
+    } else {
+        if (node.kind == 1u8) {
+            if (node.hash == hash && node.key == key) {
+                result = node.value;
+            } else {
+                result = zeroOf::<V>();
+            }
+        } else {
+            if (node.kind == 2u8) {
+                if (node.hash == hash) {
+                    uint64 found = collisionIndexOf::<K, V>(node.collKeys, key, 0u64);
+                    if (found < node.collKeys.length()) {
+                        result = node.collValues[found];
+                    } else {
+                        result = zeroOf::<V>();
+                    }
+                } else {
+                    result = zeroOf::<V>();
+                }
+            } else {
+                result = zeroOf::<V>();
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 遍历（keys()/values()共用同一套深度优先序，见文件头"遍历序"）
+// ---------------------------------------------------------------------------
+
+// 收集一个节点下的全部键（分支按位图升序递归，叶子单发，碰撞列表按内部序）。
+fn collectKeysNode::<K, V>(trieNode::<K, V> node, K[] acc) -> (K[] result) {
+    if (node.kind == 0u8) {
+        result = collectKeysKids::<K, V>(node.kids, 0u64, acc);
+    } else {
+        if (node.kind == 1u8) {
+            result = acc.append(node.key);
+        } else {
+            result = collectKeysList::<K, V>(node.collKeys, 0u64, acc);
+        }
+    }
+}
+
+// 分支节点的子节点按紧凑数组下标升序（即5位分段值升序）递归。
+fn collectKeysKids::<K, V>(trieNode::<K, V>[] kids, uint64 index, K[] acc) -> (K[] result) {
+    if (index >= kids.length()) {
+        result = acc;
+    } else {
+        result = collectKeysKids::<K, V>(kids, index + 1u64, collectKeysNode::<K, V>(kids[index], acc));
+    }
+}
+
+// 碰撞列表按内部顺序（进入列表的先后）。
+fn collectKeysList::<K, V>(K[] keys, uint64 index, K[] acc) -> (K[] result) {
+    if (index >= keys.length()) {
+        result = acc;
+    } else {
+        result = collectKeysList::<K, V>(keys, index + 1u64, acc.append(keys[index]));
+    }
+}
+
+// 收集一个节点下的全部值（与collectKeys*同构，保证与keys()按下标一一配对）。
+fn collectValuesNode::<K, V>(trieNode::<K, V> node, V[] acc) -> (V[] result) {
+    if (node.kind == 0u8) {
+        result = collectValuesKids::<K, V>(node.kids, 0u64, acc);
+    } else {
+        if (node.kind == 1u8) {
+            result = acc.append(node.value);
+        } else {
+            result = collectValuesList::<K, V>(node.collValues, 0u64, acc);
+        }
+    }
+}
+
+fn collectValuesKids::<K, V>(trieNode::<K, V>[] kids, uint64 index, V[] acc) -> (V[] result) {
+    if (index >= kids.length()) {
+        result = acc;
+    } else {
+        result = collectValuesKids::<K, V>(kids, index + 1u64, collectValuesNode::<K, V>(kids[index], acc));
+    }
+}
+
+fn collectValuesList::<K, V>(V[] values, uint64 index, V[] acc) -> (V[] result) {
+    if (index >= values.length()) {
+        result = acc;
+    } else {
+        result = collectValuesList::<K, V>(values, index + 1u64, acc.append(values[index]));
+    }
+}
+
+// 键值对数组的渲染：`{k1: v1, k2: v2}`，空为`{}`（keys()/values()同序配对，
+// 见collectKeys*/collectValues*；逐段拼接仍是O(n^2)，见文件头"复杂度"）。
+fn renderPairs::<K, V>(K[] keys, V[] values, uint64 index, bool first, string acc) -> (string result) {
+    if (index >= keys.length()) {
+        result = "{" + acc + "}";
+    } else {
+        string entry = keys[index].toString() + ": " + values[index].toString();
+        if (first) {
+            result = renderPairs::<K, V>(keys, values, index + 1u64, false, acc + entry);
+        } else {
+            result = renderPairs::<K, V>(keys, values, index + 1u64, false, acc + ", " + entry);
+        }
+    }
+}
+
+fn renderSet::<E>(E[] items, uint64 index, bool first, string acc) -> (string result) {
+    if (index >= items.length()) {
+        result = "{" + acc + "}";
+    } else {
+        string entry = items[index].toString();
+        if (first) {
+            result = renderSet::<E>(items, index + 1u64, false, acc + entry);
+        } else {
+            result = renderSet::<E>(items, index + 1u64, false, acc + ", " + entry);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 字典 dict::<K, V>
+// ---------------------------------------------------------------------------
+
+class dict::<K, V> {
+    // trie根（空表是位图0的空分支节点，不为NULL，见emptyNode）。
+    trieNode::<K, V> root;
+    uint64 size;
+    (K) -> (uint64) hasher;
+
+    // hasher须纯且稳定（见文件头）。自动哈希构造见autoDict::<K, V>()：
+    // 派发闭包放在自由函数里（类实例会生成全部方法，若放在__new__里，
+    // 自定义键类型的实例——包括显式哈希器构造——也会被迫解析hashOf(K)）。
+    public sq __new__((K) -> (uint64) hasher) -> (this) {
+        this.root = emptyNode::<K, V>();
+        this.size = 0u64;
+        this.hasher = hasher;
+    }
+
+    // 键是否存在。
+    public sq has(K key) -> (bool result) {
+        uint64 hash = this.hasher(key);
+        result = hasKeyNode::<K, V>(this.root, hash, key, 0u64);
+    }
+
+    // 插入或替换。键已存在时只替换值（长度不变）；否则插入。返回新对象，
+    // 原对象不变（路径复制，未涉及的子树结构共享，单次O(1)）。
+    public sq put(K key, V value) -> (dict::<K, V> result) {
+        uint64 hash = this.hasher(key);
+        if (hasKeyNode::<K, V>(this.root, hash, key, 0u64)) {
+            result = this => {
+                .root = putNode::<K, V>(this.root, hash, key, value, 0u64);
+            };
+        } else {
+            result = this => {
+                .root = putNode::<K, V>(this.root, hash, key, value, 0u64);
+                .size = this.size + 1u64;
+            };
+        }
+    }
+
+    // 删除键（不存在时返回原对象）。键/值随被摘除的节点一起释放；删除只复制
+    // 路径上的节点，其余子树结构共享（单次O(1)）。
+    public sq remove(K key) -> (dict::<K, V> result) {
+        if (this.has(key)) {
+            uint64 hash = this.hasher(key);
+            result = this => {
+                .root = removeNode::<K, V>(this.root, hash, key, 0u64);
+                .size = this.size - 1u64;
+            };
+        } else {
+            result = this;
+        }
+    }
+
+    // 取键对应的值；键不存在时返回V的零值（不抛异常）。
+    public sq get(K key) -> (V result) {
+        uint64 hash = this.hasher(key);
+        result = getValueNode::<K, V>(this.root, hash, key, 0u64);
+    }
+
+    // 取键对应的值；键不存在时返回defaultValue而不是V的零值（269轮新增，
+    // 开发疑问记录269）。与get(key)重载并存：两参形式用于"缺失给默认值"，
+    // 避免"缺失给零值"与"存的就是零值"的歧义。
+    public sq get(K key, V defaultValue) -> (V result) {
+        uint64 hash = this.hasher(key);
+        if (hasKeyNode::<K, V>(this.root, hash, key, 0u64)) {
+            result = getValueNode::<K, V>(this.root, hash, key, 0u64);
+        } else {
+            result = defaultValue;
+        }
+    }
+
+    // 批量插入或替换（269轮新增，开发疑问记录269）。函数式语义不变：内部
+    // 仍逐个put（每步返回新对象），本方法只是批量入口。keys与values长度
+    // 不等抛ValueError。
+    public sq putAll(K[] keys, V[] values) -> (dict::<K, V> result) {
+        if (keys.length() != values.length()) {
+            throw ValueError("hashmap.dict.putAll: keys.length() != values.length()");
+            result = this;
+        } else {
+            result = putAllFrom::<K, V>(this, keys, values, 0u64);
+        }
+    }
+
+    // 元素个数。
+    public fn length() -> (uint64 result) {
+        result = this.size;
+    }
+
+    // `{k: v, ...}`；空字典`{}`。键与值都用自身的toString()渲染
+    // （字符串不带引号）。顺序同keys()（trie遍历序，见文件头"遍历序"）。
+    public sq toString() -> (string result) {
+        K[] pairKeys = this.keys();
+        V[] pairValues = this.values();
+        result = renderPairs::<K, V>(pairKeys, pairValues, 0u64, true, "");
+    }
+
+    // 全部键（**trie遍历序**，实现相关：位图分段升序+碰撞列表内部序；
+    // 不是插入顺序，也与269轮前的槽位顺序不同，见文件头"遍历序"）。
+    public sq keys() -> (K[] result) {
+        result = collectKeysNode::<K, V>(this.root, []);
+    }
+
+    // 全部值（与keys()相同的遍历序，按下标与keys()一一配对）。
+    public sq values() -> (V[] result) {
+        result = collectValuesNode::<K, V>(this.root, []);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 集合 set::<E>（委托给dict::<E, bool>，值恒为true）
+// ---------------------------------------------------------------------------
+
+class set::<E> {
+    dict::<E, bool> staging;
+
+    // hasher须纯且稳定。自动哈希构造见autoSet::<E>()。
+    public sq __new__((E) -> (uint64) hasher) -> (this) {
+        this.staging = dict::<E, bool>(hasher);
+    }
+
+    // 加入元素（已存在时返回内容相等的新对象）。
+    public sq add(E value) -> (set::<E> result) {
+        result = this => {
+            .staging = this.staging.put(value, true);
+        };
+    }
+
+    // 删除元素（不存在时返回原对象）。
+    public sq remove(E value) -> (set::<E> result) {
+        result = this => {
+            .staging = this.staging.remove(value);
+        };
+    }
+
+    // 批量加入元素（269轮新增，开发疑问记录269）。函数式语义不变：内部
+    // 仍逐个add（每步返回新对象），本方法只是批量入口；重复元素按集合
+    // 语义去重。
+    public sq addAll(E[] values) -> (set::<E> result) {
+        result = addAllTo::<E>(this, values, 0u64);
+    }
+
+    // 批量删除元素（269轮新增，开发疑问记录269）。函数式语义不变：内部
+    // 仍逐个remove；不存在的元素按remove的既有口径跳过。
+    public sq removeAll(E[] values) -> (set::<E> result) {
+        result = removeAllFrom::<E>(this, values, 0u64);
+    }
+
+    // 元素是否存在。
+    public sq has(E value) -> (bool result) {
+        result = this.staging.has(value);
+    }
+
+    // 元素个数。
+    public fn length() -> (uint64 result) {
+        result = this.staging.length();
+    }
+
+    // 全部元素（**trie遍历序**，同dict.keys()，见文件头"遍历序"）。
+    public sq values() -> (E[] result) {
+        result = this.staging.keys();
+    }
+
+    // `{a, b}`；空集合`{}`。元素用自身的toString()渲染。
+    public sq toString() -> (string result) {
+        result = renderSet::<E>(this.staging.keys(), 0u64, true, "");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 工厂函数（哈希函数见上文；stringDict()是dict::<string,string>的简写）。
+// ---------------------------------------------------------------------------
+
+fn newStringDict::<V>() -> (dict::<string, V> result) {
+    result = dict::<string, V>(hashString);
+}
+
+fn newIntDict::<V>() -> (dict::<int64, V> result) {
+    result = dict::<int64, V>(hashInt64);
+}
+
+fn newBoolDict::<V>() -> (dict::<bool, V> result) {
+    result = dict::<bool, V>(hashBool);
+}
+
+fn newStringSet() -> (set::<string> result) {
+    result = set::<string>(hashString);
+}
+
+fn newIntSet() -> (set::<int64> result) {
+    result = set::<int64>(hashInt64);
+}
+
+fn newBoolSet() -> (set::<bool> result) {
+    result = set::<bool>(hashBool);
+}
+
+// 数值键工厂（275轮，字面量默认哈希支持集；int8/int16/uint8/uint16/float及
+// 类类型键不在默认集——用dict::<K, V>(hasher)显式构造）。
+fn newInt32Dict::<V>() -> (dict::<int32, V> result) {
+    result = dict::<int32, V>(hashInt32);
+}
+
+fn newUint32Dict::<V>() -> (dict::<uint32, V> result) {
+    result = dict::<uint32, V>(hashUint32);
+}
+
+fn newUint64Dict::<V>() -> (dict::<uint64, V> result) {
+    result = dict::<uint64, V>(hashUint64);
+}
+
+fn newInt32Set() -> (set::<int32> result) {
+    result = set::<int32>(hashInt32);
+}
+
+fn newUint32Set() -> (set::<uint32> result) {
+    result = set::<uint32>(hashUint32);
+}
+
+fn newUint64Set() -> (set::<uint64> result) {
+    result = set::<uint64>(hashUint64);
+}
+
+fn stringDict() -> (dict::<string, string> result) {
+    result = newStringDict::<string>();
+}
+
+// 自动哈希构造（278轮泛型特化）：不传哈希器，按键的类型编译期派发到hashOf的
+// 重载（见autoHasherOf）。支持string/int32/int64/uint32/uint64/bool六类键；
+// 其它键类型改用dict::<K, V>(hasher)/set::<E>(hasher)显式构造。
+fn autoDict::<K, V>() -> (dict::<K, V> result) {
+    dict::<K, V> empty = dict::<K, V>(autoHasherOf::<K>());
+    result = empty;
+}
+
+fn autoSet::<E>() -> (set::<E> result) {
+    set::<E> empty = set::<E>(autoHasherOf::<E>());
+    result = empty;
+}
+
+// putAll的内部递归（269轮新增；尾递归，每步put返回新对象）。
+// 调用方已保证keys.length() == values.length()。
+fn putAllFrom::<K, V>(dict::<K, V> acc, K[] keys, V[] values, uint64 index) -> (dict::<K, V> result) {
+    if (index >= keys.length()) {
+        result = acc;
+    } else {
+        result = putAllFrom::<K, V>(acc.put(keys[index], values[index]), keys, values, index + 1u64);
+    }
+}
+
+// addAll的内部递归（269轮新增；尾递归，每步add返回新对象）。
+fn addAllTo::<E>(set::<E> acc, E[] values, uint64 index) -> (set::<E> result) {
+    if (index >= values.length()) {
+        result = acc;
+    } else {
+        result = addAllTo::<E>(acc.add(values[index]), values, index + 1u64);
+    }
+}
+
+// removeAll的内部递归（269轮新增；尾递归，每步remove返回新对象）。
+fn removeAllFrom::<E>(set::<E> acc, E[] values, uint64 index) -> (set::<E> result) {
+    if (index >= values.length()) {
+        result = acc;
+    } else {
+        result = removeAllFrom::<E>(acc.remove(values[index]), values, index + 1u64);
+    }
+}
+
+// 批量建表（269轮新增，开发疑问记录269）：键值成对给出，等价于空表上逐个
+// put；重复的键按put语义取最后一次的值。keys与values长度不等抛ValueError。
+// （270轮起不再按容量预算建表——trie没有容量概念。）
+sq fromPairs::<K, V>(K[] keys, V[] values, (K) -> (uint64) hasher) -> (dict::<K, V> result) {
+    if (keys.length() != values.length()) {
+        throw ValueError("hashmap.fromPairs: keys.length() != values.length()");
+        result = dict::<K, V>(hasher);
+    } else {
+        result = dict::<K, V>(hasher).putAll(keys, values);
+    }
+}

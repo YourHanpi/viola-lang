@@ -1,0 +1,6 @@
+// 传递依赖不可见性用例的中间模块：直接导入dep并调用它。
+import neg_visibility_helpers.dep;
+
+public fn midVal(int x) -> (int r) {
+    r = neg_visibility_helpers.dep.depVal(x) * 2;
+}

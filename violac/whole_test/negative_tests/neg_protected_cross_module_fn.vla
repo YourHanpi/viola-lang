@@ -1,0 +1,9 @@
+// 278轮：模块级protected函数跨模块调用（既有检查的定向回归；探针已验，
+// 本条进套件固化）。
+// 期望报错：Can not access protected member helper_mods.prot_mod.protHelper from another module.
+from viola.io import *;
+from helper_mods.prot_mod import *;
+
+sq main() -> () {
+    protHelper();
+}

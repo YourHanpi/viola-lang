@@ -1,0 +1,26 @@
+// interface C extends A, B时，实现C的类必须实现A与B的方法（开发疑问记录
+// 261五·D5）：原先只检查C自己声明的方法，漏写的b()被接受、经B调用执行了a。
+// 期望报错：Class ImplMiss261 does not implement the abstract method C261.b()
+interface A261 {
+    fn a() -> (int32 r);
+}
+
+interface B261 {
+    fn b() -> (int32 r);
+}
+
+interface C261 extends A261, B261 {
+    fn c() -> (int32 r);
+}
+
+class ImplMiss261 impl C261 {
+    public sq __new__() -> (this) { }
+    public fn a() -> (int32 r) { r = 1; }
+    public fn c() -> (int32 r) { r = 3; }
+}
+
+sq main() -> () {
+    C261 c = ImplMiss261();
+    B261 b = c;
+    _ = b.b();
+}

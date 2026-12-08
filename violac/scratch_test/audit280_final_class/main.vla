@@ -1,0 +1,17 @@
+// 280轮审计探针：final类能否被继承（预期：编译错误）。
+class Base {
+    int32 v;
+
+    public sq __new__() -> (this) {
+        this.v = 1;
+    }
+}
+
+final class Sealed extends Base {
+}
+
+class Child extends Sealed {
+}
+
+sq main() -> () {
+}

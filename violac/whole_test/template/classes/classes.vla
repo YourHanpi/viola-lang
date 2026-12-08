@@ -1,0 +1,168 @@
+from viola.io import *;
+import viola.os;
+// Viola Classes Test Template
+// Tests: class declaration, constructors, static methods, instance methods, object creation
+//        statement-form self method calls (this.otherMethod();, 见开发疑问记录206)
+
+// 类上的魔术运算符重载（见开发疑问记录223二.6）：`-c`/`~c`/`a + b` 的结果是
+// **新对象**，只写入显式接收它的变量（接收者本身不被改写）——与"每个变量只
+// 允许赋值一次"的语言口径一致，也与二元运算符的既有行为统一（原先一元重载
+// 的结果临时量被丢弃、语义不明；本探针把它固定下来）。
+class MagInt {
+    int32 value;
+
+    public sq __new__(int32 value) -> (this) {
+        this.value = value;
+    }
+
+    public fn __neg__() -> (MagInt r) {
+        r = MagInt(0 - this.value);
+    }
+
+    public fn __invert__() -> (MagInt r) {
+        r = MagInt(0 - this.value - 1);
+    }
+
+    public fn __add__(MagInt other) -> (MagInt r) {
+        r = MagInt(this.value + other.value);
+    }
+
+    public fn get() -> (int32 r) {
+        r = this.value;
+    }
+}
+
+// 重载结果作实参：临时对象的所有权交给被调方（本探针的判据是值正确、不泄漏）
+sq magSum(MagInt a, MagInt b) -> (int32 r) {
+    r = a.get() + b.get();
+}
+
+class ${CLASS_NAME} {
+    // Properties
+    ${PROP_TYPE_1} ${PROP_NAME_1};
+    ${PROP_TYPE_2} ${PROP_NAME_2};
+    ${PROP_TYPE_3} ${PROP_NAME_3};
+
+    // Constructor
+    public sq __new__(${PROP_TYPE_1} ${PROP_NAME_1}, ${PROP_TYPE_2} ${PROP_NAME_2}, ${PROP_TYPE_3} ${PROP_NAME_3}) -> (this) {
+        this.${PROP_NAME_1} = ${PROP_NAME_1};
+        this.${PROP_NAME_2} = ${PROP_NAME_2};
+        this.${PROP_NAME_3} = ${PROP_NAME_3};
+    }
+
+    // Instance method
+    public fn get${PROP_NAME_CAP_1}() -> (${PROP_TYPE_1} result) {
+        result = this.${PROP_NAME_1};
+    }
+
+    // Instance method with computation
+    public fn compute() -> (int result) {
+        result = this.${PROP_NAME_1} + this.${PROP_NAME_2};
+    }
+
+    // Static factory method
+    static public fn default() -> (${CLASS_NAME} obj) {
+        obj = ${CLASS_NAME}(${DEFAULT_VAL_1}, ${DEFAULT_VAL_2}, ${DEFAULT_VAL_3});
+    }
+
+    // 成员自增：非unsafe成员不允许在方法里直接赋值（`this.成员 = 值;`只在构造函数
+    // 里合法，见手册"unsafe与wrapper"），故按手册在cpart块内用`_this`写回
+    public sq ${BUMP_METHOD}() -> () {
+        cpart {
+            _this->${PROP_NAME_1} = _this->${PROP_NAME_1} + 1;
+        }
+    }
+
+    // 语句形态的自身方法调用（this.otherMethod();）：原先它被语句分派当成成员赋值
+    // 语句（this.成员 = 值;）解析而报"Unexpected token"，见开发疑问记录206
+    public sq ${BUMP_TWICE_METHOD}() -> () {
+        this.${BUMP_METHOD}();
+        this.${BUMP_METHOD}();
+    }
+}
+
+// Simple value class
+class Point {
+    int x;
+    int y;
+
+    public sq __new__(int x, int y) -> (this) {
+        this.x = x;
+        this.y = y;
+    }
+}
+
+// 抽象方法实现与父类默认构造（开发疑问记录247五·D1/D6）：AbsLeaf247不写构造，
+// 编译器补的默认构造应隐式调用父类构造（父类形参全有默认值），baseValue=7；
+// 抽象方法tag()在具体类里实现，调用不再经NULL虚槽位。
+abstract class AbsBase247 {
+    public int32 baseValue;
+
+    public sq __new__(int32 v = 7) -> (this) {
+        this.baseValue = v;
+    }
+
+    public abstract fn tag() -> (int32 r);
+}
+
+class AbsLeaf247 extends AbsBase247 {
+    public fn tag() -> (int32 r) {
+        r = this.baseValue;
+    }
+}
+
+sq main() -> () {
+    // Object declaration
+    ${CLASS_NAME} ${OBJ_VAR_1};
+
+    // Object definition via constructor
+    ${CLASS_NAME} ${OBJ_VAR_2} = ${CLASS_NAME}(${INIT_VAL_1}, ${INIT_VAL_2}, ${INIT_VAL_3});
+
+    // Alternative object construction syntax
+    ${CLASS_NAME} ${OBJ_VAR_3}(${INIT_VAL_1}, ${INIT_VAL_2}, ${INIT_VAL_3});
+
+    // Object definition via static factory method
+    ${CLASS_NAME} ${OBJ_VAR_4} = ${CLASS_NAME}.default();
+
+    // Access instance method
+    ${PROP_TYPE_1} ${RESULT_VAR_1} = ${OBJ_VAR_2}.get${PROP_NAME_CAP_1}();
+    int ${RESULT_VAR_2} = ${OBJ_VAR_2}.compute();
+
+    // 实例方法内的语句形态自身方法调用：${OBJ_VAR_2}.${BUMP_TWICE_METHOD}()内部
+    // 走两次`this.${BUMP_METHOD}();`，效果由成员的变化观察（每次+1）
+    int ${BEFORE_VAR} = ${OBJ_VAR_2}.get${PROP_NAME_CAP_1}();
+    ${OBJ_VAR_2}.${BUMP_TWICE_METHOD}();
+    int ${AFTER_VAR} = ${OBJ_VAR_2}.get${PROP_NAME_CAP_1}();
+    if (${AFTER_VAR} != ${BEFORE_VAR} + 2) {
+        print("FAILED: this.method(); statement form (${BEFORE_VAR} -> ${AFTER_VAR})\n");
+        viola.os.exit(1);
+    }
+
+    // Passing object to a method chain
+    Point p1(${POINT_X}, ${POINT_Y});
+
+    // 类魔术运算符重载：结果只进显式接收的变量，接收者不被改写
+    // （见开发疑问记录223二.6）
+    MagInt ma(10);
+    MagInt mneg = -ma;
+    MagInt minv = ~ma;
+    MagInt msum = ma + MagInt(5);
+    if (mneg.get() != -10 || minv.get() != -11 || msum.get() != 15 || ma.get() != 10) {
+        print("FAILED: class operator overloads (neg/invert/add)\n");
+        viola.os.exit(1);
+    }
+    if (magSum(-ma, ma + MagInt(2)) != 2) {
+        print("FAILED: operator overload result passed as an argument\n");
+        viola.os.exit(1);
+    }
+
+    // 抽象方法实现 + 编译器补的默认构造隐式调用父类构造（开发疑问记录247五·D1/D6）
+    AbsLeaf247 absLeaf();
+    if (absLeaf.tag() != 7) {
+        print("FAILED: abstract impl / implicit parent default ctor (" + absLeaf.tag().toString() + ")\n");
+        viola.os.exit(1);
+    }
+
+    // Print verification
+    print("${PRINT_MESSAGE}");
+}

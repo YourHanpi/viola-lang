@@ -1,0 +1,846 @@
+from viola.io import *;
+import viola.lang.exception;
+from viola.os import exit;
+import viola.os;
+import viola.os.path;
+import viola.util.array;
+import viola.util.control_flow;
+import viola.util.functools;
+import viola.math;
+// Viola 0.1 边界用例模板（开发疑问记录200）
+// 覆盖：多级继承 + 抽象类 + 接口的虚分派、泛型类与泛型函数、枚举、类型别名、
+//       静态成员、闭包（嵌套块捕获、作为返回值、作为实参）、数组的数组、
+//       元组的多返回值、异常子类链与多catch、嵌套try/finally、wrapper类的
+//       析构、cpart函数、尾递归、异步调用与等待、运算符重载、对象更新运算符
+
+// 断言：条件不成立时打印并以致非零退出码结束（供测试脚本判定）
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// ===== 供数组与循环函数使用的回调 =====
+fn doubleIt${PID}(int value) -> (int result) {
+    result = value * 2;
+}
+
+// ===== catch体内"非throw方式上报"的异常挂上下文（见开发疑问记录234） =====
+// 体内局部量的析构、运行库失败上报原先整条丢掉正在处理的异常（挂链逻辑只为
+// throw语句实现）。现在离开catch体时补一次挂接，且**被处理异常自带的链整体
+// 保留**（走attachContext、不截断：嵌套catch里内层异常自己还挂着更外层那条）。
+wrapper class EcCatchBoom${PID} {
+    public sq __new__() -> (this) {
+    }
+
+    public sq __del__() -> () {
+        throw Exception("ec-dtor-boom");
+    }
+}
+
+sq ecCatchChain() -> (string r) {
+    try {
+        try {
+            try {
+                throw Exception("ec-orig");
+            } catch (Exception e1) {
+                throw Exception("ec-mid");
+            }
+        } catch (Exception e2) {
+            // 体内非throw上报：析构抛出的新异常要把 e2（它自己还挂着ec-orig）挂成上下文
+            EcCatchBoom${PID} b = EcCatchBoom${PID}();
+        }
+        r = "none";
+    } catch (Exception e3) {
+        r = e3.what();
+    }
+}
+
+sq ecCatchLibFailure() -> (string r) {
+    try {
+        try {
+            throw Exception("ec-orig2");
+        } catch (Exception e4) {
+            viola.os.remove("ec_no_such_234.txt");
+        }
+        r = "none";
+    } catch (Exception e5) {
+        r = e5.what();
+    }
+}
+
+// ===== 字符串零值（null）按空串口径参与运算（见开发疑问记录234） =====
+// 局部量/成员/返回槽未赋值时是零值（对象为null），手册把null列为string的合法值、
+// 口径是空串（"`string`/数组/元组的空值（null）是合法值"）。运行库入口把NULL归一为
+// 一个静态空串对象（永不释放），字符串运算与os路径函数因此不空指针解引用——
+// 改前 `s + "y"`、`s.length()`、`os.path.basename(s)` 等都会崩溃（Windows实测
+// 0xC0000374堆破坏）。
+sq ecMaybe(bool c) -> (bool r) {
+    r = c;
+}
+
+class EcNullHolder {
+    public string name;
+
+    public sq __new__() -> (this) {
+    }
+}
+
+sq ecRetNull(bool b) -> (string r) {
+    if (b) {
+        r = "v";
+    }
+}
+
+sq ecNullStringChecks() -> () {
+    string s;
+    if (ecMaybe(false)) {
+        s = "x";
+    }
+    check(s.length() == 0, "null string: length is 0");
+    check(s + "y" == "y", "null string: concatenation on the left");
+    check("y" + s == "y", "null string: concatenation on the right");
+    check(s == "" && !(s == "x"), "null string: compares equal to the empty string");
+    check(s.startsWith("a") == false, "null string: startsWith is false");
+    check(s.slice(0, 3) == "", "null string: slice is empty");
+    check(s.upper() == "" && s.strip() == "", "null string: methods return empty");
+    check(s.split(",").length() == 1, "null string: split gives one empty part");
+    check(s.repeat(3) == "", "null string: repeat is empty");
+    string asText = s.toString();
+    check(asText == "", "null string: toString is empty");
+
+    // 成员与返回槽的零值同样按空串
+    EcNullHolder h = EcNullHolder();
+    check(h.name == "" && h.name.length() == 0, "null member string acts as empty");
+    check(ecRetNull(false) == "", "null return slot acts as empty");
+
+    // os路径函数的零值参数按空路径参与（各自的失败/谓词口径不变）
+    check(viola.os.path.basename(s) == "", "null path: basename is empty");
+    check(viola.os.path.exists(s) == false, "null path: exists is false");
+    string removeText;
+    try {
+        viola.os.remove(s);
+        removeText = "ok";
+    } catch (Exception e) {
+        removeText = e.what();
+    }
+    check(removeText.startsWith("remove failed"), "null path: remove raises a catchable error");
+    // 失败报文里NULL来源显示为<NULL>、显式空串仍显示''（见开发疑问记录235二.6）
+    check(removeText.find("<NULL>") != 0xFFFFFFFF, "null path: failure text shows <NULL>");
+    string removeEmptyText;
+    try {
+        viola.os.remove("");
+        removeEmptyText = "ok";
+    } catch (Exception e) {
+        removeEmptyText = e.what();
+    }
+    check(removeEmptyText.startsWith("remove failed"), "empty path: remove raises a catchable error");
+    check(removeEmptyText.find("<NULL>") == 0xFFFFFFFF, "empty path: the text has no <NULL>");
+
+    // viola.lang.string内嵌字符串内容的失败报文同样区分NULL与显式空串
+    // （见开发疑问记录236，40.txt二.3的答复"同样改成<NULL>"）
+    string intNullText;
+    try {
+        int64 v = s.int();
+        intNullText = "ok";
+    } catch (Exception e) {
+        intNullText = e.what();
+    }
+    check(intNullText.find("<NULL>") != 0xFFFFFFFF, "null string: int() failure text shows <NULL>");
+    string intEmptyText;
+    try {
+        int64 v = "".int();
+        intEmptyText = "ok";
+    } catch (Exception e) {
+        intEmptyText = e.what();
+    }
+    check(intEmptyText.find("<NULL>") == 0xFFFFFFFF, "empty string: int() failure text has no <NULL>");
+    string floatNullText;
+    try {
+        float64 f = s.float();
+        floatNullText = "ok";
+    } catch (Exception e) {
+        floatNullText = e.what();
+    }
+    check(floatNullText.find("<NULL>") != 0xFFFFFFFF,
+          "null string: float() failure text shows <NULL>");
+}
+
+// ===== 语句位置的"数组元素接收者"方法调用（见开发疑问记录236）=====
+// `ss[1].length();`这类语句原先在`(`处报"Unexpected token: ("：语句分类的
+// "类型-名称段计数"没有把方括号当括号，`[`、`0`、`]`各计一段而误判为声明语句。
+// 现在方括号内不计段，与`b.show();`（变量接收者）及表达式位置的同一写法一致。
+sq ecElementReceiverStmt() -> () {
+    string[] ss = ["alpha", "beta"];
+    ss[1].length();
+    check(ss[1] == "beta", "element receiver: statement-position call does not corrupt the array");
+    int32 n = ss[0].length();
+    check(n == 5, "element receiver: expression position still works");
+    string[][] grid = [["ab", "cde"], ["f"]];
+    grid[0][1].length();
+    check(grid[0][1].length() == 3, "element receiver: nested index in statement position");
+    // 数组类型声明与切片读不受影响
+    string[] copy = ss[0:2];
+    check(copy.length() == 2 && copy[1] == "beta", "element receiver: slice reads still work");
+    // 就地元素赋值仍按值语义拒绝（负向用例覆盖），更新式照常
+    string[] patched = ss => { [0] = "ALPHA" };
+    check(patched[0] == "ALPHA" && ss[0] == "alpha", "element receiver: update form still works");
+}
+
+// ===== 释放点析构异常"本条语句末尾取出"（见开发疑问记录235与39.txt二.1）=====
+// 局部量的析构在"最后使用"之后的释放点运行；析构抛出的异常现在紧跟释放点被取出
+// （跳到本块的清理路径），紧随其后的语句不再执行——用"后抛优先"验证：紧随的
+// throw若执行，它就会成为主异常。
+wrapper class EcRpBoom${PID} {
+    public int32 tag;
+
+    public sq __new__() -> (this) {
+        this.tag = 7;
+    }
+
+    public sq __del__() -> () {
+        throw Exception("ec-rp-dtor");
+    }
+}
+
+wrapper class EcRpQuiet${PID} {
+    public int step;
+
+    public sq __new__() -> (this) {
+        this.step = 0;
+    }
+
+    public sq __del__() -> () {
+        print("  ec-rp-quiet-del\n");
+    }
+}
+
+sq ecRpThrowing() -> (string r) {
+    EcRpBoom${PID} b = EcRpBoom${PID}();
+    throw Exception("ec-rp-late");     // 释放点已跳转 → 本句不得执行
+}
+
+sq ecRpQuiet() -> (string r) {
+    EcRpQuiet${PID} q = EcRpQuiet${PID}();
+    print("  ec-rp-quiet-continued\n");
+    r = "quiet-done";
+}
+
+sq ecRpTail(int n) -> (int r) {
+    EcRpBoom${PID} b = EcRpBoom${PID}();
+    if (n > 0) {
+        r = ecRpTail(n - 1);
+        return;
+    }
+    r = 0;
+}
+
+// ===== 局部量被"第二次写入"时旧值必须归还（见开发疑问记录235五.2）=====
+// 变量的"已赋值"检查对try/catch/finally分支是路径不敏感的：catch体写一次、
+// finally体再写一次是合法的。第二次写入覆盖槽位时，旧值原先无人归还（ASan/LSan
+// 实测每次48B的字符串/对象）；现在对象槽位（含局部量）的旧值在写入成功后归还
+// （与返回槽位/成员槽位同一机制）。观察点用析构计数器：旧值在第二次写入时析构
+// 一次、新值在离开作用域时再析构一次。
+cpart {
+    static long long ec_rw_released = 0;
+    static long long ec_rp_after = 0;
+}
+
+wrapper class EcRwOld${PID} {
+    public sq __new__() -> (this) {
+    }
+
+    public sq __del__() -> () {
+        cpart { ec_rw_released = ec_rw_released + 1; }
+    }
+}
+
+sq ecReassignOldValue() -> () {
+    cpart { ec_rw_released = 0; }
+    EcRwOld${PID} v;
+    try {
+        throw Exception("ec-rw");
+    } catch (Exception e) {
+        v = EcRwOld${PID}();          // 第一次写入
+    } finally {
+        v = EcRwOld${PID}();          // 第二次写入：旧值必须在此归还
+    }
+    int64 released;
+    cpart { released = ec_rw_released; }
+    check(released == 1, "reassign: the old value is released at the second write");
+}
+
+sq ecReassignOldValueAfter() -> () {
+    int64 released;
+    cpart { released = ec_rw_released; }
+    check(released == 2, "reassign: the new value is released when the scope ends");
+}
+
+// ===== 裸析构调用路径的"本条语句末尾取出"（见开发疑问记录235五.1）=====
+// 泛型参数局部量（延迟释放）、元组局部量与函数值局部量的释放走**直接调用**，
+// 不带调用点异常同步：守卫原先读到陈旧的$$exc、后续语句照常执行（正是235要修的
+// 行为在三条路径上的退化）；现在释放与守卫之间补一次同步。观察点：释放点之后
+// 的语句是否执行（cpart计数器）。
+fn ecRpUse${PID}::<T>(T x) -> (int32 r) {
+    r = 0;
+}
+
+sq ecRpMkBoom${PID}() -> (EcRpBoom${PID} r) {
+    r = EcRpBoom${PID}();
+}
+
+sq ecRpGeneric${PID}::<T>(() -> (T) mk) -> (int32 r) {
+    T x = mk();                       // 泛型参数局部量：x 是唯一持有者
+    ecRpUse${PID}::<T>(x);
+    cpart { ec_rp_after = ec_rp_after + 1; }   // 释放点已跳转 → 不得执行
+    r = 7;
+}
+
+sq ecRpTuple() -> (int32 r) {
+    (EcRpBoom${PID}, int32) p = (EcRpBoom${PID}(), 3);
+    int32 t = p[1];
+    cpart { ec_rp_after = ec_rp_after + 1; }   // 不得执行
+    r = t;
+}
+
+fn ecRpClosureFactory() -> ((int32) -> (int32) f) {
+    EcRpBoom${PID} b = EcRpBoom${PID}();
+    f = ecRpClosureWith(b);
+}
+
+fn ecRpClosureWith(EcRpBoom${PID} b) -> ((int32) -> (int32) f) {
+    auto body = fn(int32 x) -> (int32 r) {
+        r = x + b.tag;      // 捕获b本身：释放函数值时其捕获对象的析构抛出
+    };
+    f = body;
+}
+
+sq ecRpClosure() -> (int32 r) {
+    (int32) -> (int32) fv = ecRpClosureFactory();
+    int32 t = fv(1);
+    cpart { ec_rp_after = ec_rp_after + 1; }   // 不得执行
+    r = t;
+}
+
+sq ecBareReleasePaths() -> () {
+    cpart { ec_rp_after = 0; }
+    string g;
+    try {
+        int32 r = ecRpGeneric${PID}::<EcRpBoom${PID}>(ecRpMkBoom${PID});
+        g = "none:" + r.toString();
+    } catch (Exception e) {
+        g = e.what();
+    }
+    check(g.startsWith("ec-rp-dtor"), "bare release: generic local surfaces the dtor error");
+    int64 afterG;
+    cpart { afterG = ec_rp_after; }
+    check(afterG == 0, "bare release: generic local skips the following statement");
+
+    cpart { ec_rp_after = 0; }
+    string ts;
+    try {
+        int32 r = ecRpTuple();
+        ts = "none:" + r.toString();
+    } catch (Exception e) {
+        ts = e.what();
+    }
+    check(ts.startsWith("ec-rp-dtor"), "bare release: tuple local surfaces the dtor error");
+    int64 afterT;
+    cpart { afterT = ec_rp_after; }
+    check(afterT == 0, "bare release: tuple local skips the following statement");
+
+    cpart { ec_rp_after = 0; }
+    string fs;
+    try {
+        int32 r = ecRpClosure();
+        fs = "none:" + r.toString();
+    } catch (Exception e) {
+        fs = e.what();
+    }
+    check(fs.startsWith("ec-rp-dtor"), "bare release: function value surfaces the dtor error");
+    int64 afterF;
+    cpart { afterF = ec_rp_after; }
+    check(afterF == 0, "bare release: function value skips the following statement");
+}
+
+sq ecReleasePointChecks() -> () {
+    // (1) 析构的异常之后，紧随的throw不得执行
+    string s1;
+    try {
+        s1 = ecRpThrowing();
+    } catch (Exception e) {
+        s1 = e.what();
+    }
+    check(s1.startsWith("ec-rp-dtor"), "release point: dtor exception is the main one");
+    check(s1.find("ec-rp-late") == 0xFFFFFFFF, "release point: following throw is skipped");
+
+    // (2) 基线：析构不抛时后续语句照常执行
+    string s2;
+    try {
+        s2 = ecRpQuiet();
+    } catch (Exception e) {
+        s2 = "caught:" + e.what();
+    }
+    check(s2 == "quiet-done", "release point: statements after a quiet dtor still run");
+
+    // (3) 尾递归：循环回跳清理里的析构抛出后不再进入下一轮、异常只报一次
+    string s3;
+    try {
+        s3 = "none:" + ecRpTail(3).toString();
+    } catch (Exception e) {
+        s3 = e.what();
+    }
+    check(s3.startsWith("ec-rp-dtor"), "release point: tco cleanup dtor surfaces");
+    check(s3.find("suppressed") == 0xFFFFFFFF, "release point: tco reports it exactly once");
+
+    // (4) async 用在非调用表达式上按"无操作"接受（见开发疑问记录235二.5）
+    async int32 ecAsyncLiteral = ${N};
+    check(ecAsyncLiteral == ${N}, "async on a non-call expression acts synchronously");
+    (int32, int32) ecAsyncPair = (7, ${N});
+    async int32 ecAsyncFirst, int32 ecAsyncSecond = *ecAsyncPair;
+    check(ecAsyncFirst == 7 && ecAsyncSecond == ${N},
+          "async on a local multi-return unpack acts synchronously");
+}
+
+fn increment${PID}(int x) -> (int r) {
+    r = x + 1;
+}
+
+fn lessThanFive${PID}(int x) -> (bool c) {
+    c = x < 5;
+}
+
+fn isEven${PID}(int x) -> (bool c) {
+    c = x % 2 == 0;
+}
+
+// ===== 枚举与类型别名 =====
+enum Color${PID} extends uint32 {
+    RED;
+    GREEN = 5;
+    BLUE
+}
+
+using Count${PID} = int32;
+using ColorArray${PID} = Color${PID}[];
+
+// ===== 抽象类、接口与多级继承 =====
+interface Named${PID} {
+    fn name() -> (string result);
+}
+
+abstract class Shape${PID} impl Named${PID} {
+    public double scale;
+
+    public abstract fn area() -> (double result);
+
+    public fn name() -> (string result) {
+        result = "shape";
+    }
+
+    public fn scaled(double factor) -> (double result) {
+        result = this.area() * factor * this.scale;
+    }
+}
+
+class Rect${PID} extends Shape${PID} {
+    public double width;
+    public double height;
+
+    public sq __new__(double w, double h) -> (this) {
+        this.width = w;
+        this.height = h;
+        this.scale = 1.0;
+    }
+
+    public fn area() -> (double result) {
+        result = this.width * this.height;
+    }
+
+    public fn name() -> (string result) {
+        result = "rect";
+    }
+}
+
+class Square${PID} extends Rect${PID} {
+    public sq __new__(double side) -> (this) {
+        super = Rect${PID}(side, side);
+    }
+
+    public fn name() -> (string result) {
+        result = "square";
+    }
+}
+
+// 静态成员
+class Counter${PID} {
+    static Count${PID} total = ${N};
+
+    public static fn getTotal() -> (Count${PID} result) {
+        result = Counter${PID}.total;
+    }
+}
+
+// ===== 泛型类与泛型函数 =====
+class Box${PID}::<T> {
+    public T value;
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+
+    public fn get() -> (T result) {
+        result = this.value;
+    }
+}
+
+fn identity${PID}::<T>(T x) -> (T result) {
+    result = x;
+}
+
+fn boxedSum${PID}::<T>(Box${PID}::<T> left, Box${PID}::<T> right, (T, T) -> (T) add) -> (T result) {
+    result = add(left.get(), right.get());
+}
+
+fn addInt${PID}(int a, int b) -> (int r) {
+    r = a + b;
+}
+
+// ===== 多返回值与元组 =====
+fn splitPair${PID}(int a, int b) -> (int low, int high) {
+    low = a + b;
+    high = a - b;
+}
+
+// ===== 闭包：嵌套块捕获与作为返回值 =====
+fn makeAdder${PID}(int base) -> ((int) -> (int) result) {
+    int offset = base;
+    auto adder = fn(int value) -> (int r) {
+        r = value + offset;
+    };
+    result = adder;
+}
+
+sq closureInNested${PID}(int n) -> (int result) {
+    if (n <= 0) {
+        result = 0;
+    } else {
+        {
+            int captured = n * 3;
+            auto addCaptured = sq(int value) -> (int r) {
+                r = value + captured;
+            };
+            result = addCaptured(0);
+        }
+    }
+}
+
+// 闭包作为实参：mapper是函数值，形参类型在运行期参与检查
+fn applyTwice${PID}(int value, (int) -> (int) mapper) -> (int result) {
+    result = mapper(mapper(value));
+}
+
+// ===== 异常：子类链与多catch =====
+class BaseError${PID} extends Exception {
+    public sq __new__(string message) -> (this) {
+        super = Exception(message);
+    }
+}
+
+class SubError${PID} extends BaseError${PID} {
+    public sq __new__(string message) -> (this) {
+        super = BaseError${PID}(message);
+    }
+}
+
+sq classify${PID}(int kind) -> (string result) {
+    try {
+        if (kind == 0) {
+            throw BaseError${PID}("base");
+        } else {
+            if (kind == 1) {
+                throw SubError${PID}("sub");
+            } else {
+                throw Exception("plain");
+            }
+        }
+        result = "none";
+    } catch SubError${PID} e {
+        result = "sub:" + e.what();
+    } catch BaseError${PID} e {
+        result = "base:" + e.what();
+    } catch Exception e {
+        result = "plain:" + e.what();
+    }
+}
+
+// 嵌套try/finally：内层未捕获的异常经内层finally交给外层catch
+// （见开发疑问记录199二.2：finally原先未随所属try传播跳转标记，
+//  内层未匹配的异常会越过外层catch直接从函数退出）
+sq nestedFinally${PID}(int kind) -> (string result) {
+    try {
+        try {
+            if (kind == 1) {
+                throw BaseError${PID}("inner");
+            }
+            result = "inner-ok";
+        } catch SubError${PID} e {
+            result = "inner-sub";
+        } finally {
+            print("finally-ran\n");
+        }
+    } catch BaseError${PID} e {
+        result = "outer:" + e.what();
+    }
+}
+
+// ===== wrapper类与析构 =====
+// 析构时向日志追加一个字符：用于观察对象（含作为实参的调用结果临时变量）
+// 是否在预期位置被释放
+wrapper class Ticker${PID} {
+    unsafe uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = 1;
+    }
+
+    public sq __del__() -> () {
+        file log = open("edge_cases_ticker_${PID}.log", "a", "utf-8");
+        write(log, "x");
+    }
+}
+
+// 216轮口径（见开发疑问记录216二.11）：析构里不再书写del(super)——非unsafe成员
+// （含对象成员）的释放与对象回收由编译器在用户__del__体之后自动完成。
+// 外层对象的用户体写"x"，其对象成员的析构写"y"：日志恰好是"xy"才说明"用户体跑完 +
+// 编译器尾部释放了成员"（顺序同样断言：体在前、成员释放在其后）。
+// 内层对象先声明（外层类的成员类型须引用已声明的类）
+wrapper class DtorInner${PID} {
+    unsafe uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = 2;
+    }
+
+    public sq __del__() -> () {
+        file log = open("edge_cases_dtor_${PID}.log", "a", "utf-8");
+        write(log, "y");
+    }
+}
+
+wrapper class DtorWatch${PID} {
+    unsafe uint32 marker;
+    string payload;
+    DtorInner${PID} inner;
+
+    public sq __new__(string n) -> (this) {
+        this.marker = 1;
+        this.payload = n;
+        this.inner = DtorInner${PID}();
+    }
+
+    public sq __del__() -> () {
+        file log = open("edge_cases_dtor_${PID}.log", "a", "utf-8");
+        write(log, "x");
+    }
+}
+
+fn makeTicker${PID}() -> (Ticker${PID} result) {
+    result = Ticker${PID}();
+}
+
+fn sinkTicker${PID}(Ticker${PID} t) -> (int r) {
+    r = 1;
+}
+
+// 调用结果作为实参：该调用结果应在函数退出时被释放（析构运行一次）
+sq tickOnce${PID}() -> (int r) {
+    r = sinkTicker${PID}(makeTicker${PID}());
+}
+
+// ===== 尾递归 =====
+fn sumTo${PID}(int n, int acc) -> (int result) {
+    if (n <= 0) {
+        result = acc;
+    } else {
+        result = sumTo${PID}(n - 1, acc + n);
+    }
+}
+
+// ===== 运算符重载与对象更新运算符 =====
+class Vec2${PID} {
+    public int x;
+    public int y;
+
+    public sq __new__(int x, int y) -> (this) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public fn __add__(Vec2${PID} other) -> (Vec2${PID} result) {
+        result = Vec2${PID}(this.x + other.x, this.y + other.y);
+    }
+
+    public fn __eq__(Vec2${PID} other) -> (bool result) {
+        result = this.x == other.x && this.y == other.y;
+    }
+}
+
+// ===== cpart函数 =====
+// 函数体是C代码，返回值写在返回槽（与返回槽同名的指针形参）上：
+// 生成的C函数形如 void f(int a, int b, int *result, ...)（见手册"C语言兼容"）
+cpart sq cAdd${PID}(int a, int b) -> (int result) {
+    *result = a + b;
+}
+
+// ===== 异步调用与等待 =====
+fn slowDouble${PID}(int value) -> (int result) {
+    result = value * 2;
+}
+
+sq asyncSum${PID}(int n) -> (int result) {
+    async int first = slowDouble${PID}(n);
+    async int second = slowDouble${PID}(n + 1);
+    result = first + second;
+}
+
+sq main() -> () {
+    // 枚举与别名
+    Color${PID} c = Color${PID}.GREEN;
+    check(c == 5, "enum value follows explicit initializer");
+    check(Color${PID}.BLUE == 6, "enum value continues after explicit one");
+    ColorArray${PID} colors = [Color${PID}.RED, Color${PID}.BLUE];
+    check(colors[1] == 6, "enum array element");
+    check(Counter${PID}.getTotal() == ${N}, "static member and static method");
+
+    // 多态：父类类型的变量持有子类对象，调用实际类型的方法
+    Shape${PID} rect = Rect${PID}(3.0, 4.0);
+    Shape${PID} square = Square${PID}(5.0);
+    check(rect.area() == 12.0, "virtual dispatch on abstract class type");
+    check(square.area() == 25.0, "virtual dispatch through two levels");
+    check(rect.name() == "rect" && square.name() == "square", "overridden method dispatch");
+    check(rect.scaled(2.0) == 24.0, "non-overridden method on abstract class type");
+    Named${PID} named = square;
+    check(named.name() == "square", "interface-typed dispatch");
+    Shape${PID}[] shapes = [rect, square];
+    check(shapes[0].area() + shapes[1].area() == 37.0, "array of interface-implementing objects");
+
+    // 泛型类与泛型函数
+    Box${PID}::<int> boxed = Box${PID}::<int>(21);
+    check(boxed.get() == 21, "generic class field and method");
+    check(identity${PID}::<int>(9) == 9, "generic function");
+    check(identity${PID}::<string>("v") == "v", "generic function with object type argument");
+    check(boxedSum${PID}::<int>(Box${PID}::<int>(1), boxed, addInt${PID}) == 22,
+          "generic class instantiation as generic function argument");
+
+    // 多返回值：既可直接解包，也可经函数值类型调用
+    int low, int high = splitPair${PID}(7, 3);
+    check(low == 10 && high == 4, "multiple return values");
+    (int, int) -> (int, int) splitFn = splitPair${PID};
+    int l2, int h2 = splitFn(9, 2);
+    check(l2 == 11 && h2 == 7, "multiple return values through a function value");
+
+    // 闭包
+    (int) -> (int) adder = makeAdder${PID}(10);
+    check(adder(5) == 15, "closure returned from a function captures its local");
+    check(closureInNested${PID}(4) == 12, "closure declared inside a nested block");
+    check(applyTwice${PID}(3, adder) == 23, "closure passed as an argument");
+    check(applyTwice${PID}(3, makeAdder${PID}(1)) == 5, "call result used as a function value argument");
+
+    // 异常
+    // 第216轮起what()在文本末尾追加抛出位置（"\n\tat 文件 line 行号"，
+    // 见开发疑问记录216二.6），因此这里由"比较整串"改为"比较前缀"：
+    // 期望文本即前缀，位置信息在其后。
+    check(classify${PID}(0).startsWith("base:base"), "catch matches superclass of thrown subclass");
+    check(classify${PID}(1).startsWith("sub:sub"), "first matching catch clause wins");
+    check(classify${PID}(2).startsWith("plain:plain"), "catch-all clause");
+    check(nestedFinally${PID}(1).startsWith("outer:inner"),
+          "exception escaping inner try passes through finally to outer catch");
+    check(nestedFinally${PID}(0) == "inner-ok", "normal path through nested try");
+
+    // 尾递归
+    check(sumTo${PID}(100, 0) == 5050, "tail recursive accumulation");
+
+    // wrapper类：作为实参的调用结果临时变量在本函数退出时释放（析构写出一条记录）
+    file tickTruncate = open("edge_cases_ticker_${PID}.log", "w", "utf-8");
+    int ticked = tickOnce${PID}();
+    file tickLog = open("edge_cases_ticker_${PID}.log", "r", "utf-8");
+    string ticks = read(tickLog);
+    check(ticked == 1 && ticks.length() >= 1, "wrapper destructor runs for a call result argument");
+
+    // 运算符重载与对象更新运算符
+    Vec2${PID} v1 = Vec2${PID}(1, 2);
+    Vec2${PID} v2 = Vec2${PID}(3, 4);
+    Vec2${PID} v3 = v1 + v2;
+    check(v3 == Vec2${PID}(4, 6), "operator overloading and __eq__");
+    Vec2${PID} updated = v1 => {
+        .x = 9
+    };
+    check(updated.x == 9 && v1.x == 1, "object update operator keeps the original unchanged");
+
+    // 数组的数组与数组方法
+    int[] flat = [1, 2, 3];
+    int[][] nested = [[1, 2], [3, 4, 5]];
+    check(nested[1][2] == 5, "array of arrays");
+    check(flat.append(4).length() == 4, "append returns a new array");
+    check(flat.length() == 3, "the original array is unchanged");
+    int[] doubled = viola.util.functools.map::<int, int>(flat, doubleIt${PID}, false);
+    check(doubled[2] == 6, "functools.map over an array");
+    int[] kept = viola.util.functools.filter::<int>(flat, isEven${PID}, false);
+    check(kept.length() == 1 && kept[0] == 2, "functools.filter over an array");
+    int total = viola.util.control_flow.while::<int>(1, increment${PID}, lessThanFive${PID});
+    check(total == 5, "control_flow.while");
+
+    // cpart函数
+    check(cAdd${PID}(20, 22) == 42, "cpart function");
+
+    // 异步调用与等待
+    check(asyncSum${PID}(5) == 22, "async calls with waiting");
+
+    // 字符串
+    string text = "viola";
+    check(text.length() == 5, "string length");
+    check(text.find("ol") == 2, "string find");
+    // count为0表示一处也不替换（CPython口径，见开发疑问记录12.txt二.1）
+    check(text.replace("v", "V", 0) == "viola", "string replace with count 0");
+    check("42".int() == 42, "string to integer");
+    check(string.fromInt(255, 16) == "ff", "integer to string with base");
+    check(("a" + "b").toString() == "ab", "string concatenation");
+    check(" abc ".strip() == "abc", "string strip");
+
+    // 析构尾部自动释放非unsafe成员（含对象成员）、回收对象，源头不再写del(super)
+    // （见开发疑问记录216二.11）；日志"xy"＝用户体先写x、编译器尾部再释放内层对象
+    file dtorTruncate = open("edge_cases_dtor_${PID}.log", "w", "utf-8");
+    write(dtorTruncate, "");
+    {
+        DtorWatch${PID} watch = DtorWatch${PID}("w");
+        check(watch.payload == "w" && watch.inner.marker == 2,
+              "wrapper keeps its object member alive");
+    }
+    file dtorRead = open("edge_cases_dtor_${PID}.log", "r", "utf-8");
+    string dtorLog = read(dtorRead);
+    print("216 dtor log: [" + dtorLog + "]\n");
+    check(dtorLog == "xy",
+          "generated tail releases the object member after the user body");
+
+    ecNullStringChecks();
+    ecElementReceiverStmt();
+    ecReleasePointChecks();
+    ecReassignOldValue();
+    ecReassignOldValueAfter();
+    ecBareReleasePaths();
+    check(ecCatchChain().startsWith("ec-dtor-boom"), "catch non-throw report: the dtor exception is primary");
+    check(ecCatchChain().find("suppressed: ec-mid") != 0xFFFFFFFF,
+          "catch non-throw report: the handled exception is chained");
+    check(ecCatchChain().find("suppressed: ec-orig") != 0xFFFFFFFF,
+          "catch non-throw report: the handled exception keeps its own chain");
+    check(ecCatchLibFailure().startsWith("remove failed"),
+          "catch library failure: the failure is the primary");
+    check(ecCatchLibFailure().find("suppressed: ec-orig2") != 0xFFFFFFFF,
+          "catch library failure: the handled exception is chained");
+
+    print("edge cases #${PID} completed\n");
+}

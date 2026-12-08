@@ -1,0 +1,9 @@
+// 276轮scratch：闭包的auto返回类型（短lambda的地基）。
+from viola.io import *;
+
+sq main() -> () {
+    // auto返回名：类型由体内首次赋值推断（276轮新机制）
+    auto inc = sq(int32 a) -> (auto r) { r = a + 1; };
+    print(inc(41).toString());
+    print("probe auto-return closure done\n");
+}

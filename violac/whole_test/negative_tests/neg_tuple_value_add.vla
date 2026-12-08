@@ -1,0 +1,14 @@
+// 多返回值调用在值位置上的类型是元组（见开发疑问记录225二.7）：它与基本类型之间
+// 没有定义运算，报的是"魔术方法未定义"而不是静默按某个成员计算。
+// 期望报错：are not defined
+from viola.io import *;
+
+fn two(int32 a) -> (int32 x, int32 y) {
+    x = a;
+    y = a + 1;
+}
+
+sq main() -> () {
+    int32 s = 1 + two(1);
+    print(s.toString() + "\n");
+}

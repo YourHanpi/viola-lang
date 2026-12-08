@@ -1,0 +1,17 @@
+// C的类型名（`long`）必须报错，且报错要指出Viola对应的类型名（`int64`）。
+// `long`不是Viola的类型（手册"基本数据类型"一节：int/int8..int64、uint/uint8..uint64、
+// float/float32/float64/float128、double、bool、string、size_t、void），但前端把它
+// 当作类型名收下、由后端报出`Type long not found`——用户知道类型名不对，却不知道
+// Viola里该用哪个（见开发疑问记录209五.22）。同族写法与对应提示见
+// global_parser的_C_STYLE_DECL_HINTS（`char`→int8、`unsigned`→uint系列、
+// `typedef`→`using`、`struct`/`union`→class等）。
+//
+// 诊断只替换报错文本、不改变判定：`long`本来就是"编译不过"的写法（后端报类型不存在），
+// 这里只是把报错提前到前端并给出对应类型名；名字是用户自己定义/导入的符号时不提示。
+// 期望报错：C style declaration keyword 'long' is not supported ... use the Viola type 'int64'
+from viola.io import *;
+
+sq main() -> () {
+    long total = 0;
+    print(total.toString() + "\n");
+}

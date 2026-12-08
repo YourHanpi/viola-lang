@@ -1,0 +1,13 @@
+// 期望报错：No matching overload: pick
+fn pick::<T>(int32[] values, T marker) -> (int32 result) {
+    result = 1;
+}
+
+fn pick::<T>(int32 value, T marker) -> (int32 result) {
+    result = value;
+}
+
+sq main() -> () {
+    string value = "not an integer or an integer array";
+    int32 result = pick::<int32>(value, 0);
+}

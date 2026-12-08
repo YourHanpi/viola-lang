@@ -1,0 +1,17 @@
+// C的预处理包含指令（`#include <stdio.h>`）必须报错，且报错要指出Viola的写法。
+// Viola没有预处理器：向生成的C代码里包含C头文件的写法是`import cpart <文件名>;`
+// （相当于`#include <文件名>`，见手册"向Viola源代码中直接导入C代码"一节）。
+// 词法器把`#`当作空白跳过，剩下的`include < stdio . h >`被当成"比较表达式 + 点号链"
+// 解析，原先报的是`Unexpected token: <`，用户看不出Viola里该用`import cpart`
+// （见开发疑问记录209五.22）。
+//
+// 诊断只替换报错文本、不改变判定：只认`include < 名 . 名 >`与`include "字符串"`
+// 这两种头文件名形状，且`include`是用户自己定义的符号时不提示。
+// 期望报错：C style '#include <stdio.h>' is not supported ... write 'import cpart <stdio.h>;' instead
+#include <stdio.h>
+
+from viola.io import *;
+
+sq main() -> () {
+    print("ok\n");
+}

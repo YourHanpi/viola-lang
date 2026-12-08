@@ -1,0 +1,62 @@
+from viola.io import *;
+import viola.os;
+// Viola Concurrency Test Template
+// Tests: async keyword for asynchronous execution
+
+// unsafe类方法体内的async记号一律忽略（55.txt二.4，开发疑问记录255）：这类
+// 实例的内存由用户管理，把语句交给工作线程会读写与this相关的非安全状态。
+// 该语句按同步执行：紧随其后的读取必然看到结果。
+fn inc255(int32 z) -> (int32 r) { r = z + 1; }
+
+unsafe class UAsync255 {
+    public int32 n;
+    public sq __new__() -> (this) { this.n = 5; }
+    public sq go(int32 z) -> (int32 r) {
+        async this.n = inc255(z);
+        r = this.n;
+    }
+    public sq loc(int32 z) -> (int32 r) {
+        async int32 t = inc255(z);
+        r = t;
+    }
+}
+
+// A function that takes time (simulated)
+fn ${SLOW_FUNC}(int x) -> (int result) {
+    result = x * ${MULTIPLIER};
+}
+
+// Another async-compatible function
+fn ${FAST_FUNC}(int a, int b) -> (int result) {
+    result = a + b;
+}
+
+sq main() -> () {
+    // Synchronous execution
+    int sync_result = ${FAST_FUNC}(${SYNC_A}, ${SYNC_B});
+
+    // Asynchronous execution
+    async int async_result_1 = ${SLOW_FUNC}(${ASYNC_VAL_1});
+    async int async_result_2 = ${SLOW_FUNC}(${ASYNC_VAL_2});
+    async int async_result_3 = ${SLOW_FUNC}(${ASYNC_VAL_3});
+
+    // Synchronous operation that can run while async tasks execute
+    int sync_result_2 = ${FAST_FUNC}(${SYNC_C}, ${SYNC_D});
+
+    // This will wait for async_result_1, async_result_2, and async_result_3 to complete
+    int combined = async_result_1 + async_result_2 + async_result_3;
+
+    // Mix of async and sync
+    async int async_mixed_1 = ${FAST_FUNC}(async_result_1, sync_result);
+    int final_result = async_mixed_1 + sync_result_2 + combined;
+
+    // unsafe类方法里的async按同步执行（见上）
+    UAsync255 u255();
+    if (u255.go(1) != 2 || u255.n != 2 || u255.loc(3) != 4) {
+        print("FAILED unsafe class async is not ignored\n");
+        viola.os.exit(1);
+    }
+
+    // Print verification
+    print("${PRINT_MESSAGE}");
+}

@@ -1,0 +1,107 @@
+from viola.io import *;
+import viola.os;
+from ${MODULE} import *;
+// Viola 0.1 泛型方法测试模板（见开发疑问记录210二.12）
+// 覆盖：方法自身声明泛型参数（`fn f::<U>(U x)`）——非泛型类上的、泛型类实例上的、
+//       泛型类模板中的（泛型方法体内以类的泛型参数调用另一泛型方法）、泛型函数
+//       模板中接收泛型类后再调用；同名普通重载、默认参数、关键字参数、静态泛型
+//       方法、异步调用。泛型方法的实例（含异步包装体）只能生成在定义方法所属类
+//       的模块里，故这些类定义在另一个模块中，调用点跨越了模块边界。
+// 判定：全部断言通过时正常结束；任一断言失败时打印FAILED并以非零码结束
+
+// 断言：条件不成立时打印并以致非零退出码结束（供测试脚本判定）
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+// 枚举作泛型类型实参时的`T.toString()`（见开发疑问记录256五·D4）
+enum GmMode { Off; Fast }
+
+fn gmEnumText::<T>(T x) -> (string r) {
+    r = x.toString();
+}
+
+sq main() -> () {
+    // 非泛型类 + 泛型方法
+    ${CLASS_ONE} box(${MARK});
+    string text = box.identity::<string>("${TEXT_1}");
+    check(text == "${TEXT_1}", "generic method of an ordinary class");
+    int number = box.identity::<int>(${NUMBER_1});
+    check(number == ${NUMBER_1}, "generic method instantiated at int");
+    // 与泛型方法同名的普通重载
+    string bracket = box.identity("${TEXT_1}");
+    check(bracket == "[${TEXT_1}]", "ordinary overload of the same name");
+    // 默认参数：省略与显式给出
+    string repeated;
+    int used;
+    repeated, used = box.repeat::<string>("${TEXT_2}");
+    check(repeated == "${TEXT_2}" && used == ${DEF_TIMES}, "default parameter of a generic method");
+    string repeated2;
+    int used2;
+    repeated2, used2 = box.repeat::<string>("${TEXT_2}", ${TIMES_2});
+    check(repeated2 == "${TEXT_2}" && used2 == ${TIMES_2}, "explicit argument for a defaulted parameter");
+    // 关键字参数（方法体内用到接收者的成员，故期望值为两者之和）
+    // 注意：局部变量名不能与被调方法同名——带关键字实参的调用在变量同名时会
+    // 被解析成"<定义模块>.<方法名>"而报错（既有缺陷，与本条目无关）
+    string labeled;
+    int usedLabel;
+    labeled, usedLabel = box.tagged::<string>("${TEXT_3}", extra = ${EXTRA});
+    check(labeled == "${TEXT_3}" && usedLabel == ${EXTRA_TOTAL}, "keyword argument of a generic method");
+    // 静态泛型方法（没有接收者）
+    int made = ${CLASS_ONE}.make::<int>(${NUMBER_2});
+    check(made == ${NUMBER_2}, "static generic method");
+    // 异步调用泛型方法
+    async string asyncText = box.identity::<string>("${TEXT_4}");
+    check(asyncText == "${TEXT_4}", "async call of a generic method");
+    async int asyncNumber = box.identity::<int>(${NUMBER_3});
+    check(asyncNumber == ${NUMBER_3}, "async call of a generic method at int");
+
+    // 泛型类实例 + 泛型方法
+    ${CLASS_TWO}::<string, int> pair("${TEXT_5}", ${NUMBER_4});
+    string first;
+    int echo;
+    first, echo = pair.firstOf::<int>(${NUMBER_5});
+    check(first == "${TEXT_5}" && echo == ${NUMBER_5}, "generic method of a generic class instance");
+    int echoed = pair.identityOf::<int>(${NUMBER_6});
+    check(echoed == ${NUMBER_6}, "generic class instantiated at a second type argument");
+    async string asyncFirst = pair.identityOf::<string>("${TEXT_6}");
+    check(asyncFirst == "${TEXT_6}", "async call of a generic method of a generic class instance");
+    // 泛型类模板：方法体内以类的泛型参数调用本类的另一泛型方法
+    string relayed = pair.relay::<string>("${TEXT_7}");
+    check(relayed == "${TEXT_7}", "generic method relayed to another generic method of the same class");
+
+    // 泛型函数中以模板类型接收泛型类，再调用它的泛型方法
+    string outer = relayOuter::<string, int>(pair, "${TEXT_8}");
+    check(outer == "${TEXT_8}", "generic method called from a generic function's template");
+
+    // 同名泛型方法的两个声明按自身类型参数个数重载（见开发疑问记录256五·D1）
+    GmOverload over();
+    check(over.gm::<int32>(1) == "one", "overloaded generic method arity 1");
+    check(over.gm::<int32, string>(1, "a") == "two",
+          "overloaded generic method arity 2 with distinct type parameter names");
+    // 继承来的泛型方法（见开发疑问记录256五·D2）
+    GmDerived derived(9);
+    check(derived.inherit::<string>("${TEXT_1}") == "${TEXT_1}",
+          "inherited generic method on an ordinary derived class");
+    GmGenDerived::<int32> genDerived(${NUMBER_1});
+    int32 grabbed;
+    string grabbedEcho;
+    grabbed, grabbedEcho = genDerived.grab::<string>("${TEXT_2}");
+    check(grabbed == ${NUMBER_1} && grabbedEcho == "${TEXT_2}",
+          "inherited generic method on a generic derived class");
+    // 泛型类的静态泛型方法（见开发疑问记录256五·D3）
+    GmStatic::<int32> stat(${NUMBER_2});
+    check(stat.pick::<int32>(${NUMBER_3}) == ${NUMBER_3},
+          "static generic method of a generic class");
+    check(GmStatic::<int32>.pick::<string>("${TEXT_3}") == "${TEXT_3}",
+          "static generic method called through the class name");
+    check(gmEnumText::<GmMode>(GmMode.Fast) == "1",
+          "generic T.toString on an enum type argument");
+
+    print("generic method test #${PID} completed\n");
+}

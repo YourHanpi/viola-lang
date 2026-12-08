@@ -1,0 +1,9 @@
+// 读取从未被赋值的局部变量必须报**编译期**错误（见开发疑问记录213二.3）：
+// 原先编过、`int32 x; print(x.toString());`打印0。
+// 期望报错：Variable x is used before it is assigned
+from viola.io import *;
+
+sq main() -> () {
+    int32 x;
+    print(x.toString());
+}

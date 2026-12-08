@@ -1,0 +1,266 @@
+// Viola标准输入输出与文件读写声明。
+//
+// 命名空间：viola.io
+// 实现位于viola_libs/viola/io/print.c与viola_libs/viola/io/file.c。
+// 本文件仅为C实现的函数提供Viola声明（分号代替函数体）。
+// 各声明以`= cpart sq "<C名>";`显式指定C名，使C名与实现所在的.c文件路径一致
+// （print.c -> viola$io$print$*，file.c -> viola$io$file$*，见开发疑问记录103）。
+
+import cpart "runtime.h";
+
+// ================= 标准输入输出 =================
+
+// 向标准输出打印字符串（默认参数值由运行库的
+// viola$io$print$print$$default$text 全局变量提供）
+// 写出编码与CPython标准输出的surrogateescape口径一致（见开发疑问记录227一.28/
+// 二.2）：普通码点按UTF-8；成对代理合成U+10000以上写4字节；**孤立代理
+// U+DC80..U+DCFF**（read读入的非法字节按surrogateescape解码成的码元）写回
+// 单个字节，故"read进来再print出去"对非法字节逐字节保真；其它孤立代理
+// （U+D800..U+DC7F）按WTF-8写3字节——CPython对它抛UnicodeEncodeError，
+// print无返回值无listener、本库不宜抛，是与CPython的已知差异（见print.c）
+// 自开发疑问记录228二.4起，单次print的整段输出持有目标流自身的锁
+// （Windows用_lock_file、POSIX用flockfile，见print.c）：长于内部缓冲的
+// 输出由多次fwrite组成，多线程同时print时不再在缓冲边界处交错。
+sq print(string text = "") -> () = cpart sq "viola$io$print$print";
+// 向标准错误输出字符串（默认参数值由运行库的
+// viola$io$print$perror$$default$text 全局变量提供）
+// 编码口径与写出锁都与print完全相同（surrogateescape + 流锁，见上）
+sq perror(string text = "") -> () = cpart sq "viola$io$print$perror";
+// 从标准输入读取一行（不含行结束符）
+// 行结束符按通用换行口径识别：'\n'、"\r\n"、孤立'\r'都结束一行、"\r\n"算一个
+// （与CPython的input()一致，见开发疑问记录209）
+sq input() -> (string result) = cpart sq "viola$io$print$input";
+
+// ================= 文件读写 =================
+
+// 打开文件（mode如"r"/"w"，encoding如"utf-8"）
+// 文件一律按二进制模式打开（见开发疑问记录206一）：写出的'\n'不会被转成"\r\n"，
+// Windows与POSIX在**字节层**行为一致；**字符串读取路径**（read/readline/
+// readlines）自269轮起在解码后做通用换行翻译（"\r\n"与孤立'\r'译为'\n'，
+// 见read的说明），readBytes/write/writeBytes/writelines不受影响
+// **encoding参数自本轮起生效**（此前被忽略、文本读写总是UTF-8+surrogateescape）：
+// 编码名不区分大小写，'_'、'.'、空格按'-'处理（utf_8与UTF-8等价）。支持的名字：
+//   · 全平台内置：utf-8/utf8/utf_8/cp65001、ascii/us-ascii（含CPython常用别名）、
+//     latin-1/latin1/iso-8859-1/iso8859-1/cp28591、utf-16/utf-16-le/utf-16-be
+//     （utf-16按BOM判定字节序，无BOM按小端；写入时在文件起点写BOM）；
+//   · 仅Windows：经MultiByteToWideChar/WideCharToMultiByte转换的代码页——
+//     gbk/cp936、gb2312、gb18030(54936)、big5(950)、shift_jis/sjis(932)、
+//     euc-jp、euc-kr(949)、cp125x系列，cp<N>/windows-<N>/ms<N>/纯数字写法的
+//     任意已安装且可转换的代码页（UTF-7的65000除外，见下），以及经
+//     EnumSystemCodePagesW+GetCPInfoExW显示名匹配到的系统代码页（如
+//     iso-8859-2→28592；开发疑问记录269二.9的答复"使用操作系统库"）；
+//   · 仅POSIX：经iconv（glibc的libc内置接口，无额外链接依赖）接受iconv认识
+//     的编码名——上述同一批编码族外加koi8-r/koi8-u/utf-32家族/iso-8859-N/
+//     DOS与Macintosh代码页等（glibc的UTF-7实现与CPython不一致，utf-7名字在
+//     两平台一致按未知编码拒绝，见开发疑问记录269五·O）。
+// string.encode/decode与本参数共用同一份解析器与编解码层（开发疑问记录269三），
+// 两者接受的编码名集合一致。
+// 未知名字在open处抛LookupError("unknown encoding: <名>")，文件不会被打开。
+// 二进制模式同样接受encoding参数（本库的I/O始终是同一字节流，不按CPython
+// "binary mode doesn't take an encoding argument"拒绝既有调用方）。
+// read/readline/readlines/write/writelines按它解码/编码；readBytes/writeBytes
+// 仍按原始字节读写，不经转换。错误口径：utf-8保持surrogateescape（见read的
+// 说明）；其余编码严格转换，读路径非法字节抛UnicodeDecodeError、写路径不可
+// 编码字符抛UnicodeEncodeError（报文是CPython的Unicode*Error形状；269轮
+// UnicodeError族落地后换族，catch (ValueError)经父类链仍接住），UTF-16的
+// 奇数字节数同样是UnicodeDecodeError。读/写失败时的报文、已读到的部分数据
+// 等口径与下面各函数相同。
+// mode非法、或路径含内嵌'\0'时抛可捕获异常（后者见开发疑问记录212一.33：
+// 不再按"NUL之前那段"静默打开）
+// **失败文本与CPython 3.14对齐**（37.txt二.5的答复"统一"，见开发疑问记录233）：
+//   打开失败（不存在/无权限/独占创建已存在等）给
+//     "[Errno <errno>] <系统错误文本>: '<路径>'"（CPython的OSError族repr口径）；
+//   路径含内嵌NUL给 "embedded null character"（CPython 3.14.7实测，ValueError）；
+//   非法模式给 "invalid mode: '<模式>' (expected one of ...)"（前缀与CPython一致，
+//   括号里是本库对支持形式的补充说明）。
+//   改前打开失败是本库形状"open failed: cannot open '<路径>' in mode '<模式>': <原因>"，
+//   与同一函数打开目录时的CPython形状不一致（移植代码按"[Errno 2] ..."前缀匹配会落空）。
+// 路径指向一个已存在的目录时**在open处即抛可捕获异常**（见开发疑问记录226二.10(e)），
+// 不再像改前那样在POSIX上"打开成功、读到时才失败"：文本按CPython 3.14的形状
+//    POSIX：非独占模式给 "[Errno 21] Is a directory: '<路径>'"，
+//           独占模式（x）给 "[Errno 17] File exists: '<路径>'"
+//   Windows：一律给 "[Errno 13] Permission denied: '<路径>'"（narrow CRT的fopen口径，
+//           CPython的Windows版同样是EACCES——实测3.14.7）
+// 默认参数值（mode="r"、encoding="utf-8"）由运行库的
+// viola$io$file$open$$default$mode / viola$io$file$open$$default$encoding 全局变量提供
+sq open(string path, string mode = "r", string encoding = "utf-8") -> (file f) = cpart sq "viola$io$file$open";
+// 读取文件内容（字节按文件的encoding解码为字符串，随后做通用换行翻译——见下；
+// encoding默认utf-8，见open的说明）
+// **通用换行翻译**（269轮，开发疑问记录269，73.txt二.8答复"可以"）：解码后的
+// 字符串里"\r\n"与孤立'\r'都译为'\n'（CPython文本模式的universal newlines口径）。
+// 翻译只作用于解码后的码元：readBytes等字节路径保持原样，write/writelines不做
+// 翻译（与既有"写出的'\n'不会变成\r\n"一致）。限长读取恰好截在'\r'之后时末尾
+// 的'\r'暂不交付：它的原始字节留在file对象的暂存区（与限长读取的增量解码待续
+// 字节同一机制），下一次字符串读取先把它拼回——紧跟着'\n'时合并成一个'\n'
+// （跨读取边界的"\r\n"不会译成两个'\n'），否则按孤立'\r'译为'\n'；EOF时立即
+// 译出。readBytes会把这份暂存字节按原始字节交付（二进制口径保持原样），seek
+// 会丢弃它（CPython的TextIOWrapper在seek时同样重置换行状态）
+// encoding="utf-8"（默认）时解码口径与CPython的
+// open(..., encoding="utf-8", errors="surrogateescape")一致
+// （见开发疑问记录226二.10(f)）：合法UTF-8照常解码；**每个非法字节**（过长编码、
+// 代理码点、U+10FFFF以上、被截断的序列等）单独映射为孤立代理U+DC00+字节值，
+// write时再还原成原字节，故"读进来再写出去"对任意字节序列**逐字节保真**
+// （改前非法字节被宽松解码成U+00xx，e4 b8 ad ff 41会写成e4 b8 ad c3 bf 41）
+// 其余编码严格转换（非法字节抛UnicodeDecodeError，见open的说明；utf-16的
+// 奇数字节数也是UnicodeDecodeError）
+// length为要读取的**字节数**（本库的读写长度一律按字节计，与readBytes/write同一口径；
+// CPython的文本模式按字符计，本库没有文本模式、长度即二进制口径的字节数）：
+//   length < 0（默认-1）=读到EOF（"全读"，CPython的read(-1)口径）；
+//   length == 0：立刻给出空串、**不碰流**（CPython的read(0)口径：实测3.14.7的
+//               read(0)给b''、read(-1)抛EBADF）；
+//   length > 0：读到length个字节或EOF（与CPython一样，非交互的管道上会等到读满；
+//               实测3.14.7的pipe read(100)等到写端补齐才返回）。
+// 底层描述符已被关闭（EBADF）等**真失败**抛可捕获异常："read failed: cannot read
+// file descriptor <描述符>: <errno文本>"（与write/close同一套上报机制，见开发疑问
+// 记录213二.4）；**EOF的空读是合法语义、不报错**——判据是ferror（EOF只置feof），
+// 故两者不会混淆（判据的取舍见file.c的handleRead）。
+// 读取失败时**已读到的部分数据仍交给调用方**，随后才抛出异常（见开发疑问记录214
+// 二.9）：本次调用的接收变量/返回槽里是"读到的部分"（如底层描述符读到一半才失效），
+// catch 处理程序因此能保住这部分数据；一个字节都没读到时空串。未捕获时该值虽已
+// 写入，但异常会跳过其后的语句，不会把不完整数据当成读到的全文（见file.c的
+// handleRead；EOF的空读不是失败，给它的是"读到的全部"）。
+// **没有**"读取长度"返回槽：多返回值要求调用方全部接收（手册"函数调用"），加一个
+// 返回槽会破坏所有既有调用点；读取的字节数由readBytes的result.length()（元素个数）
+// 给出，read的result.length()是解码后的**码元数**（UTF-8解码不保长度，见下）；
+// 要精确拿到本次读了多少字节用readWithCount（见下）。
+// **length按字节计**（本次从流上新读走的字节数）：多字节字符恰好跨在length
+// 边界上时，末尾不完整的那几个字节**留到下一次读取继续完成**（UTF-8/UTF-16/
+// 代码页都是；暂存区在file对象上，seek会丢弃它）。若紧接着到达EOF（例如文件
+// 刚好在这里结束），UTF-8把剩余字节按surrogateescape各算一个码元，其余编码
+// 报UnicodeDecodeError（utf-16的奇数字节数同样报错）。读整个文件（length<0）时不会
+// 出现截断。要"内容与字节数都精确"请用readBytes（见开发疑问记录213二.4）。
+// length的默认值-1由运行库的 viola$io$file$read$$default$length 全局变量提供
+fn read(file f, int64 length = -1) -> (string result) = cpart sq "viola$io$file$read";
+// 与read**完全同口径**（length的含义与默认值、EOF空读不报错、真失败抛可捕获异常、
+// 失败时把已读到的部分交给调用方、UTF-8解码与按字节切length）——实现上就是read
+// 加上一个"读了多少字节"的返回槽（见file.c：read/readBytes都经它实现，故三者的
+// 行为不会各自漂移）。新增本函数而不给read/readBytes加槽，是因为多返回值要求调用
+// 方全部接收（手册"函数调用"），给既有函数加槽会破坏全部既有调用点
+// （见开发疑问记录214二.7）。
+//   count：本次从流上**真正读走的字节数**。成功时=length或EOF处实际读到的字节数
+//          （readBytes(...).length()与它相等；read(...).length()是解码后的码元数，
+//          解码不保长度）；失败时=**已读到的部分**的字节数（与result里的
+//          部分数据一致）；length==0或句柄已关闭的"确定空结果"给0。
+//          上一次次限读取留在file对象上的待续字节**不重复计入**本次count
+//          （它们已经计入上一次读取的count），但会并入本次result。
+// readWithCount的结果按文件的encoding解码（默认utf-8），故count可能大于result的
+// 码元数（一个多字节字符只算一个码元；跨length边界的待续字节不产生码元），
+// 要"内容与字节数都精确"请用readBytes。
+// length的默认值-1由运行库的 viola$io$file$readWithCount$$default$length 全局变量提供
+fn readWithCount(file f, int64 length = -1) -> (string result, int64 count) = cpart sq "viola$io$file$readWithCount";
+// 读取文件内容为字节数组（length的含义同read，按字节计；默认-1=读到EOF，
+// 默认值由 viola$io$file$readBytes$$default$length 全局变量提供）
+// **不经编码转换**：字节原样返回。若此前有一次限长字符串读取在字符中途留下了
+// 待续字节（见read的说明），这些字节已经由流读走，会先并到本次结果的最前面
+// （否则它们会从字节流里凭空消失）。
+// 失败口径同read（真失败抛可捕获异常，结果里是**已读到的部分**而非空数组，
+// 见开发疑问记录214二.9）
+fn readBytes(file f, int64 length = -1) -> (uint8[] result) = cpart sq "viola$io$file$readBytes";
+// 向文件写入字符串（按文件的encoding编码写出，不做换行转换；默认utf-8）
+// encoding="utf-8"时编码口径是read解码头上的surrogateescape（见上）：孤立代理
+// U+DC80..U+DCFF还原成单字节，代理对合成4字节，其余码点（含U+DC00..U+DC7F等
+// 其它孤立代理）按UTF-8编码——"read读到的字符串write回去"逐字节等于原文件
+// （见开发疑问记录226二.10(f)）。其余编码严格转换：不可编码的字符抛ValueError，
+// 且**一个字节也不写**（先编码后写，文件内容不变）。utf-16在文件起点写BOM，
+// 写到已有内容的utf-16文件（流位置不为0）不再重复写BOM
+// 写入失败（fwrite/fflush失败，如无读者的管道、底层fd已关闭）抛可捕获异常，
+// 文本与viola.os.write同风格："write failed: <动作短语> <描述符>: <errno文本>"
+// （见开发疑问记录212二.17：原先返回值被丢弃、失败静默丢数据）
+sq write(file f, string content) -> () = cpart sq "viola$io$file$write";
+// 向文件写入字节数组（失败上报同write）
+sq writeBytes(file f, uint8[] content) -> () = cpart sq "viola$io$file$writeBytes";
+
+// ================= 文件类型 =================
+
+// 文件对象（编译器内置类型，此处以wrapper类提供其原生方法的Viola声明）
+wrapper class file {
+    // 构造函数：打开文件（与open函数等效）
+    public sq __new__(string path, string mode, string encoding) -> (this);
+    // ================= 流操作（与CPython的io.IOBase接口对齐） =================
+    // 关闭文件（与模块级__del__不同：本方法只关闭流，不释放file对象本身）
+    // **幂等**：第二次close是no-op（CPython的close口径），不抛异常。
+    // 关闭失败（fclose/pclose失败）抛可捕获异常："close failed: ..."（与__del__
+    // 同一套上报机制与文本）。
+    // 关闭后本对象上的全部流操作（read/readBytes/readWithCount/readline/
+    // readlines/write/writeBytes/writelines/seek/tell/flush/truncate/fileno）都抛
+    // ValueError("I/O operation on closed file.")——CPython 3.14.7实测文本；
+    // 判据是句柄的fp已被置空（file.c），不依赖底层描述符是否仍可用。
+    public sq close() -> ();
+    // 把写入缓冲刷到文件（CPython的flush口径：只读句柄上是no-op）。
+    // 失败抛可捕获OSError："flush failed: cannot flush file descriptor <描述符>: <原因>"；
+    // 已关闭抛ValueError（见close）。
+    public sq flush() -> ();
+    // 把流位置移到offset（默认相当于whence=0即SEEK_SET）
+    // whence取值与CPython一致：0=SEEK_SET（从文件头）、1=SEEK_CUR（从当前位置）、
+    // 2=SEEK_END（从文件末尾）；其它值抛ValueError
+    // "invalid whence (<值>, should be 0, 1 or 2)"（CPython 3.14.7实测文本）。
+    // 不可定位的流（管道、控制台）抛OSError（Windows的CRT在这类流上fseek会
+    // 假装成功，故按与read相同的streamIsSeekable判据显式报"seek failed"）；
+    // 底层seek失败抛OSError；已关闭抛ValueError（见close）。offset按int64
+    // 传递（>2GiB的文件可用）。seek成功后丢弃上一次限长读取在字符中途留下的
+    // 待续字节（它们属于旧位置，见read的length说明）。
+    public sq seek(int64 offset) -> ();
+    public sq seek(int64 offset, int32 whence) -> ();
+    // 返回当前流位置（字节数，从文件头算起；int64，>2GiB的文件可用）
+    // 失败抛可捕获OSError："tell failed: cannot tell file descriptor <描述符>: <原因>"；
+    // 已关闭抛ValueError（见close）。
+    public sq tell() -> (int64 result);
+    // 把文件截断/扩展到size字节（269轮新增，开发疑问记录269，73.txt二.7的
+    // 第三批API），返回新的大小（CPython的truncate返回值口径：返回截断到的
+    // 大小）。size省略时截断到**当前流位置**（CPython的truncate()口径）；
+    // size大于当前文件大小时文件被扩展（空洞部分读出为\0，与CPython一致）。
+    // 可写句柄上截断前会先flush写缓冲（CPython的truncate内部同样先flush，
+    // 否则延迟落盘的缓冲内容会覆盖刚扩展出的\0段）。
+    // 失败抛可捕获OSError："truncate failed: cannot truncate file descriptor
+    // <描述符>: <原因>"（负size的EINVAL、只读句柄由操作系统报的EACCES/EINVAL
+    // 都走这条路径，与os.ftruncate同一文本风格）；已关闭抛ValueError（见close）。
+    public sq truncate() -> (int64 result);
+    public sq truncate(int64 size) -> (int64 result);
+    // 返回流的底层描述符编号（CPython的fileno口径；int32，与os族接口的fd一致，
+    // 可直接交给os.ftruncate/os.write等）。已关闭抛ValueError（见close）。
+    public sq fileno() -> (int32 result);
+    // 读一行（读到换行**含**换行或EOF；返回空串表示EOF）
+    // 解码与read完全同口径（文件的encoding，默认utf-8+surrogateescape，见
+    // 文件头的read说明），换行按**解码字符**识别（utf-16的换行是码元0x000A，
+    // 不是某个单独的字节）；自269轮起做**通用换行翻译**（开发疑问记录269）：
+    // '\r\n'与孤立'\r'都译为'\n'、且都是行结束符（CPython文本模式的universal
+    // newlines口径——行"a\r\n"返回"a\n"，"a\rb"读作两行"a\n"与"b..."）。
+    // 行内的翻译与read同一实现（见read的说明）。
+    // size省略或为负＝读到行尾/EOF；size==0立刻给空串、**不碰流**
+    // （CPython的readline(0)口径）；size>0时返回的行**不超过size个字节**（长度
+    // 仍按字节计，与read/readBytes同一口径；CPython的文本模式按**翻译后的字符**
+    // 计——属已知偏离，见开发疑问记录269）。270轮修订限长与"\r\n"的交互：
+    // size恰好截在'\r'上时也照常判定行结束（peek随后的流字节）——是"\r\n"就
+    // 合并折成一个'\n'（返回的行长度不变：'\r'换成了'\n'），是孤立'\r'就立即
+    // 译为'\n'；**不会**把一行拆成"ab"与"\n"两行（269轮的原口径，与CPython的
+    // readline(3)对"ab\r\n"给"ab\n"不符，见开发疑问记录270五）。为判定合并
+    // **从流上多消费**的字节（至多1个码元）不计入返回长度。多字节字符恰好跨在
+    // size边界上时，末尾不完整的字节留到下一次读取继续完成（见read的length说明）。
+    // 读失败抛可捕获OSError（文本与read同形，函数名为"readline"），已读到的
+    // 部分仍交给调用方；已关闭抛ValueError（见close）。
+    public sq readline() -> (string result);
+    public sq readline(int64 size) -> (string result);
+    // 逐行读到底（等价于反复readline直到EOF），返回读到的各行
+    // 行的口径与readline完全相同（含换行、文件的encoding（默认utf-8+
+    // surrogateescape）、做通用换行翻译——'\r\n'与孤立'\r'都译为'\n'）；
+    // 读失败时抛可捕获OSError（函数名为"readlines"），返回槽里是**已读到的行**
+    // （含失败那次已读到的部分行），与read"部分数据仍交给调用方"同一口径；
+    // 已关闭抛ValueError（见close）。
+    public sq readlines() -> (string[] result);
+    // 逐条写出字符串数组（每条按write的编码口径序列化：文件的encoding，默认
+    // utf-8+surrogateescape；不做换行翻译；本方法不添加任何分隔符/换行）。
+    // 第一条写失败即停并抛可捕获OSError（文本与write同形，函数名为"write"）；
+    // 只读句柄上抛UnsupportedOperation；已关闭抛ValueError（见close）。
+    public sq writelines(string[] lines) -> ();
+    // 关闭文件并释放资源
+    // 关闭失败（fclose/pclose失败）抛可捕获异常："close failed: ..."（见开发疑问
+    // 记录212二.17）。析构里抛出的异常在**所在语句块末尾**才被取出：要捕获它，
+    // 得让句柄在某个函数内析构、再由该函数的调用方用try包住那次调用
+    //
+    // 句柄析构时若**已有异常在传播**（如read失败正在栈展开），则按"后抛优先 +
+    // 上下文链"（见开发疑问记录215二.3；214轮此处曾是相反的"先抛优先"）：
+    // close失败成为主异常、先前正在传播的那条作为上下文挂在它的
+    // $suppressed链上（what()的"\n\tsuppressed: "行给出），两条报错都不丢。
+    // 单独catch close失败（没有别的异常在传播）时它照旧是主异常，文本不变。
+    public sq __del__() -> ();
+}

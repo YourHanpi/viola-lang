@@ -1,0 +1,3 @@
+// 导入列表不许尾随逗号（68.txt二.7/B18的答复，开发疑问记录264）。
+// 期望报错：A trailing comma is not allowed in an import list.
+from helper_mods.wild_a import wildFn,;

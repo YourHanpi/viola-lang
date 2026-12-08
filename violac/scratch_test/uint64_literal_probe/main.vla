@@ -1,0 +1,7 @@
+// 最小复现：巨大的u64字面量。
+from viola.io import *;
+
+sq main() -> () {
+    uint64 x = 18446744073709551615u64;
+    print("ok max u64 literal\n");
+}

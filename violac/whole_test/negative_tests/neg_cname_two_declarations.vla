@@ -1,0 +1,13 @@
+// 两个不同的声明绑定同一个C名：给出用户级冲突诊断（见开发疑问记录226二.7与
+// 230五.16）——两个都写成`= cpart sq "<同一个C名>"`时，原先落到
+// InternalCompilerException（"内部错误，请上报"），因为这类声明在符号表里
+// 以C名充当自身名，按raw_name判断会把它们当成"同一声明复读"。
+// 期望报错：The C name 'viola$collections$Tuple$boom' is already used by 'neg_cname_two_declarations.first'. Two declarations can not share one C name
+from viola.io import *;
+
+sq first() -> () = cpart sq "viola$collections$Tuple$boom";
+sq second() -> () = cpart sq "viola$collections$Tuple$boom";
+
+sq main() -> () {
+    print("x\n");
+}

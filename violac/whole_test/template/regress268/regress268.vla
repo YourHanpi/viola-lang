@@ -1,0 +1,286 @@
+// regress268 模板：第268轮新语义与修复的回归（开发疑问记录268三，72.txt二）。
+// 第279轮起空元组类型名由`void`改为`unit`（`()`是该类型的实例），本模板同步
+// 改名并新增"void成为普通标识符"的覆盖（见(5)）。
+//
+// 覆盖：
+//   (1) `unit`是空元组类型`()`的名字：unit 数据变量/字段/静态字段/
+//       模块级变量/别名、unit 形参、有名 unit 返回项、方法/闭包/函数类型/抽象
+//       分派全部可用；
+//   (2) 72.txt二.1答复(c)：没有返回值的调用可以初始化/赋值给能容纳空元组的
+//       数据槽（`() x = nov();`、`auto x = nov();`、`() x; x = nov();`、
+//       静态属性初值、异步声明），调用按语句执行、槽位写NULL；泛型`T`槽位
+//       在特化后复核，仅`T=()`合法；非空目标与多目标仍拒绝（负向用例覆盖）；
+//   (3) 表达式位置的口径维持：实参、元组/数组字面量元素、对象更新成员值、
+//       接收者、相等操作数都按`()`值使用；
+//   (4) 72.txt二.8的定向诊断（负向用例覆盖）与72.txt二.7的8.3短名正式覆盖
+//       （cpart调用GetShortPathNameW；非Windows或8.3关闭时跳过断言）；
+//   (5) 第279轮：`void`不再有类型位置含义，成为普通标识符——可作别名名
+//       （`using void = int32;`）、变量名（`int32 void = ...;`，C关键字在
+//       生成的C里按既有规则改名）。
+//
+// 8个变体只改变数值、名字后缀与临时文件名；断言集合不变；任一断言失败即 exit(1)。
+from viola.io import *;
+from viola.os import exit;
+from viola.lang.exception import *;
+import viola.os;
+import viola.os.path;
+
+cpart {
+#define WIN32_LEAN_AND_MEAN
+#ifdef _WIN32
+#include <windows.h>
+#endif
+    static void r268IsWindows(viola$lang$bool *result, viola$threads$Listener *listener) {
+        (void)listener;
+#ifdef _WIN32
+        *result = 1;
+#else
+        *result = 0;
+#endif
+    }
+    /* 取8.3短名：非Windows返回空串；8.3关闭时Windows也可能原样返回长名
+       （调用方据此跳过断言，见72.txt二.7"可以"的答复）。 */
+    static void r268ShortPath(viola$lang$string *path, viola$lang$string **result,
+                              viola$threads$Listener *listener) {
+        (void)listener;
+#ifdef _WIN32
+        DWORD need, got;
+        WCHAR *wbuf;
+        char *ubuf;
+        int un;
+        if (path == NULL || path->data == NULL) {
+            *result = viola$lang$string$fromCharStringN("", 0);
+            return;
+        }
+        wbuf = (WCHAR *)malloc((path->length + 1) * sizeof(WCHAR));
+        memcpy(wbuf, path->data, (size_t)path->length * sizeof(WCHAR));
+        wbuf[path->length] = 0;
+        need = GetShortPathNameW(wbuf, NULL, 0);
+        if (need == 0) {
+            free(wbuf);
+            *result = viola$lang$string$fromCharStringN("", 0);
+            return;
+        }
+        {
+            WCHAR *out = (WCHAR *)malloc((size_t)need * sizeof(WCHAR));
+            got = GetShortPathNameW(wbuf, out, need);
+            if (got == 0 || got >= need) {
+                free(out);
+                free(wbuf);
+                *result = viola$lang$string$fromCharStringN("", 0);
+                return;
+            }
+            un = WideCharToMultiByte(CP_UTF8, 0, out, (int)got, NULL, 0, NULL, NULL);
+            ubuf = (char *)malloc((size_t)un + 1);
+            WideCharToMultiByte(CP_UTF8, 0, out, (int)got, ubuf, un, NULL, NULL);
+            ubuf[un] = 0;
+            *result = viola$lang$string$fromCharStringN(ubuf, (size_t)un);
+            free(ubuf);
+            free(out);
+            free(wbuf);
+            return;
+        }
+#else
+        *result = viola$lang$string$fromCharStringN("", 0);
+#endif
+    }
+}
+fn r268IsWindows() -> (bool r) = cpart sq r268IsWindows;
+fn r268ShortPath(string path) -> (string result) = cpart sq r268ShortPath;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 没有返回值的调用：调用按语句执行（打印），值为`()`（槽位写NULL）
+sq ${NOVALUE}() -> () {
+    print("nov268-${PID}\n");
+}
+
+// 模板期无法判断T是否能接收空元组：特化为()时，两个槽位均合法；
+// 对非空类型的特化由negative_tests验证为编译错误。
+sq ${GENERICUNIT}::<T>() -> (T result) {
+    T declaredSlot = ${NOVALUE}();
+    T assignedSlot;
+    assignedSlot = ${NOVALUE}();
+    result = assignedSlot;
+}
+
+using ${UNITALIAS} = unit;
+
+// 模块级 unit 变量
+unit ${GMOD} = ();
+
+// 第279轮：void是普通标识符，可以作别名名（变量名在main的局部作用域覆盖，
+// 同一模块里类型别名与变量不能同名）
+using void = int32;
+
+// 类字段/静态字段的 unit 写法
+class ${FIELDS} {
+    public unit v;
+    public () v2;
+    public static unit sv = ();
+    public static () sv2 = ();
+
+    public sq __new__() -> (this) {
+        this.v = ();
+        this.v2 = ();
+    }
+}
+
+// unit 形参与有名返回项
+sq ${CHECKPARAM}(unit x) -> () {
+    check(x.toString() == "()", "${LABEL_UNIT_PARAM}");
+}
+
+fn ${RETV}() -> (unit r) {
+    r = ();
+}
+
+fn ${RETE}() -> (() r) {
+    r = ();
+}
+
+fn ${PASSE}::<T>(T x) -> (T r) {
+    r = x;
+}
+
+fn ${UNITID}(unit x) -> (() r) {
+    r = x;
+}
+
+class ${METHODS} {
+    public fn mv(unit x) -> (unit r) {
+        r = ();
+    }
+    public fn me(() x) -> (() r) {
+        r = x;
+    }
+}
+
+// 抽象类里的有名 unit 返回项：经抽象静态类型虚分派（第267轮拒绝对泛型抽象
+// 方法，本形状是非泛型抽象方法，走既有虚分派）
+abstract class ${ABS} {
+    public abstract fn am() -> (unit r);
+}
+
+class ${ABSIMPL} extends ${ABS} {
+    public fn am() -> (unit r) {
+        r = ();
+    }
+}
+
+// 对象更新式的成员值按`()`值处理（72.txt二.1列出的既有表达式位置口径）
+class ${UPD} {
+    public () v;
+
+    public sq __new__() -> (this) {
+        this.v = ();
+    }
+}
+
+// 静态属性初值是"没有返回值的调用"：第268轮起声明类型能容纳空元组时允许
+// （72.txt二.1答复(c)）；nov在类之前声明，满足模块级前向调用规则。
+class ${STATICNOV} {
+    public static () s = ${NOVALUE}();
+    public static unit sv = ${NOVALUE}();
+}
+
+sq ${MKDIR}(string path) -> () {
+    viola.os.makedirs(path, 0o777);
+}
+
+sq ${TRYRMDIR}(string path) -> () {
+    try {
+        viola.os.rmdir(path);
+    } catch (Exception e) {
+    }
+}
+
+sq main() -> () {
+    // (1) unit 数据变量/别名/模块级变量/字段/静态字段
+    unit lv = ();
+    check(lv.toString() == "()", "${LABEL_UNIT_LOCAL}");
+    unit lv2;
+    lv2 = ();
+    check(lv2.toString() == "()", "${LABEL_UNIT_LOCAL_ASSIGN}");
+    ${UNITALIAS} av = ();
+    check(av.toString() == "()", "${LABEL_UNIT_ALIAS}");
+    check(${GMOD}.toString() == "()", "${LABEL_UNIT_GLOBAL}");
+    ${FIELDS} f();
+    check(f.v.toString() == "()" && f.v2.toString() == "()", "${LABEL_UNIT_FIELD}");
+    check(${FIELDS}.sv.toString() == "()" && ${FIELDS}.sv2.toString() == "()",
+          "${LABEL_UNIT_STATIC}");
+
+    // (2) unit 形参与有名返回项，含方法、闭包、函数类型
+    ${CHECKPARAM}(());
+    check(${RETV}().toString() == "()", "${LABEL_UNIT_RET}");
+    check(${RETE}().toString() == "()", "${LABEL_EMPTY_RET}");
+    ${METHODS} m();
+    check(m.mv(()).toString() == "()", "${LABEL_UNIT_METHOD_PARAM_RET}");
+    check(m.me(()).toString() == "()", "${LABEL_EMPTY_METHOD_PARAM_RET}");
+    auto cf = sq(unit x) -> (unit r) {
+        r = ();
+    };
+    check(cf(()).toString() == "()", "${LABEL_UNIT_CLOSURE}");
+    (unit) -> (()) ft = ${UNITID};
+    check(ft(()).toString() == "()", "${LABEL_UNIT_FUNCTION_TYPE}");
+    ${ABS} ab = ${ABSIMPL}();
+    check(ab.am().toString() == "()", "${LABEL_UNIT_ABSTRACT_DISPATCH}");
+
+    // (2) 答复(c)：没有返回值的调用写进能容纳空元组的数据槽
+    () x = ${NOVALUE}();
+    check(x.toString() == "()", "${LABEL_UNIT_CALL_DECL}");
+    auto ax = ${NOVALUE}();
+    check(ax.toString() == "()", "${LABEL_UNIT_CALL_AUTO}");
+    () z;
+    z = ${NOVALUE}();
+    check(z.toString() == "()", "${LABEL_UNIT_CALL_ASSIGN}");
+    async () asyncX = ${NOVALUE}();
+    check(asyncX.toString() == "()", "${LABEL_UNIT_CALL_ASYNC_DECL}");
+    async auto asyncA = ${NOVALUE}();
+    check(asyncA.toString() == "()", "${LABEL_UNIT_CALL_ASYNC_AUTO}");
+    _ = ${NOVALUE}();
+    check(${STATICNOV}.s.toString() == "()", "${LABEL_UNIT_STATIC_CALL}");
+    check(${STATICNOV}.sv.toString() == "()", "${LABEL_UNIT_STATIC_CALL_UNIT}");
+
+    // (3) 表达式位置：实参、数组/元组字面量元素、对象更新、接收者、相等
+    () argRes = ${PASSE}::<()>(${NOVALUE}());
+    check(argRes.toString() == "()", "${LABEL_UNIT_CALL_ARG}");
+    ()[] arr = [${NOVALUE}()];
+    check(arr.length() == 1 && arr[0].toString() == "()", "${LABEL_UNIT_CALL_ARRAY_ELEM}");
+    ((), int32) tup = (${NOVALUE}(), ${A});
+    check(tup[0].toString() == "()" && tup[1] == ${A}, "${LABEL_UNIT_CALL_TUPLE_ELEM}");
+    ${UPD} u();
+    ${UPD} u2 = u => { .v = ${NOVALUE}(); };
+    check(u2.v.toString() == "()", "${LABEL_UNIT_CALL_UPDATE}");
+    check(${NOVALUE}().toString() == "()", "${LABEL_UNIT_CALL_RECEIVER}");
+    check(${NOVALUE}() == (), "${LABEL_UNIT_CALL_EQUAL}");
+    auto genericUnit = ${GENERICUNIT}::<()>();
+    check(genericUnit.toString() == "()", "${LABEL_UNIT_CALL_GENERIC_SLOT}");
+
+    // (5) 第279轮：void是普通标识符——模块级别名名、局部变量名
+    void aliasInt = ${A};
+    check(aliasInt == ${A}, "${LABEL_VOID_ALIAS_NAME}");
+    int32 void = ${A};
+    check(void == ${A}, "${LABEL_VOID_VAR_NAME}");
+
+    // (4) 8.3短名：真实创建长名目录，取短名后用realpath解析回长名
+    string longDir = "r268_${PID}_longdirname_${A}";
+    ${MKDIR}(longDir);
+    string shortDir = r268ShortPath(longDir);
+    if (r268IsWindows() && shortDir != "" && shortDir != longDir) {
+        check(viola.os.path.realpath(shortDir) == viola.os.path.realpath(longDir),
+              "${LABEL_SHORTNAME}");
+    } else {
+        print("skip shortname (8.3 disabled or non-Windows)\n");
+    }
+    ${TRYRMDIR}(longDir);
+
+    print("regress268 done ${PID}\n");
+}

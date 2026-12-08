@@ -1,0 +1,10 @@
+// 二分探针：仅int32 dict部分。
+from viola.io import *;
+import viola.util.hashmap;
+
+sq main() -> () {
+    hashmap.dict::<int32, string> d32 = hashmap.newInt32Dict::<string>();
+    d32 = d32.put(-5, "neg");
+    print(d32.get(-5, "missing"));
+    print("probe int32 dict done\n");
+}

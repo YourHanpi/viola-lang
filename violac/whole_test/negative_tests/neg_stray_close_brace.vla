@@ -1,0 +1,8 @@
+// 顶层多余的`}`：221二.12(d) 起报"这个`}`在此处不合法"，
+// 不再报`Unexpected EOF: expected ';'`（方向相反——用户会去找"少写了什么"，
+// 实际是多写了一个`}`），位置取这个`}`。
+// 期望报错：Unexpected token: } (at the module level
+sq main() -> () {
+    print("hi\n");
+}
+}

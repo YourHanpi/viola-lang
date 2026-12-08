@@ -1,0 +1,16 @@
+// 方法位置的空数组字面量**关键字实参**：与自由函数同形的定向文案
+// （开发疑问记录266二.5的答复"应当统一"）。
+// 期望报错：Element type not specified: the empty array literal can not be converted to int32
+class P {
+    public sq __new__() -> (this) {
+    }
+
+    public fn take(int32 x) -> (int32 r) {
+        r = x + 1;
+    }
+}
+
+sq main() -> () {
+    P p = P();
+    int32 r = p.take(x = []);
+}

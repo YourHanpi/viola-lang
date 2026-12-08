@@ -1,0 +1,11 @@
+// 242二.3：`double`是float64的内建别名（与int/int32、size_t/uint64同款），
+// 不能被using重定义——否则同一类型在源码里有两个可写但不同的名字，
+// 重载解析与诊断文本又会分叉（见开发疑问记录45二.12与242二.3）。
+// 期望报错：Type alias double already exists
+from viola.io import *;
+
+using double = float64;
+
+sq main() -> () {
+    print("hi\n");
+}

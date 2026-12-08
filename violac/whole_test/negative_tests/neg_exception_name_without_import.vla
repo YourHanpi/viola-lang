@@ -1,0 +1,15 @@
+// 231二.1起，内置异常族类名必须由源码**显式导入**viola.lang.exception才可用
+// （见manual"异常分族"与"口径变更"第231轮）：编译器为语言语法注入的隐式导入
+// 只保证它自己生成的代码（(as T)的失败路径、除零检查等）能用这些名字，不构成
+// "用户写得出这些名字"的依据。未显式导入时，写在catch/throw/类型位置的异常族
+// 类名都报"名字未定义 + 该导入哪个模块"（与传递依赖不可见同一口径）。
+// 期望报错：Type ValueError not found: it is declared in module viola.lang.exception, which is not imported
+from viola.io import *;
+
+sq main() -> () {
+    try {
+        print("t\n");
+    } catch (ValueError e) {
+        print("c\n");
+    }
+}

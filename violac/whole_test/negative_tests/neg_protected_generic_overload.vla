@@ -1,0 +1,11 @@
+// 278轮G2补查：protected泛型重载经"显式类型实参+同名多泛型候选"路径选中时
+// 也要拦截。protGen有两个泛型重载（各1个类型参数），GenericCall在调用实参
+// 构造前完成、把候选暂存到VariableRef，CallOp按值实参选出protGen<T>(T)后检查
+// （改前_select不查模块访问，protected泛型重载可经此路径跨模块取用）。
+// 期望报错：Can not access protected member helper_mods.prot_mod.protGen from another module.
+from viola.io import *;
+from helper_mods.prot_mod import *;
+
+sq main() -> () {
+    print(protGen::<int32>(41).toString());
+}

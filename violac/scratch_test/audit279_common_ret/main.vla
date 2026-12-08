@@ -1,0 +1,20 @@
+// 279轮审计探针6：auto返回槽来自返回类型不一致的重载调用——定向报错。
+// 期望报错：The auto return slot of this closure can not be resolved at template time
+import viola.io;
+
+fn h(int64 v) -> (uint64 result) {
+    result = 2u64;
+}
+
+fn h(string v) -> (string result) {
+    result = v;
+}
+
+fn applyTag::<T>(T v) -> (string result) {
+    auto f = (T x) -> (h(x));
+    result = f(v).toString();
+}
+
+sq main() -> () {
+    print(applyTag::<int64>(5));
+}

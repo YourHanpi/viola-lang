@@ -1,0 +1,19 @@
+// 接口元素的值相等要求**接口自身声明**可用的__eq__（开发疑问记录262二.1）：
+// 接口只声明了别的方法时，数组的==仍报方法未定义。
+// 期望报错：Method HasName262[].__eq__(HasName262[] other) is not defined
+interface HasName262 {
+    fn name() -> (string result);
+}
+
+class Impl262 impl HasName262 {
+    public int32 v;
+    public sq __new__(int32 x) -> (this) { this.v = x; }
+    public fn name() -> (string result) { result = this.v.toString(); }
+}
+
+sq main() -> () {
+    HasName262 a = Impl262(1);
+    HasName262[] xs = [a];
+    bool r = xs == xs;
+    _ = r;
+}

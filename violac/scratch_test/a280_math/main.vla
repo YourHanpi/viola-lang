@@ -1,0 +1,113 @@
+// 280轮：0.1计划一致性探针——viola.math（math.h绑定、常量、双曲/反双曲、
+// 弧度角度互转、dist、erf/erfc/gamma/factorial、frexp/ldexp、gcd/lcm、hypot、
+// 各种对数含log(x, base)重载、perm/comb、modf、remainder、无效值判断）。
+from viola.io import *;
+from viola.os import exit;
+import viola.math as m;
+
+sq check(bool ok, string label) -> () {
+    if (ok) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+sq near(float64 a, float64 b, string label) -> () {
+    check(m.isclose(a, b, 1e-09, 1e-12), label);
+}
+
+sq main() -> () {
+    // math.h绑定
+    near(m.sqrt(4.0), 2.0, "sqrt");
+    near(m.sin(0.0), 0.0, "sin");
+    near(m.cos(0.0), 1.0, "cos");
+    near(m.tan(0.0), 0.0, "tan");
+    near(m.asin(1.0), m.pi / 2.0, "asin");
+    near(m.acos(1.0), 0.0, "acos");
+    near(m.atan(1.0), m.pi / 4.0, "atan");
+    near(m.exp(0.0), 1.0, "exp");
+    near(m.log(m.e), 1.0, "log");
+    near(m.log10(100.0), 2.0, "log10");
+    near(m.log2(8.0), 3.0, "log2");
+    near(m.fabs(-1.5), 1.5, "fabs");
+    near(m.floor(1.9), 1.0, "floor");
+    near(m.ceil(1.1), 2.0, "ceil");
+    near(m.trunc(2.7), 2.0, "trunc");
+    near(m.pow(2.0, 10.0), 1024.0, "pow");
+    near(m.atan2(1.0, 1.0), m.pi / 4.0, "atan2");
+    near(m.fmod(7.0, 3.0), 1.0, "fmod");
+    check(m.round(2.4) == 2.0 && m.round(2.6) == 3.0, "round");
+
+    // 常量
+    check(m.isnan(m.nan), "nan constant");
+    check(m.isinf(m.inf), "inf constant");
+    near(m.tau, 2.0 * m.pi, "tau constant");
+    near(m.pi, 3.141592653589793, "pi constant");
+    near(m.e, 2.718281828459045, "e constant");
+
+    // 双曲与反双曲
+    near(m.sinh(0.0), 0.0, "sinh");
+    near(m.cosh(0.0), 1.0, "cosh");
+    near(m.tanh(0.0), 0.0, "tanh");
+    near(m.asinh(0.0), 0.0, "asinh");
+    near(m.acosh(1.0), 0.0, "acosh");
+    near(m.atanh(0.0), 0.0, "atanh");
+
+    // 弧度/角度
+    near(m.radians(180.0), m.pi, "radians");
+    near(m.degrees(m.pi), 180.0, "degrees");
+
+    // 欧几里得距离与范数
+    float64[] origin = [0.0, 0.0];
+    float64[] corner = [3.0, 4.0];
+    near(m.dist(origin, corner), 5.0, "dist");
+    near(m.hypot(corner), 5.0, "hypot");
+    near(m.hypot([5.0]), 5.0, "hypot single component");
+
+    // 误差、伽马、阶乘
+    near(m.erf(0.0), 0.0, "erf");
+    near(m.erfc(0.0), 1.0, "erfc");
+    near(m.gamma(5.0), 24.0, "gamma");
+    check(m.factorial(5u32) == 120u64, "factorial");
+
+    // 指数与尾数
+    float64 mantissa;
+    int32 exp;
+    mantissa, exp = m.frexp(8.0);
+    near(mantissa, 0.5, "frexp mantissa");
+    check(exp == 4, "frexp exponent");
+    near(m.ldexp(0.5, 4), 8.0, "ldexp");
+
+    // 最大公约数与最小公倍数
+    check(m.gcd(12, 18) == 6, "gcd");
+    check(m.lcm(4, 6) == 12, "lcm");
+
+    // 各种对数（含重载）
+    near(m.log(8.0, 2.0), 3.0, "log(x, base) overload");
+    near(m.log(100.0, 10.0), 2.0, "log base 10 overload");
+    near(m.log(m.e * m.e), 2.0, "natural log");
+
+    // 排列与组合
+    check(m.perm(5u32, 2u32) == 20u64, "perm");
+    check(m.comb(5u32, 2u32) == 10u64, "comb");
+
+    // 整数部分与小数部分
+    float64 fractional;
+    float64 integer;
+    fractional, integer = m.modf(3.25);
+    near(fractional, 0.25, "modf fractional");
+    near(integer, 3.0, "modf integer");
+
+    // IEEE 754余数
+    near(m.remainder(7.0, 3.0), 1.0, "remainder 7 3");
+    near(m.remainder(5.0, 3.0), -1.0, "remainder 5 3");
+
+    // 无效值判断
+    check(m.isfinite(1.0) && !m.isfinite(m.inf) && !m.isfinite(m.nan), "isfinite");
+    check(m.isinf(m.inf) && m.isinf(-m.inf) && !m.isinf(1.0), "isinf");
+    check(m.isnan(m.nan) && !m.isnan(1.0), "isnan");
+
+    print("math done\n");
+}

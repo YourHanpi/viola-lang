@@ -1,0 +1,4 @@
+// this 只能作为构造函数的返回值；形参位置的this拒绝（68.txt二.7/B6，开发疑问记录264）。
+// 期望报错：this is only allowed as the constructor return type.
+fn f(this int32 x) -> () {
+}

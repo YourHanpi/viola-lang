@@ -1,0 +1,14 @@
+// 元素类没有可用的__eq__时，数组的值相等不存在（开发疑问记录261二.3）：
+// 调用点报"方法未定义"，而不是生成无法编译的C比较。
+// 期望报错：Method NoEq261[].__eq__(NoEq261[] other) is not defined
+class NoEq261 {
+    public int32 v;
+    public sq __new__(int32 x) -> (this) { this.v = x; }
+}
+
+sq main() -> () {
+    NoEq261[] a = [NoEq261(1)];
+    NoEq261[] b = [NoEq261(1)];
+    bool c = a == b;
+    _ = c;
+}

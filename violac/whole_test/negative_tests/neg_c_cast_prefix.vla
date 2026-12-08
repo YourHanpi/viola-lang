@@ -1,0 +1,18 @@
+// C风格的强制类型转换（`(int64)d`）必须报错，且报错要指出Viola的写法是
+// `(as T)value`。手册"基本数据类型"与转换一节记载的转换写法是`(as T)value`，
+// C用户却习惯写`(int64)d`：表达式解析器把括号里的类型名当作一个操作数、随后在
+// 真正的操作数上停下，原先报的是`Unexpected token: d`，与"类型转换"毫无关联
+// （见开发疑问记录209五.22）。
+//
+// 诊断只替换报错文本、不改变判定：括号之后必须紧跟操作数的起始记号才提示，且
+// `(`、`[`、`{`与各类运算符都被排除在外——`(f)(x)`是合法的"括号表达式+后缀调用"、
+// `(a) - b`是合法的减法，`(int) -> (int) g = f;`是合法的函数类型声明
+// （见template_projects/functions_values_0），这些写法都不受影响。
+// 期望报错：C style cast ... write the cast as
+from viola.io import *;
+
+sq main() -> () {
+    double d = 1.5;
+    int64 x = (int64)d;
+    print(x.toString() + "\n");
+}

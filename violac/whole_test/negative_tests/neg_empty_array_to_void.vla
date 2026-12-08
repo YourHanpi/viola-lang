@@ -1,0 +1,6 @@
+// 空数组字面量不能初始化空元组值：`()`没有成员，补元素类型也不能修正
+// （72.txt二.8）。
+// 期望报错：Can not initialize a value of type () with the empty array literal
+sq main() -> () {
+    () x = [];
+}

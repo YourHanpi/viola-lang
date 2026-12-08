@@ -1,0 +1,9 @@
+// 277轮探针A：多返回lambda（修正声明语法：每个变量重复类型）。
+from viola.io import *;
+
+sq main() -> () {
+    auto divmod = (int32 a, int32 b) -> (a / b, a % b);
+    int32 q, int32 r;
+    q, r = divmod(47, 5);
+    print((q + r).toString());
+}

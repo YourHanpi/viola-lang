@@ -1,0 +1,22 @@
+// 280轮审计探针：丢弃变量_的合法用法（多次声明/赋值、混在解包声明里、接收
+// 无返回值调用与多返回值调用）。预期输出：ok 3。
+from viola.io import *;
+
+sq noValue() -> () {
+    print("n");
+}
+
+sq two() -> (int32 a, int32 b) {
+    a = 1;
+    b = 2;
+}
+
+sq main() -> () {
+    int32 _ = 1;
+    _ = 2;
+    int32 x, string _ = *(3, "a");
+    _ = noValue();
+    int32 _, int32 y = two();
+    int32 _, int32 _ = two();
+    print("ok " + x.toString() + y.toString() + "\n");
+}

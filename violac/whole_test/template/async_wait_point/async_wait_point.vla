@@ -1,0 +1,1009 @@
+// 异步等待点（await）的放置测试（开发疑问记录237）：等待点=变量的首次使用处。
+//
+// 41.txt二.4的答复"按手册口径修"落实后的口径：
+//   - `async T v = f();`的等待语句放在v**首次使用所在**的try体/catch子句/
+//     finally体内（该段语句位置的首次使用之前）——任务异常在等待点抛出，由
+//     包围该使用的try接住（237前等待语句一律提到整个try之前，只包住使用的
+//     try捕不到）；
+//   - try的三段各自是独立路径：任一段用到v就在该段首次使用处放置等待；
+//   - if/elif/else体内的使用**下探到分支体内**（252二.1，开发疑问记录252）：
+//     各分支体在首次使用处等待，分支里的try因而捕得到任务异常；条件表达式
+//     使用该变量时仍放回整条语句之前（等待须先于全部条件求值）。
+//
+// 本模板按段逐形状断言（每个形状一个sq函数，返回bool；失败即exit(1)）：
+//   1 首次使用在try体（任务失败）——该try的catch接住；
+//   2 首次使用在try体（任务成功）——值正确、不抛；
+//   3 只在catch里使用（任务失败）——等待点在该子句，异常从子句向外传播；
+//   4 只在finally里使用（任务失败）——同上，从finally体向外传播；
+//   5 使用在try体内的if分支里——等待放在try体层，该try接住；
+//   6 嵌套try——**最内层**的try接住；
+//   7 try体与catch子句都使用——catch里读到失败任务返回槽位的默认值0；
+//   8 try里不使用、try之后的另一个try里首次使用——等待落在后者之内；
+//   9 一个try里两个异步变量——两次等待都在该try体内、都被该try接住；
+//  10 只在catch里使用（任务成功）——catch里读到正确的值；
+//  11 对照：if（无try）里的使用——等待放在if之前，语义与237前一致；
+//  12 对照：把`async`声明写在try内（手册形状）——仍被接住；
+//  13 try体里**直接throw**、catch里首次使用（任务失败）——等待点在catch的使用处，
+//     任务异常从子句向外传播（开发疑问记录247五·2：改前退出路径的等待被插在
+//     throw之前，catch读到0、任务异常被suppress成用户异常的上下文）；
+//  14 try体里直接throw、catch不使用、try之后首次使用——等待点在try之后；
+//  15 try体里直接throw、catch里使用（任务成功）——catch读到正确的值；
+//  31 if分支里的try使用异步变量（任务失败）——等待点在该分支的try体内，
+//     内层try的catch接住（252前等待放在整条if之前，内层catch捕不到）；
+//  32 模块级if分支里的try同样由内层try接住（模块级等待点按分支下探）；
+//  33 条件表达式使用异步变量——等待放回整条if之前（条件先于分支体求值）；
+//  34 只在elif体使用（任务成功）——等待下探到elif体、读到任务值；
+//  35 只在else体使用（任务失败）——等待在该体的try内、由其catch接住；
+//  36 模块级try里的if/else只在else体使用——等待放进else体、由该try接住。
+//
+// 变体（project_id）只影响随机取值，断言集合不随变体变化；8个变体都应PASS。
+
+from viola.io import *;
+from viola.os import exit;
+import viola.lang.exception;
+
+// 37 的析构计数（cpart）：失败任务未写的对象成员取回时预填引用的去重
+cpart {
+    static long long sec37_del = 0;
+    static long long sec38_side = 0;
+}
+
+sq boom() -> (int32 r) {
+    throw Exception("boom");
+}
+
+sq okv(int32 v) -> (int32 r) { r = v; }
+
+sq boomInTry() -> (int32 r) {
+    throw Exception("in-try");
+}
+
+sq check(bool condition, string label) -> () {
+    if (!condition) {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 1: 首次使用在try体内、任务失败 -> 等待点的异常被该try的catch接住
+sq sec1() -> (bool ok) {
+    async int32 a = boom();
+    try {
+        int32 v = a;
+        print("sec1 use reached v=" + v.toString() + "\n");
+        ok = false;
+    } catch (Exception e) {
+        ok = true;
+    }
+}
+
+// 2: 首次使用在try体内、任务成功 -> 值正确
+sq sec2() -> (bool ok) {
+    async int32 a = okv(${V1});
+    try {
+        int32 seen = a;
+        ok = (seen == ${V1});
+    } catch (Exception e) {
+        ok = false;
+    }
+}
+
+// 3: 只在catch里使用；任务失败 -> 等待点在子句内，异常从子句向外传播
+sq sec3() -> () {
+    async int32 a = boom();
+    try {
+        int32 z = boomInTry();
+        print("sec3 unreached z=" + z.toString() + "\n");
+    } catch (Exception e) {
+        int32 v = a;
+        print("sec3 use reached v=" + v.toString() + "\n");
+    }
+    print("sec3 after\n");
+}
+
+sq sec3caller() -> (bool ok) {
+    try {
+        sec3();
+        ok = false;
+    } catch (Exception e) {
+        ok = true;
+    }
+}
+
+// 4: 只在finally里使用；任务失败 -> 等待点在finally体内，异常向外传播
+sq sec4() -> () {
+    async int32 a = boom();
+    try {
+        print("sec4 body\n");
+    } catch (Exception e) {
+        print("sec4 inner catch\n");
+    } finally {
+        int32 v = a;
+        print("sec4 use reached v=" + v.toString() + "\n");
+    }
+    print("sec4 after\n");
+}
+
+sq sec4caller() -> (bool ok) {
+    try {
+        sec4();
+        ok = false;
+    } catch (Exception e) {
+        ok = true;
+    }
+}
+
+// 5: 使用在try体内的if分支里 -> 等待放在try体层（整条分支语句之前），该try接住
+sq sec5() -> (bool ok) {
+    async int32 a = boom();
+    try {
+        if (${V1} >= 0) {
+            int32 v = a;
+            print("sec5 use reached v=" + v.toString() + "\n");
+        }
+        ok = false;
+    } catch (Exception e) {
+        ok = true;
+    }
+}
+
+// 6: 嵌套try -> 最内层的try接住
+sq sec6() -> (bool ok) {
+    async int32 a = boom();
+    try {
+        try {
+            int32 v = a;
+            print("sec6 use reached v=" + v.toString() + "\n");
+        } catch (Exception e) {
+            ok = true;
+        }
+    } catch (Exception e) {
+        ok = false;
+    }
+}
+
+// 7: try体与catch子句都使用 -> catch里读到失败任务返回槽位的默认值0
+// （等待点先于catch里的使用；取回返回值复制时任务已失败，槽位是零值）
+sq sec7() -> (bool ok) {
+    async int32 a = boom();
+    try {
+        int32 v = a;
+        print("sec7 use reached v=" + v.toString() + "\n");
+        ok = false;
+    } catch (Exception e) {
+        int32 seen = a;
+        ok = (seen == 0);
+    }
+}
+
+// 8: try里不使用、try之后的另一个try里首次使用 -> 等待落在后者之内
+sq sec8() -> (bool ok) {
+    async int32 a = boom();
+    try {
+        print("sec8 try\n");
+    } catch (Exception e) {
+        print("sec8 catch\n");
+    }
+    try {
+        int32 v = a;
+        print("sec8 use reached v=" + v.toString() + "\n");
+        ok = false;
+    } catch (Exception e) {
+        ok = true;
+    }
+}
+
+// 9: 一个try里两个异步变量（都成功）-> 两次等待都在该try体内、值都正确
+// （两个任务都失败时不在此断言：第一次等待的异常被catch接住后，第二次等待
+// 不再执行，第二个监听器的异常在**块末尾的等待**处浮出——那是"异常不丢弃"
+// 的既有口径，形状不确定，不作等式断言）
+sq sec9() -> (bool ok) {
+    async int32 a = okv(${V1});
+    async int32 b = okv(${V2});
+    try {
+        int32 v = a + b;
+        ok = (v == ${V1} + ${V2});
+    } catch (Exception e) {
+        ok = false;
+    }
+}
+
+// 10: 只在catch里使用、任务成功 -> catch里读到正确的值
+sq sec10() -> (bool ok) {
+    async int32 a = okv(${V2});
+    try {
+        int32 z = boomInTry();
+        print("sec10 unreached z=" + z.toString() + "\n");
+        ok = false;
+    } catch (Exception e) {
+        int32 seen = a;
+        ok = (seen == ${V2});
+    }
+}
+
+// 11: 对照——if（无try）里的使用：等待放在if之前，与237前一致
+sq sec11() -> (bool ok) {
+    async int32 a = okv(${V1});
+    if (${V2} >= 0) {
+        int32 seen = a;
+        ok = (seen == ${V1});
+    } else {
+        ok = true;
+    }
+}
+
+// 12: 对照——把`async`声明写在try内（手册形状），仍被接住
+sq sec12() -> (bool ok) {
+    try {
+        async int32 a = boom();
+        int32 v = a;
+        print("sec12 use reached v=" + v.toString() + "\n");
+        ok = false;
+    } catch (Exception e) {
+        ok = true;
+    }
+}
+
+// 13: try体里直接throw、catch里首次使用（任务失败）-> 等待点在catch的使用处，
+// 任务异常从该子句向外传播（改前退出等待插在throw之前，catch读到0）
+sq sec13() -> () {
+    async int32 a = boom();
+    try {
+        throw Exception("direct-in-try13");
+    } catch (Exception e) {
+        int32 v = a;
+        print("sec13 use reached v=" + v.toString() + "\n");
+    }
+}
+
+sq sec13caller() -> (bool ok) {
+    try {
+        sec13();
+        ok = false;
+    } catch (Exception e) {
+        ok = e.what().startsWith("boom");
+    }
+}
+
+// 14: try体里直接throw、catch不使用、try之后首次使用 -> 等待点在try之后
+sq sec14() -> () {
+    async int32 a = boom();
+    try {
+        throw Exception("direct-in-try14");
+    } catch (Exception e) {
+        print("sec14 catch\n");
+    }
+    int32 v = a;
+    print("sec14 use reached v=" + v.toString() + "\n");
+}
+
+sq sec14caller() -> (bool ok) {
+    try {
+        sec14();
+        ok = false;
+    } catch (Exception e) {
+        ok = e.what().startsWith("boom");
+    }
+}
+
+// 15: try体里直接throw、catch里使用（任务成功）-> catch读到正确的值
+sq sec15() -> (bool ok) {
+    async int32 a = okv(${V1});
+    try {
+        throw Exception("direct-in-try15");
+    } catch (Exception e) {
+        int32 seen = a;
+        ok = (seen == ${V1});
+    }
+}
+
+// ── 16起（开发疑问记录248二.11的答复"可以补"）：try体直接throw之外的
+// 直接throw形状——if分支、嵌套块、catch体、finally体内的throw，仍按
+// "等待点=子句内首次使用处"落位（247五·2的口径对它们同样成立）。
+
+// 16: try体内的if分支里直接throw、catch里首次使用（任务失败）
+// -> 等待点在catch的使用处，任务异常从子句向外传播
+sq sec16() -> () {
+    async int32 a = boom();
+    try {
+        if (${V2} >= 0) {
+            throw Exception("direct-if16");
+        }
+        print("sec16 unreached\n");
+    } catch (Exception e) {
+        int32 v = a;
+        print("sec16 use reached v=" + v.toString() + "\n");
+    }
+}
+
+sq sec16caller() -> (bool ok) {
+    try {
+        sec16();
+        ok = false;
+    } catch (Exception e) {
+        ok = e.what().startsWith("boom");
+    }
+}
+
+// 17: try体内的嵌套块里直接throw、catch里首次使用（任务失败）
+sq sec17() -> () {
+    async int32 a = boom();
+    try {
+        {
+            throw Exception("direct-block17");
+        }
+        print("sec17 unreached\n");
+    } catch (Exception e) {
+        int32 v = a;
+        print("sec17 use reached v=" + v.toString() + "\n");
+    }
+}
+
+sq sec17caller() -> (bool ok) {
+    try {
+        sec17();
+        ok = false;
+    } catch (Exception e) {
+        ok = e.what().startsWith("boom");
+    }
+}
+
+// 18: catch体内先使用异步变量（任务成功）再直接throw
+// -> 等待点在catch的使用处、值正确；catch里抛出的异常照常向外传播
+sq sec18() -> () {
+    async int32 a = okv(${V1});
+    try {
+        throw Exception("primary18");
+    } catch (Exception e) {
+        int32 seen = a;
+        if (seen != ${V1}) {
+            print("sec18 wrong value " + seen.toString() + "\n");
+        }
+        throw Exception("secondary18");
+    }
+}
+
+sq sec18caller() -> (bool ok) {
+    try {
+        sec18();
+        ok = false;
+    } catch (Exception e) {
+        ok = e.what().startsWith("secondary18");
+    }
+}
+
+// 19: finally体内先使用异步变量（任务成功）再直接throw -> 同上
+sq sec19() -> () {
+    async int32 a = okv(${V1});
+    try {
+        print("sec19 body\n");
+    } finally {
+        int32 seen = a;
+        if (seen != ${V1}) {
+            print("sec19 wrong value " + seen.toString() + "\n");
+        }
+        throw Exception("fin19");
+    }
+}
+
+sq sec19caller() -> (bool ok) {
+    try {
+        sec19();
+        ok = false;
+    } catch (Exception e) {
+        ok = e.what().startsWith("fin19");
+    }
+}
+
+// 20/21: 模块级async的等待点在**首次使用处**（开发疑问记录249二.1）。
+// 下面两条模块级语句在使用模块级async变量的同一条语句里读取它；248口径
+// （等待在初始化末尾）会读到0，现在读到任务返回的值。多返回值声明一并覆盖：
+// 同一次等待把整个返回元组复制回模块变量。
+sq modValue${PID}(int32 v) -> (int32 r) {
+    r = v;
+}
+
+sq modPair${PID}(int32 v) -> (int32 a, int32 b) {
+    a = v;
+    b = v + 1;
+}
+
+async int32 modFirst${PID} = modValue${PID}(${V1});
+// 22/23: 类静态属性与函数默认参数在模块初始化期求值（源码位置）：它们读取
+// 模块级async变量时，等待同样要插到这段初始化文本之前（开发疑问记录249五·D2/D3）
+class ModHolder${PID} {
+    public static int32 S = modFirst${PID} + ${V2};
+}
+
+sq modDefault${PID}(int32 v = modFirst${PID}) -> (int32 r) {
+    r = v;
+}
+
+int32 modSeen${PID} = modFirst${PID} + ${V2};
+async (int32, int32) modTuple${PID} = modPair${PID}(${V1});
+int32 modTupleSum${PID} = modTuple${PID}[0] + modTuple${PID}[1];
+
+// 24: 间接读取——模块级语句调用的函数体内部读取模块级async变量（54.txt二.8：
+// "应当包含间接读取"）。等待点仍在该模块级语句之前，函数读到的是任务返回值。
+sq indirectTask${PID}() -> (int32 r) { r = ${V1} + 100; }
+async int32 indirectV${PID} = indirectTask${PID}();
+fn indirectRead${PID}() -> (int32 r) { r = indirectV${PID}; }
+int32 indirectSeen${PID} = indirectRead${PID}();
+
+// 25: 间接读取经方法体传递（方法调用同样要沿调用点下探）
+class IndirectReader${PID} {
+    public sq __new__() -> (this) { }
+    public fn get() -> (int32 r) { r = indirectV${PID}; }
+}
+IndirectReader${PID} indirectReader${PID}();
+int32 indirectMethodSeen${PID} = indirectReader${PID}.get();
+
+// 26: 模块级try捕获首次使用等待取回的任务异常（54.txt二.2：等待插进try体）
+sq modFailTask${PID}() -> (int32 r) { throw Exception("mod-try-${PID}"); }
+async int32 modFailV${PID} = modFailTask${PID}();
+try {
+    int32 unexpected${PID} = modFailV${PID};
+    check(false, "sec26: module-level try catches wait-point exception");
+} catch (Exception e) {
+    check(e.what().startsWith("mod-try-${PID}"),
+          "sec26: module-level try catches wait-point exception");
+}
+
+// 32: 模块级if分支里的try（252二.1）：等待下探到分支内的try体，任务异常由
+// 内层catch接住；252前等待放在整条if之前，异常在try之外抛出、模块初始化中止。
+async int32 modIfV${PID} = modFailTask${PID}();
+int32 modIfCaught${PID};
+if (${V1} >= 0) {
+    try {
+        int32 modIfRead${PID} = modIfV${PID};
+        print("sec32 use reached " + modIfRead${PID}.toString() + "\n");
+    } catch (Exception e) {
+        modIfCaught${PID} = 1;
+    }
+}
+
+// 36: 模块级try里的if/else、只在else体使用（探针agExpl252A/m13_mod_try_if_else）：
+// 修复前try体块加入时的input_variables快照漏掉分支体的读取，等待根本没放置，
+// 模块初始化中止；现在等待放进else体、由该try接住。
+async int32 modElseV${PID} = modFailTask${PID}();
+int32 modElseCaught${PID};
+try {
+    if (${V1} < 0) {
+        int32 modElseReadA${PID} = modElseV${PID};
+        print("sec36 if use reached\n");
+    } else {
+        int32 modElseReadB${PID} = modElseV${PID};
+        print("sec36 else use reached\n");
+    }
+} catch (Exception e) {
+    modElseCaught${PID} = 1;
+}
+
+// 27/28: 泛型实例的延迟初始化文本（模板外部/本模块发起）读取模块级async变量：
+// 等待前置到静态属性/默认值初始化之前（54.txt二.1）。
+class ModBox${PID}::<T> {
+    public static int32 S = indirectV${PID} + 1;
+    public static sq withDefault(int32 x = indirectV${PID}) -> (int32 r) { r = x; }
+    public T v;
+    public sq __new__(T x) -> (this) { this.v = x; }
+}
+int32 modBoxStatic${PID} = ModBox${PID}::<int32>.S;
+int32 modBoxDefault${PID} = ModBox${PID}::<int32>.withDefault();
+
+// 29: 任务失败时照常取回（253二.2回退了251的"整体不写"）：同步调用抛出后
+// 槽位保留被调方已写值的口径同样适用——被任务写过的成员取回其值（3.5转成
+// int32 得 3），没写过的成员保留赋值前的值（返回元组按目标初值预填，6）。
+// 因此两个目标为 r==3、u==6。
+sq partialFail${PID}(double z) -> (double a, double b) {
+    a = 3.5;
+    throw Exception("partial-${PID}");
+}
+
+sq sec29() -> (bool ok) {
+    int32 r;
+    int32 u;
+    try {
+        try {
+            r = 5;
+            u = 6;
+        } finally {
+            async r, u = partialFail${PID}(0.0);
+        }
+        ok = false;
+    } catch (Exception e) {
+        ok = (r == 3 && u == 6);
+    }
+}
+
+// 30: 对象目标同一口径（253二.2）：被任务写过的 string 成员取回新值
+// （"new-value"），没写过的 int32 成员保留旧值 7；旧值按槽位是否被改写
+// 归还（不泄漏、不误写；WSL+LSan 覆盖）。
+sq partialS${PID}(double z) -> (string a, int32 b) {
+    a = "new-value";
+    throw Exception("partial-s-${PID}");
+}
+
+sq sec30() -> (bool ok) {
+    string s;
+    int32 n;
+    try {
+        try {
+            s = "old-value";
+            n = 7;
+        } finally {
+            async s, n = partialS${PID}(0.0);
+        }
+        ok = false;
+    } catch (Exception e) {
+        ok = (s == "new-value" && n == 7);
+    }
+}
+
+// 37: 失败任务**没写**的对象成员：取回按预填把旧值写回目标，预填的那一份
+// 引用必须随之归还（否则旧对象永远析构不到、每轮泄漏一份引用）。253二.2回退
+// "整体不写"后曾引入该泄漏（探针scratch_M253/main/p24_unwritten_obj_ref）。
+wrapper class Sec37Probe${PID} {
+    public sq __new__() -> (this) { }
+    public sq __del__() -> () { cpart { sec37_del = sec37_del + 1; } }
+}
+
+sq sec37Partial${PID}(double z) -> (string a, Sec37Probe${PID} b) {
+    a = "new-value";
+    throw Exception("sec37-partial-${PID}");
+}
+
+sq sec37Once() -> () {
+    Sec37Probe${PID} old;
+    string s;
+    try {
+        try {
+            old = Sec37Probe${PID}();
+            s = "old-value";
+        } finally {
+            async s, old = sec37Partial${PID}(0.0);
+        }
+    } catch (Exception e) {
+    }
+}
+
+sq sec37() -> (bool ok) {
+    cpart { sec37_del = 0; }
+    sec37Once();
+    int64 deleted;
+    cpart { deleted = (viola$lang$int64)sec37_del; }
+    ok = (deleted == 1);
+}
+
+// 31: if分支里的try使用异步变量（任务失败）——等待点在**该分支的try体内**
+// （252二.1）：内层try的catch接住；252前等待放在整条if之前，任务异常在try
+// 之外抛出，内层catch捕不到（探针agExpl251A/p16_module_try_in_if、p01）。
+sq sec31() -> (bool ok) {
+    async int32 a = boom();
+    if (${V1} >= 0) {
+        try {
+            int32 v = a;
+            print("sec31 use reached v=" + v.toString() + "\n");
+            ok = false;
+        } catch (Exception e) {
+            ok = true;
+        }
+    } else {
+        ok = false;
+    }
+}
+
+// 33: 条件表达式自己使用异步变量 —— 等待不能放进分支体（条件先于分支体求值），
+// 放回整条if之前，由包围该if的try接住；分支体里再次使用读到同一任务的值。
+sq sec33() -> (bool ok) {
+    async int32 a = okv(${V1});
+    try {
+        if (a > 0) {
+            int32 seen = a;
+            ok = (seen == ${V1});
+        } else {
+            ok = false;
+        }
+    } catch (Exception e) {
+        ok = false;
+    }
+}
+
+// 34: 只在elif分支里使用（任务成功）——等待下探到elif体。修复前elif/else在
+// IfStmt加入本块之后才挂上，落位用的是加入时的input_variables快照，只在这里
+// 使用的变量根本不等待，读到0（探针agExpl252A/b17_fn_elif_success）。
+sq sec34() -> (bool ok) {
+    async int32 a = okv(${V1});
+    if (${V2} < 0) {
+        ok = false;
+    } elif (${V2} >= 0) {
+        int32 seen = a;
+        ok = (seen == ${V1});
+    } else {
+        ok = false;
+    }
+}
+
+// 35: 只在else分支里使用（任务失败）——等待下探到else体的try内，由该try接住
+// （修复前读到0、任务异常在try之外抛出，探针agExpl252A/b02_fn_else）。
+sq sec35() -> (bool ok) {
+    async int32 a = boom();
+    if (${V1} < 0) {
+        ok = false;
+    } else {
+        try {
+            int32 seen = a;
+            print("sec35 use reached\n");
+            ok = false;
+        } catch (Exception e) {
+            ok = true;
+        }
+    }
+}
+
+
+// 38: try体内提前return；finally里的首次使用是等待点（任务失败）——等待必须
+// 发生在finally的使用处，不能由return的"退出路径等待"抢先；否则finally后续
+// 语句会先执行、异步变量读到0（见开发疑问记录254五·255.7）。
+sq sec38(bool early) -> (int32 r) {
+    async int32 a = boom();
+    try {
+        if (early) {
+            r = 1;
+            return;
+        }
+        r = 2;
+    } finally {
+        int32 v = a;
+        cpart { sec38_side = sec38_side + 1; }
+        print("sec38 finally body v=" + v.toString() + "\n");
+    }
+}
+
+sq sec38caller() -> (bool ok) {
+    cpart { sec38_side = 0; }
+    int32 got;
+    bool caught;
+    try {
+        got = sec38(true);
+        caught = false;
+    } catch (Exception e) {
+        got = 0;
+        caught = true;
+    }
+    int64 side;
+    cpart { side = (viola$lang$int64)sec38_side; }
+    ok = caught && got == 0 && side == 0;
+}
+
+// 39: 单目标整元组 + 逐成员转换（见开发疑问记录256二.2）：转换必须与等待一起
+// 推迟到首次使用处。改前转换表达式包着异步调用、在声明处立即等待，任务异常
+// 逃出了包围首次使用的try；预先有值的整元组目标还会丢掉任务已写入的成员。
+sq sec39Pair${PID}(double x, double y) -> (double a, double b) {
+    a = x;
+    throw Exception("sec39-partial-${PID}");
+}
+
+sq sec39Ok${PID}(double x, double y) -> (double a, double b) {
+    a = x;
+    b = y;
+}
+
+sq sec39Nan${PID}(double x, double y) -> (double a, double b) {
+    a = x;
+    b = y;
+}
+
+sq sec39Tuple${PID}(double x) -> ((double, double) p) {
+    p = (x, 0.0);
+    throw Exception("sec39-tuple-${PID}");
+}
+
+sq sec39Decl() -> (bool ok) {
+    async (int32, int32) d = sec39Pair${PID}(7.0, 0.0);
+    bool caught;
+    try {
+        int32 a, int32 b = d;
+        caught = false;
+    } catch (Exception e) {
+        caught = true;
+    }
+    int32 a2, int32 b2 = d;
+    ok = caught && a2 == 7 && b2 == 0;
+}
+
+sq sec39TupleReturn() -> (bool ok) {
+    async (int32, int32) d = sec39Tuple${PID}(5.0);
+    bool caught;
+    try {
+        int32 a, int32 b = d;
+        caught = false;
+    } catch (Exception e) {
+        caught = true;
+    }
+    int32 a2, int32 b2 = d;
+    ok = caught && a2 == 5 && b2 == 0;
+}
+
+sq sec39Prefilled() -> (bool ok) {
+    (int32, int32) t;
+    bool caught;
+    try {
+        try {
+            t = (13, 14);
+        } finally {
+            async t = sec39Pair${PID}(9.0, 0.0);
+        }
+        caught = false;
+    } catch (Exception e) {
+        caught = true;
+    }
+    int32 a, int32 b = t;
+    ok = caught && a == 9 && b == 0;
+}
+
+sq sec39ConversionFails() -> (bool ok) {
+    (int32, int32) t;
+    bool caught;
+    try {
+        try {
+            t = (3, 4);
+        } finally {
+            async t = sec39Nan${PID}(1.0 / 0.0, 0.0);
+        }
+        caught = false;
+    } catch (Exception e) {
+        caught = true;
+    }
+    int32 a, int32 b = t;
+    ok = caught && a == 3 && b == 4;
+}
+
+sq sec39Success() -> (bool ok) {
+    async (int64, int64) d = sec39Ok${PID}(8.0, 2.0);
+    int64 a, int64 b = d;
+    ok = a == 8 && b == 2;
+}
+
+// 39e: 预先有值的整元组目标（成员是对象）被异步整元组赋值替换：旧元组的
+// 归还只能发生一次（见开发疑问记录256五·N——取回文本与success_listeners
+// 各归还一次时，旧元组析构后第二次在已释放内存上读引用计数）。
+sq sec39PairBox${PID}() -> (Sec37Probe${PID} a, Sec37Probe${PID} b) {
+    a = Sec37Probe${PID}();
+    b = Sec37Probe${PID}();
+}
+
+sq sec39BoxPrefillFn() -> () {
+    (Sec37Probe${PID}, Sec37Probe${PID}) t;
+    try {
+        try {
+            t = (Sec37Probe${PID}(), Sec37Probe${PID}());
+        } finally {
+            async t = sec39PairBox${PID}();
+        }
+    } catch (Exception e) {
+    }
+}
+
+// 39d: 转换失败后声明目标保持NULL（旧值为零值），随后把该元组解包——空元组
+// 按下标越界报可捕获异常，而不是空指针解引用（见开发疑问记录256五·AG256-D4）
+sq sec39NullUnpack() -> (bool ok) {
+    async (int32, int32) d = sec39Nan${PID}(1.0 / 0.0, 0.0);
+    bool firstCaught;
+    try {
+        int32 x = d[0];
+        firstCaught = false;
+    } catch (Exception e) {
+        firstCaught = true;
+    }
+    bool unpackCaught;
+    try {
+        int32 a, int32 b = d;
+        unpackCaught = false;
+    } catch (Exception e) {
+        unpackCaught = true;
+    }
+    ok = firstCaught && unpackCaught;
+}
+
+sq sec39BoxPrefill() -> (bool ok) {
+    cpart { sec37_del = 0; }
+    sec39BoxPrefillFn();
+    int64 deleted;
+    cpart { deleted = (viola$lang$int64)sec37_del; }
+    ok = deleted == 4;
+}
+
+// 40: 泛型函数/泛型方法体内、源或目标元组类型仍含泛型占位符的异步整元组
+// 转换（开发疑问记录257二.2：等待语句按实例重渲染，转换落在首次使用处的
+// 等待点，任务异常由包围首次使用的try接住）。改前这里保留声明处的急切
+// 转换，任务异常在声明处就逃出了try（探针p56）。
+sq sec40Pair${PID}::<T>(T a, double x) -> (T o, double d) {
+    o = a;
+    d = x;
+}
+
+sq sec40Fail${PID}::<T>(T a, double x) -> (T o, double d) {
+    o = a;
+    d = x;
+    throw Exception("sec40-boom-${PID}");
+}
+
+sq sec40Nan${PID}::<T>(T a, double x) -> (T o, double d) {
+    o = a;
+    d = 0.0 / 0.0;
+}
+
+sq sec40One${PID}::<T>(T a, double x) -> ((T, double) p) {
+    p = (a, x);
+}
+
+sq sec40Given${PID}::<T>(T a, double x) -> (T o, int32 n) {
+    async (T, int32) d = sec40Pair${PID}::<T>(a, x);
+    o = d[0];
+    n = d[1];
+}
+
+sq sec40Caught${PID}::<T>(T a, double x) -> (T o, int32 n, bool caught) {
+    async (T, int32) d = sec40Fail${PID}::<T>(a, x);
+    try {
+        o = d[0];
+        n = d[1];
+        caught = false;
+    } catch (Exception e) {
+        caught = true;
+        o = d[0];
+        n = d[1];
+    }
+}
+
+sq sec40Assign${PID}::<T>(T a, double x) -> (T o, int32 n, bool caught) {
+    (T, int32) d;
+    bool caughtInner;
+    try {
+        try {
+            d = (a, 99);
+        } finally {
+            // 预先有值的整元组目标：等待点在finally体的块末（该监听器在体内
+            // 没有使用），任务异常由外层try接住；失败时照常取回任务已写入的成员
+            async d = sec40Fail${PID}::<T>(a, x);
+        }
+        caughtInner = false;
+    } catch (Exception e) {
+        caughtInner = true;
+    }
+    o = d[0];
+    n = d[1];
+    caught = caughtInner;
+}
+
+sq sec40NanKeep${PID}::<T>(T a) -> (T o, int32 n, bool caught) {
+    (T, int32) d;
+    bool caughtInner;
+    try {
+        try {
+            d = (a, 77);
+        } finally {
+            // 转换自身失败（NaN）：等待点不写回，目标保留旧元组
+            async d = sec40Nan${PID}::<T>(a, 0.0);
+        }
+        caughtInner = false;
+    } catch (Exception e) {
+        caughtInner = true;
+    }
+    n = d[1];
+    o = d[0];
+    caught = caughtInner;
+}
+
+sq sec40Single${PID}::<T>(T a, double x) -> (T o, int32 n) {
+    async (T, int32) d = sec40One${PID}::<T>(a, x);
+    o = d[0];
+    n = d[1];
+}
+
+// 源类型完全具体、目标含泛型成员：模板上按同元数元组整体赋值、可转换性
+// 推迟到实例化复查（见开发疑问记录257五·D2）
+sq sec40IntDouble${PID}(int32 a, double x) -> (int32 o, double d) {
+    o = a;
+    d = x;
+}
+
+sq sec40Concrete${PID}::<T>(double x) -> (T o, int32 n) {
+    async (T, int32) d = sec40IntDouble${PID}(5, x);
+    o = d[0];
+    n = d[1];
+}
+
+class Sec40GC${PID}::<T> {
+    public T seed;
+    public sq __new__(T v) -> (this) { this.seed = v; }
+    public sq run(double x) -> (T o, int32 n) {
+        async (T, int32) d = sec40Pair${PID}::<T>(this.seed, x);
+        o = d[0];
+        n = d[1];
+    }
+}
+
+sq sec40GenericTuple() -> (bool ok) {
+    string o, int32 n = sec40Given${PID}::<string>("g", 7.9);
+    Sec37Probe${PID} box, int32 m = sec40Given${PID}::<Sec37Probe${PID}>(Sec37Probe${PID}(), 2.9);
+    string o2, int32 n2, bool caught = sec40Caught${PID}::<string>("h", 5.5);
+    string o3, int32 n3, bool caught3 = sec40Assign${PID}::<string>("i", 4.5);
+    string o4, int32 n4 = sec40Single${PID}::<string>("j", 3.9);
+    Sec40GC${PID}::<string> gc = Sec40GC${PID}::<string>("k");
+    string o5, int32 n5 = gc.run(8.9);
+    string o6, int32 n6, bool caught6 = sec40NanKeep${PID}::<string>("z");
+    int64 o7, int32 n7 = sec40Concrete${PID}::<int64>(6.9);
+    int32 o8, int32 n8 = sec40Concrete${PID}::<int32>(7.9);
+    bool all = o == "g" && n == 7
+        && m == 2
+        && caught && o2 == "h" && n2 == 5
+        && caught3 && o3 == "i" && n3 == 4
+        && o4 == "j" && n4 == 3
+        && o5 == "k" && n5 == 8
+        // 转换失败时目标保留旧元组（成员未写入）
+        && caught6 && o6 == "z" && n6 == 77
+        // 源具体、目标含泛型成员：实例化后按具体类型转换
+        && o7 == 5 && n7 == 6 && o8 == 5 && n8 == 7;
+    ok = all;
+}
+
+public sq main() -> () {
+    check(modSeen${PID} == ${V1} + ${V2},
+          "sec20: module-level async waits at its first use");
+    check(modTupleSum${PID} == ${V1} * 2 + 1,
+          "sec21: module-level multi-return async waits at its first use");
+    check(ModHolder${PID}.S == ${V1} + ${V2},
+          "sec22: class static initializer waits for module-level async");
+    check(modDefault${PID}() == ${V1},
+          "sec23: default parameter waits for module-level async");
+    check(indirectSeen${PID} == ${V1} + 100,
+          "sec24: indirect read through a function waits first");
+    check(indirectMethodSeen${PID} == ${V1} + 100,
+          "sec25: indirect read through a method waits first");
+    check(modBoxStatic${PID} == ${V1} + 101,
+          "sec27: generic instance static initializer waits for module-level async");
+    check(modBoxDefault${PID} == ${V1} + 100,
+          "sec28: generic instance default parameter waits for module-level async");
+    check(sec1(), "sec1: use-in-try catches wait-point exception");
+    check(sec2(), "sec2: successful task value");
+    check(sec3caller(), "sec3: use-only-in-catch waits there");
+    check(sec4caller(), "sec4: use-only-in-finally waits there");
+    check(sec5(), "sec5: use-in-if-in-try caught by that try");
+    check(sec6(), "sec6: innermost try catches");
+    check(sec7(), "sec7: catch sees failed task's default");
+    check(sec8(), "sec8: use in a later try waits there");
+    check(sec9(), "sec9: two listeners in one try");
+    check(sec10(), "sec10: catch-only use of successful task");
+    check(sec11(), "sec11: use-in-if without try");
+    check(sec12(), "sec12: declaration inside try");
+    check(sec13caller(), "sec13: direct throw, use-in-catch waits there");
+    check(sec14caller(), "sec14: direct throw, later use waits after try");
+    check(sec15(), "sec15: direct throw, successful task value in catch");
+    check(sec16caller(), "sec16: direct throw in if branch, wait in catch");
+    check(sec17caller(), "sec17: direct throw in nested block, wait in catch");
+    check(sec18caller(), "sec18: use then throw in catch body");
+    check(sec19caller(), "sec19: use then throw in finally body");
+    check(sec29(), "sec29: failed task copies written members, keeps unwritten ones");
+    check(sec30(), "sec30: failed task writes object members like a sync call");
+    check(sec37(), "sec37: unwritten object member keeps its value without leaking");
+    check(sec38caller(), "sec38: return-in-try finally use waits there");
+    check(sec31(), "sec31: use-in-try inside an if branch caught by that try");
+    check(modIfCaught${PID} == 1,
+          "sec32: module-level if-branch try catches wait-point exception");
+    check(sec33(), "sec33: if condition use waits before the whole if");
+    check(sec34(), "sec34: elif-only use waits in the elif body");
+    check(sec35(), "sec35: else-only use caught by the try inside else");
+    check(modElseCaught${PID} == 1,
+          "sec36: module-level try catches else-body wait exception");
+    check(sec39Decl(), "sec39: tuple conversion waits at first use");
+    check(sec39TupleReturn(), "sec39: single tuple-return conversion waits");
+    check(sec39Prefilled(), "sec39: failed task keeps written tuple members");
+    check(sec39ConversionFails(), "sec39: failed conversion keeps the old tuple");
+    check(sec39Success(), "sec39: successful tuple conversion");
+    check(sec39NullUnpack(), "sec39: unpacking a null tuple raises catchably");
+    check(sec39BoxPrefill(), "sec39: replaced tuple releases the old one once");
+    check(sec40GenericTuple(),
+          "sec40: generic-body tuple conversion waits at first use");
+    print("async_wait_point 变体${PID} 全部断言通过\n");
+}

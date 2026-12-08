@@ -1,0 +1,50 @@
+class Node {
+    public int32 value;
+
+    public sq __new__(int32 value) -> (this) {
+        this.value = value;
+    }
+}
+
+class Box::<T> {
+    public T value;
+
+    public sq __new__(T value) -> (this) {
+        this.value = value;
+    }
+}
+
+// Deliberately occupies the legacy instance name Box__0 in this module. The generic
+// instance must use the compiler-only C-name fallback rather than collide with it.
+class Box__0 {
+    public int32 marker;
+}
+
+sq identify(Node[] values) -> (string result) {
+    result = "left-array:" + values[0].value.toString();
+}
+
+sq identify((Node, int32) value) -> (string result) {
+    result = "left-tuple:" + value[1].toString();
+}
+
+sq identify(Box::<Node> value) -> (string result) {
+    result = "left-box:" + value.value.value.toString();
+}
+
+sq identify((Node) -> (Node) mapper) -> (string result) {
+    Node value = mapper(Node(1));
+    result = "left-function:" + value.value.toString();
+}
+
+fn bump(Node value) -> (Node result) {
+    result = Node(value.value + 10);
+}
+
+fn genericPick::<T>(Node[] values, T marker) -> (Node result) {
+    result = values[0];
+}
+
+fn genericPick::<T>(Node value, T marker) -> (Node result) {
+    result = value;
+}

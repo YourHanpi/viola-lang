@@ -1,0 +1,71 @@
+from viola.io import *;
+from viola.os import exit;
+// Viola Basic Data Types Test Template
+// Tests: bool, int, int8-int64, uint, uint8-uint64, size_t, float, float32-64, double
+
+// 断言：不成立时打印并以致非零退出码结束（供测试脚本判定）
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 别名等价的重载判据（见开发疑问记录242二.3）：`double`是float64的内建别名，
+// `long_double`与float128是同C类型的两份写法，按声明类型选重载时必须命中
+fn aliasTag(float64 x) -> (int32 r) {
+    r = 1;
+}
+
+fn aliasTag(float32 x) -> (int32 r) {
+    r = 2;
+}
+
+fn aliasTag(float128 x) -> (int32 r) {
+    r = 3;
+}
+
+sq main() -> () {
+    // Boolean type
+    bool ${BOOL_VAR} = ${BOOL_VALUE};
+
+    // Integer types
+    int ${INT_VAR} = ${INT_VALUE};
+    int8 ${INT8_VAR} = ${INT8_VALUE};
+    int16 ${INT16_VAR} = ${INT16_VALUE};
+    int32 ${INT32_VAR} = ${INT32_VALUE};
+    int64 ${INT64_VAR} = ${INT64_VALUE};
+
+    // Unsigned integer types
+    uint ${UINT_VAR} = ${UINT_VALUE};
+    uint8 ${UINT8_VAR} = ${UINT8_VALUE};
+    uint16 ${UINT16_VAR} = ${UINT16_VALUE};
+    uint32 ${UINT32_VAR} = ${UINT32_VALUE};
+    uint64 ${UINT64_VAR} = ${UINT64_VALUE};
+
+    // Size type
+    size_t ${SIZE_VAR} = ${SIZE_VALUE};
+
+    // Floating point types
+    float ${FLOAT_VAR} = ${FLOAT_VALUE};
+    float32 ${FLOAT32_VAR} = ${FLOAT32_VALUE};
+    float64 ${FLOAT64_VAR} = ${FLOAT64_VALUE};
+    double ${DOUBLE_VAR} = ${DOUBLE_VALUE};
+    long_double ${LD_VAR} = ${LD_VALUE};
+
+    // 两份写法的等价性（见开发疑问记录242二.3）
+    float64 ${FLOAT64_VAR}_a = ${DOUBLE_VAR};   // double写入float64
+    double ${DOUBLE_VAR}_a = ${FLOAT64_VAR};    // float64写入double
+    check(${FLOAT64_VAR}_a == ${DOUBLE_VAR}, "double writes into float64");
+    check(${DOUBLE_VAR}_a == ${FLOAT64_VAR}, "float64 writes into double");
+    float32 ${FLOAT32_VAR}_a = ${FLOAT_VAR};    // float写入float32
+    check(${FLOAT32_VAR}_a == ${FLOAT_VAR}, "float and float32 are one type");
+    check(aliasTag(${DOUBLE_VAR}) == 1, "double selects the float64 overload");
+    check(aliasTag(${LD_VAR}) == 3, "long_double selects the float128 overload");
+    check(aliasTag(${FLOAT_VAR}) == 2, "float selects the float32 overload");
+
+    // Print verification
+    print("${PRINT_MESSAGE}");
+}

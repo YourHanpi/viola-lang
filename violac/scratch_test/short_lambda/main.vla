@@ -1,0 +1,47 @@
+// 277轮scratch：短lambda表达式端到端（0.2语法第二项）。
+from viola.io import *;
+import viola.os;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq apply(int32 value, (int32) -> (int32) f) -> (int32 result) {
+    result = f(value);
+}
+
+sq main() -> () {
+    auto inc = (int32 a) -> (a + 1);
+    check(inc(41) == 42, "single param single return");
+
+    auto add = (int32 a, int32 b) -> (a + b);
+    check(add(20, 22) == 42, "two params");
+
+    auto divmod = (int32 a, int32 b) -> (a / b, a % b);
+    int32 q, int32 r;
+    q, r = divmod(47, 5);
+    check(q == 9 && r == 2, "multi return");
+
+    check(apply(21, (int32 x) -> (x * 2)) == 42, "lambda as argument");
+
+    int32 base = 100;
+    auto addBase = (int32 a) -> (a + base);
+    check(addBase(1) == 101, "captures outer variable");
+
+    auto triple = (int32 a) -> (a * 3,);
+    check(triple(14) == 42, "return trailing comma");
+
+    auto makeAdder = (int32 n) -> ((int32 a) -> (a + n));
+    auto add5 = makeAdder(5);
+    check(add5(37) == 42, "nested lambda");
+
+    auto len2 = (string s) -> (s.count("ll") * 2);
+    check(len2("hello") == 2, "string param");
+
+    print("scratch short lambda done\n");
+}

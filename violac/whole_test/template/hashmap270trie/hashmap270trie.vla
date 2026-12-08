@@ -1,0 +1,427 @@
+// hashmap270trie 模板：哈希表trie化（270轮）的回归（74.txt二.1的用户答复、
+// 见开发疑问记录75）。
+//
+// 覆盖（8个变体只改变数值、伪随机种子与标签文本）：
+//   (1) dict基本路径：put/get/has/remove/get(key,default)/length/keys/values/
+//       toString（string键、int64键、bool键）；重复put覆盖同键；remove不存在
+//       的键返回内容相等对象；空表get/has/remove/toString（"{}"）。
+//   (2) 不可变语义（重点）：put/remove之后旧对象所有观察点（length/has/get/
+//       keys/values/toString）与更新前完全一致；从旧对象分叉出的新对象互不影响。
+//   (3) 扩容压力：顺序插入≥5000个int64键再全部命中；按伪随机序列删除约一半，
+//       剩余全部命中、被删键miss（多层级路径复制与摘除正确）。
+//   (4) 碰撞压力：恒0哈希器（哈希质量最差口径）下插入≥50个键，全部可查可删
+//       （碰撞列表正确）。
+//   (5) set：add/has/remove/addAll/removeAll/values/toString、重复add不增长度
+//       （string与int64两种元素）。
+//   (6) fromPairs（含重复键取最后值、长度不等抛ValueError）与putAll（长度
+//       不等抛ValueError）。
+//   (7) 异步路径：get/has经async调用。
+//   (8) 性能冒烟：≥20000次put+全量get（哈希分布良好时期望O(1)；旧实现单次put
+//       复制整个槽位数组、n次O(n^2)，2万次插入为分钟级）在超时内轻松完成，
+//       且实测耗时计入断言。
+//   (9) string hasher在同一进程内稳定；SipHash-2-4固定key参考向量由独立C helper
+//       测试覆盖，避免把随机进程key误当作固定答案。
+// 注意：keys()/values()/toString()按trie遍历序给出（实现相关，不保证插入
+// 顺序，与269轮前的槽位顺序也不同）——所有断言都不依赖具体遍历顺序。
+from viola.io import *;
+import viola.os;
+import viola.util.hashmap;
+import viola.util.json;
+import viola.lang.exception;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+class HashKey271 {
+    public int32 id;
+
+    public sq __new__(int32 id) -> (this) {
+        this.id = id;
+    }
+
+    public fn __eq__(HashKey271 other) -> (bool result) {
+        result = this.id == other.id;
+    }
+
+    public fn toString() -> (string result) {
+        result = "HashKey271(" + this.id.toString() + ")";
+    }
+}
+
+// 恒0哈希器：把所有键赶进同一个碰撞列表（哈希质量最差的口径）。
+fn zeroHasher(string s) -> (uint64 result) {
+    result = 0u64;
+}
+
+fn zeroFloatHasher(float64 value) -> (uint64 result) {
+    result = 0u64;
+}
+
+fn zeroArrayHasher(int64[] value) -> (uint64 result) {
+    result = 0u64;
+}
+
+fn hashKey271(HashKey271 value) -> (uint64 result) {
+    result = (as uint64)value.id;
+}
+
+// 字符串包含（find未找到时返回UINT32_MAX，回绕成uint64后必然大于长度）。
+fn containsStr(string s, string needle) -> (bool result) {
+    result = (as uint64)s.find(needle) < s.length();
+}
+
+// 64位LCG（伪随机删除序列；两个变体只要种子不同序列即不同）。
+fn lcgNext(uint64 state) -> (uint64 result) {
+    result = state * 6364136223846793005u64 + 1442695040888963407u64;
+}
+
+// 顺序插入[lo, to)的键，值为键的3倍（尾递归代替循环）。
+fn buildSeq(viola.util.hashmap.dict::<int64, int64> d, int64 lo, int64 to) -> (viola.util.hashmap.dict::<int64, int64> result) {
+    if (lo >= to) {
+        result = d;
+    } else {
+        result = buildSeq(d.put(lo, lo * 3), lo + 1, to);
+    }
+}
+
+// 验证[lo, to)全部命中且值正确。
+fn verifySeq(viola.util.hashmap.dict::<int64, int64> d, int64 lo, int64 to) -> (bool result) {
+    if (lo >= to) {
+        result = true;
+    } else {
+        if (d.get(lo) == lo * 3) {
+            result = verifySeq(d, lo + 1, to);
+        } else {
+            result = false;
+        }
+    }
+}
+
+// 按LCG序列删除[lo, to)中被选中的键（约一半；删除序与verifySplit的判读序
+// 由同一个种子重放，保证两边看到同一个"随机"序列）。
+fn removeSplit(viola.util.hashmap.dict::<int64, int64> d, uint64 state, int64 lo, int64 to) -> (viola.util.hashmap.dict::<int64, int64> result) {
+    if (lo >= to) {
+        result = d;
+    } else {
+        uint64 next = lcgNext(state);
+        if ((next >> 32u64) % 2u64 == 1u64) {
+            result = removeSplit(d.remove(lo), next, lo + 1, to);
+        } else {
+            result = removeSplit(d, next, lo + 1, to);
+        }
+    }
+}
+
+// 验证删除后的分片：被删的键miss、留下的键命中且值正确。
+fn verifySplit(viola.util.hashmap.dict::<int64, int64> d, uint64 state, int64 lo, int64 to) -> (bool result) {
+    if (lo >= to) {
+        result = true;
+    } else {
+        uint64 next = lcgNext(state);
+        if ((next >> 32u64) % 2u64 == 1u64) {
+            if (d.has(lo)) {
+                result = false;
+            } else {
+                result = verifySplit(d, next, lo + 1, to);
+            }
+        } else {
+            if (d.get(lo) == lo * 3) {
+                result = verifySplit(d, next, lo + 1, to);
+            } else {
+                result = false;
+            }
+        }
+    }
+}
+
+// 碰撞压力建表：插入键"k<序号>"（值=序号），全部落进同一碰撞列表。
+fn collBuild(viola.util.hashmap.dict::<string, int64> d, int64 lo, int64 to) -> (viola.util.hashmap.dict::<string, int64> result) {
+    if (lo >= to) {
+        result = d;
+    } else {
+        string key = "k" + lo.toString();
+        result = collBuild(d.put(key, lo), lo + 1, to);
+    }
+}
+
+// 碰撞压力验证：全部键可查且值正确、缺失键miss。
+fn collVerify(viola.util.hashmap.dict::<string, int64> d, int64 lo, int64 to) -> (bool result) {
+    if (lo >= to) {
+        result = d.get("nope", -1) == -1;
+    } else {
+        if (d.get("k" + lo.toString()) == lo) {
+            result = collVerify(d, lo + 1, to);
+        } else {
+            result = false;
+        }
+    }
+}
+
+// 碰撞压力删除[lo, to)的键。
+fn collRemove(viola.util.hashmap.dict::<string, int64> d, int64 lo, int64 to) -> (viola.util.hashmap.dict::<string, int64> result) {
+    if (lo >= to) {
+        result = d;
+    } else {
+        result = collRemove(d.remove("k" + lo.toString()), lo + 1, to);
+    }
+}
+
+// 碰撞压力删除后验证：被删的键miss、留下的键仍命中。
+fn collVerifyAfter(viola.util.hashmap.dict::<string, int64> d, int64 keptFrom, int64 keptTo, int64 lo, int64 to) -> (bool result) {
+    if (lo >= to) {
+        result = true;
+    } else {
+        if (lo >= keptFrom && lo < keptTo) {
+            if (d.get("k" + lo.toString()) == lo) {
+                result = collVerifyAfter(d, keptFrom, keptTo, lo + 1, to);
+            } else {
+                result = false;
+            }
+        } else {
+            if (d.has("k" + lo.toString())) {
+                result = false;
+            } else {
+                result = collVerifyAfter(d, keptFrom, keptTo, lo + 1, to);
+            }
+        }
+    }
+}
+
+// 性能冒烟建表：值为键的7倍。
+fn perfBuild(viola.util.hashmap.dict::<int64, int64> d, int64 lo, int64 to) -> (viola.util.hashmap.dict::<int64, int64> result) {
+    if (lo >= to) {
+        result = d;
+    } else {
+        result = perfBuild(d.put(lo, lo * 7), lo + 1, to);
+    }
+}
+
+// 性能冒烟验证：全量命中。
+fn perfVerify(viola.util.hashmap.dict::<int64, int64> d, int64 lo, int64 to) -> (bool result) {
+    if (lo >= to) {
+        result = true;
+    } else {
+        if (d.get(lo) == lo * 7) {
+            result = perfVerify(d, lo + 1, to);
+        } else {
+            result = false;
+        }
+    }
+}
+
+// 键数组的签名（按数组顺序拼接），用于"旧对象的keys()不变"的断言。
+fn sigStrings(string[] items, uint64 index, string acc) -> (string result) {
+    if (index >= items.length()) {
+        result = acc;
+    } else {
+        result = sigStrings(items, index + 1u64, acc + items[index] + ";");
+    }
+}
+
+// 值数组的签名（与keys()按下标配对比较时用）。
+fn sigInts(int64[] items, uint64 index, string acc) -> (string result) {
+    if (index >= items.length()) {
+        result = acc;
+    } else {
+        result = sigInts(items, index + 1u64, acc + items[index].toString() + ";");
+    }
+}
+
+// keys()/values()的配对性：每个下标上get(键)==值。
+fn pairsMatch(viola.util.hashmap.dict::<string, int64> d, string[] ks, int64[] vs, uint64 index) -> (bool result) {
+    if (index >= ks.length()) {
+        result = true;
+    } else {
+        if (d.get(ks[index]) == vs[index]) {
+            result = pairsMatch(d, ks, vs, index + 1u64);
+        } else {
+            result = false;
+        }
+    }
+}
+
+sq main() -> () {
+    uint64 emptyHash = viola.util.hashmap.hashString("");
+    uint64 aHash = viola.util.hashmap.hashString("a");
+    check(emptyHash == viola.util.hashmap.hashString("")
+          && aHash == viola.util.hashmap.hashString("a"),
+          "${LABEL_SIPHASH_STABLE}");
+    // (1) string键基本路径（含空表、重复put覆盖、remove缺失键）
+    viola.util.hashmap.dict::<string, int64> d0 = viola.util.hashmap.newStringDict::<int64>();
+    check(d0.length() == 0u64, "${LABEL_EMPTY_LEN}");
+    check(d0.toString() == "{}", "${LABEL_EMPTY_TOSTRING}");
+    check(!d0.has("a"), "${LABEL_EMPTY_HAS}");
+    check(d0.get("a") == 0, "${LABEL_EMPTY_GET}");
+    check(d0.get("a", -7) == -7, "${LABEL_EMPTY_GETDEF}");
+    // The runtime string model stores UTF-16 code units and can represent lone
+    // surrogates; the standard string hasher must not route through strict UTF-8.
+    string loneKey = viola.util.json.fromUnit(0xd800u16);
+    viola.util.hashmap.dict::<string, int64> loneMap =
+        viola.util.hashmap.dict::<string, int64>(viola.util.hashmap.hashString).put(loneKey, 17);
+    string surrogatePair = viola.util.json.fromUnit(0xd83du16)
+                         + viola.util.json.fromUnit(0xde00u16);
+    check(loneMap.get(loneKey) == 17 && surrogatePair == "😀"
+          && viola.util.hashmap.hashString(surrogatePair) == viola.util.hashmap.hashString("😀"),
+          "${LABEL_HASH_UTF16}");
+    viola.util.hashmap.dict::<bool, int64> boolMap =
+        viola.util.hashmap.newBoolDict::<int64>().put(true, 1).put(false, 0);
+    check(boolMap.length() == 2u64 && boolMap.get(true) == 1 && boolMap.get(false) == 0,
+          "${LABEL_BOOL_KEYS}");
+    viola.util.hashmap.dict::<float64, int64> floatMap =
+        viola.util.hashmap.dict::<float64, int64>(zeroFloatHasher).put(1.5, 15).put(-2.25, 22);
+    check(floatMap.length() == 2u64 && floatMap.get(1.5) == 15 && floatMap.get(-2.25) == 22,
+          "${LABEL_FLOAT_KEYS}");
+    int64[] arrayKey = [3, 5, 8];
+    viola.util.hashmap.dict::<int64[], int64> arrayMap =
+        viola.util.hashmap.dict::<int64[], int64>(zeroArrayHasher).put(arrayKey, 38);
+    check(arrayMap.get(arrayKey) == 38, "${LABEL_ARRAY_KEYS}");
+    HashKey271 keyA(271);
+    HashKey271 keyB(271);
+    viola.util.hashmap.dict::<HashKey271, int64> classMap =
+        viola.util.hashmap.dict::<HashKey271, int64>(hashKey271).put(keyA, 91);
+    check(classMap.has(keyB) && classMap.get(keyB) == 91, "${LABEL_CLASS_KEYS}");
+    viola.util.hashmap.set::<bool> boolSet =
+        viola.util.hashmap.newBoolSet().add(true).add(false);
+    check(boolSet.length() == 2u64 && boolSet.has(true) && boolSet.has(false),
+          "${LABEL_BOOL_SET}");
+    viola.util.hashmap.dict::<string, int64> d0r = d0.remove("a");
+    check(d0r.length() == 0u64 && d0r.toString() == "{}", "${LABEL_EMPTY_REMOVE}");
+    viola.util.hashmap.dict::<string, int64> d1 = d0.put("a", 1);
+    viola.util.hashmap.dict::<string, int64> d2 = d1.put("b", 2);
+    viola.util.hashmap.dict::<string, int64> d3 = d2.put("c", 3);
+    check(d3.length() == 3u64, "${LABEL_LEN3}");
+    check(d3.get("a") == 1 && d3.get("b") == 2 && d3.get("c") == 3, "${LABEL_GET3}");
+    check(d3.has("a") && d3.has("b") && d3.has("c") && !d3.has("zz"), "${LABEL_HAS3}");
+    viola.util.hashmap.dict::<string, int64> d4 = d3.put("a", 10);
+    check(d4.get("a") == 10 && d4.length() == 3u64, "${LABEL_OVERWRITE}");
+    viola.util.hashmap.dict::<string, int64> single = viola.util.hashmap.newStringDict::<int64>().put("x", 1);
+    check(single.toString() == "{x: 1}", "${LABEL_TOSTRING_SINGLE}");
+    string rendered = d4.toString();
+    check(rendered.startsWith("{") && rendered.endsWith("}"), "${LABEL_TOSTRING_SHAPE}");
+    check(containsStr(rendered, "a: 10") && containsStr(rendered, "b: 2") && containsStr(rendered, "c: 3"),
+          "${LABEL_TOSTRING_ENTRIES}");
+    string[] ks3 = d4.keys();
+    int64[] vs3 = d4.values();
+    check(ks3.length() == 3u64 && vs3.length() == 3u64, "${LABEL_KSLEN}");
+    check(pairsMatch(d4, ks3, vs3, 0u64), "${LABEL_PAIRS}");
+    viola.util.hashmap.dict::<string, int64> dmiss = d4.remove("nope");
+    check(dmiss.length() == 3u64 && dmiss.get("a") == 10, "${LABEL_REMOVE_MISS}");
+
+    // (2) 不可变语义（重点）：更新后旧对象全部观察点不变；分叉互不影响
+    viola.util.hashmap.dict::<string, int64> before = d4;
+    uint64 oldLen = before.length();
+    bool oldHasA = before.has("a");
+    bool oldHasZz = before.has("zz");
+    int64 oldGetA = before.get("a");
+    int64 oldGetB = before.get("b");
+    string oldKeys = sigStrings(before.keys(), 0u64, "");
+    string oldValues = sigInts(before.values(), 0u64, "");
+    string oldRepr = before.toString();
+    viola.util.hashmap.dict::<string, int64> after = before.put("x", 99).remove("a").put("a", 5).remove("c");
+    check(oldLen == 3u64, "${LABEL_IMM_LEN}");
+    check(oldHasA && !oldHasZz, "${LABEL_IMM_HAS}");
+    check(oldGetA == 10 && oldGetB == 2, "${LABEL_IMM_GET}");
+    check(sigStrings(before.keys(), 0u64, "") == oldKeys, "${LABEL_IMM_KEYS}");
+    check(sigInts(before.values(), 0u64, "") == oldValues, "${LABEL_IMM_VALUES}");
+    check(before.toString() == oldRepr, "${LABEL_IMM_TOSTRING}");
+    check(after.length() == 3u64 && after.get("a") == 5 && after.get("x") == 99 && !after.has("c"),
+          "${LABEL_IMM_NEWCONTENT}");
+    // 从旧对象分叉出新对象：互不影响
+    viola.util.hashmap.dict::<string, int64> fork1 = before.put("f1", 1);
+    viola.util.hashmap.dict::<string, int64> fork2 = before.put("f2", 2);
+    check(fork1.length() == 4u64 && fork1.has("f1") && !fork1.has("f2"), "${LABEL_FORK1}");
+    check(fork2.length() == 4u64 && fork2.has("f2") && !fork2.has("f1"), "${LABEL_FORK2}");
+    check(before.length() == 3u64 && !before.has("f1") && !before.has("f2"), "${LABEL_FORK_OLD}");
+    check(fork1.toString() != fork2.toString(), "${LABEL_FORK_DIFF}");
+
+    // (3) 扩容压力：N1个顺序int64键全部命中；伪随机删除一半再验证
+    viola.util.hashmap.dict::<int64, int64> big0 = viola.util.hashmap.newIntDict::<int64>();
+    viola.util.hashmap.dict::<int64, int64> big = buildSeq(big0, 0, ${N1});
+    check(big.length() == ${N1}u64, "${LABEL_STRESS_LEN}");
+    check(verifySeq(big, 0, ${N1}), "${LABEL_STRESS_HIT}");
+    check(!big.has(${N1}), "${LABEL_STRESS_MISS}");
+    viola.util.hashmap.dict::<int64, int64> half = removeSplit(big, ${SEED}, 0, ${N1});
+    check(verifySplit(half, ${SEED}, 0, ${N1}), "${LABEL_STRESS_SPLIT}");
+    check(half.length() <= ${N1}u64 && half.length() >= ${N1}u64 / 3u64, "${LABEL_STRESS_HALFLEN}");
+    viola.util.hashmap.dict::<int64, int64> bigAgain = buildSeq(half, 0, ${N1});
+    check(bigAgain.length() == ${N1}u64 && verifySeq(bigAgain, 0, ${N1}), "${LABEL_STRESS_REBUILD}");
+
+    // (4) 碰撞压力：恒0哈希器下60个键全部可查可删
+    viola.util.hashmap.dict::<string, int64> c0 = viola.util.hashmap.dict::<string, int64>(zeroHasher);
+    viola.util.hashmap.dict::<string, int64> coll = collBuild(c0, 0, 60);
+    check(coll.length() == 60u64, "${LABEL_COLL_LEN}");
+    check(collVerify(coll, 0, 60), "${LABEL_COLL_HIT}");
+    viola.util.hashmap.dict::<string, int64> collHalf = collRemove(coll, 0, 30);
+    check(collHalf.length() == 30u64, "${LABEL_COLL_HALFLEN}");
+    check(collVerifyAfter(collHalf, 30, 60, 0, 60), "${LABEL_COLL_SPLITHIT}");
+    viola.util.hashmap.dict::<string, int64> collEmpty = collRemove(collHalf, 30, 60);
+    check(collEmpty.length() == 0u64 && collEmpty.toString() == "{}", "${LABEL_COLL_EMPTY}");
+
+    // (5) set：add/has/remove/addAll/removeAll/values/toString、重复add不增
+    viola.util.hashmap.set::<string> s0 = viola.util.hashmap.newStringSet();
+    check(s0.length() == 0u64 && s0.toString() == "{}", "${LABEL_SET_EMPTY}");
+    viola.util.hashmap.set::<string> s1 = s0.add("x");
+    viola.util.hashmap.set::<string> s2 = s1.add("x");
+    viola.util.hashmap.set::<string> s3 = s2.add("y");
+    check(s2.length() == 1u64 && s3.length() == 2u64, "${LABEL_SET_DEDUPE}");
+    check(s3.has("x") && s3.has("y") && !s3.has("z"), "${LABEL_SET_HAS}");
+    viola.util.hashmap.set::<string> s4 = s3.remove("x");
+    check(!s4.has("x") && s4.length() == 1u64 && s3.has("x"), "${LABEL_SET_REMOVE}");
+    check(s4.remove("nope").length() == 1u64, "${LABEL_SET_REMOVEMISS}");
+    viola.util.hashmap.set::<string> s5 = s4.addAll(["p", "q", "p"]).removeAll(["nope"]);
+    check(s5.length() == 3u64 && s5.has("p") && s5.has("q"), "${LABEL_SET_BATCH}");
+    string sSig = s5.toString();
+    check(sSig.startsWith("{") && sSig.endsWith("}") && containsStr(sSig, "p") && containsStr(sSig, "q") && containsStr(sSig, "y"),
+          "${LABEL_SET_TOSTRING}");
+    check(s5.values().length() == 3u64, "${LABEL_SET_VALUES}");
+    viola.util.hashmap.set::<int64> n0 = viola.util.hashmap.newIntSet();
+    viola.util.hashmap.set::<int64> n1 = n0.addAll([5, -7, 5]);
+    check(n1.length() == 2u64 && n1.has(-7), "${LABEL_SET_INT}");
+
+    // (6) fromPairs/putAll：重复键取最后值、长度不等抛ValueError
+    viola.util.hashmap.dict::<string, int64> fp = viola.util.hashmap.fromPairs::<string, int64>(["a", "b", "a"], [1, 2, 3], viola.util.hashmap.hashString);
+    check(fp.length() == 2u64 && fp.get("a") == 3 && fp.get("b") == 2, "${LABEL_FROMPAIRS}");
+    viola.util.hashmap.dict::<string, int64> fpEmpty = viola.util.hashmap.fromPairs::<string, int64>([], [], viola.util.hashmap.hashString);
+    check(fpEmpty.length() == 0u64 && fpEmpty.toString() == "{}", "${LABEL_FROMPAIRS_EMPTY}");
+    try {
+        viola.util.hashmap.fromPairs::<string, int64>(["a"], [1, 2], viola.util.hashmap.hashString);
+        check(false, "${LABEL_FROMPAIRS_THROW}");
+    } catch (ValueError e1) {
+        check(e1.what().startsWith("hashmap.fromPairs"), "${LABEL_FROMPAIRS_THROW}");
+    }
+    viola.util.hashmap.dict::<string, int64> pa = fp.putAll(["x", "y"], [10, 20]);
+    check(pa.length() == 4u64 && pa.get("x") == 10 && pa.get("b") == 2, "${LABEL_PUTALL}");
+    try {
+        pa.putAll(["x"], [1, 2]);
+        check(false, "${LABEL_PUTALL_THROW}");
+    } catch (ValueError e2) {
+        check(e2.what().startsWith("hashmap.dict.putAll"), "${LABEL_PUTALL_THROW}");
+    }
+
+    // (7) 异步路径：get/has经async调用
+    async int64 aGet = big.get(${AKEY});
+    check(aGet == ${AKEY} * 3, "${LABEL_ASYNC_GET}");
+    async bool aHas = big.has(${AKEY2});
+    check(aHas, "${LABEL_ASYNC_HAS}");
+    async int64 aDef = big.get(-1, -9);
+    check(aDef == -9, "${LABEL_ASYNC_GETDEF}");
+
+    // (8) 性能冒烟：M次put+全量get，秒级完成（os.time()是毫秒；旧实现为
+    // 分钟级的O(n^2)，见开发疑问记录75的性能对比）
+    uint64 t0 = viola.os.time();
+    viola.util.hashmap.dict::<int64, int64> perf0 = viola.util.hashmap.newIntDict::<int64>();
+    viola.util.hashmap.dict::<int64, int64> perf = perfBuild(perf0, 0, ${M});
+    check(perf.length() == ${M}u64, "${LABEL_PERF_LEN}");
+    check(perfVerify(perf, 0, ${M}), "${LABEL_PERF_HIT}");
+    uint64 t1 = viola.os.time();
+    check(t1 - t0 < 30000u64, "${LABEL_PERF_TIME}");
+    print("perf " + (t1 - t0).toString() + "ms for ${M} puts + full get\n");
+
+    print("hashmap270trie done ${PID}\n");
+}

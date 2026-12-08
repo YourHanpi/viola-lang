@@ -1,0 +1,18 @@
+// 构造函数不能声明自身的泛型参数（见开发疑问记录210二.12）：
+// 构造函数由编译器自动调用（对象构造、隐式super调用），调用点无法给出类型
+// 实参，且其实现按类的C名直接取名，故不能是泛型方法。
+// 期望报错：__new__ of class ... can not be a generic method.
+from viola.io import *;
+
+class Box {
+    int value;
+
+    public sq __new__::<U>(U x) -> (this) {
+        this.value = 1;
+    }
+}
+
+sq main() -> () {
+    Box b(1);
+    print("constructed\n");
+}

@@ -1,0 +1,86 @@
+// 279轮：unit类型（空元组类型`()`的名字）全位置 + void成为普通标识符。
+// 预期输出（每个断言一行ok，末尾done）：
+//   ok unit-local / ok unit-global / ok unit-field / ok unit-param / ok unit-ret
+//   ok unit-generic / ok unit-alias / ok void-alias / ok void-var
+//   ok unit-fn-type / ok unit-method / ok aliasVoid / done
+from viola.io import *;
+from viola.os import exit;
+
+sq check(bool ok, string label) -> () {
+    if (ok) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+// 模块级unit变量
+unit g = ();
+
+// 类字段/静态字段
+class Holder {
+    public unit v;
+    public static unit sv = ();
+
+    public sq __new__() -> (this) {
+        this.v = ();
+    }
+}
+
+// unit形参与有名返回项
+sq takeUnit(unit x) -> (unit r) {
+    r = x;
+}
+
+class Meth {
+    public fn mv(unit x) -> (unit r) {
+        r = x;
+    }
+}
+
+// 泛型实参
+class Box::<T> {
+    public T value;
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+}
+
+// unit作别名目标
+using U = unit;
+
+// 第279轮：void是普通标识符——别名名与变量名
+using void = int32;
+int32 void = 7;
+
+fn aliasVoid() -> (int32 r) {
+    r = void;
+}
+
+sq main() -> () {
+    unit local = ();
+    check(local.toString() == "()", "unit-local");
+    check(g.toString() == "()", "unit-global");
+    Holder h();
+    check(h.v.toString() == "()" && Holder.sv.toString() == "()", "unit-field");
+    check(takeUnit(()).toString() == "()", "unit-param");
+    check(takeUnit(()).toString() == "()", "unit-ret");
+
+    Pointer::<unit> p;
+    Box::<unit> b(());
+    check(b.value.toString() == "()", "unit-generic");
+
+    U a = ();
+    check(a.toString() == "()", "unit-alias");
+    check(void.toString() == "7", "void-alias");
+    check(void == 7, "void-var");
+
+    (unit) -> (()) ft = takeUnit;
+    check(ft(()).toString() == "()", "unit-fn-type");
+    Meth m();
+    check(m.mv(()).toString() == "()", "unit-method");
+    check(aliasVoid() == 7, "aliasVoid");
+    print("done\n");
+}

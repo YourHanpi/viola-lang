@@ -1,0 +1,7 @@
+// 期望报错：parameter list can not end with a comma
+from viola.io import *;
+
+sq main() -> () {
+    auto f = (int32 a,) -> (a);
+    print(f(1).toString());
+}

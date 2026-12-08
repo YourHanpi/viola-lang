@@ -1,0 +1,19 @@
+// `!` 作用于类对象：报"运算符不适用"而不是把内部值 None 播给用户（见开发疑问记录222）。
+// `!`（LogicalNotOp）在语言里没有对应的魔术方法（_magic_method为None），而报错处按
+// `Method C.{magic_method}() is not defined.` 拼接，于是消息是
+// `Method C.None() is not defined.`——既看不出是哪个运算符，也看不出哪里写错。
+// 现在无魔术方法的运算符一律报 `Operator <op> is not defined for <类型> operands.`
+// （类型按源码写法给出）；有魔术方法的（如`-`报`Method C.__neg__() is not defined.`）
+// 保持原措辞，因为它提示的是"可以实现哪个方法来支持该运算符"。
+// 期望报错：Operator ! is not defined for C operands
+from viola.io import *;
+
+class C {
+    public static int32 v = 1;
+}
+
+sq main() -> () {
+    C c = C();
+    bool r = !c;
+    print(r.toString());
+}

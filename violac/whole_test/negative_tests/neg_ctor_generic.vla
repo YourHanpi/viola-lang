@@ -1,0 +1,6 @@
+// 构造函数不能声明类型参数（68.txt二.7/B7的答复，开发疑问记录264）。
+// 期望报错：Constructors and destructors cannot declare generic parameters.
+class C {
+    public sq __new__::<T>() -> (this) {
+    }
+}

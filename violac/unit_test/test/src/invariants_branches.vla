@@ -1,0 +1,74 @@
+// 调试期不变量检查的输入（见unit_test/src/test_debug_invariants.py）。
+//
+// 这里集中放置"在语句内部声明闭包"的写法：闭包的函数定义与捕获结构体定义要
+// 经BlockStmt.outer_text逐层上报到模块级，故这些写法会让各层语句的outer_text
+// 含实际内容——不变量检查正是要发现某一层漏报了子语句的外层文本
+// （见开发疑问记录199二.9：分支体与finally体曾经漏报，生成的C代码无法编译）。
+from viola.io import *;
+import viola.lang.exception;
+
+// 分支体内声明闭包，并捕获分支内的局部变量
+sq closureInBranch(int n) -> (int result) {
+    if (n <= 0) {
+        int captured = n;
+        auto addOne = sq(int value) -> (int r) {
+            r = value + captured + 1;
+        };
+        result = addOne(0);
+    } else {
+        int captured = n * 2;
+        auto addTwo = sq(int value) -> (int r) {
+            r = value + captured + 2;
+        };
+        result = addTwo(0);
+    }
+}
+
+// try/catch/finally各体内声明闭包
+sq closureInTry(int n) -> (int result) {
+    if (n >= 0) {
+        try {
+            int captured = n;
+            auto addThree = sq(int value) -> (int r) {
+                r = value + captured + 3;
+            };
+            result = addThree(0);
+        } catch Exception e {
+            int captured = 100;
+            auto addHundred = sq(int value) -> (int r) {
+                r = value + captured;
+            };
+            print(addHundred(0).toString());
+            result = -1;
+        } finally {
+            int captured = 1;
+            auto addFour = sq(int value) -> (int r) {
+                r = value + captured + 4;
+            };
+            print(addFour(0).toString());
+        }
+    } else {
+        result = 0;
+    }
+}
+
+// 嵌套块内声明闭包（Viola没有循环语句，用递归模拟重复执行）
+sq closureInNested(int n) -> (int result) {
+    if (n > 0) {
+        {
+            int captured = closureInNested(n - 1) + 1;
+            auto addFive = sq(int value) -> (int r) {
+                r = value + captured + 5;
+            };
+            result = addFive(0);
+        }
+    } else {
+        result = 0;
+    }
+}
+
+sq main() -> () {
+    print(closureInBranch(1).toString() + "\n");
+    print(closureInTry(1).toString() + "\n");
+    print(closureInNested(2).toString() + "\n");
+}

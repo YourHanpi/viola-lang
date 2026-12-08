@@ -1,0 +1,10 @@
+// 元素类型不同的数组之间不能直接赋值：切片结果同样按元素类型逐元素转换，
+// int[]的切片不能当作string[]（见开发疑问记录205）：
+// 期望报错：cannot be assigned to string[]
+from viola.io import *;
+
+sq main() -> () {
+    int[] a = [1, 2, 3];
+    string[] s = a[1:3];
+    print(s[0] + "\n");
+}

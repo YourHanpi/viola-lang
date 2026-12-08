@@ -1,0 +1,20 @@
+// wrapper/unsafe类与含动态属性的类不补默认构造函数；子类没写__new__时会沿继承链
+// 绑到父类的__new__（其返回值是父类），原先报"父类 cannot be assigned to 子类"，
+// 看不出真正原因。218起在构造调用点给出可操作的说明（见开发疑问记录218二.2的
+// 追加项与手册"unsafe与wrapper"一节）。
+// 期望报错：Class Sub can not be constructed: it has no constructor __new__ of its own
+from viola.io import *;
+
+wrapper class Base {
+    public sq __new__() -> (this) { }
+
+    public sq __del__() -> () { }
+}
+
+wrapper class Sub extends Base {
+}
+
+sq main() -> () {
+    Sub s();
+    print("done\n");
+}

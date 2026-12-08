@@ -1,0 +1,9 @@
+// 是BMP字符、但不是C99标识符字符集里的字符（ẞ U+1E9E，见开发疑问记录205）：
+// 期望报错：Character U+1E9E can not be used in an identifier
+// （该字符若放行，生成的C代码会被C编译器拒绝，故必须在词法阶段报错。）
+from viola.io import *;
+
+sq main() -> () {
+    int ẞ = 1;
+    print("v=" + ẞ.toString() + "\n");
+}

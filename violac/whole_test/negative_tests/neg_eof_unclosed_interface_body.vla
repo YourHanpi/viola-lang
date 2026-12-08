@@ -1,0 +1,6 @@
+// interface体的`{`没有配对的`}`（文件在方法列表中途结束）必须报出编译错误。
+// 221二.12(b)：与enum/cpart体同一处理（原先只报裸`Unexpected EOF`）。
+// 期望报错：Unexpected EOF: expected '}'
+interface Speaker {
+    sq speak() -> (string result);
+    sq name() -> (string name);

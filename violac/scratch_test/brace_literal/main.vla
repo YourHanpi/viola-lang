@@ -1,0 +1,29 @@
+// 278轮探针：字典/集合花括号字面量（278轮起走autoDict/autoSet；{}视为空dict）。
+from viola.io import *;
+from viola.util.hashmap import *;
+
+sq main() -> () {
+    dict::<string, int64> d = {"a": 1, "b": 2};
+    print(d.toString());
+    print(d.length().toString());
+
+    dict::<int32, string> di = {7: "seven"};
+    print(di.get(7));
+
+    set::<string> s = {"x", "y"};
+    print(s.toString());
+
+    // 空字面量：{}是空dict
+    dict::<uint64, bool> empty = {};
+    print(empty.length().toString());
+
+    set::<int64> emptySet = {};
+    print(emptySet.length().toString());
+
+    // 直接调用autoDict/autoSet工厂（不经过字面量）
+    dict::<uint32, string> du = viola.util.hashmap.autoDict::<uint32, string>();
+    dict::<uint32, string> du2 = du.put(9u32, "nine");
+    print(du2.get(9u32));
+
+    // 自定义键类型仍走显式哈希器构造（autoDict不被调用就不会实例化）
+}

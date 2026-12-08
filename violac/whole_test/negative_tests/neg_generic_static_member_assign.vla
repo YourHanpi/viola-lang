@@ -1,0 +1,19 @@
+// 242二.7(c)：泛型实例类型名后的静态成员**只读**（沿用224二.5的口径：静态成员
+// 在本版本不能写）。此前这类语句（`类型::<实参>.成员 = ...`）落到声明语句分支，
+// 在等号处报语法错误"Unexpected token"，报错位置与真实原因无关；现在按类成员
+// 表给出定向诊断。`Box::<int32>`查类成员表时剥去类型实参按`Box`查（见
+// global_parser的成员赋值分支）。
+// 期望报错：Static members are read-only: 'Box::<int32>.sibs'
+import viola.io;
+
+class Box::<T> {
+    public T value;
+    static public T[] sibs = [];
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+}
+
+sq main() -> () {
+    Box::<int32>.sibs = [];
+}

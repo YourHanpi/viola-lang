@@ -1,0 +1,2 @@
+// 私有类型别名（neg_private_alias_leak 的底层模块）
+private using Secret = int32;

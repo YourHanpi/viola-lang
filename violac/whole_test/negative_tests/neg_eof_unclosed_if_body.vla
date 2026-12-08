@@ -1,0 +1,7 @@
+// if体（以及函数体本身）没有配对的花括号时必须报出编译错误，而不是Python堆栈。
+// 触发路径与neg_eof_unclosed_fn_body相同（见_parse_block_stmt），函数体与分支体
+// 在这里同为"未闭合的块"：两者未闭合时的崩溃栈完全一致。
+// 期望报错：Unexpected EOF: expected '}'
+sq main() -> () {
+    if (true) {
+        int32 x = 1;

@@ -1,0 +1,28 @@
+// 接口里无体的静态方法：静态方法没有虚槽位，编译器为它生成空体，经接口名调用
+// 会**静默返回零值**（见开发疑问记录243五·11）。现在在声明处报错。
+// 期望报错：Static method IShape.helper has no body
+interface IShape {
+    public static uint32 KIND = 7;
+    fn area(int32 k) -> (int32 r);
+    static fn helper(int32 x) -> (int32 r);
+}
+
+class Sq impl IShape {
+    public int32 v;
+
+    public sq __new__(int32 x) -> (this) {
+        this.v = x;
+    }
+
+    public fn area(int32 k) -> (int32 r) {
+        r = this.v * k;
+    }
+
+    public static fn helper(int32 x) -> (int32 r) {
+        r = x + 1;
+    }
+}
+
+sq main() -> () {
+    int32 viaIface = IShape.helper(3);
+}

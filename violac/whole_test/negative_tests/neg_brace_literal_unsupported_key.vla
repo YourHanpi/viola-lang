@@ -1,0 +1,8 @@
+// 期望报错：no default hash for key type float64
+from viola.io import *;
+import viola.util.hashmap;
+
+sq main() -> () {
+    viola.util.hashmap.dict::<float64, int32> d = {1.5: 1};
+    print(d.length());
+}

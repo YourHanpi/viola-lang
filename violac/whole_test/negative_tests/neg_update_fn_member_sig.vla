@@ -1,0 +1,18 @@
+// 对象更新式的属性项同样按"写入已有声明类型的成员槽位"检查可赋值性（见开发疑问记录224五）。
+// 签名不符的函数值写入函数类型成员原先被静默接受，随后按**声明的签名**强转调用，
+// 运行期以垃圾listener解引用崩溃（实测panic: member access within null pointer of
+// type 'viola$threads$Listener'）。
+// 期望报错：(int32, int32) -> (int32) cannot be assigned to (int32) -> (int32).
+sq one(int32 x) -> (int32 r) { r = x + 1; }
+
+sq twoArgs(int32 x, int32 y) -> (int32 r) { r = x + y; }
+
+class C {
+    public (int32) -> (int32) f;
+    public sq __new__((int32) -> (int32) g) -> (this) { this.f = g; }
+}
+
+sq main() -> () {
+    C c = C(one);
+    C d = c => { .f = twoArgs; };
+}

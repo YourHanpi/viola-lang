@@ -1,0 +1,50 @@
+// 275轮scratch：数值键字典/集合新工厂（hashInt32/hashUint32/hashUint64）。
+// 用链式put/add构造（字面量语法将来展开成的正是这种形态）。
+from viola.io import *;
+import viola.os;
+import viola.util.hashmap;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+sq main() -> () {
+    // 链式构造：工厂().put(k, v).put(k, v)
+    viola.util.hashmap.dict::<int32, string> d32 =
+        viola.util.hashmap.newInt32Dict::<string>().put(-5, "neg").put(100, "pos");
+    check(d32.get(-5, "missing") == "neg", "int32 dict get(-5)");
+    check(d32.get(100, "missing") == "pos", "int32 dict get(100)");
+    check(d32.get(999, "missing") == "missing", "int32 dict default");
+    check(d32.length() == 2u64, "int32 dict length");
+
+    viola.util.hashmap.dict::<uint32, int64> u32d =
+        viola.util.hashmap.newUint32Dict::<int64>().put(4000000000u32, -1);
+    check(u32d.get(4000000000u32, 0) == -1, "uint32 dict roundtrip");
+    check(u32d.has(4000000000u32), "uint32 dict has");
+    check(!u32d.has(0u32), "uint32 dict miss");
+
+    viola.util.hashmap.dict::<uint64, bool> u64d =
+        viola.util.hashmap.newUint64Dict::<bool>().put(16045690984833335023u64, true);
+    check(u64d.has(16045690984833335023u64), "uint64 dict high-bit key");
+    check(!u64d.has(1u64), "uint64 dict miss");
+
+    viola.util.hashmap.set::<int32> s32 =
+        viola.util.hashmap.newInt32Set().add(42).add(42);
+    check(s32.length() == 1u64, "int32 set dedup");
+    check(s32.has(42), "int32 set has");
+
+    viola.util.hashmap.set::<uint64> s64 =
+        viola.util.hashmap.newUint64Set().add(18446744073709551615u64);
+    check(s64.has(18446744073709551615u64), "uint64 set max value");
+
+    viola.util.hashmap.set::<uint32> su32 =
+        viola.util.hashmap.newUint32Set().add(4294967295u32);
+    check(su32.has(4294967295u32), "uint32 set max value");
+
+    print("scratch numeric factories done\n");
+}

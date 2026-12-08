@@ -1,0 +1,365 @@
+from viola.io import *;
+import viola.lang.exception;
+import viola.math;
+from viola.os import exit;
+from viola.lang.exception import *;
+// Viola Exceptions Test Template
+// Tests: try, catch, finally, throw + 运行库异常分族（见开发疑问记录227）
+//
+// (6)节覆盖异常分族：运行库按CPython的分族抛出（ValueError/OSError家族/IndexError），
+// catch按类型层级匹配（catch (OSError e)捕获FileNotFoundError等子类），
+// (as T)在族内按$$vtable做运行期检查，throw各分族类后what()给出消息。
+// 断言用的"层级"由${FAM_LEVEL_FUNC}给出，运行库真抛出的类与层级匹配一起检查。
+
+// ================= (7) 被抑制链上的用户异常子类析构（开发疑问记录247五·1） =================
+// 链上的元素经基类析构入口释放，listener为NULL时改前会跳过"按实际类型转发"，
+// 于是子类的成员对象与用户__del__整体不执行（48B/轮的线性泄漏）。下面的计数
+// 验证两件事都真正发生：成员对象的析构与用户__del__体各执行两次（主异常一次、
+// 链上被抑制的那条一次）。
+cpart {
+    static int exc247_chain_member_dels = 0;
+    static int exc247_chain_body_dels = 0;
+}
+
+wrapper class ChainMember247 {
+    unsafe uint32 marker;
+
+    public sq __new__() -> (this) {
+        this.marker = 1;
+    }
+
+    public sq __del__() -> () {
+        cpart { exc247_chain_member_dels = exc247_chain_member_dels + 1; }
+    }
+}
+
+wrapper class ChainException247 extends Exception {
+    unsafe uint32 marker;
+    ChainMember247 detail;
+
+    public sq __new__(string msg) -> (this) {
+        super = Exception(msg);
+        this.marker = 1;
+        this.detail = ChainMember247();
+    }
+
+    public sq __del__() -> () {
+        cpart { exc247_chain_body_dels = exc247_chain_body_dels + 1; }
+    }
+}
+
+// Custom exception class
+class ${EXCEPTION_CLASS} extends Exception {
+    string ${EXC_PROP};
+
+    public sq __new__(string msg) -> (this) {
+        super = Exception(msg); // 调用基类构造设置异常消息（见手册"类继承"）
+        this.${EXC_PROP} = msg;
+    }
+
+    public fn what() -> (string result) {
+        result = this.${EXC_PROP};
+    }
+}
+
+// Function that may throw an exception
+sq ${DIVIDE_FUNC}(int a, int b) -> (int result) {
+    if (b == 0) {
+        throw ${EXCEPTION_CLASS}("${DIV_BY_ZERO_MSG}");
+    }
+    result = a / b;
+}
+
+// Function that always succeeds
+fn ${SAFE_FUNC}(int x) -> (int result) {
+    result = x * x;
+}
+
+// ================= (6) 运行库异常分族（见开发疑问记录227） =================
+
+// 异常e在分族里的层级：1=FileNotFoundError 2=其他OSError家族 3=ValueError
+// 4=IndexError 5=Exception（含RuntimeException等其它子类）。层级即"最精确的那个
+// catch子句"，故本函数同时验证了"运行库抛出的类"与"catch的层级匹配"。
+sq ${FAM_LEVEL_FUNC}(Exception e) -> (int32 result) {
+    try { throw e; }
+    catch (FileNotFoundError x) { result = 1; }
+    catch (OSError x) { result = 2; }
+    catch (ValueError x) { result = 3; }
+    catch (IndexError x) { result = 4; }
+    catch (Exception x) { result = 5; }
+}
+
+sq ${FAM_CHECK_FUNC}(Exception e, int32 expected, string label) -> () {
+    int32 got = ${FAM_LEVEL_FUNC}(e);
+    if (got != expected) {
+        print("FAILED " + label + " (level=" + got.toString() + " expected=" + expected.toString() + ")\n");
+        exit(1);
+    }
+    print("ok " + label + "\n");
+}
+
+sq check(bool condition, string label) -> () {
+    if (condition) { print("ok " + label + "\n"); }
+    else { print("FAILED " + label + "\n"); exit(1); }
+}
+
+// 打开一个文件并读取：失败时把抛出的异常交回（成功时交回一条自造的标记异常，
+// 使调用方的层级断言必然失败）。用于"运行库真的抛出了这一类"的检查。
+sq ${FAM_OPEN_FUNC}(string path) -> (Exception result) {
+    try {
+        string text = read(open(path, "r"));
+        result = ${EXCEPTION_CLASS}("no exception raised");
+    } catch (Exception e) {
+        result = e;
+    }
+}
+
+// 数组越界读：IndexError
+sq ${FAM_INDEX_FUNC}() -> (Exception result) {
+    int32[] ${FAM_ARRAY} = [${FAM_A0}, ${FAM_A1}, ${FAM_A2}];
+    try {
+        int32 ${FAM_VALUE} = ${FAM_ARRAY}[${FAM_BAD_INDEX}];
+        result = ${EXCEPTION_CLASS}("no exception raised");
+    } catch (Exception e) {
+        result = e;
+    }
+}
+
+// 数学域错误：ValueError（CPython：ValueError: math domain error）
+sq ${FAM_MATH_FUNC}() -> (Exception result) {
+    try {
+        float64 ${FAM_FLOAT} = viola.math.gamma(${FAM_DOMAIN_ARG});
+        result = ${EXCEPTION_CLASS}("no exception raised");
+    } catch (Exception e) {
+        result = e;
+    }
+}
+
+// 只按LookupError捕获的下标越界（见开发疑问记录228）：运行库上报的IndexError
+// 应经$parent链被LookupError接住（接住返回1；没抛或没接住返回0）
+sq ${FAM_LOOKUP_FUNC}() -> (int32 result) {
+    int32[] ${FAM_ARRAY3} = [${FAM_A0}];
+    try {
+        int32 ${FAM_VALUE3} = ${FAM_ARRAY3}[${FAM_BAD_INDEX}];
+        result = 0;
+    } catch (LookupError e) {
+        result = 1;
+    }
+    return;
+}
+
+sq main() -> () {
+    int ${RESULT_VAR}_0;
+    int ${RESULT_VAR}_1;
+    int ${RESULT_VAR}_2;
+    int ${RESULT_VAR}_3;
+
+    // Try-catch with expected success
+    try {
+        ${RESULT_VAR}_0 = ${DIVIDE_FUNC}(${NUM_A}, ${NUM_B});
+    } catch ${EXCEPTION_CLASS} e {
+        print("${CATCH_MSG_1}");
+        print(e.what());
+    }
+
+    // Try-catch with expected exception
+    try {
+        ${RESULT_VAR}_1 = ${DIVIDE_FUNC}(${NUM_C}, 0);
+    } catch ${EXCEPTION_CLASS} e {
+        print("${CATCH_MSG_2}");
+        print(e.what());
+    }
+
+    // Try-catch-finally
+    try {
+        ${RESULT_VAR}_2 = ${SAFE_FUNC}(${SAFE_VAL});
+    } catch ${EXCEPTION_CLASS} e {
+        print("${CATCH_MSG_3}");
+    }
+    finally {
+        print("${FINALLY_MSG}");
+    }
+
+    // Nested try-catch
+    try {
+        try {
+            ${RESULT_VAR}_3 = ${DIVIDE_FUNC}(${NESTED_A}, ${NESTED_B});
+        } catch ${EXCEPTION_CLASS} e {
+            print("${INNER_CATCH_MSG}");
+            throw e;
+        }
+    } catch ${EXCEPTION_CLASS} e {
+        print("${OUTER_CATCH_MSG}");
+    }
+
+    // (6) 运行库异常分族（见开发疑问记录227）：每一类都由运行库真的抛出来，
+    // 再由catch的层级匹配确认类是对的。每个用例各有自己的辅助函数，把抛出的
+    // 异常交回（本语言一个变量在一条路径上只能赋值一次，故不能共用变量）。
+    ${FAM_CHECK_FUNC}(${FAM_OPEN_FUNC}("${FAM_MISSING_PATH}"), 1,
+                      "missing file -> FileNotFoundError");
+    ${FAM_CHECK_FUNC}(${FAM_OPEN_FUNC}("${FAM_DIR_PATH}"), 2,
+                      "directory open -> OSError family");
+    ${FAM_CHECK_FUNC}(${FAM_INDEX_FUNC}(), 4, "array index -> IndexError");
+    ${FAM_CHECK_FUNC}(${FAM_MATH_FUNC}(), 3, "math domain -> ValueError");
+
+    // throw出来的分族类同样按层级匹配；(as T)在族内做运行期检查
+    bool ${FAM_OK};
+    bool ${FAM_OK2};
+    try {
+        throw ${FAM_LEAF}("${FAM_MSG}");
+    } catch (OSError e) {
+        // throw抛出的异常在what()末尾带位置行，故按前缀比较（见开发疑问记录216二.6）
+        ${FAM_OK} = e.what().startsWith("${FAM_MSG}");
+    } catch (Exception e) {
+        ${FAM_OK} = false;
+    }
+    check(${FAM_OK}, "thrown OSError subclass caught by base");
+
+    try {
+        Exception ${FAM_BASE} = ${FAM_LEAF}("${FAM_MSG2}");
+        ValueError ${FAM_WRONG} = (as ValueError) ${FAM_BASE};
+        ${FAM_OK2} = false;
+    } catch (Exception e) {
+        ${FAM_OK2} = true;
+    }
+    check(${FAM_OK2}, "as-cast to a sibling class fails");
+
+    // (7) LookupError与TypeError（见开发疑问记录228二.1的答复）
+    // LookupError是IndexError的父类：只捕获LookupError时，运行库抛出的下标越界
+    // 同样接得住（catch沿$parent链匹配）；(as LookupError)对IndexError成功。
+    check(${FAM_LOOKUP_FUNC}() == 1, "index error caught as LookupError");
+    bool ${FAM_OK3};
+    try {
+        Exception ${FAM_BASE2} = IndexError("${FAM_MSG3}");
+        LookupError ${FAM_LOOKUP_VAR} = (as LookupError) ${FAM_BASE2};
+        ${FAM_OK3} = ${FAM_LOOKUP_VAR}.what().startsWith("${FAM_MSG3}");
+    } catch (Exception e) {
+        ${FAM_OK3} = false;
+    }
+    check(${FAM_OK3}, "cast IndexError to LookupError");
+
+    // TypeError（见开发疑问记录228二.1）：throw/catch与父类捕获
+    bool ${FAM_OK4};
+    try {
+        throw TypeError("${FAM_MSG4}");
+    } catch (TypeError e) {
+        ${FAM_OK4} = e.what().startsWith("${FAM_MSG4}");
+    } catch (Exception e) {
+        ${FAM_OK4} = false;
+    }
+    check(${FAM_OK4}, "TypeError throw/catch");
+    bool ${FAM_OK5};
+    try {
+        throw TypeError("${FAM_MSG4}");
+    } catch (LookupError e) {
+        ${FAM_OK5} = false;
+    } catch (Exception e) {
+        ${FAM_OK5} = true;
+    }
+    check(${FAM_OK5}, "TypeError is not a LookupError");
+
+    // (8) catch体内抛出的新异常把"正在处理的异常"挂成上下文链（见开发疑问记录
+    // 229一.34）：改前catch前导把$$exc与listener->exception都清空（这是必需的，
+    // 否则体内第一条语句就把它当成本次调用抛出的异常），链因而断开，what()里
+    // 没有suppressed段。现在与CPython"处理中抛出新异常时旧异常进__context__"
+    // 同一形状。
+    string ${FAM_CTX_A};
+    try {
+        try {
+            throw LookupError("${FAM_MSG5}");
+        } catch (LookupError ${FAM_E_A}) {
+            throw TypeError("${FAM_MSG6}");
+        }
+    } catch (TypeError ${FAM_T_A}) {
+        ${FAM_CTX_A} = ${FAM_T_A}.what();
+    }
+    check(${FAM_CTX_A}.find("${FAM_MSG6}") != 0xFFFFFFFF, "catch-body throw: new exception is the primary");
+    check(${FAM_CTX_A}.find("suppressed") != 0xFFFFFFFF, "catch-body throw: handled exception chained");
+    check(${FAM_CTX_A}.find("${FAM_MSG5}") != 0xFFFFFFFF, "catch-body throw: handled exception text kept");
+
+    // 三层：CPython 3.14实测deep.__context__=mid、mid.__context__=outer，整条链
+    // 都要在what()里（故最外层的那条也应当出现）
+    string ${FAM_CTX_B};
+    try {
+        try {
+            throw LookupError("${FAM_MSG7}");
+        } catch (LookupError ${FAM_E_B}) {
+            try {
+                throw IndexError("${FAM_MSG8}");
+            } catch (IndexError ${FAM_E_C}) {
+                throw TypeError("${FAM_MSG9}");
+            }
+        }
+    } catch (TypeError ${FAM_T_B}) {
+        ${FAM_CTX_B} = ${FAM_T_B}.what();
+    }
+    check(${FAM_CTX_B}.find("${FAM_MSG9}") != 0xFFFFFFFF, "nested catch-body throw: primary");
+    check(${FAM_CTX_B}.find("${FAM_MSG8}") != 0xFFFFFFFF, "nested catch-body throw: inner context");
+    check(${FAM_CTX_B}.find("${FAM_MSG7}") != 0xFFFFFFFF, "nested catch-body throw: outer context is chained through");
+
+    // catch体内重抛同一条：不成自环（what()正常返回，不死循环）
+    bool ${FAM_OK_RETHROW};
+    try {
+        try {
+            throw ValueError("${FAM_MSG10}");
+        } catch (ValueError ${FAM_E_D}) {
+            throw ${FAM_E_D};
+        }
+    } catch (ValueError ${FAM_T_C}) {
+        ${FAM_OK_RETHROW} = ${FAM_T_C}.what().find("${FAM_MSG10}") != 0xFFFFFFFF;
+    }
+    check(${FAM_OK_RETHROW}, "catch-body rethrow does not self-chain");
+
+    // catch体内调用一个会抛的函数（不是throw语句）：链走调用点，行为不变
+    string ${FAM_CTX_C};
+    try {
+        try {
+            throw ValueError("${FAM_MSG11}");
+        } catch (ValueError ${FAM_E_E}) {
+            // ${DIVIDE_FUNC}在这个分支里必抛（除数为0），下面这行不可达；
+            // 用调用语句而不是"变量+比较"：`int32`在C层是无符号，`x >= 0`
+            // 会触发gcc的-Wtype-limits（"比较恒为真"）
+            ${DIVIDE_FUNC}(1, 0);
+        }
+    } catch (Exception ${FAM_T_D}) {
+        ${FAM_CTX_C} = ${FAM_T_D}.what();
+    }
+    check(${FAM_CTX_C}.find("${FAM_MSG11}") != 0xFFFFFFFF, "catch-body call throw: handled exception chained");
+
+    // finally体内**就地构造**并抛出用户异常类：新抛的异常为主异常、进入时的
+    // 暂存异常挂到它的suppressed链上（见开发疑问记录240五/D5：改前用户异常类
+    // （运行库wrapper类）的构造入口在"异常在飞"时短路，新异常被静默丢弃，
+    // catch只看到进入时那条）
+    string ${FAM_CTX_D};
+    try {
+        try {
+            throw ${EXCEPTION_CLASS}("${FAM_MSG12}");
+        } finally {
+            throw ${EXCEPTION_CLASS}("${FAM_MSG13}");
+        }
+    } catch (Exception ${FAM_T_E}) {
+        ${FAM_CTX_D} = ${FAM_T_E}.what();
+    }
+    check(${FAM_CTX_D}.find("${FAM_MSG13}") != 0xFFFFFFFF, "finally-body constructed throw: new exception is primary");
+    check(${FAM_CTX_D}.find("${FAM_MSG12}") != 0xFFFFFFFF, "finally-body constructed throw: old exception suppressed");
+
+    // (7) 被抑制异常链上的用户异常子类：成员对象与用户__del__都必须真正析构
+    // （开发疑问记录247五·1；改前链释放固定传NULL listener，转发被跳过）
+    try {
+        try {
+            throw ChainException247("chain-outer");
+        } catch (Exception chainE) {
+            throw ChainException247("chain-inner");
+        }
+    } catch (Exception chainE2) { }
+    // cpart块里的C静态计数器经cpart语句读回局部量
+    int64 chainMemberDels;
+    cpart { chainMemberDels = exc247_chain_member_dels; }
+    int64 chainBodyDels;
+    cpart { chainBodyDels = exc247_chain_body_dels; }
+    check(chainMemberDels == 2, "suppressed-chain subclass members are destroyed");
+    check(chainBodyDels == 2, "suppressed-chain subclass __del__ bodies run");
+
+    // Print verification
+    print("${PRINT_MESSAGE}");
+}

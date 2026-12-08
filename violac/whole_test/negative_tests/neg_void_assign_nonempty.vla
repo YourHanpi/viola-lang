@@ -1,0 +1,10 @@
+// 没有返回值的调用不能赋给非空元组类型的目标（72.txt二.1答复(c)：只有单个
+// 能容纳空元组的目标才把调用当语句执行、槽位写NULL）。
+// 期望报错：Can not assign a call that returns no values (unit)
+sq nov() -> () {
+}
+
+sq main() -> () {
+    int32 x;
+    x = nov();
+}

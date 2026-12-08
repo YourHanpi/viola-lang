@@ -1,0 +1,16 @@
+// fn方法体里对unsafe成员赋值（见开发疑问记录245二.2的答复"fn不应当允许对unsafe
+// 成员赋值"）：fn体的语句会按依赖排序重排或丢弃，unsafe成员的写入在那里没有确定的
+// 执行次数与时点（244轮之前这类写入甚至被整条静默丢弃），现在报定向错误。
+// 期望报错：fn functions can not assign to the unsafe member 'seq'
+import viola.io;
+
+wrapper class FnUnsafeProbe {
+    unsafe int32 seq;
+    public sq __new__() -> (this) { this.seq = 0; }
+    public fn next() -> (int32 r) { this.seq = this.seq + 1; r = this.seq; }
+}
+
+sq main() -> () {
+    FnUnsafeProbe p();
+    print(p.next().toString() + "\n");
+}

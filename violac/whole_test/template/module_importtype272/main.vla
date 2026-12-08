@@ -1,0 +1,23 @@
+from viola.io import *;
+from viola.os import exit;
+import module_left;
+import module_right;
+
+sq check(bool condition, string label) -> () {
+    if (!condition) {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+sq main() -> () {
+    module_left.Node left(${LEFT_VALUE});
+    module_right.Node right(${RIGHT_VALUE});
+    module_left.Node[] values = [left];
+    module_left.Node selected = module_left.first(values);
+    check(selected.value == ${LEFT_VALUE}, "composite imported type signature");
+    check(right.value == ${RIGHT_VALUE}, "same-named imported class");
+    int32 selectedNumber = left.select::<int32>([${LEFT_VALUE}]);
+    check(selectedNumber == ${LEFT_VALUE}, "method generic shadows its owner class name");
+    print("module_importtype272 ${PID} ok\n");
+}
