@@ -185,7 +185,7 @@ project under `violac/whole_test/template/`.
 ├── CHANGELOG.md                   Release notes
 ├── LICENSE                        GPLv3 license text
 ├── note.md                        Development environment notes (not tracked)
-├── .ai_changes/0.1/                   Per-round development log (not tracked)
+├── .ai_changes/                   Per-round development log (not tracked)
 ├── violac/                        The compiler
 │   ├── .version                   Compiler version (0.2.0)
 │   └── src/
