@@ -225,17 +225,13 @@ Suggestions and pull requests are welcome. Before submitting changes:
    `run_negative_test.py` and `unit_test/run_test.py`; changes that touch
    code generation (frontend syntax, backend semantics/codegen, runtime)
    need the full `run_full_test.py` on both WSL/GCC and Windows/zig.
-3. **Record questions, requirements, design problems, and spec conflicts in
-   开发疑问记录/**: one file per round (`N.txt`), containing that round's
-   fixes, the user's rulings, open items, and test results. Historical
-   records are never edited.
-4. **Put new tests in the right place**: behavior probes in
+3. **Put new tests in the right place**: behavior probes in
    `violac/scratch_test/`; negative cases in
    `violac/whole_test/negative_tests/` (start the file with
    `// 期望报错：` stating the expected error text); trackable regression
    templates in `violac/whole_test/template/` (with a runner, 8 variants
    per family); unit tests in `violac/unit_test/src/`.
-5. Before submitting: `git diff --check` (trailing whitespace), and
+4. Before submitting: `git diff --check` (trailing whitespace), and
    `py_compile` every changed Python file; sources are UTF-8 + LF.
 
 # License
