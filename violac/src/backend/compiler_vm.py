@@ -1659,6 +1659,13 @@ class CompilerVM:
         shadow_name: Optional[str] = None
         if is_rewritten_name(var_name):
             shadow_name, var_name = split_rewritten_name(var_name)
+        if var_name == "_":
+            # 丢弃变量只能作为赋值目标（见statement的$_discard$处理），不能读取
+            # （0.1计划"`_`不可被读取"）。判别放在查表之前：`_`在符号表里没有
+            # 条目，原先落到下面的"按名解析函数"分支，报出的是与真实原因无关的
+            # `Name _ is not defined.`（第280轮审计补；下方FunctionName分支之后
+            # 的同一判据因该分支先行报错而不可达）。
+            raise CompilerException("The discard variable '_' can not be read.", self._src_info)
         overloaded_func: Optional[symbol.FunctionName] = None
         # noinspection PyTypeChecker
         # noinspection PyUnresolvedReferences

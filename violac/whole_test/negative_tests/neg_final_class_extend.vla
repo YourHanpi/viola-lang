@@ -1,0 +1,18 @@
+// final类不能被继承（0.1关键字`final`；第280轮审计补测）。
+// 期望报错：Class Sealed is final and can not be inherited.
+class Base {
+    int32 v;
+
+    public sq __new__() -> (this) {
+        this.v = 1;
+    }
+}
+
+final class Sealed extends Base {
+}
+
+class Child extends Sealed {
+}
+
+sq main() -> () {
+}

@@ -1,0 +1,16 @@
+// final方法不能被子类覆写（0.1关键字`final`；第280轮审计补测）。
+// 期望报错：Method Child.m can not override final method.
+class Base {
+    public final fn m() -> (int32 result) {
+        result = 1;
+    }
+}
+
+class Child extends Base {
+    public fn m() -> (int32 result) {
+        result = 2;
+    }
+}
+
+sq main() -> () {
+}

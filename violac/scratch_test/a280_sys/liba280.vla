@@ -1,0 +1,16 @@
+// 280轮：export一致性探针的助手模块——导出函数与未导出函数。
+export fn exportedFn() -> (int32 result) {
+    result = 7;
+}
+
+fn hiddenFn() -> (int32 result) {
+    result = 8;
+}
+
+export class Exported {
+    public int32 v;
+
+    public sq __new__() -> (this) {
+        this.v = 9;
+    }
+}

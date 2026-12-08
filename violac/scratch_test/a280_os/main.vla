@@ -1,0 +1,162 @@
+// 280轮：0.1计划一致性探针——viola.os / viola.os.path / viola.stat（计划点名的
+// 可移植子集：文件描述符读写、目录操作、stat、路径处理、stat常量与判断函数）。
+from viola.io import *;
+from viola.os import exit;
+import viola.os;
+import viola.os.path;
+import viola.stat;
+
+sq check(bool ok, string label) -> () {
+    if (ok) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        exit(1);
+    }
+}
+
+fn containsName(string[] names, string name, uint64 i) -> (bool result) {
+    if (i >= names.length()) {
+        result = false;
+    } else {
+        if (names[i] == name) {
+            result = true;
+        } else {
+            result = containsName(names, name, i + 1u64);
+        }
+    }
+}
+
+sq main() -> () {
+    // 标准流描述符
+    check(viola.os.STDIN_FILENO == 0 && viola.os.STDOUT_FILENO == 1
+          && viola.os.STDERR_FILENO == 2, "STDIN/STDOUT/STDERR_FILENO");
+
+    // 当前目录与路径常量
+    string cwd = viola.os.getcwd();
+    check(cwd.length() > 0 && viola.os.path.pathsep.length() > 0, "getcwd and pathsep");
+    check(viola.os.path.isabs(cwd), "isabs of the working directory");
+
+    // 目录创建与判断
+    if (viola.os.path.exists("a280_tmp")) {
+        viola.os.removedirs("a280_tmp");
+    }
+    viola.os.makedirs("a280_tmp/sub", 0o777);
+    check(viola.os.path.isdir("a280_tmp/sub") && viola.os.path.exists("a280_tmp/sub"),
+          "makedirs / isdir / exists");
+    check(viola.os.access("a280_tmp", 0), "access existence");
+
+    // 文件描述符读写、lseek、fstat、ftruncate
+    int32 fd = viola.os.open("a280_tmp/f.txt",
+                             viola.os.O_WRONLY | viola.os.O_CREAT | viola.os.O_TRUNC, 0o666);
+    check(viola.os.write(fd, "hello") == 5u32, "write returns the byte count");
+    viola.os.close(fd);
+    int32 fd2 = viola.os.open("a280_tmp/f.txt", viola.os.O_RDONLY, 0o666);
+    viola.os.Stat st = viola.os.fstat(fd2);
+    check(st.st_size == 5u64, "fstat size");
+    check(viola.os.lseek(fd2, 1, 0) == 1, "lseek");
+    check(viola.os.read(fd2, 3u32) == "ell", "read from an offset");
+    viola.os.close(fd2);
+    int32 fd3 = viola.os.open("a280_tmp/f.txt", viola.os.O_WRONLY, 0o666);
+    viola.os.ftruncate(fd3, 3);
+    viola.os.close(fd3);
+    check(viola.os.path.getsize("a280_tmp/f.txt") == 3u64, "ftruncate / getsize");
+
+    // dup / dup2 / isatty / ttyname不测（非交互环境）
+    int32 rd = viola.os.open("a280_tmp/f.txt", viola.os.O_RDONLY, 0o666);
+    int32 dupFd = viola.os.dup(rd);
+    check(dupFd >= 0 && viola.os.read(dupFd, 3u32) == "hel", "dup");
+    viola.os.close(dupFd);
+    viola.os.close(rd);
+    check(viola.os.isatty(viola.os.STDIN_FILENO) == viola.os.isatty(viola.os.STDIN_FILENO),
+          "isatty returns a bool");
+
+    // 管道
+    int32 pipeRead;
+    int32 pipeWrite;
+    pipeRead, pipeWrite = viola.os.pipe();
+    viola.os.write(pipeWrite, "x");
+    check(viola.os.read(pipeRead, 1u32) == "x", "pipe");
+    viola.os.close(pipeRead);
+    viola.os.close(pipeWrite);
+
+    // 硬链接
+    viola.os.link("a280_tmp/f.txt", "a280_tmp/h.txt");
+    check(viola.os.path.samefile("a280_tmp/f.txt", "a280_tmp/h.txt"), "link / samefile");
+    viola.os.unlink("a280_tmp/h.txt");
+    check(!viola.os.path.exists("a280_tmp/h.txt"), "unlink");
+
+    // 目录列表、改名、时间戳
+    string[] names = viola.os.listdir("a280_tmp");
+    check(containsName(names, "f.txt", 0u64) && containsName(names, "sub", 0u64), "listdir");
+    viola.os.rename("a280_tmp/f.txt", "a280_tmp/g.txt");
+    check(viola.os.path.isfile("a280_tmp/g.txt") && !viola.os.path.exists("a280_tmp/f.txt"),
+          "rename / isfile");
+    viola.os.utime("a280_tmp/g.txt", 1000u32, 2000u32);
+    check(viola.os.path.getatime("a280_tmp/g.txt") >= 1000u64
+          && viola.os.path.getmtime("a280_tmp/g.txt") >= 2000u64
+          && viola.os.path.getctime("a280_tmp/g.txt") > 0u64, "utime / getatime / getmtime / getctime");
+
+    // stat与viola.stat
+    viola.os.Stat st2 = viola.os.stat("a280_tmp/g.txt");
+    check(st2.st_size == 3u64 && viola.stat.S_ISREG(st2.st_mode)
+          && !viola.stat.S_ISDIR(st2.st_mode), "stat / S_ISREG / S_ISDIR");
+    viola.os.Stat st3 = viola.os.lstat("a280_tmp/g.txt");
+    check(st3.st_size == 3u64, "lstat");
+    viola.os.Stat st4 = viola.os.stat("a280_tmp/sub");
+    check(viola.stat.S_ISDIR(st4.st_mode), "S_ISDIR on a directory");
+    check(viola.stat.filemode(st2.st_mode).length() == 10, "filemode");
+    check(viola.stat.S_IFDIR != viola.stat.S_IFREG && viola.stat.S_IRUSR != 0u32
+          && viola.stat.S_IWGRP != 0u32 && viola.stat.S_IXOTH != 0u32
+          && !viola.stat.S_ISLNK(st2.st_mode) && !viola.stat.S_ISFIFO(st2.st_mode)
+          && !viola.stat.S_ISCHR(st2.st_mode) && !viola.stat.S_ISBLK(st2.st_mode)
+          && !viola.stat.S_ISSOCK(st2.st_mode), "stat constants and predicates");
+
+    // 文件系统信息、设备号
+    viola.os.StatVFS vfs = viola.os.statvfs(".");
+    check(vfs.f_bsize > 0u64, "statvfs");
+    uint32 dev = viola.os.makedev(3u32, 7u32);
+    check(viola.os.major(dev) == 3u32 && viola.os.minor(dev) == 7u32, "makedev / major / minor");
+
+    // 用户/组ID与字节形式的工作目录
+    viola.os.getuid();
+    viola.os.getgid();
+    viola.os.getcwdb();
+    viola.os.stat_float_times(true);
+    viola.os.stat_float_times(false);
+    check(true, "getuid / getgid / getcwdb / stat_float_times");
+
+    // 环境变量
+    viola.os.environ.set("A280_PROBE", "1");
+    check(viola.os.environ.has("A280_PROBE") && viola.os.environ.get("A280_PROBE") == "1",
+          "environ set / has / get");
+    viola.os.environ.unset("A280_PROBE");
+    check(!viola.os.environ.has("A280_PROBE"), "environ unset");
+
+    // 路径处理
+    check(viola.os.path.basename("a/b.txt") == "b.txt", "basename");
+    check(viola.os.path.dirname("a/b.txt") == "a", "dirname");
+    string[] ext = viola.os.path.splitext("x.tar.txt");
+    check(ext.length() == 2 && ext[0] == "x.tar" && ext[1] == ".txt", "splitext");
+    string[] parts = viola.os.path.split(viola.os.path.join(["a", "b"]));
+    check(parts.length() == 2, "split");
+    check(viola.os.path.join(["a", "b"]).length() == 3, "join");
+    string cp = viola.os.path.commonpath(["a/x", "a/y"]);
+    check(cp == "a", "commonpath");
+    check(viola.os.path.commonprefix(["abc", "abd"]) == "ab", "commonprefix");
+    check(viola.os.path.abspath("rel").length() > 3, "abspath");
+    check(viola.os.path.normpath("a/./b").length() == 3
+          && viola.os.path.normpath("a/../b") == "b", "normpath");
+    check(viola.os.path.realpath(".").length() > 0, "realpath");
+    check(!viola.os.path.islink("a280_tmp"), "islink");
+    viola.os.path.ismount(viola.os.path.abspath(cwd));
+    check(true, "ismount callable");
+
+    // 清理
+    viola.os.remove("a280_tmp/g.txt");
+    viola.os.rmdir("a280_tmp/sub");
+    viola.os.rmdir("a280_tmp");
+    check(!viola.os.path.exists("a280_tmp"), "remove / rmdir");
+
+    print("os done\n");
+}

@@ -1,0 +1,8 @@
+// 280轮审计探针：读取丢弃变量_（预期：编译错误）。
+from viola.io import *;
+
+sq main() -> () {
+    int32 _ = 1;
+    _ = 2;
+    print(_.toString());
+}
