@@ -29,7 +29,6 @@ dicts/sets, short lambdas, and generic specialization have landed — see
 | [grammar_zh.md](grammar_zh.md) | Full lexer and grammar productions (EBNF, Chinese) |
 | [versions_dev_plan_zh.md](versions_dev_plan_zh.md) | Version plan for 0.1 / 0.2 (Chinese) |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
-| 开发疑问记录/ | Per-round development log: fixes, user rulings, test results (not tracked; latest is 85.txt) |
 
 [简体中文](README_zh.md)
 
