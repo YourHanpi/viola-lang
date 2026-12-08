@@ -1,4 +1,4 @@
-"""Random filler for the slice_matrix test template（见开发疑问记录12.txt二.2与208）.
+"""Random filler for the slice_matrix test template（见.ai_changes/0.1/207.txt二.2与208）.
 
 Usage:
     python slice_matrix.py <project_id> [<project_id> ...]

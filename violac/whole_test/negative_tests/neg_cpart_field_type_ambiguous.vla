@@ -1,6 +1,6 @@
 // cpart名字映射：导入类名Foo（裸名，作类型）与另一个类的字段Foo（成员名）
 // 同名时，宏无法两全：编译器报定向错误并提示成员访问写C名`Foo$f`
-// （见开发疑问记录254五·255.3）。
+// （见.ai_changes/0.1/254五·255.3）。
 // 期望报错：both as a member name
 from helper_mods.ambiguous_foo import *;
 

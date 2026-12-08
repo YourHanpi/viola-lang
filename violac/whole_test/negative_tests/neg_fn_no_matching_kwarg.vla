@@ -1,4 +1,4 @@
-// 函数重载没有一个接受该组实参时，报文要带出关键字部分（与44.txt二.6同口径）：
+// 函数重载没有一个接受该组实参时，报文要带出关键字部分（与239.txt二.6同口径）：
 // 改前报`No matching overload: f()`，看上去像零实参调用。
 // 期望报错：No matching overload: f(a = string)
 import viola.io;

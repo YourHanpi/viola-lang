@@ -1,5 +1,5 @@
 // try...catch之后的普通语句又跟一个catch：原先以AttributeError（Python回溯）
-// 崩在编译器里，现在是定向编译错误（开发疑问记录261五·D1）。
+// 崩在编译器里，现在是定向编译错误（.ai_changes/0.1/261五·D1）。
 // 期望报错：Except statement and finally statement should be after a try statement
 from viola.io import *;
 import viola.lang.exception;

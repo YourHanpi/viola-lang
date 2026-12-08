@@ -46,7 +46,7 @@ sq sumToLong(int64 n, int64 acc) -> (int64 result) {
     result = sumToLong(n - 1, acc + n);
 }
 
-// 多返回值的尾递归（见开发疑问记录240五）：`sum, mx = self(...)`（返回值即本次
+// 多返回值的尾递归（见.ai_changes/0.1/240五）：`sum, mx = self(...)`（返回值即本次
 // 调用的全部返回值）与单返回值同样编译成goto循环；改前多返回槽被跳过、按普通
 // 递归展开，20万深即以不可捕获的栈溢出（0xC00000FD）终止进程
 sq sumAndMax(int64 n, int64 acc, int64 best) -> (int64 sum, int64 mx) {
@@ -77,7 +77,7 @@ sq main() -> () {
 
     // 长循环下A栈（回溯标记栈）的深度必须保持有界：循环回跳会越过若干语句的
     // 弹栈，若循环回跳清理不把深度弹回入口深度，每轮迭代都会多留下若干标记
-    // （见开发疑问记录203：修复前100万轮后由3涨到3000008）
+    // （见.ai_changes/0.1/203：修复前100万轮后由3涨到3000008）
     uint32 depthBefore;
     cpart {
         depthBefore = viola$threads$threads[0]->stackA->size;

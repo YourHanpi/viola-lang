@@ -7,7 +7,7 @@
  * 涉及文件系统查询的函数（exists、isdir、getsize、realpath、
  * samefile等）由子线程发送请求、主线程串行执行（模型同viola/io/file.c）。
  *
- * 失败上报（见开发疑问记录210一.7、二.7，212二.9、二.10，213二.10、二.13）：
+ * 失败上报（见.ai_changes/0.1/210一.7、二.7，212二.9、二.10，213二.10、二.13）：
  * 按CPython的口径**分族**处理：
  *   · 谓词族（exists/isdir/isfile/islink/ismount）**吞掉一切失败**，一律返回
  *     false——包括OSError（同CPython的os.path.exists/os.path.isdir等）。
@@ -32,7 +32,7 @@
  * 纯字符串运算（join/normpath/dirname/basename/abspath/commonpath/split/
  * splitext/isabs/commonprefix）不访问文件系统、没有"系统调用失败"这一
  * 状态，保持原口径（失败给空串/false）。
- * 例外与补充（见开发疑问记录223二.12、二.13）：
+ * 例外与补充（见.ai_changes/0.1/223二.12、二.13）：
  *   · abspath含内嵌'\0'时抛异常（NUL会被GetFullPathNameW截断而解析到另一个
  *     真实路径上，与realpath/ismount同口径）；
  *   · ismount在Windows上不再是纯语法判定：它按ntpath.ismount的算法先abspath、
@@ -50,7 +50,7 @@
  * 调用方线程上，异步包装体native_async.c同样在原生调用之后读
  * listener->exception）。
  *
- * 平台移植性（见开发疑问记录213二.15）：同os.c——系统头文件之后#undef glibc
+ * 平台移植性（见.ai_changes/0.1/213二.15）：同os.c——系统头文件之后#undef glibc
  * 的st_atime/st_mtime/st_ctime宏（它们会与Viola侧wrapper类Stat的同名字段相撞），
  * 读struct stat的时间戳走STAT_ATIME_SEC/STAT_MTIME_SEC/STAT_CTIME_SEC。
  */
@@ -73,12 +73,12 @@
 #include <limits.h>
 #include <sched.h>
 /* expanduser的"~user"/HOME缺失时的用户查询（posixpath.expanduser用pwd模块，见
-   开发疑问记录45.txt二.4） */
+   .ai_changes/0.1/240.txt二.4） */
 #include <pwd.h>
 #endif
 
 /* glibc把st_atime/st_mtime/st_ctime定义成宏（展开到st_atim.tv_sec等），与viola侧
-   wrapper class Stat的同名字段相撞（见开发疑问记录213二.15）：宏在`s->st_atime`
+   wrapper class Stat的同名字段相撞（见.ai_changes/0.1/213二.15）：宏在`s->st_atime`
    与`offsetof(viola$os$Stat, st_atime)`上同样展开，于是"给viola结构体赋值"被展开成
    访问不存在的成员st_atim（WSL实测gcc 15 + glibc 2.43报"viola$os$Stat has no member
    named st_atim"）。此处取消这三个宏；读struct stat的时间戳改走下面的STAT_*_SEC。
@@ -139,7 +139,7 @@ static viola$lang$bool isSep(viola$lang$uint16 c) {
 
 /* 注：原有一个"只有ismount的驱动器根判定要用"的isAlphaUnit（ASCII字母判定）
    随本轮ismount改成CPython的abspath+splitroot算法而失去调用者，已删除
-   （见开发疑问记录223二.13）。 */
+   （见.ai_changes/0.1/223二.13）。 */
 
 #ifndef _WIN32
 /* 前导分隔符个数：POSIX的normpath判断根形态（前导斜杠）要用；Windows上根前缀由
@@ -155,11 +155,11 @@ static viola$lang$uint64 leadingSepCount(const viola$lang$string *s) {
 
 /* 由UTF-16单元构造新字符串（不带结尾NUL），新对象引用计数为1 */
 static viola$lang$string *newStringFromUnits(const viola$lang$uint16 *data, viola$lang$uint64 length) {
-    /* 分配走OOM助手：紧随其后逐个写入字段与内容，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后逐个写入字段与内容，无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$string *s = (viola$lang$string *)viola$malloc(sizeof(viola$lang$string));
     s->$refCount = 1;
     s->$parent = NULL;
-    /* 运行期类型信息：(as T)的动态转换据此判别实际类型（见开发疑问记录216） */
+    /* 运行期类型信息：(as T)的动态转换据此判别实际类型（见.ai_changes/0.1/216） */
     s->$$vtable = (viola$lang$ptr)&viola$lang$type$string$$tag;
     s->$dataStatic = 0;
     s->length = length;
@@ -173,11 +173,11 @@ static viola$lang$string *newStringFromUnits(const viola$lang$uint16 *data, viol
 }
 
 /* 把'/'统一为平台分隔符（POSIX上分隔符本就是'/'，内容原样复制）。与ntpath各函数
-   先把path.replace(altsep, sep)再计算的步骤对应（见开发疑问记录209）。 */
+   先把path.replace(altsep, sep)再计算的步骤对应（见.ai_changes/0.1/209）。 */
 static viola$lang$string *withPlatformSeps(const viola$lang$string *s) {
 #ifdef _WIN32
     /* 分配走OOM助手（元素个数乘元素大小由助手做溢出检查）：随后逐单元写入，
-       无回退（见开发疑问记录207五.2） */
+       无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$uint16 *units = (viola$lang$uint16 *)viola$mallocArray(
         s->length + 1, sizeof(viola$lang$uint16));
     for (viola$lang$uint64 i = 0; i < s->length; i++) {
@@ -206,7 +206,7 @@ static wchar_t *toWide(const viola$lang$string *s) {
     if (s == NULL) {
         return NULL;
     }
-    /* 分配走OOM助手：紧随其后逐单元写入，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后逐单元写入，无回退（见.ai_changes/0.1/207五.2） */
     wchar_t *w = (wchar_t *)viola$mallocArray(s->length + 1, sizeof(wchar_t));
     for (viola$lang$uint64 i = 0; i < s->length; i++) {
         w[i] = (wchar_t)s->data[i];
@@ -219,7 +219,7 @@ static wchar_t *toWide(const viola$lang$string *s) {
 static viola$lang$string *fromWide(const wchar_t *w) {
     size_t len = wcslen(w);
     /* 分配走OOM助手：紧随其后逐单元写入（len为0时也返回可写块），
-       无回退（见开发疑问记录207五.2） */
+       无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$uint16 *units =
         (viola$lang$uint16 *)viola$mallocArray(len, sizeof(viola$lang$uint16));
     for (size_t i = 0; i < len; i++) {
@@ -232,7 +232,7 @@ static viola$lang$string *fromWide(const wchar_t *w) {
 #endif
 
 /* 路径的（驱动器/UNC前缀, 根, 尾部）三元组，三段长度之和等于整个路径的长度。
-   口径与Python的ntpath.splitroot一致（见开发疑问记录207五.4）：
+   口径与Python的ntpath.splitroot一致（见.ai_changes/0.1/207五.4）：
    - "C:a"→(2,0,1)、"C:\\a"→(2,1,1)：驱动器前缀，或再跟一个根分隔符；
    - "//server/share/x"→(14,1,1)：UNC的驱动器部分直到共享名之后的那个分隔符；
    - 扩展UNC（"\\\\?\\UNC\\srv\\shr\\x"）跳过前8个单元再看共享名，
@@ -249,7 +249,7 @@ typedef struct {
 /* 单个UTF-16单元的"大写"形式（用于驱动器前缀的大小写无关比较）。
    Windows上走系统的大小写映射（CharUpperW），`Ä`/`ä`这类非ASCII盘符
    因而与ntpath.join的Unicode `.lower()` 口径一致；原先只转A-Z，非ASCII
-   盘符被当成跨盘、join丢弃前段（见开发疑问记录254五·255.13）。
+   盘符被当成跨盘、join丢弃前段（见.ai_changes/0.1/254五·255.13）。
    POSIX上路径区分大小写，这里保持ASCII口径即可（该比较只在Windows分支使用）。 */
 static viola$lang$uint16 upperUnit(viola$lang$uint16 c) {
 #ifdef _WIN32
@@ -283,7 +283,7 @@ static viola$lang$bool isExtendedUncPrefix(const viola$lang$string *s) {
 }
 #endif
 
-/* 按ntpath.splitroot的口径切出（驱动器, 根, 尾部）三段的长度（见开发疑问记录207五.4） */
+/* 按ntpath.splitroot的口径切出（驱动器, 根, 尾部）三段的长度（见.ai_changes/0.1/207五.4） */
 static viola$os$path$SplitRoot splitRoot(const viola$lang$string *path) {
     viola$os$path$SplitRoot sr;
     sr.driveLen = 0;
@@ -343,7 +343,7 @@ static viola$os$path$SplitRoot splitRoot(const viola$lang$string *path) {
 }
 
 /* 取路径的[index, index+length)段为新字符串；空段返回空串，不把内部指针拿去做
-   "NULL+0"运算（见开发疑问记录207五.2）。path为NULL时按空串处理。 */
+   "NULL+0"运算（见.ai_changes/0.1/207五.2）。path为NULL时按空串处理。 */
 static viola$lang$string *partOf(const viola$lang$string *path, viola$lang$uint64 index,
                                  viola$lang$uint64 length) {
     if (path == NULL || length == 0) {
@@ -368,14 +368,14 @@ static void splitRootParts(const viola$lang$string *path, viola$lang$string **dr
     *tail = partOf(path, sr.driveLen + sr.rootLen, sr.tailLen);
 }
 
-/* 递减引用计数，归零才析构（见开发疑问记录191） */
+/* 递减引用计数，归零才析构（见.ai_changes/0.1/191） */
 static void releaseLocalString(viola$lang$string *s, viola$threads$Listener *listener) {
     if (s != NULL && viola$lang$refcount_dec(&s->$refCount) == 0) {
         viola$lang$string$__del__$_0(s, listener);
     }
 }
 
-/* ================= 失败上报（见开发疑问记录210一.7、二.7） ================= */
+/* ================= 失败上报（见.ai_changes/0.1/210一.7、二.7） ================= */
 
 /* 按类别构造异常并写入listener->exception：文本由调用方给出（UTF-8字节序列，
    fromCharString按UTF-8解码为内部的UTF-16表示，由lang/exception.c的
@@ -385,7 +385,7 @@ static void releaseLocalString(viola$lang$string *s, viola$threads$Listener *lis
    （native_async.c）同样在原生调用之后取走它并重新发布。
    listener为NULL时静默返回（正常路径不会发生）。
 
-   227轮起按CPython的分族抛出（见开发疑问记录227二.1）：原先一律抛
+   227轮起按CPython的分族抛出（见.ai_changes/0.1/227二.1）：原先一律抛
    viola.lang.exception.Exception基类，而CPython对这些失败抛ValueError/
    OSError家族，移植代码里的`catch (ValueError)`/`catch (OSError)`因而接不到。
    kind由各helper按CPython 3.14的实测行为选定：errno式失败走
@@ -398,7 +398,7 @@ static void raiseOsError(viola$threads$Listener *listener, viola$lang$exception$
 
 /* 异常文本里单个路径的最大字节数。超长路径（如"路径过长"失败现场，见
    ENAMETOOLONG）会把定长的消息缓冲整个占满、把**原因文本**挤掉；而口径要求
-   文本必须同时含函数名、动作、路径与原因（见开发疑问记录210一.7），
+   文本必须同时含函数名、动作、路径与原因（见.ai_changes/0.1/210一.7），
    故超出部分截断并加省略号，保证原因始终可见。 */
 #define VIOLA_PATH_MESSAGE_PATH_MAX 200
 
@@ -406,7 +406,7 @@ static void raiseOsError(viola$threads$Listener *listener, viola$lang$exception$
    调用方的buffer必须至少有 VIOLA_PATH_MESSAGE_PATH_MAX + 4 字节；
    路径为NULL时写"?"。 */
 static void pathTextForMessage(const viola$lang$string *path, char *buffer, size_t size) {
-    /* NULL归一来的空串在报文里显示为<NULL>（见开发疑问记录235二.6） */
+    /* NULL归一来的空串在报文里显示为<NULL>（见.ai_changes/0.1/235二.6） */
     char *text = viola$lang$string$toDisplayCharString(path);
     size_t full;
     size_t n;
@@ -438,7 +438,7 @@ static void pathTextForMessage(const viola$lang$string *path, char *buffer, size
    非ASCII路径不会变成乱码；含内嵌NUL的路径只打印NUL之前的部分（见
    raiseInvalidPathError，那里的原因文本会说明这一点）；超长路径截断到
    VIOLA_PATH_MESSAGE_PATH_MAX字节并加省略号，以免挤掉原因文本。
-   异常类按errno选（见开发疑问记录227二.1）：与CPython一致，ENOENT ->
+   异常类按errno选（见.ai_changes/0.1/227二.1）：与CPython一致，ENOENT ->
    FileNotFoundError、EEXIST -> FileExistsError、EACCES/EPERM -> PermissionError、
    EISDIR -> IsADirectoryError、ENOTDIR -> NotADirectoryError，其余落到OSError。 */
 static void raisePathError(viola$threads$Listener *listener, const char *functionName,
@@ -454,7 +454,7 @@ static void raisePathError(viola$threads$Listener *listener, const char *functio
 }
 
 /* 双路径操作（samefile）失败的异常文本：两个路径都给出。
-   异常类按errno选（见开发疑问记录227二.1）：CPython的os.path.samefile对缺失的
+   异常类按errno选（见.ai_changes/0.1/227二.1）：CPython的os.path.samefile对缺失的
    任一路径抛FileNotFoundError，与单路径族同口径。 */
 static void raiseTwoPathError(viola$threads$Listener *listener, const char *functionName,
                               const char *verb, const viola$lang$string *path,
@@ -471,7 +471,7 @@ static void raiseTwoPathError(viola$threads$Listener *listener, const char *func
 }
 
 /* 描述符对操作（sameopenfile）失败的异常文本。
-   异常类按errno选（见开发疑问记录227二.1）。 */
+   异常类按errno选（见.ai_changes/0.1/227二.1）。 */
 static void raiseTwoFdError(viola$threads$Listener *listener, const char *functionName,
                             const char *verb, viola$lang$int32 fd, viola$lang$int32 fd2,
                             int errorNumber) {
@@ -486,7 +486,7 @@ static void raiseTwoFdError(viola$threads$Listener *listener, const char *functi
    系统调用会作用在与调用方给出的**不同的**路径上，故这是真正的失败而不是
    "目标不存在"（CPython对这类路径抛ValueError("embedded null byte")）。
    路径只打印NUL之前的部分，原因给出strerror(EINVAL)并补一句说明。
-   异常类是ValueError（见开发疑问记录227二.1）：参数值本身不合法，
+   异常类是ValueError（见.ai_changes/0.1/227二.1）：参数值本身不合法，
    与errno式的系统调用失败不是一类（CPython实测：os.path.getsize("a\0b") ->
    ValueError("embedded null character")）。 */
 static void raiseInvalidPathError(viola$threads$Listener *listener, const char *functionName,
@@ -572,17 +572,17 @@ void viola$os$path$isabs(viola$lang$string *path, viola$lang$bool *result,
     path = VIOLA_STRING_NONNULL(path);
     (void)listener;
 #ifdef _WIN32
-    /* 与ntpath.isabs（CPython 3.14）逐字一致（见开发疑问记录207五.4、223二.13）：
+    /* 与ntpath.isabs（CPython 3.14）逐字一致（见.ai_changes/0.1/207五.4、223二.13）：
        取前3个单元、把'/'换成'\\'后，以":\\"（第2单元是冒号、第3单元是分隔符）或
        "\\\\"（两个前导分隔符）开头才算绝对路径。
        "C:\\"、"1:/"这类"驱动器+根分隔符"与UNC（"//server"）是绝对路径；
        "C:"、"C:a"、"C:."、"a:b"这类驱动器相对路径不是（原先只要有驱动器前缀就算）。
        驱动器前缀的冒号前不必是字母，故这里直接看前3个单元、不走splitRoot的
-       驱动器前缀切分（见开发疑问记录209）。
+       驱动器前缀切分（见.ai_changes/0.1/209）。
        **单前导分隔符（"/"、"\\"、"/a"、"\\a\\b"）自本轮起判为相对路径**：Python 3.13
        起ntpath把s[:3]换成"\\"后按上表判定，单分隔符不再算绝对（本库原先沿用旧口径，
        与同库的ismount对"根"的判定自相矛盾——isabs("/")=true而ismount("/")=false，
-       见开发疑问记录223二.13的答复"前者应当统一"）。 */
+       见.ai_changes/0.1/223二.13的答复"前者应当统一"）。 */
     viola$lang$bool driveRooted = path->length >= 3 &&
                                   path->data[1] == (viola$lang$uint16)':' &&
                                   isSep(path->data[2]);
@@ -598,12 +598,12 @@ void viola$os$path$dirname(viola$lang$string *path, viola$lang$string **result,
                            viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
     (void)listener;
-    /* 与ntpath.dirname口径一致（见开发疑问记录207五.4）：先按splitroot切出驱动器/
+    /* 与ntpath.dirname口径一致（见.ai_changes/0.1/207五.4）：先按splitroot切出驱动器/
        根前缀，再在尾部里回扫最后一个分隔符；目录部分末尾的分隔符全部去掉
        （dirname("x/")=="x"、dirname("a//b")=="a"、dirname("a/b/")=="a/b"），
        而驱动器/UNC前缀本身保持原样（dirname("//server/share")=="//server/share"）。
        原先目录部分整体保留末尾分隔符并丢掉驱动器前缀之外的根，
-       dirname("x/")得空串、dirname("//server/share")得"//server"，见开发疑问记录207。 */
+       dirname("x/")得空串、dirname("//server/share")得"//server"，见.ai_changes/0.1/207。 */
     viola$os$path$SplitRoot sr = splitRoot(path);
     viola$lang$uint64 tailStart = sr.driveLen + sr.rootLen;
     viola$lang$uint64 end = path->length;
@@ -642,12 +642,12 @@ void viola$os$path$basename(viola$lang$string *path, viola$lang$string **result,
                             viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
     (void)listener;
-    /* 与ntpath.basename口径一致（见开发疑问记录207五.4）：尾部里最后一个分隔符
+    /* 与ntpath.basename口径一致（见.ai_changes/0.1/207五.4）：尾部里最后一个分隔符
        之后的全部内容，分隔符在末尾时为空串（basename("x/")==""、
        basename("a/b/")==""），驱动器/UNC前缀本身不算文件名
        （basename("C:a")=="a"、basename("//server/share")==""）。
        原先会先去掉末尾分隔符再取最后一段，于是basename("x/")=="x"、
-       basename("//server/share")=="share"，见开发疑问记录207。 */
+       basename("//server/share")=="share"，见.ai_changes/0.1/207。 */
     viola$os$path$SplitRoot sr = splitRoot(path);
     viola$lang$uint64 tailStart = sr.driveLen + sr.rootLen;
     viola$lang$uint64 start = path->length;
@@ -664,12 +664,12 @@ void viola$os$path$split(viola$lang$string *path, viola$lang$string$$array **res
     viola$lang$string *tail = NULL;
     viola$os$path$dirname(path, &head, listener);
     viola$os$path$basename(path, &tail, listener);
-    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$string$$array *arr = (viola$lang$string$$array *)viola$malloc(
         sizeof(viola$lang$string$$array));
     arr->$refCount = 1;
     arr->$parent = NULL;
-    /* 运行期类型信息：(as T)的动态转换据此判别实际类型（见开发疑问记录216） */
+    /* 运行期类型信息：(as T)的动态转换据此判别实际类型（见.ai_changes/0.1/216） */
     arr->$$vtable = (viola$lang$ptr)&viola$lang$string$$array$$tag;
     arr->size = 2;
     arr->data = (viola$lang$string **)viola$mallocArray(2, sizeof(viola$lang$string *));
@@ -680,7 +680,7 @@ void viola$os$path$split(viola$lang$string *path, viola$lang$string$$array **res
 
 void viola$os$path$splitext(viola$lang$string *path, viola$lang$string$$array **result,
                             viola$threads$Listener *listener) {
-    /* NULL按空串口径参与（本入口原先漏了归一，见开发疑问记录235五.4：splitext(null)
+    /* NULL按空串口径参与（本入口原先漏了归一，见.ai_changes/0.1/235五.4：splitext(null)
        会解引用空指针崩溃0xC0000374，其余路径入口都已归一） */
     path = VIOLA_STRING_NONNULL(path);
     (void)listener;
@@ -703,7 +703,7 @@ void viola$os$path$splitext(viola$lang$string *path, viola$lang$string$$array **
         /* 基名开头连续的点不算扩展名分隔：".bashrc"、".."、"dir/.hidden"都不拆分
            （与Python的os.path.splitext一致）。原先只判断"点不在下标0"，于是
            "dir/.hidden"被拆成"dir/"与".hidden"、'..'被拆成'.'与'.'、'...'被拆成
-           '..'与'.'，见开发疑问记录205。 */
+           '..'与'.'，见.ai_changes/0.1/205。 */
         viola$lang$bool allDots = true;
         for (viola$lang$uint64 j = lastSep; j < dotIdx; j++) {
             if (path->data[j] != (viola$lang$uint16)'.') {
@@ -715,7 +715,7 @@ void viola$os$path$splitext(viola$lang$string *path, viola$lang$string$$array **
             lastDot = dotIdx;
         }
     }
-    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$string$$array *arr = (viola$lang$string$$array *)viola$malloc(
         sizeof(viola$lang$string$$array));
     arr->$refCount = 1;
@@ -733,9 +733,9 @@ void viola$os$path$splitext(viola$lang$string *path, viola$lang$string$$array **
     *result = arr;
 }
 
-/* os.path.splitdrive（第267轮新增，见开发疑问记录71.txt二.9的答复"可以"）：
+/* os.path.splitdrive（第267轮新增，见.ai_changes/0.1/266.txt二.9的答复"可以"）：
    CPython的splitdrive = (splitroot的三段里 drive, root+tail)。splitRoot已是
-   ntpath.splitroot的逐行移植（isabs/ismount早就用它，见开发疑问记录207五.4），
+   ntpath.splitroot的逐行移植（isabs/ismount早就用它，见.ai_changes/0.1/207五.4），
    故这里只需按splitRoot给出的driveLen切片：驱动器部分 = path[:driveLen]，
    其余部分 = path[driveLen:]（root+tail）。POSIX上splitRoot的driveLen恒为0、
    其余部分即整条路径，与posixpath.splitdrive一致。纯字符串运算，不访问
@@ -745,7 +745,7 @@ void viola$os$path$splitdrive(viola$lang$string *path, viola$lang$string$$array 
     path = VIOLA_STRING_NONNULL(path);
     (void)listener;
     viola$os$path$SplitRoot sr = splitRoot(path);
-    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：紧随其后逐个写入字段，无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$string$$array *arr = (viola$lang$string$$array *)viola$malloc(
         sizeof(viola$lang$string$$array));
     arr->$refCount = 1;
@@ -764,7 +764,7 @@ void viola$os$path$join(viola$lang$string$$array *paths, viola$lang$string **res
     viola$lang$string *root = NULL;
     viola$lang$string *rest = NULL;
     viola$lang$uint64 i;
-    /* 数组本身为NULL（数组的零值，即空数组）；见开发疑问记录236二.2的系统审计，
+    /* 数组本身为NULL（数组的零值，即空数组）；见.ai_changes/0.1/236二.2的系统审计，
        探针p8（235轮只归一了元素，数组为零值时在 paths->size 处崩溃0xC0000374） */
     if (paths == NULL || paths->size == 0) {
         /* ntpath.join()不带参数会抛TypeError；本库按"失败静默"的约定返回空串
@@ -772,13 +772,13 @@ void viola$os$path$join(viola$lang$string$$array *paths, viola$lang$string **res
         *result = newStringFromUnits(NULL, 0);
         return;
     }
-    /* 与ntpath.join口径一致（见开发疑问记录207五.4）：结果按（驱动器, 根, 尾部）
+    /* 与ntpath.join口径一致（见.ai_changes/0.1/207五.4）：结果按（驱动器, 根, 尾部）
        三段累积——后面带根的路径重置结果，驱动器不同则丢弃前面的路径，驱动器仅
        大小写不同则只换成后者的写法；两段尾部之间沿用前一段自己的末尾字符
        （末尾不是分隔符才补一个平台分隔符），于是join(["x/","b"])=="x/b"、
        join(["//","b"])=="//b"（UNC前缀保留）、join(["C:","a"])=="C:a"。
        原先用"取头段→去掉末尾分隔符→补一个平台分隔符→拼接"的做法，与ntpath
-       在上述几处都不一致（见开发疑问记录207）。 */
+       在上述几处都不一致（见.ai_changes/0.1/207）。 */
     splitRootParts(paths->data[0], &drive, &root, &rest);
     for (i = 1; i < paths->size; i++) {
         viola$lang$string *pDrive = NULL;
@@ -842,7 +842,7 @@ void viola$os$path$join(viola$lang$string$$array *paths, viola$lang$string **res
     }
     /* UNC与非绝对路径之间要补一个分隔符（ntpath.join的最后一步）：结果无根、尾部
        非空、驱动器不以':'或分隔符结尾时，驱动器与尾部之间加一个分隔符——
-       join(["//","b"])=="//b"就来自这里（见开发疑问记录207五.4）。 */
+       join(["//","b"])=="//b"就来自这里（见.ai_changes/0.1/207五.4）。 */
     {
         viola$lang$string *head = NULL;
         viola$lang$string *finalResult = NULL;
@@ -871,7 +871,7 @@ void viola$os$path$join(viola$lang$string$$array *paths, viola$lang$string **res
 }
 
 /* normpath的通用实现（组件级解析".."与"."）。
-   输入中分隔符已统一为平台分隔符。与ntpath.normpath口径一致（见开发疑问记录209）：
+   输入中分隔符已统一为平台分隔符。与ntpath.normpath口径一致（见.ai_changes/0.1/209）：
    先用splitroot切出（驱动器, 根, 尾部），前缀=驱动器+根；尾部按分隔符切成组件
    （空组件与"."组件不进入列表，与ntpath一致），逐个解析".."后拼成
    "前缀 + 组件（组件之间加一个分隔符）"——分隔符只出现在组件之间
@@ -879,7 +879,7 @@ void viola$os$path$join(viola$lang$string$$array *paths, viola$lang$string **res
    UNC共享名之后的那个分隔符都在前缀里）。原先把UNC前缀当普通组件、拼装时又按
    "结果末尾不是分隔符就补一个"处理，于是normpath("///")只得两个反斜杠、
    normpath("//server/share/")丢掉尾分隔符、normpath("\\\\.\\C:")把设备命名空间
-   读成"\\\\"，见开发疑问记录208五.2、209。 */
+   读成"\\\\"，见.ai_changes/0.1/208五.2、209。 */
 static viola$lang$string *normPathInternal(const viola$lang$string *path,
                                            viola$threads$Listener *listener) {
     viola$lang$uint64 prefixLen;
@@ -892,7 +892,7 @@ static viola$lang$string *normPathInternal(const viola$lang$string *path,
     /* 只有"驱动器+分隔符"（如"C:\\"）或UNC/设备前缀带根时才是根。"C:"是**驱动器
        相对路径**（相对C盘的当前目录），此时".."不能当"越根"丢弃，否则
        normpath("C:..")会给出"C:"——把一个有意义的路径静默改成别的路径；
-       Python的ntpath.normpath对"C:.."保持原样，见开发疑问记录206。 */
+       Python的ntpath.normpath对"C:.."保持原样，见.ai_changes/0.1/206。 */
     rooted = sr.rootLen > 0;
 #else
     /* POSIX：前导斜杠是根，恰好两个前导斜杠保留两个（与posixpath.splitroot一致），
@@ -910,7 +910,7 @@ static viola$lang$string *normPathInternal(const viola$lang$string *path,
 #endif
     /* 收集组件（跳过分隔符；空组件与"."组件与ntpath一样不进列表） */
     /* 分配走OOM助手（元素个数乘元素大小由助手做溢出检查）：随后逐个写入，
-       无回退（见开发疑问记录207五.2） */
+       无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$string **components = (viola$lang$string **)viola$mallocArray(
         path->length + 1, sizeof(viola$lang$string *));
     viola$lang$uint64 compCount = 0;
@@ -937,13 +937,13 @@ static viola$lang$string *normPathInternal(const viola$lang$string *path,
         viola$lang$bool isDotDot = c->length == 2 && c->data[0] == (viola$lang$uint16)'.' &&
                                    c->data[1] == (viola$lang$uint16)'.';
         if (isDotDot) {
-            /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见开发疑问记录191） */
+            /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见.ai_changes/0.1/191） */
             if (c != NULL && viola$lang$refcount_dec(&c->$refCount) == 0) {
                 viola$lang$string$__del__$_0(c, listener);
             }
             /* 栈顶是已保留的".."时不能再抵消它：相对路径开头的多个".."都要保留，
                否则"..\\.."会被折叠成"."（既丢失信息，也与Python的ntpath.normpath
-               不一致），见开发疑问记录205。 */
+               不一致），见.ai_changes/0.1/205。 */
             viola$lang$bool topIsParent = false;
             if (outCount > 0) {
                 viola$lang$string *top = components[outCount - 1];
@@ -963,7 +963,7 @@ static viola$lang$string *normPathInternal(const viola$lang$string *path,
         components[outCount++] = c;
     }
     /* 组装：前缀 + 组件（分隔符只加在组件之间；ntpath同此，normpath("C:a")不会
-       被拼成"C:\\a"，见开发疑问记录206） */
+       被拼成"C:\\a"，见.ai_changes/0.1/206） */
     viola$lang$string *resultStr = newStringFromUnits(path->data, prefixLen);
     for (viola$lang$uint64 i = 0; i < outCount; i++) {
         if (i > 0) {
@@ -983,7 +983,7 @@ static viola$lang$string *normPathInternal(const viola$lang$string *path,
         viola$lang$uint16 dot = (viola$lang$uint16)'.';
         viola$lang$string *old = resultStr;
         resultStr = newStringFromUnits(&dot, 1);
-        /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见开发疑问记录191） */
+        /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见.ai_changes/0.1/191） */
         if (old != NULL && viola$lang$refcount_dec(&old->$refCount) == 0) {
             viola$lang$string$__del__$_0(old, listener);
         }
@@ -1009,13 +1009,13 @@ void viola$os$path$normpath(viola$lang$string *path, viola$lang$string **result,
 void viola$os$path$commonprefix(viola$lang$string$$array *paths, viola$lang$string **result,
                                 viola$threads$Listener *listener) {
     (void)listener;
-    /* 数组本身为NULL即空数组（见开发疑问记录236二.2的系统审计，探针p9）：
+    /* 数组本身为NULL即空数组（见.ai_changes/0.1/236二.2的系统审计，探针p9）：
        235轮只归一了元素，数组为零值时在 paths->size 处崩溃0xC0000374 */
     if (paths == NULL || paths->size == 0) {
         *result = newStringFromUnits(NULL, 0);
         return;
     }
-    /* 元素同样按"NULL即空串"归一（见开发疑问记录235五.4）：数组元素可以是零值
+    /* 元素同样按"NULL即空串"归一（见.ai_changes/0.1/235五.4）：数组元素可以是零值
        （条件分支里未赋值的字符串变量），原先直接解引用会崩溃0xC0000374 */
     viola$lang$string *first = VIOLA_STRING_NONNULL(paths->data[0]);
     viola$lang$uint64 common = first->length;
@@ -1081,16 +1081,16 @@ static viola$lang$bool componentAt(const viola$lang$string *s, viola$lang$uint64
 
 void viola$os$path$commonpath(viola$lang$string$$array *paths, viola$lang$string **result,
                               viola$threads$Listener *listener) {
-    /* 与ntpath.commonpath口径一致（见开发疑问记录209）：各输入先归一化分隔符，再用
+    /* 与ntpath.commonpath口径一致（见.ai_changes/0.1/209）：各输入先归一化分隔符，再用
        splitroot切出（驱动器, 根, 尾部）——驱动器必须大小写无关地相同、根形态必须
        逐项一致；尾部按分隔符切成组件（空组件与"."组件与ntpath一样都不算组件），
        公共部分取各组件的逐项公共前缀（比较大小写无关，输出用首项的写法）。结果是
        "首项的（驱动器+根）+ 公共组件（组件之间加一个分隔符）"，于是UNC/设备前缀的
        双反斜杠与根分隔符都原样保留（commonpath(["//s/share/a","//s/share/b"])得
        "\\\\s\\share\\"，与ntpath一致）——原先把UNC前缀当普通组件、又丢掉根分隔符，
-       得"\\s\\share"，见开发疑问记录208五.1。跨盘符/有根无根混合/空数组时仍按本模块
+       得"\\s\\share"，见.ai_changes/0.1/208五.1。跨盘符/有根无根混合/空数组时仍按本模块
        "失败不抛异常"的口径返回空串（CPython此时抛ValueError，见手册）。 */
-    /* 数组本身为NULL即空数组（见开发疑问记录236二.2的系统审计，探针p10）：
+    /* 数组本身为NULL即空数组（见.ai_changes/0.1/236二.2的系统审计，探针p10）：
        235轮只归一了元素，数组为零值时在 paths->size 处崩溃0xC0000374 */
     if (paths == NULL || paths->size == 0) {
         *result = newStringFromUnits(NULL, 0);
@@ -1098,7 +1098,7 @@ void viola$os$path$commonpath(viola$lang$string$$array *paths, viola$lang$string
     }
     viola$lang$uint64 count = paths->size;
     /* 分配走OOM助手（元素个数乘元素大小由助手做溢出检查）：随后逐个写入，
-       无回退（见开发疑问记录207五.2） */
+       无回退（见.ai_changes/0.1/207五.2） */
     viola$lang$string **norm = (viola$lang$string **)viola$mallocArray(
         count, sizeof(viola$lang$string *));
     viola$lang$uint64 *driveLen = (viola$lang$uint64 *)viola$mallocArray(
@@ -1106,7 +1106,7 @@ void viola$os$path$commonpath(viola$lang$string$$array *paths, viola$lang$string
     viola$lang$uint64 *tailStart = (viola$lang$uint64 *)viola$mallocArray(
         count, sizeof(viola$lang$uint64));
     for (viola$lang$uint64 i = 0; i < count; i++) {
-        /* 元素同 commonprefix：零值按空串归一（见开发疑问记录235五.4） */
+        /* 元素同 commonprefix：零值按空串归一（见.ai_changes/0.1/235五.4） */
         norm[i] = withPlatformSeps(VIOLA_STRING_NONNULL(paths->data[i]));
         viola$os$path$SplitRoot sr = splitRoot(norm[i]);
         driveLen[i] = sr.driveLen;
@@ -1115,7 +1115,7 @@ void viola$os$path$commonpath(viola$lang$string$$array *paths, viola$lang$string
     /* 驱动器必须一致（大小写无关）、根形态必须逐项一致，否则返回空串。原先把
        "有根/无根"按首项一刀切，于是["/a","b"]返回"\"、["a","/b"]返回空串；驱动器
        又只按字节比较，于是["C:/a","c:/b"]被误判为跨盘符——两者都与ntpath不一致，
-       见开发疑问记录208五、三.15。 */
+       见.ai_changes/0.1/208五、三.15。 */
     viola$lang$bool consistent = true;
     for (viola$lang$uint64 i = 1; i < count && consistent; i++) {
         if (driveLen[i] != driveLen[0] ||
@@ -1189,7 +1189,7 @@ void viola$os$path$commonpath(viola$lang$string$$array *paths, viola$lang$string
 
 /* ================= 大小写与环境变量（normcase/expanduser/expandvars） ================= */
 /* 三个入口都只做纯字符串运算与环境变量查询，不访问文件系统，失败不上报
-   （同文件头的①）。环境变量查询按平台分（见开发疑问记录45.txt二.4）：
+   （同文件头的①）。环境变量查询按平台分（见.ai_changes/0.1/240.txt二.4）：
    - Windows：GetEnvironmentVariableW——**大小写无关**（os.environ的口径，
      3.14.7实测os.path.expandvars("%Path%")与"%PATH%"同值）；"存在但值为空串"
      与"不存在"要分开（os.environ把前者当存在）。实测这两种情形函数都返回0：
@@ -1244,7 +1244,7 @@ static void unitBufferReserve(viola$os$path$UnitBuffer *buffer, viola$lang$uint6
     while (grown < needed) {
         grown *= 2;
     }
-    /* 增长走OOM助手（见开发疑问记录207五.2） */
+    /* 增长走OOM助手（见.ai_changes/0.1/207五.2） */
     buffer->data = (viola$lang$uint16 *)viola$realloc(
         buffer->data, (size_t)grown * sizeof(viola$lang$uint16));
     buffer->capacity = grown;
@@ -1796,7 +1796,7 @@ void viola$os$path$expandvars(viola$lang$string *path, viola$lang$string **resul
    同形：绝对路径（按上面的isabs口径）直接用规范化结果；相对路径接到当前工作目录
    之后再做一次normpath。调用方移交normalized的所有权（本函数负责释放）。
    原先失败时"原样返回未规范化的输入"：abspath("x/")在失败路径上会带着尾分隔符
-   返回，与成功路径不一致（见开发疑问记录223二.12）。 */
+   返回，与成功路径不一致（见.ai_changes/0.1/223二.12）。 */
 static viola$lang$string *abspathFallback(viola$lang$string *normalized,
                                           viola$threads$Listener *listener) {
     viola$lang$bool abs = false;
@@ -1827,10 +1827,10 @@ void viola$os$path$abspath(viola$lang$string *path, viola$lang$string **result,
                            viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
 #ifdef _WIN32
-    /* 内嵌NUL：抛异常（见开发疑问记录223二.12的答复"内嵌NUL应当抛异常"）。
+    /* 内嵌NUL：抛异常（见.ai_changes/0.1/223二.12的答复"内嵌NUL应当抛异常"）。
        toWide/GetFullPathNameW都只看NUL之前的部分，于是abspath("真实路径\0尾巴")
        会解析到**另一个真实路径**上——这是非法路径而不是"目标不存在"，
-       与realpath/ismount同一口径（原先静默截断，见开发疑问记录222一.34(a)）。
+       与realpath/ismount同一口径（原先静默截断，见.ai_changes/0.1/222一.34(a)）。
        与CPython的偏离：CPython 3.14的ntpath.abspath是纯字符串运算
        （_getfullpathname失败后落到normpath(join(cwd,path))），实测
        abspath("a\0b")原样保留NUL、不抛异常；本库按用户答复改为抛异常。 */
@@ -1842,15 +1842,15 @@ void viola$os$path$abspath(viola$lang$string *path, viola$lang$string **result,
     /* 与ntpath.abspath（CPython 3.14）同序：先normpath（纯字符串、不查文件系统），
        再GetFullPathNameW。由此尾分隔符与"."/".."分量在进系统调用之前就被规范化，
        abspath("x/")与abspath("x")结果相同（原先保留尾分隔符，x/与x结果不等，
-       还与自家的normpath自相矛盾，见开发疑问记录222一.34(a)、223二.12）。
+       还与自家的normpath自相矛盾，见.ai_changes/0.1/222一.34(a)、223二.12）。
        空路径由normpath("")=="."覆盖（绝对路径即当前目录，与CPython一致；
-       原先为GetFullPathNameW("")的失败单独写了_wgetcwd分支，见开发疑问记录205）。 */
+       原先为GetFullPathNameW("")的失败单独写了_wgetcwd分支，见.ai_changes/0.1/205）。 */
     viola$lang$string *normalized = NULL;
     viola$os$path$normpath(path, &normalized, listener);
     wchar_t *wide = toWide(normalized);
     /* 先问所需长度再取结果（GetFullPathNameW(path, 0, NULL, NULL)），
        长路径因此不受固定缓冲区限制（原先缓冲区固定为MAX_PATH*4，
-       ≥1040单元的路径会落到失败分支，见开发疑问记录223二.12） */
+       ≥1040单元的路径会落到失败分支，见.ai_changes/0.1/223二.12） */
     DWORD needed = GetFullPathNameW(wide, 0, NULL, NULL);
     if (needed == 0) {
         free(wide);
@@ -1858,7 +1858,7 @@ void viola$os$path$abspath(viola$lang$string *path, viola$lang$string **result,
         return;
     }
     /* 分配走OOM助手：紧随其后由GetFullPathNameW逐单元写入，无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     wchar_t *buffer = (wchar_t *)viola$mallocArray(needed, sizeof(wchar_t));
     DWORD len = GetFullPathNameW(wide, needed, buffer, NULL);
     free(wide);
@@ -1887,20 +1887,20 @@ void viola$os$path$abspath(viola$lang$string *path, viola$lang$string **result,
     viola$lang$string *sepStr = newStringFromUnits(&sep, 1);
     viola$lang$string *withSep = concatStrings(cwdStr, sepStr, listener);
     viola$lang$string *joined = concatStrings(withSep, path, listener);
-    /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见开发疑问记录191） */
+    /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见.ai_changes/0.1/191） */
     if (cwdStr != NULL && viola$lang$refcount_dec(&cwdStr->$refCount) == 0) {
         viola$lang$string$__del__$_0(cwdStr, listener);
     }
-    /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见开发疑问记录191） */
+    /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见.ai_changes/0.1/191） */
     if (sepStr != NULL && viola$lang$refcount_dec(&sepStr->$refCount) == 0) {
         viola$lang$string$__del__$_0(sepStr, listener);
     }
-    /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见开发疑问记录191） */
+    /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见.ai_changes/0.1/191） */
     if (withSep != NULL && viola$lang$refcount_dec(&withSep->$refCount) == 0) {
         viola$lang$string$__del__$_0(withSep, listener);
     }
     viola$lang$string *normalized = normPathInternal(joined, listener);
-    /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见开发疑问记录191） */
+    /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见.ai_changes/0.1/191） */
     if (joined != NULL && viola$lang$refcount_dec(&joined->$refCount) == 0) {
         viola$lang$string$__del__$_0(joined, listener);
     }
@@ -1937,11 +1937,11 @@ typedef struct viola$os$path$PathRequest {
     viola$lang$bool *resultBool;
     viola$lang$uint64 *resultU64;
     viola$lang$string **resultString;
-    /* 失败上报（见开发疑问记录210一.7、二.7）：处理器在失败时写入errno，
+    /* 失败上报（见.ai_changes/0.1/210一.7、二.7）：处理器在失败时写入errno，
        成功保持0；公开入口在submitOrRun返回后据此上报可捕获异常。
        请求对象用viola$calloc分配，故此字段初值为0。 */
     int errorNumber;
-    /* ismount专用（见开发疑问记录226二.12）：路径含内嵌'\0'、且按ntpath.ismount
+    /* ismount专用（见.ai_changes/0.1/226二.12）：路径含内嵌'\0'、且按ntpath.ismount
        的算法**走到了最后一步查卷名**（GetVolumePathNameW）时为1——只有这一步
        才会在CPython里撞上NUL抛ValueError，"驱动器根/UNC根"形状在splitroot一步
        就返回、不抛。处理器不能抛异常（没有listener），故把判定结果带出来，
@@ -1961,7 +1961,7 @@ static void yieldCPU(void) {
 /* 子线程提交请求并等待主线程执行（主线程直接执行） */
 static void submitOrRun(viola$os$path$PathRequest *request, viola$threads$Listener *listener) {
     /* 按当前线程判断是否为主线程：执行本任务的线程可能已改写
-       listener->currentThreadId（见开发疑问记录113） */
+       listener->currentThreadId（见.ai_changes/0.1/113） */
     if (listener != NULL && viola$threads$isMainThread()) {
         viola$lang$global_resource_manager$handleRequest(&request->base);
         return;
@@ -1998,7 +1998,7 @@ static viola$lang$int64 fileTimeToUnixSeconds(const FILETIME *ft) {
     return (viola$lang$int64)((ticks - 116444736000000000ULL) / 10000000ULL);
 }
 
-/* Windows上按CPython的win32_xstat口径取stat（见开发疑问记录216；与viola/os.c的
+/* Windows上按CPython的win32_xstat口径取stat（见.ai_changes/0.1/216；与viola/os.c的
    statFromHandle是同一套调用序列，两个编译单元各持一份）：
      · 打开用0访问权限+全共享+FILE_FLAG_BACKUP_SEMANTICS，followLink为false时
        再加FILE_FLAG_OPEN_REPARSE_POINT（打开链接本身而不是目标）——与CPython
@@ -2043,7 +2043,7 @@ static viola$lang$bool statFromHandleInto(const wchar_t *wide, viola$lang$bool f
     if (h == INVALID_HANDLE_VALUE) {
         /* 掩码0打不开：控制台设备（"CON"/"\\.\CON"）要读权限，掩码0与
            FILE_READ_ATTRIBUTES都给ERROR_INVALID_PARAMETER(87)（实测），
-           故按devicePathExists同一形状再用GENERIC_READ探一次（见开发疑问记录
+           故按devicePathExists同一形状再用GENERIC_READ探一次（见.ai_changes/0.1/
            224二.7；CPython的os.path.getsize("CON")为0）。 */
         h = CreateFileW(wide, GENERIC_READ,
                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -2055,7 +2055,7 @@ static viola$lang$bool statFromHandleInto(const wchar_t *wide, viola$lang$bool f
             /* CRT把"名字含非法字符"折叠成errno=ENOENT（GetLastError仍是
                ERROR_INVALID_NAME(123)）；CPython的os.path.getsize/getmtime对
                "C:\\zz<>b"给EINVAL(22)。与os.c的statFromHandle同一改法
-               （见开发疑问记录254五·255.13）；其余形状保持CRT的errno。 */
+               （见.ai_changes/0.1/254五·255.13）；其余形状保持CRT的errno。 */
             *errorNumber = GetLastError() == ERROR_INVALID_NAME ? EINVAL : errno;
             return false;
         }
@@ -2143,14 +2143,14 @@ typedef struct _stat64 pathStatBuf;
 typedef struct stat pathStatBuf;
 #endif
 
-/* 在被折叠的两种形状上把errno改写成POSIX口径（见开发疑问记录212二.9）：
+/* 在被折叠的两种形状上把errno改写成POSIX口径（见.ai_changes/0.1/212二.9）：
    Windows的CRT对"把文件当目录用"（file/sub）和"过长路径"（≥MAX_PATH且无
    \\?\ 前缀）一律给ENOENT + GetLastError=ERROR_PATH_NOT_FOUND(3)，与"缺失
    目录下的缺失文件"完全相同，故errno本身区分不出来，只能在errno之外实地查询：
      · 长度规则：GetFullPathNameW(path)得到的绝对路径长度-1 > MAX_PATH -> ENAMETOOLONG
      · 尾随分隔符后的目标存在且不是目录（`file/`）-> ENOTDIR；
        祖先分量是文件但无尾随分隔符（`file/sub`）时CPython给
-       FileNotFoundError，保持ENOENT（见开发疑问记录254五·255.14）
+       FileNotFoundError，保持ENOENT（见.ai_changes/0.1/254五·255.14）
    两者都只用不碰errno的Win32调用（见报告里的实测证据），故不会破坏已取走的
    errno；仅在errno为ENOENT/EINVAL且路径非空、非 \\?\ \\.\ 前缀时才做这件事
    （空串是另一种形状：CPython给ENOENT/errno 2，本库保持ENOENT）。
@@ -2193,7 +2193,7 @@ static int refinePathError(const viola$lang$string *path, int errorNumber,
        非目录分量"是①的既有口径ENOTDIR——CPython在Windows上对
        stat("file/")/getsize("file/")/chdir("file/")同样给
        NotADirectoryError(winerror 267)，本库的listdir在②之外已给同一文本
-       （见开发疑问记录245五·F6）。剥掉尾随分隔符后若该路径存在且不是目录，
+       （见.ai_changes/0.1/245五·F6）。剥掉尾随分隔符后若该路径存在且不是目录，
        按ENOTDIR上报；根（"/"、"C:/"）除外。 */
     {
         size_t end = wcslen(wide);
@@ -2207,7 +2207,7 @@ static int refinePathError(const viola$lang$string *path, int errorNumber,
         /* 写回ENOTDIR的条件：errno为ENOENT（stat/getsize/lstat一族：CRT对
            "file\"给ENOENT），或本入口是"目标必须是目录"的形态（targetMustBeDir
            ——chdir/rmdir/listdir等；`_wchdir("file\")`给的是EINVAL，
-           CPython同样给NotADirectoryError，见开发疑问记录245五·F6的补修）。
+           CPython同样给NotADirectoryError，见.ai_changes/0.1/245五·F6的补修）。
            **打开/截断族**（os.open/os.truncate，targetMustBeDir为假）不在此列：
            CPython对open("file\")/truncate("file\")给EINVAL(22)，实测一致 */
         if (stripped > 0 && stripped < end
@@ -2227,7 +2227,7 @@ static int refinePathError(const viola$lang$string *path, int errorNumber,
        os.stat/lstat/mkdir/rmdir/remove/rename/listdir/chdir/utime/chmod/
        truncate/open("a.txt/sub") 在3.14.7上全是FileNotFoundError(winerror 3)；
        只有尾随分隔符形状（`file/`）才给NotADirectoryError。原先这里逐级检查
-       祖先并把它们一律改写成ENOTDIR，与CPython不符（见开发疑问记录254
+       祖先并把它们一律改写成ENOTDIR，与CPython不符（见.ai_changes/0.1/254
        五·255.14）。尾随形状已由上面的③处理，故这里保持CRT的ENOENT。 */
     free(wide);
     return errorNumber;
@@ -2241,7 +2241,7 @@ static int refinePathError(const viola$lang$string *path, int errorNumber,
 }
 #endif
 
-/* 取路径的stat并保留失败原因（见开发疑问记录210二.7）：成功返回true；
+/* 取路径的stat并保留失败原因（见.ai_changes/0.1/210二.7）：成功返回true；
    失败返回false且把errno写入*errorNumber——errno是线程局部的，必须在这里
    立即取走（回到调用方线程时它可能已被改写）。followLink为false时用lstat
    （不跟随符号链接；Windows上两者一致）。 */
@@ -2290,7 +2290,7 @@ static viola$lang$bool statBufIsReg(const pathStatBuf *st) {
 
 /* 类型判定：POSIX直接用S_ISLNK；Windows由pathStat按重解析点tag给出S_IFLNK
    （见statFromHandleInto；junction的tag是MOUNT_POINT、不算链接，见
-   开发疑问记录216），故两边同一份实现。 */
+   .ai_changes/0.1/216），故两边同一份实现。 */
 static viola$lang$bool statBufIsLink(const pathStatBuf *st) {
 #ifdef _WIN32
     return (st->st_mode & _S_IFMT) == VIOLA_PATH_S_IFLNK;
@@ -2303,7 +2303,7 @@ static viola$lang$bool statBufIsLink(const pathStatBuf *st) {
 /* 设备名（NUL/CON/CONIN$/CONOUT$）与"\\\\.\\"/"\\\\?\\"命名空间路径的探测：
    _waccess对它们给EINVAL（见handleExists），但CreateFileW能打开（CPython的
    os.stat同样打开它们，实测os.stat("nul")成功、mode为字符设备），故再探一次，
-   打开成功即视为存在（见开发疑问记录223二.13的答复"后者可以识别为存在"）。
+   打开成功即视为存在（见.ai_changes/0.1/223二.13的答复"后者可以识别为存在"）。
    两次尝试（本机实测，见报告的表）：
      · 访问掩码0：nul/conin$/conout$/"\\.\C:"/"\\?\C:\"/普通文件与目录都能打开，
        但"CON"给ERROR_INVALID_PARAMETER(87)；
@@ -2334,7 +2334,7 @@ static void handleExists(viola$lang$global_resource_manager$Request *base) {
     /* 内嵌NUL：存在与否都给false（谓词族口径；CPython的os.stat对它抛ValueError、
        ntpath.exists把ValueError吞掉返回False，实测exists("true_file\0tail")为false）。
        转宽字符串时NUL之后的部分会被丢掉，若不先判NUL，"nul\0x"会被当成"nul"而
-       误判为存在（见开发疑问记录223二.13）。 */
+       误判为存在（见.ai_changes/0.1/223二.13）。 */
     if (pathHasNul(req->path)) {
         *req->resultBool = false;
         req->done = 1;
@@ -2345,7 +2345,7 @@ static void handleExists(viola$lang$global_resource_manager$Request *base) {
         /* 目录联接/符号链接指向**不存在的目标**（悬挂链接）时_waccess按"条目
            本身存在"成功，而CPython的os.path.exists跟随链接、返回False（lexists
            才是True）——否则与同族谓词自相矛盾（isdir/isfile都以跟随目标的
-           stat为准，此时为False，见开发疑问记录245五·F3）。只在条目带重解析点
+           stat为准，此时为False，见.ai_changes/0.1/245五·F3）。只在条目带重解析点
            属性时复核一次（普通路径不多付代价），复核用与isdir/isfile同一份
            "跟随链接的stat"：stat失败即False（CPython对exists的判据就是
            os.stat不抛异常）。 */
@@ -2359,7 +2359,7 @@ static void handleExists(viola$lang$global_resource_manager$Request *base) {
             *req->resultBool = true;
         }
     } else {
-        /* 失败时立即取走errno（见开发疑问记录210二.7）。Windows的_waccess对
+        /* 失败时立即取走errno（见.ai_changes/0.1/210二.7）。Windows的_waccess对
            设备名与"\\\\.\\"命名空间路径给EINVAL（原先据此给false，是**假否定**：
            CPython的os.path.exists("nul")为true），对含"<>|?"等非法字符的路径
            也给EINVAL（这些形状CPython同样为false），故用CreateFileW再探一次，
@@ -2454,7 +2454,7 @@ static void handleIsFile(viola$lang$global_resource_manager$Request *base) {
 
 static void handleIsLink(viola$lang$global_resource_manager$Request *base) {
     viola$os$path$PathRequest *req = (viola$os$path$PathRequest *)base;
-    /* 两边同一套判定：lstat + S_ISLNK（见开发疑问记录216与statFromHandleInto）。
+    /* 两边同一套判定：lstat + S_ISLNK（见.ai_changes/0.1/216与statFromHandleInto）。
        改前Windows分支查的是"有没有重解析点属性"，于是junction（MOUNT_POINT）
        也被当成链接——CPython 3.14.7实测islink(junction)=False（bpo-37834），
        现在两边都只认IO_REPARSE_TAG_SYMLINK。 */
@@ -2470,12 +2470,12 @@ static void handleIsLink(viola$lang$global_resource_manager$Request *base) {
 static void handleIsJunction(viola$lang$global_resource_manager$Request *base) {
     viola$os$path$PathRequest *req = (viola$os$path$PathRequest *)base;
 #ifdef _WIN32
-    /* 与CPython的os.path.isjunction同口径（见开发疑问记录216）：lstat的重解析点
+    /* 与CPython的os.path.isjunction同口径（见.ai_changes/0.1/216）：lstat的重解析点
        tag是否为IO_REPARSE_TAG_MOUNT_POINT。CPython的实现是
        `os.lstat(path).st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT`；本库的
        Stat没有st_reparse_tag字段，故在处理器里直接读tag（同一句调用）。
        失败（缺失/不可读/不是重解析点）一律false，不置errorNumber——谓词族口径
-       （见开发疑问记录212二.10）：CPython的ntpath.isjunction把OSError与
+       （见.ai_changes/0.1/212二.10）：CPython的ntpath.isjunction把OSError与
        ValueError都吞掉返回False，含内嵌NUL的路径也一样（os.lstat抛ValueError
        后被吞），故这里也不需要入口级的NUL检查。 */
     wchar_t *wide = toWide(req->path);
@@ -2495,7 +2495,7 @@ static void handleIsJunction(viola$lang$global_resource_manager$Request *base) {
 #else
     /* POSIX：posixpath.isjunction就是"os.fspath(path); return False"——不查
        文件系统、不抛异常（含内嵌NUL的路径也返回false，故本处理器不读路径，
-       入口也不做NUL检查；见开发疑问记录216）。 */
+       入口也不做NUL检查；见.ai_changes/0.1/216）。 */
     (void)req->path;
     *req->resultBool = false;
 #endif
@@ -2542,7 +2542,7 @@ static viola$lang$string *trimTrailingSeps(const viola$lang$string *s) {
    upperUnit口径——卷路径都是ASCII，差别只在非ASCII的怪异名字上）。
    GetVolumePathNameW失败（驱动器不存在/未就绪，如实测的"A:\\b"给WinError 2）
    时CPython的nt._getvolumepathname抛OSError（实测FileNotFoundError errno 2），
-   本函数把该错误码经errorNumber带出（0=成功；见开发疑问记录224二.8：改前按
+   本函数把该错误码经errorNumber带出（0=成功；见.ai_changes/0.1/224二.8：改前按
    谓词族口径吞掉返回false，是**假否定**，现与CPython一致改由入口抛异常）。
    wide为NULL（转宽字符串失败）时不算文件系统错误、errorNumber保持0、给false。 */
 static viola$lang$bool isVolumeRoot(const viola$lang$string *path, int *errorNumber) {
@@ -2559,7 +2559,7 @@ static viola$lang$bool isVolumeRoot(const viola$lang$string *path, int *errorNum
         releaseLocalString(trimmedVolume, NULL);
         releaseLocalString(volume, NULL);
     } else if (wide != NULL) {
-        /* 失败原因立即取走（见开发疑问记录209二.6的做法）；CPython用
+        /* 失败原因立即取走（见.ai_changes/0.1/209二.6的做法）；CPython用
            PyErr_SetFromWindowsErr(0)，同样按GetLastError分类 */
         *errorNumber = errnoFromWindowsError(GetLastError());
     }
@@ -2571,7 +2571,7 @@ static viola$lang$bool isVolumeRoot(const viola$lang$string *path, int *errorNum
 static void handleIsMount(viola$lang$global_resource_manager$Request *base) {
     viola$os$path$PathRequest *req = (viola$os$path$PathRequest *)base;
 #ifdef _WIN32
-    /* 与ntpath.ismount（CPython 3.14）同一算法（见开发疑问记录223二.13的答复
+    /* 与ntpath.ismount（CPython 3.14）同一算法（见.ai_changes/0.1/223二.13的答复
        "前者应当统一"）：原先只做纯语法判定，把"驱动器根/UNC根"的判定与isabs的
        "根"定义割裂开，于是 isabs("/")=true 而 ismount("/")=false（同库两条谓词
        对"根"的定义相反），另有11种形状偏离ntpath的实测行为。现在按CPython的
@@ -2585,7 +2585,7 @@ static void handleIsMount(viola$lang$global_resource_manager$Request *base) {
             卷）。第⑤步要查文件系统，故不再是纯语法判定；"驱动器不存在/未就绪"
             （A:\b）时CPython在这一步抛FileNotFoundError，本库自224二.8起把失败
             记到req->errorNumber上，由入口抛异常（改前吞掉返回false）。
-    内嵌'\0'的路径（见开发疑问记录226二.12）：ntpath.ismount的①abspath与②
+    内嵌'\0'的路径（见.ai_changes/0.1/226二.12）：ntpath.ismount的①abspath与②
     splitroot都是**纯字符串**运算（NUL原样保留、不会撞上），只有走到第⑤步
     _getvolumepathname的路径才抛ValueError（实测3.14.7：ismount("//server/\0share")
     与ismount("\\\\.\\C:\0")都是True，因为它们在splitroot一步就给出了"根"）。
@@ -2594,7 +2594,7 @@ static void handleIsMount(viola$lang$global_resource_manager$Request *base) {
     接不接cwd都走⑤，判定相同），③④照常判定；只有真会走到⑤的路径才记下
     nulBlocked=1、result写false，由入口抛异常（自225二.5起POSIX侧仍是入口直接
     给false，见入口）。原先在入口对所有含NUL的Windows路径一律先抛、result给
-    false，与CPython的这两个True不符，是"假阳性异常"（见30.txt二.12）。 */
+    false，与CPython的这两个True不符，是"假阳性异常"（见225.txt二.12）。 */
     viola$lang$string *absolute = NULL;
     /* abspath/normpath都是纯字符串运算（不提交请求），故在处理器里直接调用；
        listener传NULL——这里的释放/规范化不需要上报
@@ -2622,7 +2622,7 @@ static void handleIsMount(viola$lang$global_resource_manager$Request *base) {
     releaseLocalString(absolute, NULL);
 #else
     /* 与posixpath.ismount（CPython 3.14，2026-09-29实测3.14.4）同一算法
-       （见开发疑问记录223二.13的答复"前者应当统一"）：
+       （见.ai_changes/0.1/223二.13的答复"前者应当统一"）：
          ① lstat(path)——**不跟随符号链接**：符号链接永远不是挂载点；
          ② 父目录是join(path, "..")（**不是dirname**：posixpath用join，
             "/"的父目录是"/.."而不是它自己；用dirname的话"根"这一形状会
@@ -2647,14 +2647,14 @@ static void handleIsMount(viola$lang$global_resource_manager$Request *base) {
         int parentError = 0;
         if (!statPathWithError(parent, &stParent, false, &parentError)) {
             /* 父目录取不到stat：路径本身存在而父目录不可查（如权限），
-               属于真正的失败（见开发疑问记录210二.7上报） */
+               属于真正的失败（见.ai_changes/0.1/210二.7上报） */
             req->errorNumber = parentError;
             *req->resultBool = false;
         } else {
             *req->resultBool =
                 stPath.st_dev != stParent.st_dev || stPath.st_ino == stParent.st_ino;
         }
-        /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见开发疑问记录191） */
+        /* 释放：递减计数，归零才析构（原先直接调用析构而不递减，计数从不归零，这些临时字符串只增不减地泄漏，见.ai_changes/0.1/191） */
         if (parent != NULL && viola$lang$refcount_dec(&parent->$refCount) == 0) {
             viola$lang$string$__del__$_0(parent, NULL);
         }
@@ -2669,7 +2669,7 @@ static void handleIsMount(viola$lang$global_resource_manager$Request *base) {
    ERROR_INVALID_NAME(123)归到EINVAL而不是ENOENT（第243轮的差分实测：
    `os.stat("C:\\zz<>b")`在CPython是`OSError errno=22 winerror=123`，
    而"路径非法"若归ENOENT，用户`except FileNotFoundError`会把非法路径当
-   "文件不存在"；见开发疑问记录243五·2的后续与viola/os.c里的同名映射）。 */
+   "文件不存在"；见.ai_changes/0.1/243五·2的后续与viola/os.c里的同名映射）。 */
 static int errnoFromWindowsError(DWORD code) {
     switch (code) {
         case ERROR_FILE_NOT_FOUND:       /* 2 */
@@ -2680,7 +2680,7 @@ static int errnoFromWindowsError(DWORD code) {
             /* 成环联接上ismount的最后一步（GetVolumePathNameW）给161，CPython的
                PC/errmap.h把它归ENOENT，异常类是FileNotFoundError（实测3.14.7：
                ismount(cyc1) -> FileNotFoundError errno=2 winerror=161）。改前落到
-               默认支路EIO、异常类是裸OSError（见开发疑问记录247五·1与51.txt五·58）。 */
+               默认支路EIO、异常类是裸OSError（见.ai_changes/0.1/247五·1与246.txt五·58）。 */
             return ENOENT;
         case ERROR_INVALID_NAME:         /* 123 */
             return EINVAL;
@@ -2694,14 +2694,14 @@ static int errnoFromWindowsError(DWORD code) {
         case ERROR_INVALID_PARAMETER:    /* 87 */
             return EINVAL;
         default:
-            /* 分类不出：按IO错误上报，不静默（见开发疑问记录210二.7） */
+            /* 分类不出：按IO错误上报，不静默（见.ai_changes/0.1/210二.7） */
             return EIO;
     }
 }
 #endif
 
 /* ================= 重解析点与"链接本身"的原语（Windows） ================= */
-/* 20.txt五.3的第一条、第三条结论（本轮216修）：CPython在Windows上把"是不是链接"
+/* 215.txt五.3的第一条、第三条结论（本轮216修）：CPython在Windows上把"是不是链接"
    全部落在lstat上，而lstat的口径是"打开链接本身（FILE_FLAG_OPEN_REPARSE_POINT）
    + 看tag"：
      · os.path.islink = os.lstat() + S_ISLNK，只有tag为IO_REPARSE_TAG_SYMLINK
@@ -2835,7 +2835,7 @@ static void normalizeReparsePrefix(wchar_t *target) {
      → 整条路径不存在时 _getfinalpathname_nonstrict：反复剥掉最后一个分量、
        对剩下的前缀重试（并在每一级上自己readlink解析链接，见_readlink_deep），
        最后把剥下来的分量**按原样**拼回去（不改变缺失尾段的大小写；只有错误码
-       落在_findfirstfile集合里时才改用目录项里的规范名，见开发疑问记录266二.7）
+       落在_findfirstfile集合里时才改用目录项里的规范名，见.ai_changes/0.1/266二.7）
      → 原路径没有\\?\前缀时把结果的前缀去掉（去掉前再解析一次确认等价）。
    本库改前只有GetFullPathNameW（=只做词法折叠），故junction下给的是链接自己的
    名字、大小写不规范化。下面是这套算法的C实现，逐条对应ntpath.py的同名函数。 */
@@ -2843,7 +2843,7 @@ static void normalizeReparsePrefix(wchar_t *target) {
 /* 复制一个宽串（调用方free） */
 static wchar_t *dupWide(const wchar_t *text) {
     size_t length = wcslen(text);
-    /* 分配走OOM助手：长度+1个宽字符，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：长度+1个宽字符，无回退（见.ai_changes/0.1/207五.2） */
     wchar_t *copy = (wchar_t *)viola$mallocArray(length + 1, sizeof(wchar_t));
     memcpy(copy, text, sizeof(wchar_t) * (length + 1));
     return copy;
@@ -2936,7 +2936,7 @@ static wchar_t *joinResolvedAndTail(const wchar_t *path, const wchar_t *tail,
     viola$lang$bool needsSep = tailLength > 0 && pathLength > 0 &&
                                path[pathLength - 1] != L'\\' &&
                                path[pathLength - 1] != L'/';
-    /* 分配走OOM助手：长度算好一次分配，无回退（见开发疑问记录207五.2） */
+    /* 分配走OOM助手：长度算好一次分配，无回退（见.ai_changes/0.1/207五.2） */
     wchar_t *result = (wchar_t *)viola$mallocArray(
         pathLength + (needsSep ? 1 : 0) + tailLength + 1, sizeof(wchar_t));
     memcpy(result, path, sizeof(wchar_t) * pathLength);
@@ -2952,7 +2952,7 @@ static wchar_t *joinResolvedAndTail(const wchar_t *path, const wchar_t *tail,
 /* CPython的_readlink_deep：反复readlink直到不再是符号链接（相对目标按链接自己所在
    目录解析、用seen集合挡住循环）。返回堆串（调用方free）；解析不动时返回当前路径
    的副本。CPython的seen集合无上限，这里按40个（旧版的_MAXSYMLINKS上限）截断。
-   改前（见开发疑问记录246五·F1）这里的tag判定只认IO_REPARSE_TAG_SYMLINK，**把
+   改前（见.ai_changes/0.1/246五·F1）这里的tag判定只认IO_REPARSE_TAG_SYMLINK，**把
    junction排除在外**：悬挂目录联接（链接条目在、目标目录已删）这一路"系统解析不了
    就自己跟随链接"根本没走，直接退化成"逐级剥分量"，于是realpath给的是**联接自己**
    的路径（实测：realpath(sb\j_dang)=sb\j_dang，CPython 3.14.7给sb\gone）。
@@ -2982,7 +2982,7 @@ static wchar_t *readLinkDeepAlloc(const wchar_t *wide) {
         }
         seen[seenCount++] = dupWide(current);
         /* 先问目标长度：readReparseSubstitute在"数据可用但缓冲区不足"时同样返回false，
-           但会把所需长度写进targetLength，故这里**只看长度**。改前（见开发疑问记录246
+           但会把所需长度写进targetLength，故这里**只看长度**。改前（见.ai_changes/0.1/246
            五·F1）这一处是`if (!readReparseSubstitute(current, NULL, 0, &targetLength)
            || targetLength == 0) break;`——把询问调用必然的false当成了"读不到目标"，
            于是每一个重解析点都在这里断掉、**下面"自己跟随链接"的代码从未执行过**：
@@ -2993,7 +2993,7 @@ static wchar_t *readLinkDeepAlloc(const wchar_t *wide) {
         if (targetLength == 0) {
             break;      /* 打不开/不是重解析点/数据不可用：保持当前串（CPython的break） */
         }
-        /* 分配走OOM助手：长度+1个宽字符，无回退（见开发疑问记录207五.2） */
+        /* 分配走OOM助手：长度+1个宽字符，无回退（见.ai_changes/0.1/207五.2） */
         wchar_t *target = (wchar_t *)viola$mallocArray(targetLength + 1,
                                                        sizeof(wchar_t));
         if (!readReparseSubstitute(current, target, targetLength + 1, &targetLength)) {
@@ -3012,7 +3012,7 @@ static wchar_t *readLinkDeepAlloc(const wchar_t *wide) {
                junction不算，见viola/os.c的handleLstat），故这里等价于tag判定。
                实测限制：本机没有SeCreateSymbolicLinkPrivilege、mklink /J又把相对
                目标存成绝对substitute name，真正的"相对目标重解析点"造不出来，
-               这一支只能按CPython源码口径实现（见开发疑问记录246五·F1）。 */
+               这一支只能按CPython源码口径实现（见.ai_changes/0.1/246五·F1）。 */
             free(target);
             break;
         } else {
@@ -3042,7 +3042,7 @@ static wchar_t *readLinkDeepAlloc(const wchar_t *wide) {
             viola$os$path$normpath(joined, &normalized, NULL);
             free(current);
             current = toWide(normalized);
-            /* 释放：递减计数，归零才析构（见开发疑问记录191） */
+            /* 释放：递减计数，归零才析构（见.ai_changes/0.1/191） */
             if (normalized != NULL && viola$lang$refcount_dec(&normalized->$refCount) == 0) {
                 viola$lang$string$__del__$_0(normalized, NULL);
             }
@@ -3083,7 +3083,7 @@ static wchar_t *finalPathNameAlloc(const wchar_t *wide, DWORD *error) {
     DWORD needed = GetFinalPathNameByHandleW(h, NULL, 0, VOLUME_NAME_DOS);
     wchar_t *result = NULL;
     if (needed != 0) {
-        /* 分配走OOM助手：needed已含结尾NUL，多给一个（见开发疑问记录207五.2） */
+        /* 分配走OOM助手：needed已含结尾NUL，多给一个（见.ai_changes/0.1/207五.2） */
         wchar_t *buffer = (wchar_t *)viola$mallocArray((size_t)needed + 1,
                                                        sizeof(wchar_t));
         DWORD written = GetFinalPathNameByHandleW(h, buffer, needed + 1, VOLUME_NAME_DOS);
@@ -3130,7 +3130,7 @@ static viola$lang$bool allowedResolveError(DWORD code) {
    1920, 1921)`这一支专查目录项（_findfirstfile）：这些错误下系统在查找前会把尾部
    的点与空格去掉（如"NUL."、"NUL.."、"NUL "都按"NUL"这个DOS设备名处理），
    目录项查得到的名字正是规范化后的最后分量名。CPython用它替换调用方给的尾分量，
-   于是realpath("...\NUL.")给"...\NUL"（见开发疑问记录266二.7）。 */
+   于是realpath("...\NUL.")给"...\NUL"（见.ai_changes/0.1/266二.7）。 */
 static viola$lang$bool findFirstResolveError(DWORD code) {
     switch (code) {
         case 1:     /* ERROR_INVALID_FUNCTION */
@@ -3170,7 +3170,7 @@ static viola$lang$bool findFirstFileName(const wchar_t *wide, wchar_t *out,
    成功返回堆串（调用方free——路径被剥完时至少返回
    tail的副本）；遇到allowed集合之外的winerror时返回**NULL**并把该winerror写进
    *error（调用方据此上报异常，同CPython在_getfinalpathname那一行直接raise）。
-   改前（见开发疑问记录246五·F2）这一支也走"result == NULL → 返回tail的副本"的
+   改前（见.ai_changes/0.1/246五·F2）这一支也走"result == NULL → 返回tail的副本"的
    兜底（那时tail是空串），于是**失败退化成"成功返回空串"**：handleRealPath拿到
    非NULL就照常写结果、errorNumber保持0，最终给调用方一个空字符串、**不抛异常**。
    实测形状：junction指向文件（CreateFileW给267=ERROR_DIRECTORY，不在allowed表里）
@@ -3211,7 +3211,7 @@ static wchar_t *finalPathNameNonstrictAlloc(const wchar_t *wide, DWORD *error) {
         free(target);
         /* 剥离最后一个分量（CPython的`path, name = split(path)`；上一支错误码在
            findfirst集合里时CPython先用_findfirstfile取回规范化的分量名，见
-           开发疑问记录266二.7） */
+           .ai_changes/0.1/266二.7） */
         size_t headLength = 0;
         size_t nameOffset = 0;
         wideSplit(current, &headLength, &nameOffset);
@@ -3226,10 +3226,10 @@ static wchar_t *finalPathNameNonstrictAlloc(const wchar_t *wide, DWORD *error) {
                name`）。设备形式的根可能少了尾分隔符（`\\.\C:`）——**有尾段时**
                补一个再问系统一次，否则得到的是"原样前缀+尾段"（`\\.\C:\x`），
                而CPython对`\\.\C:\`求规范名得`\\?\C:\`、去前缀后给`C:\x`
-               （见开发疑问记录256五·D2）。没有尾段时不能补：CPython对整条就是
+               （见.ai_changes/0.1/256五·D2）。没有尾段时不能补：CPython对整条就是
                根、尚未剥下任何分量的`\\.\C:`直接`return path + tail`，原样保留
                设备前缀；补反斜杠会解析成`\\?\C:\`、再去前缀成`C:\`。`\\?\C:`
-               同理应原样保留（见开发疑问记录266二.7）。 */
+               同理应原样保留（见.ai_changes/0.1/266二.7）。 */
             size_t rootLength = wcslen(current);
             if (tailLength > 0 && rootLength > 0 &&
                 current[rootLength - 1] != L'\\'
@@ -3258,7 +3258,7 @@ static wchar_t *finalPathNameNonstrictAlloc(const wchar_t *wide, DWORD *error) {
             size_t needed = nameLength + sep + tailLength + 1;
             if (needed > tailCapacity) {
                 /* findfirst给的名字可能比原分量长：按需翻倍扩容（分配走OOM助手，
-                   无回退，见开发疑问记录207五.2） */
+                   无回退，见.ai_changes/0.1/207五.2） */
                 size_t grown = tailCapacity * 2;
                 while (grown < needed) {
                     grown *= 2;
@@ -3294,7 +3294,7 @@ static wchar_t *finalPathNameNonstrictAlloc(const wchar_t *wide, DWORD *error) {
 
 /* 待处理分量栈/在飞链接栈：items[size-1]是栈顶。值为NULL的条目是哨兵——某个
    符号链接的目标分量已经处理完，弹出时把该链接从在飞表里去掉（环检测）。
-   容量按需翻倍（分配走OOM助手，无回退，见开发疑问记录207五.2）。 */
+   容量按需翻倍（分配走OOM助手，无回退，见.ai_changes/0.1/207五.2）。 */
 typedef struct {
     char **items;
     size_t size;
@@ -3510,7 +3510,7 @@ static char *realPathResolve(const char *given, int *errorNumber) {
 static void handleRealPath(viola$lang$global_resource_manager$Request *base) {
     viola$os$path$PathRequest *req = (viola$os$path$PathRequest *)base;
 #ifdef _WIN32
-    /* 复刻CPython 3.14.7的ntpath.realpath（见开发疑问记录216——20.txt五.3
+    /* 复刻CPython 3.14.7的ntpath.realpath（见.ai_changes/0.1/216——215.txt五.3
        "其余结论"的第3条：改前本库只做GetFullPathNameW，既不解析重解析点、
        也不还原磁盘上的真实大小写）。逐句对应ntpath.realpath与
        _getfinalpathname_nonstrict：
@@ -3523,7 +3523,7 @@ static void handleRealPath(viola$lang$global_resource_manager$Request *base) {
           重解析也失败时若失败原因与最初那次相同则照去；UNC形式\\?\UNC\x
           去成\\x。
        两处说明：
-         · _findfirstfile（自266轮起实现，见开发疑问记录266二.7）：CPython对
+         · _findfirstfile（自266轮起实现，见.ai_changes/0.1/266二.7）：CPython对
            ERROR_INVALID_FUNCTION/ACCESS_DENIED/SHARING_VIOLATION/NOT_SUPPORTED/
            INVALID_PARAMETER/CANT_ACCESS_FILE/CANT_RESOLVE_FILENAME这7种winerror
            会去查目录项，用目录项里的规范化名字（Win32在查找前去掉尾部点/空格，
@@ -3601,7 +3601,7 @@ static void handleRealPath(viola$lang$global_resource_manager$Request *base) {
         if (wcsncmp(finalPath, L"\\\\?\\UNC\\", 8) == 0) {
             size_t restLength = wcslen(finalPath + 8);
             /* 分配走OOM助手：2个前导反斜杠+尾部+结尾NUL，无回退
-               （见开发疑问记录207五.2） */
+               （见.ai_changes/0.1/207五.2） */
             stripped = (wchar_t *)viola$mallocArray(restLength + 3, sizeof(wchar_t));
             stripped[0] = L'\\';
             stripped[1] = L'\\';
@@ -3653,7 +3653,7 @@ static void handleRealPath(viola$lang$global_resource_manager$Request *base) {
 #ifdef _WIN32
 /* 取文件身份（卷序列号+文件索引）。Python的os.path.samefile比较的就是这两个值；
    Windows的_wstat64把st_ino恒置0（st_dev只是盘序号），于是两个不同文件也被判为
-   同一文件（见开发疑问记录205），故这里直接用文件句柄取身份。 */
+   同一文件（见.ai_changes/0.1/205），故这里直接用文件句柄取身份。 */
 static viola$lang$bool fileHandleIdentity(HANDLE h, viola$lang$uint64 *dev, viola$lang$uint64 *ino) {
     BY_HANDLE_FILE_INFORMATION info;
     if (h == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(h, &info)) {
@@ -3676,7 +3676,7 @@ static viola$lang$bool pathIdentity(const wchar_t *wide, viola$lang$uint64 *dev,
 }
 
 /* 路径是否存在（供samefile判定"身份不可得"的原因：设备等特殊文件 vs 路径不存在）。
-   失败时把errno写入*errorNumber（见开发疑问记录210二.7）。 */
+   失败时把errno写入*errorNumber（见.ai_changes/0.1/210二.7）。 */
 static viola$lang$bool pathExistsInternal(const viola$lang$string *path, int *errorNumber) {
     pathStatBuf st;
     return statPathWithError(path, &st, true, errorNumber);
@@ -3698,7 +3698,7 @@ static void handleSameFile(viola$lang$global_resource_manager$Request *base) {
     /* errorX：路径不存在时为ENOENT（自213二.13起也上报，见下面的判定） */
     free(wide1);
     free(wide2);
-    /* 见开发疑问记录205：Windows上字符设备（NUL、控制台）等取不到文件身份
+    /* 见.ai_changes/0.1/205：Windows上字符设备（NUL、控制台）等取不到文件身份
        （GetFileInformationByHandle失败），而CPython的samefile是把fstat结果按
        st_dev/st_ino比较，此时两侧都是"0/0"即同一个未知身份——实测Python 3.14：
        samefile("NUL","NUL")==true，samefile("NUL", 磁盘文件)==false。
@@ -3712,7 +3712,7 @@ static void handleSameFile(viola$lang$global_resource_manager$Request *base) {
     } else {
         *req->resultBool = false;
     }
-    /* 失败上报（见开发疑问记录210二.7、213二.13）：两条路径里任一"取不到stat"
+    /* 失败上报（见.ai_changes/0.1/210二.7、213二.13）：两条路径里任一"取不到stat"
        的失败原因都上报（err为0=成功，不上报）。自213二.13起ENOENT（路径不存在）
        也上报——CPython的os.path.samefile对缺失路径抛FileNotFoundError
        （212轮曾按"正常否定"返回false）。原先两个errno都被丢弃，一律返回false。 */
@@ -3751,7 +3751,7 @@ static void handleSameOpenFile(viola$lang$global_resource_manager$Request *base)
     viola$lang$bool valid = h1 != -1 && h2 != -1;
     viola$lang$bool ok1 = valid && fileHandleIdentity((HANDLE)h1, &dev1, &ino1);
     viola$lang$bool ok2 = valid && fileHandleIdentity((HANDLE)h2, &dev2, &ino2);
-    /* 见开发疑问记录205：CPython的sameopenfile是fstat(fd1)/fstat(fd2)按st_dev/st_ino
+    /* 见.ai_changes/0.1/205：CPython的sameopenfile是fstat(fd1)/fstat(fd2)按st_dev/st_ino
        比较；MSVCRT(Python 3.14实测)对字符设备（NUL、控制台）与管道恒给出
        st_dev=0/st_ino=0，于是"身份不可得"被当作同一个未知身份。实测Python：
        sameopenfile(0,0)、sameopenfile(0,1)、NUL的两个独立fd、NUL与CONIN$、
@@ -3762,7 +3762,7 @@ static void handleSameOpenFile(viola$lang$global_resource_manager$Request *base)
        仍按false处理。 */
     if (!valid) {
         /* 描述符无效：这是真正的失败（CPython抛OSError(EBADF)），上报
-           （见开发疑问记录210二.7）。原先返回false */
+           （见.ai_changes/0.1/210二.7）。原先返回false */
         req->errorNumber = EBADF;
         *req->resultBool = false;
     } else if (ok1 && ok2) {
@@ -3814,9 +3814,9 @@ void viola$os$path$registerPathHandlers(void) {
 
 /* 路径分隔符全局变量（path.vla中的`string pathsep;`声明；
    引用计数为1使清理代码不会释放该静态对象）。
-   第3项是$$vtable（偏移16的运行期类型信息，见开发疑问记录216），第5项是
+   第3项是$$vtable（偏移16的运行期类型信息，见.ai_changes/0.1/216），第5项是
    $dataStatic：本对象从不释放（计数恒为1），取值与析构无关；显式写出以免
-   -Wextra的-Wmissing-field-initializers告警（见开发疑问记录205）。 */
+   -Wextra的-Wmissing-field-initializers告警（见.ai_changes/0.1/205）。 */
 static viola$lang$string s_pathSepString = {
     1, NULL, (viola$lang$ptr)&viola$lang$type$string$$tag,
 #ifdef _WIN32
@@ -3828,7 +3828,7 @@ static viola$lang$string s_pathSepString = {
 };
 viola$lang$string *viola$os$path$pathsep = &s_pathSepString;
 
-/* 单路径查询入口的失败处理（见开发疑问记录210一.7、二.7；口径见213二.13）：
+/* 单路径查询入口的失败处理（见.ai_changes/0.1/210一.7、二.7；口径见213二.13）：
    由公开入口在submitOrRun返回之后调用。含内嵌NUL的路径的判定优先于errno判定
    ——系统调用只会看到NUL之前的部分，作用在与调用方给出的**不同的**路径上，
    属于非法路径（见raiseInvalidPathError）。
@@ -3877,7 +3877,7 @@ static void reportFdFailure(viola$threads$Listener *listener, const char *functi
 void viola$os$path$exists(viola$lang$string *path, viola$lang$bool *result,
                           viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 谓词族口径（见开发疑问记录212二.10，同CPython的os.path.exists）：吞掉一切
+    /* 谓词族口径（见.ai_changes/0.1/212二.10，同CPython的os.path.exists）：吞掉一切
        失败（OSError与内嵌NUL的ValueError）返回false，不抛异常。含内嵌NUL的路径
        必须在提交请求**之前**就返回false——转成宽字符串时NUL之后的部分会被丢掉，
        实测旧口径下exists("真实文件\0尾巴")为true（命中的是截断后的真实文件）。 */
@@ -3886,7 +3886,7 @@ void viola$os$path$exists(viola$lang$string *path, viola$lang$bool *result,
         return;
     }
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_EXISTS;
@@ -3900,7 +3900,7 @@ void viola$os$path$getatime(viola$lang$string *path, viola$lang$uint64 *result,
                             viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_GETATIME;
@@ -3916,7 +3916,7 @@ void viola$os$path$getctime(viola$lang$string *path, viola$lang$uint64 *result,
                             viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_GETCTIME;
@@ -3932,7 +3932,7 @@ void viola$os$path$getmtime(viola$lang$string *path, viola$lang$uint64 *result,
                             viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_GETMTIME;
@@ -3948,7 +3948,7 @@ void viola$os$path$getsize(viola$lang$string *path, viola$lang$uint64 *result,
                            viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_GETSIZE;
@@ -3963,14 +3963,14 @@ void viola$os$path$getsize(viola$lang$string *path, viola$lang$uint64 *result,
 void viola$os$path$isdir(viola$lang$string *path, viola$lang$bool *result,
                          viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 谓词族口径（见开发疑问记录212二.10，同CPython的os.path.isdir）：吞掉一切
+    /* 谓词族口径（见.ai_changes/0.1/212二.10，同CPython的os.path.isdir）：吞掉一切
        失败返回false，含内嵌NUL的路径在提交请求前就返回false（理由见exists）。 */
     if (pathHasNul(path)) {
         *result = false;
         return;
     }
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_ISDIR;
@@ -3978,21 +3978,21 @@ void viola$os$path$isdir(viola$lang$string *path, viola$lang$bool *result,
     req->resultBool = result;
     submitOrRun(req, listener);
     /* 不再reportPathFailure：处理器写下的errorNumber（EACCES/非法字符等）按
-       "正常否定"处理，槽位已是false（见开发疑问记录212二.10）。 */
+       "正常否定"处理，槽位已是false（见.ai_changes/0.1/212二.10）。 */
     free(req);
 }
 
 void viola$os$path$isfile(viola$lang$string *path, viola$lang$bool *result,
                           viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 谓词族口径（见开发疑问记录212二.10，同CPython的os.path.isfile）：吞掉一切
+    /* 谓词族口径（见.ai_changes/0.1/212二.10，同CPython的os.path.isfile）：吞掉一切
        失败返回false，含内嵌NUL的路径在提交请求前就返回false（理由见exists）。 */
     if (pathHasNul(path)) {
         *result = false;
         return;
     }
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_ISFILE;
@@ -4006,19 +4006,19 @@ void viola$os$path$isfile(viola$lang$string *path, viola$lang$bool *result,
 void viola$os$path$isjunction(viola$lang$string *path, viola$lang$bool *result,
                               viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 谓词族口径（见开发疑问记录212二.10，同CPython的os.path.isjunction）：
+    /* 谓词族口径（见.ai_changes/0.1/212二.10，同CPython的os.path.isjunction）：
        吞掉一切失败返回false。含内嵌NUL的路径在提交请求前就返回false：CPython的
        ntpath.isjunction把OSError与ValueError都吞掉（含NUL的路径由os.lstat抛
        ValueError后被吞），POSIX根本不看路径——两个平台都给false、都不抛异常。
        原先（216轮起）按"处理器不读路径"不做入口检查，但Windows处理器实际用
        toWide+CreateFileW读路径，NUL之后被截断、可能命中另一个真实junction而
-       给出true（见开发疑问记录253五·P2，探针agExpl253C/s12_pathfs）。 */
+       给出true（见.ai_changes/0.1/253五·P2，探针agExpl253C/s12_pathfs）。 */
     if (pathHasNul(path)) {
         *result = false;
         return;
     }
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_ISJUNCTION;
@@ -4032,14 +4032,14 @@ void viola$os$path$isjunction(viola$lang$string *path, viola$lang$bool *result,
 void viola$os$path$islink(viola$lang$string *path, viola$lang$bool *result,
                           viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 谓词族口径（见开发疑问记录212二.10，同CPython的os.path.islink）：吞掉一切
+    /* 谓词族口径（见.ai_changes/0.1/212二.10，同CPython的os.path.islink）：吞掉一切
        失败返回false，含内嵌NUL的路径在提交请求前就返回false（理由见exists）。 */
     if (pathHasNul(path)) {
         *result = false;
         return;
     }
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_ISLINK;
@@ -4053,21 +4053,21 @@ void viola$os$path$islink(viola$lang$string *path, viola$lang$bool *result,
 void viola$os$path$ismount(viola$lang$string *path, viola$lang$bool *result,
                            viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
-    /* 谓词族口径（见开发疑问记录212二.10）：吞掉一切失败返回false。含内嵌NUL的
-       路径按**平台**分口径（见开发疑问记录225二.5的答复"按平台拆分：POSIX侧给
+    /* 谓词族口径（见.ai_changes/0.1/212二.10）：吞掉一切失败返回false。含内嵌NUL的
+       路径按**平台**分口径（见.ai_changes/0.1/225二.5的答复"按平台拆分：POSIX侧给
        false，Windows侧维持抛异常"）：
          · POSIX：给false、不抛。posixpath.ismount把os.lstat的OSError**与
            ValueError**一并吞掉，含内嵌NUL的路径同样返回false（实测3.14.4），
            故自225二.5起与posixpath对齐——原先POSIX侧也抛（自213二.10起），是
            有意保留的"残留差异"，现按答复消除。POSIX侧因此仍在入口直接返回，
            不提交请求（系统调用只会看到NUL之前的部分）；
-         · Windows：**不再在入口一律抛**（见开发疑问记录226二.12）：CPython的
+         · Windows：**不再在入口一律抛**（见.ai_changes/0.1/226二.12）：CPython的
            os.path.ismount把NUL带过abspath/splitroot两步纯字符串运算，"驱动器根/
            UNC根"形状在那里就返回True（实测3.14.7：ismount("//server/\0share")=True、
            ismount("\\\\.\\C:\0")=True），只有真走到nt._getvolumepathname的路径才抛
            ValueError。故改由处理器按ntpath的算法判定，只有走到最后一步查卷名的
            路径才把nulBlocked带回（此时抛可捕获异常、result槽位写false）；改前
-           这两个形状被一律抛异常、是"假阳性"，现与CPython一致（见30.txt二.12）。 */
+           这两个形状被一律抛异常、是"假阳性"，现与CPython一致（见225.txt二.12）。 */
 #ifndef _WIN32
     if (pathHasNul(path)) {
         *result = false;
@@ -4075,7 +4075,7 @@ void viola$os$path$ismount(viola$lang$string *path, viola$lang$bool *result,
     }
 #endif
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_ISMOUNT;
@@ -4084,11 +4084,11 @@ void viola$os$path$ismount(viola$lang$string *path, viola$lang$bool *result,
     submitOrRun(req, listener);
 #ifdef _WIN32
     /* 两个例外（都在Windows上）：
-       ①（见开发疑问记录224二.8）GetVolumePathNameW失败（驱动器不存在/未就绪，
+       ①（见.ai_changes/0.1/224二.8）GetVolumePathNameW失败（驱动器不存在/未就绪，
          实测ismount("A:/b")与ismount("A:b")）时CPython的os.path.ismount抛
          FileNotFoundError，这里同样上报（改前按谓词族口径吞掉返回false，是**假
          否定**）。
-       ②（见开发疑问记录226二.12）含内嵌NUL、且算法走到"要查卷名"一步
+       ②（见.ai_changes/0.1/226二.12）含内嵌NUL、且算法走到"要查卷名"一步
          （req->nulBlocked）时与CPython的ValueError同一触发点，按非法路径上报
          （错误码通道留给①；result槽位此时已写false，与改前一致）。
        strict=true——这一步的任何失败CPython都上报（含"目标不存在"）。
@@ -4105,7 +4105,7 @@ void viola$os$path$realpath(viola$lang$string *path, viola$lang$string **result,
                             viola$threads$Listener *listener) {
     path = VIOLA_STRING_NONNULL(path);
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_REALPATH;
@@ -4148,7 +4148,7 @@ static viola$lang$uint64 collectComponents(const viola$lang$string *s,
         }
         if (count >= capacity) {
             capacity = capacity == 0 ? 8 : capacity * 2;
-            /* 扩容无回退（随后即写入本项），见开发疑问记录207五.2 */
+            /* 扩容无回退（随后即写入本项），见.ai_changes/0.1/207五.2 */
             *out = (viola$os$path$ComponentRange *)viola$realloc(
                 *out, sizeof(viola$os$path$ComponentRange) * (size_t)capacity);
         }
@@ -4325,7 +4325,7 @@ void viola$os$path$samefile(viola$lang$string *path1, viola$lang$string *path2,
     path1 = VIOLA_STRING_NONNULL(path1);
     path2 = VIOLA_STRING_NONNULL(path2);
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_SAMEFILE;
@@ -4340,7 +4340,7 @@ void viola$os$path$samefile(viola$lang$string *path1, viola$lang$string *path2,
 void viola$os$path$sameopenfile(viola$lang$int32 fd1, viola$lang$int32 fd2,
                                 viola$lang$bool *result, viola$threads$Listener *listener) {
     /* 分配走OOM助手并一次清零（请求字段随后逐个填好），无回退
-       （见开发疑问记录207五.2） */
+       （见.ai_changes/0.1/207五.2） */
     viola$os$path$PathRequest *req =
         (viola$os$path$PathRequest *)viola$calloc(1, sizeof(viola$os$path$PathRequest));
     req->base.type = VIOLA_PATH_REQUEST_SAMEOPENFILE;

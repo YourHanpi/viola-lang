@@ -5,7 +5,7 @@ Usage:
 
 Generates: template_projects/import_first_wins_<project_id>/ with main.vla,
 lib_a.vla and lib_b.vla. 见 template/import_first_wins/main.vla 的文件头说明
-（开发疑问记录249二.2/二.12：任何导入都先导入者优先；两个通配导入的同名符号
+（.ai_changes/0.1/249二.2/二.12：任何导入都先导入者优先；两个通配导入的同名符号
 只在真正使用裸名时才是编译错误，限定名与本地声明均可正常使用）。
 变体只影响各函数的返回值，断言集合不随变体变化；8个变体都应PASS。
 """

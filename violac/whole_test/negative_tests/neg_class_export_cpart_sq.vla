@@ -1,4 +1,4 @@
-// 类方法的`cpart sq`不接受`export`（见开发疑问记录225二.4）：方法声明随所属的**类**
+// 类方法的`cpart sq`不接受`export`（见.ai_changes/0.1/225二.4）：方法声明随所属的**类**
 // 给出，能否对外链接由类的export决定，方法级export无处消费（写了也无声无效）。
 // 期望报错：The prefix 'export' is not supported on a 'cpart sq' method
 class Holder {

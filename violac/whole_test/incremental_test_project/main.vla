@@ -5,7 +5,7 @@ import helper;
 // Viola增量编译回归测试的入口（非入口模块见helper.vla，运行器见run_incremental_test.py）
 // 覆盖：第二次编译（不带--clear-cache）跳过已是最新的模块后，被跳过模块的登记项
 // 仍被恢复——模块级初始化照常执行、跨模块泛型实例可用、元组类型仍有实现
-// （见开发疑问记录200二.7）。
+// （见.ai_changes/0.1/200二.7）。
 
 // 断言：条件不成立时打印并以致非零退出码结束（供测试脚本判定）
 sq check(bool condition, string label) -> () {
@@ -36,7 +36,7 @@ sq main() -> () {
     async int pair_number, string pair_label = helper.labeled_pair(box.get());
     check(pair_number == 8 && pair_label == "pair", "async wrapper tuple");
     // 跨模块的值相等：元组的__eq__/__ne__由helper的调用点请求、实现按元素类型
-    // 生成在入口的__main__.c中（见开发疑问记录261）
+    // 生成在入口的__main__.c中（见.ai_changes/0.1/261）
     check(helper.compare_pairs(box.get()), "tuple equality across skipped module");
     check(helper.describe_pair(box.get()) == "(7, 8)", "tuple toString across skipped module");
     // 跨模块的数组toString：登记发生在helper、实现生成在入口的__main__.c中

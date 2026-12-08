@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """为原生（声明式）函数批量生成$async实现与相关元组结构体。
 
-背景（开发疑问记录106）：编译器只为有函数体的定义生成异步包装
+背景（.ai_changes/0.1/106）：编译器只为有函数体的定义生成异步包装
 （定义处生成`<C名>$async`），声明式（以";"结尾）的原生函数没有异步包装。
 本脚本按编译器的异步调用约定为这些函数生成$async实现，供运行库链接。
 
-覆盖两类声明（见开发疑问记录218二.4）：
+覆盖两类声明（见.ai_changes/0.1/218二.4）：
 
   1. 模块级函数声明（`sq f(...) -> (...);`）；
   2. `wrapper class <名> { ... }`类体**内**的方法声明（如viola.lang.vla的
@@ -18,13 +18,13 @@
 
 涉及wrapper类（viola.lang.string、viola.io.file、viola.os.Stat/StatVFS）的
 原生函数同样支持：这些类的结构体定义由运行库头文件runtime.h提供，本文件直接
-包含该头文件即可（见开发疑问记录113）。用法见下方“用法”，生成的
+包含该头文件即可（见.ai_changes/0.1/113）。用法见下方“用法”，生成的
 native_async.c 覆盖 viola.math / viola.stat / viola.threads / viola.lang /
 viola.io / viola.os / viola.os.path / viola.lang.exception / viola.util.json /
 viola.util.hashmap。
 
 native_async.c 由本脚本整体重写，因此每次修改运行库声明文件（.vla）后都应
-重新生成（生成前会自动校验wrapper类的结构体与runtime.h一致，见开发疑问记录118）。
+重新生成（生成前会自动校验wrapper类的结构体与runtime.h一致，见.ai_changes/0.1/118）。
 生成 native_async.c 所用的命令（在viola_libs目录下执行）：
 
     python ../build_tools/lib_tools/gen_async_wrappers.py \
@@ -51,7 +51,7 @@ native_async.c 由本脚本整体重写，因此每次修改运行库声明文�
     2. 各函数的$async实现（解包参数 → 调用同步函数 → 写回返回值；捕获异常时
        **不**在包装体里向stderr上报、也不释放它，只把异常重新发布到listener
        供等待方取回——与编译器为有函数体的函数生成的包装体同一口径，见
-       definition.py的SqDef._get_async_body与开发疑问记录197一.4）。
+       definition.py的SqDef._get_async_body与.ai_changes/0.1/197一.4）。
 """
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ TYPE_MAP: dict[str, str] = {
     # viola$lang$ptr *，与其它基础类型同一规则。原先登记在OBJECT_TYPE_MAP里会
     # 多出一级指针（形参写成viola$lang$ptr *），与运行库的实现不符——只是此前
     # 没有任何声明用到ptr，故一直未暴露（viola$lang$string$__new__$_0是第一条，
-    # 见开发疑问记录218二.4）
+    # 见.ai_changes/0.1/218二.4）
     "ptr": "viola$lang$ptr",
 }
 # 对象类型（C层为结构体指针）：形参用一级指针、输出形参用二级指针
@@ -110,7 +110,7 @@ EXCEPTION_DEL_NAME: str = "viola$lang$exception$Exception$__del__$_0"
 # retain_text一致，见gen_async_wrapper的$$_async_err分支）
 RETAIN_EXC_TEXT: str = "if (exc) { viola$lang$refcount_inc(&(exc)->$refCount); }"
 # 调用点取回被调方重写进listener的异常时经它合并（"后抛优先 + 上下文链"，
-# 与编译器调用点一致，见开发疑问记录217二.3）
+# 与编译器调用点一致，见.ai_changes/0.1/217二.3）
 RAISE_EXC_NAME: str = "viola$lang$exception$raise"
 
 def is_c_identifier_start(c: str) -> bool:
@@ -181,7 +181,7 @@ def parse_decl_text(line: str) -> Optional[tuple[str, str, str, Optional[str]]]:
         rets_text: str = rest[1:rets_end]
         rest = rest[rets_end + 1:].strip()
         explicit_c_name: Optional[str] = None
-        # 显式C名（见开发疑问记录213二.4）：`= cpart sq <C名>;`，取代原先的
+        # 显式C名（见.ai_changes/0.1/213二.4）：`= cpart sq <C名>;`，取代原先的
         # `cname "..."`关键字。C名可以写成字符串（带`$`的C名）或裸标识符。
         if rest.startswith("= cpart sq"):
             rest = rest[len("= cpart sq"):].lstrip()
@@ -241,7 +241,7 @@ def tuple_c_name(types: list[str]) -> str:
     """获取类型元组的C名称（与编译器生成的元组结构体名一致）。
 
     成员写作"长度$成员C名"（长度按sanitize之后的C名算），与编译器的
-    TupleTypeName.c_name_of_names逐字一致（见开发疑问记录219）：不加长度前缀
+    TupleTypeName.c_name_of_names逐字一致（见.ai_changes/0.1/219）：不加长度前缀
     时"一元组的数组"与"以数组为唯一成员的元组"会拼出同一个C名，同一程序里
     同时出现即C层的typedef重定义。成员为空时仍是TUPLE_PREFIX + "$"。
     """
@@ -278,7 +278,7 @@ def parse_type(text: str, where: str, class_names: Optional[dict[str, str]] = No
     class_names：类名 -> C名（声明文件中wrapper类的裸名映射，见
     collect_class_c_names）；缺省时只认TYPE_MAP/OBJECT_TYPE_MAP中的类型名。
     this_c_name：`this`的C名（即所在类自己的C名）；只在一行声明属于某个
-    类体时给出（见parse_class_method_line与开发疑问记录218二.4）。
+    类体时给出（见parse_class_method_line与.ai_changes/0.1/218二.4）。
     """
     text = text.strip()
     if text == "this":
@@ -322,7 +322,7 @@ def parse_ret_list(text: str, where: str, class_names: Optional[dict[str, str]] 
 
     构造函数的返回值写成`-> (this)`（不带名字）：编译器把它记为"<类名>%_this"
     （见global_parser的`rets = [f"{cls_name}%_this"]`），故这里同样取`_this`，
-    使生成的同步原型与运行库实现逐字一致（见开发疑问记录218二.4）。
+    使生成的同步原型与运行库实现逐字一致（见.ai_changes/0.1/218二.4）。
     """
     result: list[tuple[str, CType]] = []
     for item in filter(lambda x: x.strip() != "", text.split(",")):
@@ -347,7 +347,7 @@ def gen_array_def(array_type: CType) -> str:
     一致）。原先只给对象类型多加一级指针，基本类型（uint8/float64等）的data
     写成非指针，与另外两处不一致——只是这些结构体在runtime.h/string.h里有
     同名include guard（形如_VIOLA_ARRAY_T_...），实际编译到时用的是那里的
-    定义，故一直未暴露（见开发疑问记录218二.4）。
+    定义，故一直未暴露（见.ai_changes/0.1/218二.4）。
     """
     assert array_type.element is not None
     element: CType = array_type.element
@@ -360,7 +360,7 @@ def gen_array_def(array_type: CType) -> str:
         "\tviola$lang$atomic_uint32 $refCount;",
         "\tviola$lang$ptr $parent;",
         # 运行期类型信息（偏移16），与编译器symbol.py的_array_type_decl_text、
-        # runtime.h的运行库数组结构体三处必须一致（见开发疑问记录216）
+        # runtime.h的运行库数组结构体三处必须一致（见.ai_changes/0.1/216）
         "\tviola$lang$ptr $$vtable;",
         f"\t{data_type} data;",
         "\tviola$lang$uint64 size;",
@@ -418,7 +418,7 @@ def collect_decls(paths: list[str], root: str) -> list[FuncDecl]:
     """收集所有声明文件中的原生函数声明（模块级函数与wrapper类类体内的方法）。
 
     类体内的方法声明同样是原生（声明式）函数：编译器只为有函数体的定义生成
-    $async包装，故这些方法的$async实现也由本脚本生成（见开发疑问记录218二.4）。
+    $async包装，故这些方法的$async实现也由本脚本生成（见.ai_changes/0.1/218二.4）。
     """
     class_names: dict[str, str] = collect_class_c_names(paths, root)
     result: list[FuncDecl] = []
@@ -426,7 +426,7 @@ def collect_decls(paths: list[str], root: str) -> list[FuncDecl]:
         namespace = namespace_of(path, root)
         overload_counts: dict[str, int] = {}
         # newline=""：按原样读入（生成端只写LF；避免Windows上文本模式把CRLF
-        # 归一化，破坏"逐字节比对提交产物"的检查，见开发疑问记录228一.35）
+        # 归一化，破坏"逐字节比对提交产物"的检查，见.ai_changes/0.1/228一.35）
         with open(path, encoding="utf-8", newline="") as f:
             for line in f:
                 decl = parse_decl_line(line, namespace, overload_counts, class_names)
@@ -456,17 +456,17 @@ WRAPPER_STRUCT_PREFIX: list[tuple[str, str]] = [
 RUNTIME_INTERNAL_FIELDS: dict[str, list[str]] = {
     "viola$io$file": ["fp", "isPopen", "readable", "writable", "modeChar",
                       "encoding", "pendingLength", "pendingBytes"],
-    # Exception的message与"被抑制的异常"链表由运行库维护（见开发疑问记录214五：
+    # Exception的message与"被抑制的异常"链表由运行库维护（见.ai_changes/0.1/214五：
     # 这几个字段自196/213轮加入后未在本表登记，于是校验一直报"内部字段不一致"，
     # 使用者只能以--skip-struct-check绕过——校验因而形同失效）
-    # $file/$line为抛出点位置（见开发疑问记录216：what()据此追加"\tat <文件> line <行>"）
+    # $file/$line为抛出点位置（见.ai_changes/0.1/216：what()据此追加"\tat <文件> line <行>"）
     "viola$lang$exception$Exception": ["message", "$suppressed", "$suppressedNext", "$file", "$line"],
 }
 # 布局不由.vla声明决定的wrapper类：其C结构体由编译器内置类型或运行库
 # 自行定义（.vla声明仅列出方法），无法据声明推导字段，故跳过校验。
 LAYOUT_NOT_FROM_VLA: dict[str, str] = {
     "viola$lang$string": "编译器内置类型StringTypeName，布局由编译器与运行库维护",
-    # 下面四个同理（见开发疑问记录214五）：function.vla里的这三个类只有空声明
+    # 下面四个同理（见.ai_changes/0.1/214五）：function.vla里的这三个类只有空声明
     # 与服务方法，成员表在注释里说明"以内置注册为准"；SyncPtr/AsyncPtr本身是
     # 函数指针typedef、不是结构体；_Request的布局定义在global_resource_manager.h。
     "viola$lang$function$Function": "编译器内置类型的封装，布局以内置注册为准",
@@ -483,7 +483,7 @@ def parse_wrapper_class_line(line: str) -> Optional[tuple[str, Optional[str]]]:
     原先要求名称之后**直接**是左花括号，于是
     `wrapper class LookupError extends Exception {`整段被跳过——类体里声明的
     原生方法没有$async包装，`async`调用会在链接期报undefined symbol
-    （见开发疑问记录228一.36）。现在名称与`{`之间接受可选的`extends <父类名>`
+    （见.ai_changes/0.1/228一.36）。现在名称与`{`之间接受可选的`extends <父类名>`
     子句（父类名可写成带"."的限定名），例如：
         wrapper class Exception {
         wrapper class LookupError extends Exception {
@@ -626,7 +626,7 @@ def strip_class_method_modifiers(text: str) -> tuple[list[str], str]:
 
 def parse_class_method_line(line: str, cls_c_name: str, class_names: dict[str, str],
                             overload_counts: dict[str, int]) -> Optional[FuncDecl]:
-    """解析wrapper类类体内的一行原生方法声明，非声明行返回None（见开发疑问记录218二.4）。
+    """解析wrapper类类体内的一行原生方法声明，非声明行返回None（见.ai_changes/0.1/218二.4）。
 
     类体里的方法声明（以";"结尾）是原生方法，实现由运行库提供，编译器不会为
     它们生成实现，故其$async包装必须由本脚本生成。C名规则与编译器一致
@@ -692,7 +692,7 @@ def parse_wrapper_classes(paths: list[str], root: str) -> dict[str, list[tuple[s
                             c_type = parse_type(type_name, f"{path}:{cls_name}", class_names)
                             fields.append((field_name, c_type.calling))
             if parent is not None:
-                # 带`extends`的wrapper类（当前全部是异常子类，见开发疑问记录
+                # 带`extends`的wrapper类（当前全部是异常子类，见.ai_changes/0.1/
                 # 227二.1/228一.36）：C结构体由运行库按父类的布局提供
                 # （runtime.h的VIOLA_EXCEPTION_SUBCLASS_STRUCT与Exception逐字段
                 # 相同），.vla的子类体只声明方法、不声明字段；字段布局的校验由
@@ -744,7 +744,7 @@ def parse_struct_field(field_text: str) -> tuple[str, str]:
     字段名是行尾的标识符串，"*"紧随其后（如"viola$lang$uint16 *data"）。
 
     函数指针字段按"返回类型 (*名字)(形参表)"的写法解析（如元组的$del，
-    见开发疑问记录192）：字段名位于括号内，不在行尾。这类字段只出现在不由
+    见.ai_changes/0.1/192）：字段名位于括号内，不在行尾。这类字段只出现在不由
     .vla声明决定布局的结构体中，此处以规范化的整段声明作为其"类型"。
     """
     pointer_pos: int = field_text.find("(*")
@@ -788,7 +788,7 @@ def parse_struct_body(path: str, struct_name: str, body: str) -> list[tuple[str,
 
 
 def find_forward_declared_structs(text: str) -> set[str]:
-    """取出"两步式"结构体声明的前半：`typedef struct X X;`（见开发疑问记录214五）。
+    """取出"两步式"结构体声明的前半：`typedef struct X X;`（见.ai_changes/0.1/214五）。
 
     runtime.h里wrapper类（viola$io$file、viola$os$Stat等）的结构体用两步式写：
     先`typedef struct X X;`前置声明、后面另写`struct X { ... };`定义。原先的解析
@@ -921,7 +921,7 @@ def check_wrapper_structs(paths: list[str], root: str, runtime_header: str) -> l
     """校验.vla中的wrapper类声明与runtime.h中的结构体定义是否一致。
 
     两份定义必须字段顺序与类型完全一致（编译器与运行库按相同偏移读写，
-    不一致时不会报错而是静默读写错误字段，见开发疑问记录113/118）。
+    不一致时不会报错而是静默读写错误字段，见.ai_changes/0.1/113/118）。
     返回不一致的说明列表，为空表示一致。
     """
     if not os.path.exists(runtime_header):
@@ -967,11 +967,11 @@ def gen_tuple_def(types: list[CType]) -> str:
         "\tviola$lang$atomic_uint32 $refCount;",
         "\tviola$lang$ptr $parent;",
         # 运行期类型信息（偏移16），与编译器symbol.py的TupleTypeName.c_typedef_text、
-        # runtime.h的viola$collections$Tuple三处必须一致（见开发疑问记录216）
+        # runtime.h的viola$collections$Tuple三处必须一致（见.ai_changes/0.1/216）
         "\tviola$lang$ptr $$vtable;",
         "\tviola$lang$uint64 size;",
         # 析构函数指针：由编译器在元组的分配处写入该元组具体类型的析构函数，
-        # 释放元组的代码只调用运行库的固定名字转发（见开发疑问记录192）
+        # 释放元组的代码只调用运行库的固定名字转发（见.ai_changes/0.1/192）
         f"\tvoid (*$del)(void *_this, {LISTENER_T} *listener);",
     ]
     lines += [f"\t{t.calling}  ${i};" for i, t in enumerate(types)]
@@ -984,7 +984,7 @@ def gen_async_wrapper(decl: FuncDecl) -> str:
     args_tuple: str = tuple_c_name([t.name for _, t in decl.args]) + " *"
     rets_tuple: str = tuple_c_name([t.name for _, t in decl.rets]) + " *"
     lines: list[str] = [
-        # 元组形参用含$的内部名：用户形参可能就叫params/returns（见开发疑问记录260五·A3）
+        # 元组形参用含$的内部名：用户形参可能就叫params/returns（见.ai_changes/0.1/260五·A3）
         f"void {decl.async_name}({args_tuple} $$params, {rets_tuple} $$returns,",
         f"                          {LISTENER_T} *listener) {{",
         f"\t{EXCEPTION_T} *$$exc = listener->exception;",
@@ -1013,7 +1013,7 @@ def gen_async_wrapper(decl: FuncDecl) -> str:
     lines.append(f"{indent}{decl.c_name}({', '.join(call_args)});")
     # 同步调用可能通过listener上报异常：取回口径与编译器生成的调用点一致，
     # 即"后抛优先 + 上下文链"（见vilac/src/backend/symbol.py的sync_exc_text，
-    # 以及开发疑问记录217二.3）：本包装体的缓存$$exc为空时采纳槽位上的异常；
+    # 以及.ai_changes/0.1/217二.3）：本包装体的缓存$$exc为空时采纳槽位上的异常；
     # 缓存与槽位都非空且不是同一对象时，把槽位上那条作为主异常、缓存里那条
     # 挂到它的被抑制链上作为上下文。原先此处只在缓存为空时才采纳，于是被调方
     # 在本次调用期间重写进槽位的新异常被静默忽略、随后被catch子句清槽抹掉
@@ -1040,10 +1040,10 @@ def gen_async_wrapper(decl: FuncDecl) -> str:
         "\t\t$$exc = NULL;",
         "\t\tlistener->exception = NULL;",
         # 与编译器为**有函数体**的函数生成的包装体同一口径
-        # （definition.py的SqDef._get_async_body，见开发疑问记录197一.4、215）：
+        # （definition.py的SqDef._get_async_body，见.ai_changes/0.1/197一.4、215）：
         # 此处**不**向stderr预打印、也**不**在这里释放异常，只把它重新发布到
         # listener->exception供等待方取回。原先的"what()→perror→释放→重装"是
-        # 声明式原生函数独有的另一套实现，有两处毛病（实测见开发疑问记录222）：
+        # 声明式原生函数独有的另一套实现，有两处毛病（实测见.ai_changes/0.1/222）：
         #   · 已被catch的异常也污染stderr（300轮"异步抛+捕获"写了302条消息）；
         #   · 未捕获时与等待方/程序入口的报错重复（同一条消息出现两次）。
         # 异常是否"被处理"由catch块决定，报错职责因此交给等待方/程序入口。
@@ -1064,7 +1064,7 @@ def gen_async_wrapper(decl: FuncDecl) -> str:
         # 条件跳转必须在标签**之前**（标签就在下一行，故这是一次空跳，与编译器
         # 生成的包装体同一顺序）。原先写作"标签在前、条件跳转在后"，异常在报告
         # 分支之后仍非空时会原地死循环（编译器侧因实测挂住runtime_test_project
-        # 删掉了同一写法，见开发疑问记录222二）
+        # 删掉了同一写法，见.ai_changes/0.1/222二）
         "\tif ($$exc) { goto $$_async_cleanup; }",
         "$$_async_cleanup: ;",
         "\tviola$threads$popStackB(listener->currentThreadId);",
@@ -1081,12 +1081,12 @@ def render_output(decls: list[FuncDecl]) -> str:
     """把声明表渲染成native_async.c的完整文本（生成与陈旧性检查共用）。
 
     输出与main的-o路径逐字节相同；check_runtime_decls.py用它对提交的
-    native_async.c做"是否为最新"的比对（见开发疑问记录228一.35、二.2），
+    native_async.c做"是否为最新"的比对（见.ai_changes/0.1/228一.35、二.2），
     复用调用方已收集的声明表以免重复解析。
     """
     # 先收集所有需要的元组/数组结构体定义（按C名去重：每次解析生成的CType是
     # 新对象，按对象身份去重会输出重复的typedef）。输出按C名排序（用户答复：
-    # 可以按名字排序输出，见开发疑问记录228一.37）：排序后与声明出现的先后
+    # 可以按名字排序输出，见.ai_changes/0.1/228一.37）：排序后与声明出现的先后
     # 顺序、输入文件的顺序以及dict/set的遍历顺序都无关，重新生成的diff只
     # 反映真正的变化。
     tuples: list[list[CType]] = []
@@ -1109,9 +1109,9 @@ def render_output(decls: list[FuncDecl]) -> str:
     blocks: list[str] = [
         "/* 本文件由build_tools/lib_tools/gen_async_wrappers.py生成，请勿手工修改。",
         " * 为原生（声明式）函数提供$async实现与相关的元组/数组结构体",
-        " * （见开发疑问记录106）。含模块级函数与wrapper类类体内的方法",
+        " * （见.ai_changes/0.1/106）。含模块级函数与wrapper类类体内的方法",
         " * （viola.lang.string / viola.io.file / viola.os.Stat / viola.os.StatVFS，",
-        " * 见开发疑问记录218二.4）。 */",
+        " * 见.ai_changes/0.1/218二.4）。 */",
         '#include "runtime.h"',
         "",
     ]
@@ -1163,7 +1163,7 @@ def main() -> int:
         return 0
 
     # wrapper类的结构体定义在runtime.h中，与.vla声明是两份必须保持一致的
-    # 定义（见开发疑问记录113/118）：不一致时按不同偏移读写且不会报错，
+    # 定义（见.ai_changes/0.1/113/118）：不一致时按不同偏移读写且不会报错，
     # 因此生成前先校验
     if not args.skip_struct_check:
         runtime_header: str = args.runtime_header or os.path.join(

@@ -1,5 +1,5 @@
-// hashmap270trie 模板：哈希表trie化（270轮）的回归（74.txt二.1的用户答复、
-// 见开发疑问记录75）。
+// hashmap270trie 模板：哈希表trie化（270轮）的回归（269.txt二.1的用户答复、
+// 见.ai_changes/0.1/75）。
 //
 // 覆盖（8个变体只改变数值、伪随机种子与标签文本）：
 //   (1) dict基本路径：put/get/has/remove/get(key,default)/length/keys/values/
@@ -413,7 +413,7 @@ sq main() -> () {
     check(aDef == -9, "${LABEL_ASYNC_GETDEF}");
 
     // (8) 性能冒烟：M次put+全量get，秒级完成（os.time()是毫秒；旧实现为
-    // 分钟级的O(n^2)，见开发疑问记录75的性能对比）
+    // 分钟级的O(n^2)，见.ai_changes/0.1/75的性能对比）
     uint64 t0 = viola.os.time();
     viola.util.hashmap.dict::<int64, int64> perf0 = viola.util.hashmap.newIntDict::<int64>();
     viola.util.hashmap.dict::<int64, int64> perf = perfBuild(perf0, 0, ${M});

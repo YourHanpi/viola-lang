@@ -27,7 +27,7 @@ fn isEven(int x) -> (bool r) {
 }
 
 // 大数组的构造：按数组的C结构体直接分配（与functools异步回归检查配合，见
-// 开发疑问记录218五.4；逐元素递归构造20万元素会太慢）
+// .ai_changes/0.1/218五.4；逐元素递归构造20万元素会太慢）
 cpart {
     static viola$lang$int32$$array *tplMakeBig(long long n) {
         viola$lang$int32$$array *arr =
@@ -72,7 +72,7 @@ sq main() -> () {
     check(kept.length() >= 1, "functools.filter");
     // functools的**异步**路径（useAsync=true）在20万元素上仍须正常返回：
     // 逐元素递归提交的做法在约9.6万元素时耗尽线程栈、进程以0xC00000FD终止
-    // （不可捕获），现在按1024分批提交（见开发疑问记录218五.4）。
+    // （不可捕获），现在按1024分批提交（见.ai_changes/0.1/218五.4）。
     // 20万元素同时钉住"分批没被改回去"与"分批边界不丢元素/不越界"
     int[] big;
     cpart { big = tplMakeBig(200000); }

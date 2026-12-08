@@ -1,0 +1,358 @@
+Viola 0.1 当前仍存在的开发疑问（第236条汇总）
+
+来源：235.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实——二.1"按异步侧
+      同一口径统一"、二.2"考虑做一次系统审计"、二.3"同样改成<NULL>"、
+      二.4"确认"）。
+汇总日期：2026-10-04。
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录236"。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接235.txt与本轮新记录）
+
+ 1. 【38一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2）。
+ 2. 【38一.2】线程相关、0.1已接受的语义：(b)`retireIdleTopOne`刻意不释放退役线程
+    对象；(c)`reportPendingExceptions`的等待仍无上限。
+ 3. 【38一.3·已更新】tuple/数组的其它类型检查缺口（开发疑问记录158）未穷举。
+    本轮的运行库NULL系统审计（235.txt二.2）覆盖的是"字符串元素/数组为NULL"一族，
+    与此条的类型检查缺口无关。
+ 4. 【38一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发。
+ 5. 【38一.5·已更新】zig缓存：本轮复查`C:\Users\muche\AppData\Local\zig`约
+    22.8GB（未删；235轮复查为18GB）、VS安装器缓存`AppData\Local\Temp\nx11pzln`
+    约4.4GB（未删）；C:盘空闲约67GB，本轮跑板期间未出现紧张。
+    `CACHE_VERSION`本轮递增到`viola-0.1-alpha2-cache-39`（见三）。
+ 6. 【38一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+ 7. 【38一.7】跨模块类登记表的只增不减：未动。
+ 8. 【38一.8】"使用未赋值的变量"检查的判据边界（路径不敏感等）：219.txt二.8答复
+    "可以不做"。
+ 9. 【38一.9】编译器的嵌套深度上限仍未消除（写产物阶段的C栈预算）。
+10. 【38一.10】数组字面量/数组类型的体积限制：未做代码处理（手册已写明）。
+11. 【38一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+12. 【38一.12】`unsafe`类的局部变量永不被析构（216.txt二.1答复"认可"）。
+13. 【38一.13】"函数类型外套一层括号"的两种写法都不成立；支持它是不兼容改动。
+14. 【38一.14】`viola.io.file`等标准库的API面小于CPython：属0.2的补全范围。
+15. 【38一.15】`_heapwalk`统计CRT活堆字节不可用：测量备忘。
+16. 【38一.16】`type_is_fully_concrete(None)`仍返回True（说明写在文档里）。
+17. 【38一.17】尾递归的析构体：仍按216口径（`suppress_body_jump_marks`）。
+18. 【38一.18】析构体里"重抛的正是进入时那条异常"时多持有一份引用：未动。
+19. 【38一.19】标准库API面清单：0.2范围。
+20. 【38一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+21. 【38一.21】构造函数的隐式成员槽位清理范围：未逐一构造用例。
+22. 【38一.22】接口元素/`ptr`元素的元组`toString`：维持原样（明确报错、不静默）。
+23. 【38一.24】锁"持有者存活但锁记录无取得时刻"的mtime兜底：未动。
+24. 【38一.25】异步"捕获闭包"的UAF已修（224）；"若日后把具名函数的直接调用也改成
+    按结构体传递，需要同步加上持有"这一条备忘仍在。
+25. 【38一.26】异步变量必须被取用（否则进程退出时挂起）：不加编译期警告/运行期报告。
+26. 【38一.27】异步多返回值调用的单目标形状仍不支持：`async (A, B) t = f();`
+    报"目标个数少于返回值个数"（同步版本已支持）。
+27. 【38一.29】路径字符串仍按WTF-8（`toCharString`）；`print`/`perror`的写出已按
+    surrogateescape（227），路径那条路未动。
+28. 【38一.30】`math.min`/`max`的相等口径：两个操作数相等（含`±0`）时返回第二个。
+29. 【38一.33/34/35】`os.rmtree`顶层reparse的判据比CPython宽；POSIX侧顶层符号链接的
+    异常文本与CPython不同；Windows上文件操作族不带`(WinError n)`后缀。均未动。
+30. 【38一.30】用户`#include`写在函数体内的`cpart`块里时，`st_atime`等宏的
+    `#undef`覆盖不到（属statement.py的范围）。
+31. 【38一.32·环境】`viola_libs/`目录曾在227.txt记录的时段整目录消失（原因未定位）；
+    本轮未再发生；恢复方式仍是`git checkout HEAD -- viola_libs/`。
+32. 【38一.33】`"ab" * -1`（`ljust`/`rjust`/`zfill`/`repeat`同理）以不可捕获的方式
+    终止进程并打印OOM消息：有意偏离CPython（CPython对负数给空串），手册已写明。
+33. 【38一.36】类自己（或互相引用）的名字在类体内不算已声明：`class A { public A
+    next; }`报`Type A not found`（链表/树这类自引用结构目前写不出来）。
+34. 【38一.35】`cpart sq`的"提前return"缺口：232.txt二.1答复"接受现状"（手册写明
+    "路径由用户保证"），文本级检查已按此定案。
+35. 【38一.36】默认形参值是模块初始化期急切物化的：232.txt二.2答复"暂不需要"改。
+36. 【38一.38】折叠期**不可判定**的浮点常量（long double来源等）在浮点→整型时保持
+    运行期助手（行为正确，但不给编译期报错，与"折叠期可判定即编译错误"的口径
+    在观感上不一致）。
+37. 【38一.40】`cpart`里手写的C转换不受检查（编译器不解析那段的类型）。
+38. 【38一.42·按答复"接受"】嵌套泛型实例（`Box::<Box::<int32>>`）的discovery警告：
+    233.txt二.3的答复是"接受"（功能正确、当前构建确定），未动。
+39. 【38一.43·按答复"保持现状"】NUL路径文本按Windows CPython的`embedded null
+    character`（两平台统一）：233.txt二.4的答复是"保持现状即可"，未动。
+40. 【40一.41·本轮已修】~~`viola.lang.string`的失败报文仍未做`<NULL>`显示~~：
+    本轮按235.txt二.3的答复"同样改成`<NULL>`"落实（见三.3）。
+41. 【40一.42·已解决】局部变量被"第二次写入"时旧值不归还：235轮已修（`_old_slot_texts`
+    扩到全部对象槽位），本轮复核探针与模板断言仍在。
+42. 【40一.43·测试基建】`arg_owner_7`在满载下偶发：同38一.43（227五a的
+    BOUND=16384堆字节噪声），单独重跑PASS，与编译器无关。
+43. 【本轮新记录·低】**实例成员与构造函数缺失的错误文案**：`class E { public int32
+    v; }`（有实例成员、无`__new__`）后写`E e = E();`报
+    `Method not found: E.__new__()`——手册的规矩是"包含动态属性的类必须添加构造
+    方法"（不补默认构造），但这条报错既没提"缺构造方法"、也没给可用写法，用户
+    只能从"Method not found"去猜。要不要给这类调用点加一条专门文案
+    （如`Class E has instance members but no constructor: add 'public sq __new__() -> (this) {...}'`）？
+44. 【本轮新记录·低·记录】**运行库对"NULL数组"的失败口径**（本轮审计顺带统一，
+    非问答项）：`os.path.join(NULL数组)`、`commonprefix(NULL数组)`、`commonpath
+    (NULL数组)`、`"sep".join(NULL数组)`都按**空数组**处理（前者返回空串、后三者
+    返回空串），而CPython对前两者抛TypeError、对commonpath抛ValueError——与本
+    库"失败静默/空数组即空串"的既有约定一致（手册已写明os.path的失败口径），
+    仅此记录。
+45. 【本轮新记录·记录】**NULL分隔符与显式空串同口径**：`split(null)`/`rsplit(null)`
+    现在抛`ValueError: empty separator`（与`split("")`一致）；`"abc".endswith(null)`
+    为true（null即空串）；`s = null; s * 3`为空串。都是235轮"NULL即空串"归一的
+    自然延伸，随本轮系统审计补齐。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1. 【记录·无需答复】本轮把上一轮遗留的两处"运行库数组元素级NULL"按系统审计修完
+    （见三.4），并给`viola.lang.string`的报文补上`<NULL>`显示（见三.3）。
+    **要问**：235.txt二.2"系统审计"的答复已落实，是否还需要对**编译器**侧做同类的
+    "零值/空值归一"审计（如数组/元组/函数值的零值在更多注入点上的行为）？
+    ↑可以。
+ 2. 【低】**`a[i] = v;`的就地元素赋值**在本轮探索中再次确认为"解析错误+错误文案
+    不指向真实原因"：报`Unexpected token: =`（位置在被赋值元素的下标处），
+    而真实原因是"本语言数组按值语义、没有就地元素赋值"（模板注释与手册的
+    更新式`a => { [i] = v; }`才是写法）。**要问**：要不要给这条形状加专门文案
+    （如`Arrays are value types: there is no in-place element assignment; use 'a => { [i] = v; }'`）？
+    ↑可以加。不过请注意：手册中记录的写法是`a => { [i1] = v1, [i2] = v2 /* ... */ }`，请核对。
+ 3. 【低】41一.43的构造函数缺失文案（见该条）。**要问**：加还是不加？
+    ↑应当加入。
+ 4. 【中高·手册与实现冲突】**异步等待点的异常逃不出"等待点所在try"**（探索会话
+    三条独立复现）：`async int32 a = boom();`写在try外、`try { int32 va = a; }
+    catch (...) {}`里首次使用，任务异常在等待点抛出时**跳过catch**、一路到函数外
+    （实测进程以rc=1终止，stderr是未捕获报告），而手册三处写明"异常只把异常交回
+    等待点（在等待点抛出、可被catch捕获）"、等待点=首次使用处。
+    根因：等待语句由`BlockStmt.add_stmt`插在"输入集合含该变量的第一条语句"之前，
+    而try语句的输入集合含其体内的全部使用，等待因此被插在**整个try之前**
+    （生成C里waitListener在try的do-while之外，其`if ($$exc) goto <函数级清理>`
+    到不了catch分派标签）。把async声明本身写进try可绕过（手册形状）。
+    模板`concurrency_hunt.vla`的注释已把该形状记为"已知的编译器侧行为"，
+    但手册未同步。
+    **要问**：按手册口径修（等待点下移到try体内——注意catch/finally里的使用、
+    多分支使用与"等待点先于一切使用"的约束，是一次等待放置的改造），
+    还是改手册/加"已知偏差"说明？修的话建议下一轮专门做（本轮先记录）。
+    ↑按手册口径修。
+ 5. 【低·记录·需定夺】**枚举实参遇≥2个数值重载报歧义**：`pick(Color.BLUE)`在
+    `pick(int32)`/`pick(int64)`两个候选下报`Ambiguous call`；单候选正常。
+    手册说"枚举类型的值在C层即其基于类型"（226/227的重载按C算术口径归一），
+    按此应选`int32`；但"精确优先"（枚举类型≠int32）之下歧义也说得通。
+    **要问**：按基于类型参与重载排序（选int32），还是保持歧义报错？
+    ↑基于类型参与重载排序。
+ 6. 【低·记录·无需答复】**多实参调用的求值顺序与异常身份**（探索会话观察）：
+    `twoarg(boomInt(), (as int32)anan(0.0))`两个实参都被求值，后一个失败成为
+    主异常、前一个进suppressed链（CPython会在第一个异常处停止、第二个实参根本
+    不求值）。本语言未规定实参求值顺序，且"后抛优先+上下文链"是既有口径，
+    故本轮只记录；若要CPython口径需把所有实参提升为顺序求值的临时量（改动面大）。
+    ↑确认。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **同步调用在实参转换失败后不再执行被调方**（235.txt二.1的答复"按异步侧同一口径
+    统一"）：实参里的浮点->整型转换、整数除法/取模助手原先内联在被守卫的调用表达式
+    **内部**求值，`if ($$exc == 求值前快照)`的守卫看不到本次上报，被调方仍带着助手
+    给出的失败值执行完（实测`worker((as int32)anan(0.0))`打印"called x=0"）。
+    现在`CallOp.front_text`把含这类助手的实参在守卫之前**提升为临时量**并补一次
+    异常同步（判据与异步侧共用`symbol.non_call_report_sync_text`），守卫据此跳过
+    被调方；普通实参的产物逐字节不变（见render_sync_arg_texts）。
+ 2. **`super = Base(<转换实参>)`的父类构造初始化语句同样加异常快照守卫**：实参求值
+    （含提升与同步）之后以"快照未变"为条件执行父类构造——原先无条件执行，NaN/越界
+    转换失败时父类构造体照常带着0运行（实测打印"base ctor x=0"）；嵌套调用实参
+    抛出的形状（`super = Base(boom())`）原先同样会执行父类构造。
+ 3. **`viola.lang.string`的失败报文显示`<NULL>`**（235.txt二.3的答复"同样改成
+    `<NULL>`"）：`int()`/`float()`失败报文里嵌入的字面量改走
+    `toDisplayCharString`——归一自NULL显示`<NULL>`、用户显式空串仍是`''`，
+    与235轮起os族的显示口径统一（见一.40）。
+ 4. **运行库"NULL即空串"系统审计**（235.txt二.2的答复"考虑做一次系统审计"）：
+    对viola_libs全部C源码逐入口审计，确认并修复**9处**零值解引用崩溃（此前实测
+    0xC0000374）——`string.endswith`（NULL接收者/NULL实参）、`string.isascii`
+    （NULL接收者）、`string.__mul__`（NULL接收者，`__rmul__`经它转发一并覆盖）、
+    `split$_1`/`rsplit$_1`（NULL接收者/NULL分隔符，后者与显式`""`同抛
+    "empty separator"）、`string.join`（**数组本身**为NULL）、`os.path.join`
+    /`commonprefix`/`commonpath`（**数组本身**为NULL；空数组的既有口径）——
+    非NULL路径行为不变（见一.44/一.45）。审计同时出具了"安全（已有归一/守卫）"
+    清单（静态助手、os.c、io/file.c、runtime.c、math.c、stat.c、threads.c、
+    native_async.c、异步路径）。
+ 5. **跨模块枚举项随符号条目导出**（探索会话发现）：枚举成员原先只存在于定义
+    模块的EnumName上，符号条目只有`<枚举名>%<基于类型>`——导入方读到的枚举
+    没有成员表，`Level a = Level.HIGH;`报`Unknown enum item`。现在成员以类属性
+    行的同一格式随条目导出，导入方按名重建（`AttrOp`按`<枚举C名>$<成员>`取用，
+    与定义模块的C符号一致）；定义模块自己的ADD_ENUM命令重登记同一成员，由
+    `EnumName.add_property`按"同名同C名幂等"处理（真正的重名定义仍报错）。
+ 6. **接口参与动态转换，空值源判否而不是崩溃**（探索会话发现）：
+    `cast_type_is_discriminable`原先把接口与`cpart`类一同排除，接口之间的向下
+    转换与"接口转实现类"都报`no runtime type information`，与手册（"目标为
+    类/接口时沿$parent链并查接口表"）不符；接口实例的C布局与类相同、运行库
+    （`convertibleTo`/`interfaceVfunc`）本就支持接口目标，现按"有$$vtable的类"
+    同一判据放行。同时发现既有缺陷：动态转换的C代码直接读`源->$$vtable`，
+    空对象（零值）时解引用NULL、进程崩溃——手册写明"任一侧为NULL一律判否
+    （抛异常、不崩溃）"，现在检查前先判`源 == NULL`，判否路径与"类型不符"
+    相同（抛RuntimeException并把临时量置空）。
+ 7. **`[].toString()`报普通编译错误**（探索会话发现）：空数组字面量的元素类型
+    待推断，释放代码取不到析构函数名，原先抛内部错误（ICE，"please report this
+    exception"），现与`[].length()`同一句`Element type not specified`。
+ 8. **同步`map`/`filter`分批**（探索会话发现，`viola.util.functools`）：逐元素
+    `acc.append(...)`每步复制整个累积数组（数组按值语义），代价随元素数平方
+    增长（实测20万元素同步map超600秒）；现在与异步路径一样每批1024个元素
+    （批内累积、批间一次`concat`），结果顺序与`mapper`/`predicate`的调用顺序、
+    调用次数不变（20万同步map+filter+异步map合计约9秒）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+ 1. 整体测试（viola → C → C编译器 → 运行）：全部模板重新生成（`python
+    generate_test.py`，69族×8 + runtime_test_project = 553个工程），再按
+    `python scratch_runner.py --suite --shard=i/4 --O0`（4分片并行、
+    `VIOLA_RT_CACHE_TAG=main`）：**553/553 PASS、0 FAIL**
+    （分片 127 / 145 / 137 / 144，日志`scratch_M236/main/shardI{0,1,2,3}.log`）。
+    `CACHE_VERSION`本轮递增到`viola-0.1-alpha2-cache-39`。
+ 2. 负向测试：`python run_negative_test.py` → **184/184 PASS**（183条既有 +
+    新增`neg_empty_array_tostr`，见五.9）。
+ 3. 编译器单元测试：`python violac/unit_test/run_test.py` → **7/7 PASS**。
+ 4. 增量编译回归：`python run_incremental_test.py` → **PASS**（含跨模块泛型、
+    元组类型与异步包装元组用例）。
+ 5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py`
+    → **279条声明、0 error**，`native_async.c`新鲜度检查通过（functools.vla的
+    改动不涉及原生函数签名）。
+ 6. WSL（POSIX/glibc、gcc 15.2）端到端：本轮改过的模板6个
+    （polymorphism/edge_cases/float_int_cast/one_tuple/functions_values/
+    tco_release 的变体0）**6/6 PASS**；探针（p_syncargfail/p_superconv/
+    p_strnullmsg/parse10、agNULL的p1..p15、iface_cast/enum_x/p_fmap/p_tco_lit）
+    **22/22 PASS**（tag `wsl236`）。
+ 7. WSL + ASan/LSan（`scratch_M236/main/_evidence/asan_probe.sh`，
+    以`test_compiled/scratch_wsl236`为生成目录）：p_syncargfail/p_superconv/
+    p_strnullmsg/iface_cast/enum_x/p_tco_lit **退出码全为0**
+    （`detect_leaks=1:exitcode=99`，无泄漏/无越界上报）。
+ 8. 探索/验证子会话（三个）：
+    - **同步短路对抗（agFix）**：31个工程覆盖普通实参的13种失败形态、成功路径
+      （NaN/±inf/越界/向零截断/隐式float64）、super、关键字实参、异步、对象/
+      字符串/切片实参、虚分派与this、模块级、条件与循环、try/finally解卷、
+      &&/||短路、语句位置解析、负向（a[0]=v与C风格语句仍拒绝）、
+      `-DVIOLA_FLOAT_INT_CONVERT_CHECK=0`（手工重链，NaN->int32为UB且被调方
+      执行，与手册一致）；发现缺陷A（字面量实参不短路）与B（方括号计为括号的
+      声明回归）均已修并复核。
+    - **标准库广泛测试（agStd）**：76个工程、约3000+断言覆盖字符串/数组/
+      functools/math/stat/os/os.path/io/线程与async/异常/泛型与接口混用，
+      与CPython 3.14.7逐条对照；发现D1–D7（见五），其中D2/D3/D4/D5已修、
+      D1/D6/D7记录。
+    - **运行库NULL系统审计（agNULL）**：15个探针 + 全库逐入口审计（见三.4），
+      修复9处崩溃，回归模板7项 + 235轮探针6项全过。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录236"）
+
+**已修**
+
+ 1. 【探索会话发现·中高】**同步调用在实参转换失败后仍执行被调方**（235.txt二.1的
+    答复"按异步侧同一口径统一"）：见三.1。
+ 2. 【探索会话发现·中】**子表达式前代码里的转换助手未同步**（第1条修复的缺口）：
+    元组/数组字面量与更新式实参的转换助手由实参**自己的前代码**输出
+    （`$$tup->$1 = floatToInt32(...)`），不在实参文本里——只提升实参文本时守卫
+    仍看不到它，被调方照常执行（实测`takeTup((1, (as int32)anan(0.0)))`打印
+    "takeTup 1,0"）。修法：调用方把该段已渲染文本（`children_front_text`/
+    `arg_front_texts`）传给`render_sync_arg_texts`，按"提升+子前代码"的并集同步。
+    同一缺口在**尾递归回跳**（`ficSec15Spin`形状）表现为"失败被吞掉、循环跑完"，
+    一并修入（`helper_texts`并入children）。
+ 3. 【本轮测试基建发现·中】**语句位置的"数组元素接收者"方法调用报解析错误**
+    （既有缺陷）：`boxes[0].show();`在`(`处报`Unexpected token: (`——语句分类的
+    "类型-名称段计数"没把方括号当括号（`[`/`0`/`]`各计一段、段数>1判为声明），
+    而同形的`b.show();`与表达式位置的`x = boxes[0].get();`都能编过。修法：
+    `__get_segments_num`把方括号与圆括号同等计为括号（见三.2）。
+ 4. 【随第3条引入·中】**元组/函数类型数组的裸声明被判为表达式**（第3条修复的
+    回归，探索会话立即发现）：`(int32, int32)[] bare;`、`(int32,)[] q;`、
+    `((int32,int32),int32)[] n;`、`(int) -> (int)[] fns;`这些**不带初始化器**的
+    声明在方括号计为括号后只剩一段，`__starts_with_tuple_decl`又不认`[]`后缀与
+    `->`，于是落到操作语句、在`[`/`(`处报错（HEAD可用）。修法：形状判据补上
+    箭头后的返回类型组与`[]`后缀（见三.2），并为`push`做幂等。
+ 5. 【探索会话发现·中】**运行库9处NULL解引用崩溃**（235.txt二.2的"系统审计"）：
+    见三.4。
+ 6. 【探索会话发现·中】**跨模块枚举项不可访问**：`from elib import Level;`后
+    `Level.HIGH`报`Unknown enum item`（`elib.Level.LOW`同）——符号条目里只有
+    枚举名与基于类型、没有成员。修法：成员随符号条目导出（与类属性同格式）、
+    导入方按名重建成员表，定义模块的ADD_ENUM重登记按幂等处理（见三.5）。
+ 7. 【探索会话发现·中】**接口类型的`(as T)`被拒**：`Tagged t = (as Tagged)接口值;`
+    与`Impl b = (as Impl)接口值;`报"no runtime type information"，而手册写明
+    目标为类/接口时沿$parent链并查接口表、运行库本就支持接口目标。修法：接口
+    按"有$$vtable的类"同一判据放行（见三.6）。
+ 8. 【随第7条发现·中】**空值源的动态转换解引用NULL崩溃**（既有缺陷，类与接口
+    同形）：`(as T)`的检查直接读`源->$$vtable`，空对象（零值变量）时进程崩溃
+    （zig cc的UBSan panic: member access within null pointer），而手册写明
+    "任一侧为NULL一律判否（抛异常、不崩溃）"。修法：检查前先判`源 == NULL`，
+    判否路径与"类型不符"相同（见三.6）。
+ 9. 【探索会话发现·低】**`[].toString()`触发内部错误**：空数组字面量的元素类型
+    待推断，释放代码取不到析构函数名，原先直接抛ICE
+    （`Array type viola$lang$empty$$array is not fully instantiated`），而
+    `[].length()`报普通错误`Element type not specified`。修法：`destructor_name`
+    对空数组类型报同一句普通错误（见三.7）。
+10. 【探索会话发现·中低】**同步`map`/`filter`代价平方**：逐元素`acc.append(...)`
+    每步复制整个累积数组（数组按值语义），20万元素超过600秒未结束；异步路径
+    本就分批、同规模29秒。修法：同步路径同样按`asyncChunkSize`分批（见三.8）。
+
+**未修（按严重度排序）**
+
+11. 【探索会话发现·中高】异步等待点的异常逃不出"等待点所在try"（见二.4）：
+    手册与实现冲突，修法涉及等待放置的改造，本轮先记录。
+12. 【探索会话观察·低】多实参调用的求值顺序与异常身份（见二.6）：记录。
+13. 【探索会话发现·低】枚举实参遇≥2数值重载报歧义（见二.5）：口径待定。
+14. 【探索会话发现·低·记录】**Windows上`os.open`恒二进制**（`O_BINARY=0`、
+    内部无条件`_O_BINARY`）：CPython 3.14.7 Windows默认文本模式（写`"a\nb"`
+    得4字节，本库得3字节）。代码注释显示是有意设计（全库二进制口径），
+    但手册未写明、`O_BINARY`的值也与CPython不同。建议补文档（见一.44/45同类）。
+15. 【探索会话发现·记录】**运行库对"NULL数组"的失败口径**（见一.44）：非缺陷。
+16. 【实测·测试基建】`arg_owner_7`在满载下按堆字节噪声偶发：同42（承接）。
+17. 【探索会话验证·记录】**`-DVIOLA_FLOAT_INT_CONVERT_CHECK=0`下浮点->整型是
+    纯C转换**：NaN/越界回到UB（zig cc的-O0会panic、-O2得实现定义值），
+    与手册"关闭开关即回到UB"一致，属预期路径。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/expression.py：
+  - 新增`render_sync_arg_texts`（实参转换/除零助手的提升与异常同步，含
+    `extra_report_text`：子表达式前代码里的助手一并同步）；
+  - `CallOp`：新增`_arg_hoist_temps`与`_arg_hoist_temp`/`_sync_arg_texts`，
+    `front_text`同步分支改用它（把`children_front_text`传入），提升文本在
+    `result.append(call)`之前输出；
+  - `TailRecursiveStmt.front_text`：回跳前的同步判据并入子表达式前代码
+    （`children`）。
+- backend/statement.py：
+  - `AssignStmt`：super构造初始化语句加异常快照（`_super_exc_before`）与守卫，
+    实参经`render_sync_arg_texts`渲染并提升（`_super_arg_temp`）；
+  - `cast_type_is_discriminable`：接口按"有$$vtable的类"放行（原先与cpart
+    一同排除）；
+  - `CastOp.__dynamic_cast_front_text`：检查前先判`源 == NULL`（原先空值源
+    解引用崩溃）。
+- backend/symbol.py：
+  - `destructor_name`：空数组类型报普通错误`Element type not specified`
+    （原先ICE）；
+  - `EnumName.add_property`：同名同C名幂等（定义模块的双路径登记）；
+  - `_read_enum_decl`：读取符号条目里的枚举项并登记为成员（跨模块可用）。
+- frontend/global_parser.py：
+  - `__get_segments_num`：方括号与圆括号同等计为括号；
+  - `__starts_with_tuple_decl`：跳过`-> (返回组)`与`[]`后缀（裸声明的
+    元组/函数类型数组）；
+  - `_parse_enum`/`_parse_enum_body`：枚举项写进符号条目（`<位置> <枚举名>%<项名>`）。
+- utils/file_marks.py：`CACHE_VERSION` → `viola-0.1-alpha2-cache-39`（含版本说明）。
+
+运行库（viola_libs）
+- viola/lang/string.c：`literalPrefixUtf8`改走`toDisplayCharString`（报文显示
+  `<NULL>`）；系统审计的6处归一（endswith/isascii/__mul__/split$_1/rsplit$_1/
+  join的NULL数组）。
+- viola/os/path.c：join/commonprefix/commonpath的NULL数组早返回（审计）。
+- viola/util/functools.vla：同步map/filter分批（新增`chunkEnd`/`mapChunk`/
+  `filterChunk`），结果顺序与调用次数不变。
+
+测试与文档
+- `template/float_int_cast/float_int_cast.vla`：新增节14（同步调用实参失败不
+  执行被调方：位置/除零/后位实参/正常对照）与节15（元组/数组字面量实参、
+  尾递归回跳的同一形状）；`template_runner/float_int_cast.py`新增
+  `SEC14_MARKER`占位符。
+- `template/edge_cases/edge_cases.vla`：`ecNullStringChecks`新增3条
+  `int()`/`float()`报文的`<NULL>`断言；新增`ecElementReceiverStmt`
+  （语句位置的数组元素方法调用、嵌套下标、切片与更新式对照）。
+- `template/one_tuple/one_tuple.vla`：step9（元组类型数组的裸声明）。
+- `template/functions_values/functions_values.vla`：step17（函数类型数组的裸声明）。
+- `template/polymorphism/polymorphism.vla`：新增接口`PolyIface<基类名>`，
+  新增接口向下转换/失败转换/空值源转换的断言。
+- `negative_tests/neg_empty_array_tostr.vla`：`[].toString()`按普通错误拒绝。
+- `manual_zh.md`：新增"第236轮（2026-10-04）的口径变更"一节（同步实参失败
+  短路、方括号式语句分类、lang.string的`<NULL>`、运行库NULL审计、接口动态转换、
+  空值源判否、跨模块枚举项、`[].toString()`、functools分批）。
+- 探针：`whole_test/scratch_M236/main/`（p_syncargfail{,2}/p_superconv{,2}/
+  p_strnullmsg/parse10/parse12/iface_cast/enum_x/p_fmap{,200k}/p_tco_lit/
+  ice2/decl_probe/assign2等）与三个探索会话目录
+  `scratch_M236/{agFix,agStd,agNULL}/`；`scratch_M236/main/_evidence/asan_probe.sh`
+  （ASan/LSan，用法：`bash asan_probe.sh test_compiled/scratch_wsl236 <工程名>...`）。

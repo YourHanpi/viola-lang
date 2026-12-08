@@ -1,4 +1,4 @@
-// `import ;` 给出定向报错，不再走到"Cannot find module"（68.txt二.7/B18，
-// 开发疑问记录264）。
+// `import ;` 给出定向报错，不再走到"Cannot find module"（263.txt二.7/B18，
+// .ai_changes/0.1/264）。
 // 期望报错：Expected a module name after 'import'
 import ;

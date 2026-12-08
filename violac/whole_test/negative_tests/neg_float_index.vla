@@ -1,4 +1,4 @@
-// 浮点下标（见开发疑问记录224五.12）：`a[1.0]`原先按隐式转换静默截断
+// 浮点下标（见.ai_changes/0.1/224五.12）：`a[1.0]`原先按隐式转换静默截断
 // （`a[1.9]`读`a[1]`），`a[-1.0]`在--O0下是C层不可捕获的panic
 // （`-1e0 is outside the range of representable values`）。CPython对浮点下标
 // 抛TypeError，本库在下标位置不做浮点→整型隐式转换。

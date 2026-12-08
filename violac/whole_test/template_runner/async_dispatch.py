@@ -1,4 +1,4 @@
-"""Random filler for the async_dispatch test template (见开发疑问记录6.txt).
+"""Random filler for the async_dispatch test template (见.ai_changes/0.1/201-196.txt).
 
 Usage:
     python async_dispatch.py <project_id>
@@ -31,7 +31,7 @@ def generate(project_id: str) -> None:
     content = content.replace("${C}", str(c))
     content = content.replace("${D}", str(d))
     content = content.replace("${BAD_INDEX}", str(3 + random.randint(1, 5)))
-    # 串行化探针里方法体内的sleep毫秒数（见开发疑问记录244二.1）：要能让
+    # 串行化探针里方法体内的sleep毫秒数（见.ai_changes/0.1/244二.1）：要能让
     # "未退化时紧随其后的读取看不到结果"成立，取值远大于线程调度开销
     content = content.replace("${SERIAL_MS}", "120")
     with open(os.path.join(output_dir, "async_dispatch.vla"), "w", encoding="utf-8") as f:

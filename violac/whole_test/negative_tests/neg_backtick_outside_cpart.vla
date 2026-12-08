@@ -1,4 +1,4 @@
-// 与 neg_dollar_outside_cpart 同源（见开发疑问记录222二.5）：反引号在cpart体外
+// 与 neg_dollar_outside_cpart 同源（见.ai_changes/0.1/222二.5）：反引号在cpart体外
 // 同样报字符错误。反引号只可能出现在cpart体内的原始C代码里（如某些宏或注释），
 // 本语言没有以它开头的记号。
 // 期望报错：Unexpected character `

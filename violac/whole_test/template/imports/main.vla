@@ -7,7 +7,7 @@ import ${MODULE_1};
 import ${MODULE_2};
 from ${MODULE_3} import ${IMPORTED_SYMBOL_1}, ${IMPORTED_SYMBOL_2};
 from ${MODULE_4} import *;
-// 显式from导入**模块级变量**（开发疑问记录265五·D52）：原先按需加载的
+// 显式from导入**模块级变量**（.ai_changes/0.1/265五·D52）：原先按需加载的
 // 匹配把条目里的"名字 可见性"整段与要导入的名字比较，恒不相等，一个条目都
 // 不加载（`Name <模块>.<变量> is not defined.`）。这里从**只**以import导入的
 // 模块1取变量（模块4已有通配导入，会掩盖该缺陷）；变量名由生成器给出

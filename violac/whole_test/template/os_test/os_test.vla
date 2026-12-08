@@ -4,7 +4,7 @@
 //       access、rename、getuid/getgid、dup/dup2、lseek、pipe、statvfs、
 //       popen/fdopen、utime、system、getEnv、time
 //
-// 212轮新增（2026-09-25，开发疑问记录212）：
+// 212轮新增（2026-09-25，.ai_changes/0.1/212）：
 //   ① 二.8 入口级内嵌'\0'检查：os.stat/lstat/open/listdir/mkdir/remove/access/
 //      system(chdir/rename/...同样)对含NUL的路径无条件抛可捕获异常，原因文本
 //      带"(path contains a NUL character)"。
@@ -12,14 +12,14 @@
 //   ③ listdir/renames/link 的失败上报（当时listdir对"不存在"仍是空数组）。
 //   ④ 二.9 Windows上被CRT折叠成"目标不存在"的两种形状（把文件当目录用、
 //      过长路径）由运行库自己识别，报成Not a directory/Filename too long。
-// 213轮新增（开发疑问记录213二.5/二.11）：
+// 213轮新增（.ai_changes/0.1/213二.5/二.11）：
 //   ⑤ 二.5 "失败即抛"落地到剩余的全部静默点：open（改前静默返回-1，0.1既有
 //      口径）、close/dup/fstat/ftruncate/fchdir（改前静默忽略/给-1/给全零Stat）、
 //      getcwd（改前给空串）、listdir（改前对"不存在"给空数组）、unlink（改前
 //      静默无操作）、removedirs（改前静默无操作）、statvfs（改前给全零StatVFS）。
 //      各result槽位仍写与旧口径相同的哨兵值（-1/全零/空串/空数组）。
 //   ⑥ 二.11 getEnv的名字含内嵌NUL也改为抛异常（212轮的"给空串"例外取消）。
-// 214轮新增（开发疑问记录214二.14/二.15）：
+// 214轮新增（.ai_changes/0.1/214二.14/二.15）：
 //   ⑦ 二.14 "失败即抛"扩到剩余静默点：read/lseek/dup2/pipe/pathconf/fpathconf/
 //      readlink/ttyname/tcgetpgrp/openpty 与 chown/chroot/fchmod/fchown/
 //      fdatasync/lchmod/lchown 一律抛可捕获异常（改前各给空串/-1/静默）；
@@ -27,7 +27,7 @@
 //      其中"仅POSIX接口"在Windows上仍是旧口径（CPython 3.14.7在Windows上没有
 //      这些接口），fchdir除外——见⑧。
 //   ⑧ 二.15 fchdir在Windows上抛"本平台不支持"（改前是no-op静默成功）。
-// 215轮更正（开发疑问记录215）：
+// 215轮更正（.ai_changes/0.1/215）：
 //   ⑨ lchmod在Windows上**不是**no-op：CPython 3.14.7在该平台上有可用的os.lchmod
 //      （改只读属性、缺失路径抛FileNotFoundError），本库改走chmod的实现
 //      （上述⑦里"Windows上仍是旧口径"的清单因此少一项；断言见stdlib_matrix）。
@@ -38,7 +38,7 @@
 //   ⑪ fchmod在Windows上**不是**no-op：CPython 3.14.7在该平台上有可用的os.fchmod
 //      （O_RDWR描述符上真的改只读属性、坏描述符抛OSError(EBADF)），本库改注册
 //      handleFchmod（改前是handleNoop：静默无操作、连坏描述符都不报）。
-// 216轮新增（开发疑问记录216二.1、20.txt五.3"其余结论"）：
+// 216轮新增（.ai_changes/0.1/216二.1、215.txt五.3"其余结论"）：
 //   ⑫ os.truncate(path, length)（路径版本库改前**没有**，只有ftruncate）：
 //      Windows走CreateFileW(GENERIC_WRITE)+_chsize_s、POSIX走truncate(2)，
 //      失败形状按CPython逐格对齐（Windows：dir→EACCES、dir\→ENOENT、
@@ -125,7 +125,7 @@ sq main() -> () {
     uint64 fileSize2 = st2.st_size;
     print("os: stat ok");
 
-    // lstat 自开发疑问记录210五.22起与stat同口径：失败抛可捕获异常
+    // lstat 自.ai_changes/0.1/210五.22起与stat同口径：失败抛可捕获异常
     //（改前是"静默返回全零Stat、不上报"）
     try {
         Stat stMissing = viola.os.lstat("os_test_no_such_zz.txt");
@@ -143,10 +143,10 @@ sq main() -> () {
     }
 
     // 重命名与删除
-    viola.os.rename("os_test_file.txt", "os_test_file2.txt");
-    bool renamed = viola.os.access("os_test_file2.txt", 0);
-    viola.os.remove("os_test_file2.txt");
-    bool removed = !viola.os.access("os_test_file2.txt", 0);
+    viola.os.rename("os_test_file.txt", "os_test_file197.txt");
+    bool renamed = viola.os.access("os_test_file197.txt", 0);
+    viola.os.remove("os_test_file197.txt");
+    bool removed = !viola.os.access("os_test_file197.txt", 0);
     print("os: rename ok");
 
     // 文件描述符复制与定位
@@ -350,7 +350,7 @@ sq main() -> () {
     // 运行库在errno之外用GetFullPathNameW（长度）与GetFileAttributesW（尾随
     // 分隔符）再判一次。**非尾随**的"把文件当目录用"（file/sub）CPython在
     // Windows上给FileNotFoundError(errno=2/winerror=3)——只有尾随分隔符形状
-    // （file/）才是NotADirectoryError（见开发疑问记录254五·255.14）；
+    // （file/）才是NotADirectoryError（见.ai_changes/0.1/254五·255.14）；
     // POSIX上file/sub本来就是ENOTDIR。214起本模板也在WSL/Linux上跑，故按
     // 平台分支；"过长路径"只在Windows上有意义（见下面的平台分支）。
     bool isWin; cpart { isWin = ot_isWindows(); }
@@ -374,7 +374,7 @@ sq main() -> () {
         checkRaiseText(exShapeDirSlash.what(), "Not a directory",
                        "os.stat(file/) is identified as Not a directory");
     }
-    // remove/unlink/chmod/lchmod/rename 的同一形状（见开发疑问记录256五·D1）：
+    // remove/unlink/chmod/lchmod/rename 的同一形状（见.ai_changes/0.1/256五·D1）：
     // 这些CRT入口原先给EINVAL、报成基类OSError("Invalid argument")，
     // CPython 3.14.7 对 "file/" 给 NotADirectoryError(267)
     int32 fdTrailSlash = viola.os.open("os_test_trail_slash.txt",
@@ -409,7 +409,7 @@ sq main() -> () {
         }
     }
     try {
-        viola.os.rename(trailSlash, "os_test_trail_slash2.txt");
+        viola.os.rename(trailSlash, "os_test_trail_slash197.txt");
         check(false, "os.rename(file/, x) raises");
     } catch (Exception exRn) {
         checkRaiseText(exRn.what(), "Not a directory", "os.rename(file/, x) is NotADirectoryError");
@@ -705,7 +705,7 @@ sq main() -> () {
     print("os: 242 utime ok\n");
 
     // os.closerange的上界**不含**（CPython的os.closerange(fd_low, fd_high)关闭
-    // [fd_low, fd_high)）：第258轮修复（开发疑问记录258五·258.8）。改前实现写成
+    // [fd_low, fd_high)）：第258轮修复（.ai_changes/0.1/258五·258.8）。改前实现写成
     // fd <= fd2，每个区间多关一个描述符（closerange(91,92)连92一起关、
     // closerange(93,93)会关掉93）。这里用高位描述符90/91/92验证：
     //   closerange(90, 91)只关90，91仍可fstat；closerange(92, 92)一个都不关。

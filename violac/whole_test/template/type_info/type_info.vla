@@ -2,7 +2,7 @@ from viola.io import *;
 import viola.lang.exception;
 import viola.os;
 from viola.os import exit;
-// Viola 0.1 类型信息（TypeInfo）测试模板（开发疑问记录7一.4、二.6）
+// Viola 0.1 类型信息（TypeInfo）测试模板（.ai_changes/0.1/7一.4、二.6）
 // 覆盖：wrapper类与unsafe类各自的类型信息常量（ClassTypeInfo）、非值类型之间
 //       的运行期匹配（object形参仍接受一切非基本数据类型的实参，具体的非值类型
 //       须为同一类型）、数组/元组类型信息中的$name为源码形式
@@ -46,7 +46,7 @@ wrapper class Ticker${PID} {
         this.marker = ${VALUE_A};
     }
 
-    // 216轮口径（见开发疑问记录216二.11）：不再书写__del__——编译器为wrapper类补出
+    // 216轮口径（见.ai_changes/0.1/216二.11）：不再书写__del__——编译器为wrapper类补出
     // 析构（尾部释放非unsafe成员并回收对象）；类型信息常量与该书写无关
 }
 
@@ -58,11 +58,11 @@ unsafe class Raw${PID} {
         this.marker = ${VALUE_B};
     }
 
-    // 216轮口径（见开发疑问记录216二.11）：unsafe类同样不再书写__del__，析构由编译器
+    // 216轮口径（见.ai_changes/0.1/216二.11）：unsafe类同样不再书写__del__，析构由编译器
     // 生成（尾部释放非unsafe成员并回收对象）
 }
 
-// 216轮口径（见开发疑问记录216二.11）：wrapper的__del__体之后由编译器生成尾部，释放
+// 216轮口径（见.ai_changes/0.1/216二.11）：wrapper的__del__体之后由编译器生成尾部，释放
 // 非unsafe成员（含对象成员）并回收对象。外层对象的用户体写"x"，其对象成员的析构写
 // "y"：日志恰好是"xy"才说明"用户体跑完 + 编译器尾部释放了成员"（顺序也断言）。
 // 内层对象先声明（外层类的成员类型须引用已声明的类）
@@ -165,20 +165,20 @@ sq main() -> () {
     }
 
     // 7. 报错文本中的类型名是源码形式（元素名 + []），不是内部C名
-    //    viola$lang$int32$$array（见开发疑问记录7二.6）
+    //    viola$lang$int32$$array（见.ai_changes/0.1/7二.6）
     try {
         int32 n = fnArr(a = text);
         check(false, "array-formal-rejects-string");
     } catch Exception e {
         print("array type name: " + e.what() + "\n");
-        // 文本按CPython口径（见开发疑问记录229二.1/三.2）：类型名仍是**源码形式**
+        // 文本按CPython口径（见.ai_changes/0.1/229二.1/三.2）：类型名仍是**源码形式**
         // 的元素名+`[]`，不是内部C名viola$lang$int32$$array
         check(e.what().endsWith("must be viola.lang.int32[], not string"),
               "array-formal-name-is-source-form");
     }
 
     // 8. 析构尾部自动释放非unsafe成员（含对象成员）、回收对象，源头不再写del(super)
-    // （见开发疑问记录216二.11）：日志"xy"＝用户体先写x、编译器尾部再释放内层对象
+    // （见.ai_changes/0.1/216二.11）：日志"xy"＝用户体先写x、编译器尾部再释放内层对象
     file dtorTruncate = open("type_info_dtor_${PID}.log", "w", "utf-8");
     write(dtorTruncate, "");
     {

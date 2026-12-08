@@ -2,7 +2,7 @@
 // `long`不是Viola的类型（手册"基本数据类型"一节：int/int8..int64、uint/uint8..uint64、
 // float/float32/float64/float128、double、bool、string、size_t、void），但前端把它
 // 当作类型名收下、由后端报出`Type long not found`——用户知道类型名不对，却不知道
-// Viola里该用哪个（见开发疑问记录209五.22）。同族写法与对应提示见
+// Viola里该用哪个（见.ai_changes/0.1/209五.22）。同族写法与对应提示见
 // global_parser的_C_STYLE_DECL_HINTS（`char`→int8、`unsigned`→uint系列、
 // `typedef`→`using`、`struct`/`union`→class等）。
 //

@@ -5,7 +5,7 @@
 路径：此时已是最新的模块被整块跳过，而__main__.c每次编译都要重新生成。
 跳过模块若只是"不编译"，它本应登记的项就全部丢失——模块级初始化（静态属性、
 虚函数表）不再执行、它发起的泛型实例化不再生成、它注册的复合类型不再有实现
-（见开发疑问记录200二.7）。本运行器断言第二次编译：
+（见.ai_changes/0.1/200二.7）。本运行器断言第二次编译：
 
     1. 编译成功，且helper.vla的模块记录成功重放后确实被跳过；
     2. __main__.c仍引入每个模块的头文件、仍调用每个模块的$__global__；
@@ -44,7 +44,7 @@ def compile_once(clear_cache: bool, jobs: int) -> tuple[bool, str]:
     """
     env = dict(os.environ)
     env["VIOLA_HOME"] = VIOLA_LIBS + (";" if os.name == "nt" else ":") + env.get("VIOLA_HOME", "")
-    # 生成的产物受PYTHONHASHSEED影响（见开发疑问记录224二.12）：跑板统一固定，
+    # 生成的产物受PYTHONHASHSEED影响（见.ai_changes/0.1/224二.12）：跑板统一固定，
     # 使同一工程两次编译逐字节一致；用户环境不需要设置
     env.setdefault("PYTHONHASHSEED", "0")
     if env["PYTHONHASHSEED"].strip().lower() == "random":

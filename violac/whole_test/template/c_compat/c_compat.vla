@@ -7,7 +7,7 @@ from viola.os import exit;
 import cpart "${C_HEADER_1}";
 import cpart <${C_HEADER_2}>;
 
-// cpart块内的C代码不被导入名改名宏改写（开发疑问记录262二.2）：`exit`在上面的
+// cpart块内的C代码不被导入名改名宏改写（.ai_changes/0.1/262二.2）：`exit`在上面的
 // 导入之后仍指C库的exit（原先被改写成viola$os$exit，C阶段报参数不足）。
 // 函数只作编译期检查，从不调用。
 cpart {

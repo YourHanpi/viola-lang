@@ -1,0 +1,473 @@
+Viola 0.1 当前仍存在的开发疑问（第263条汇总）
+
+来源：262.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实或评估——
+  二.1 "请全部挂起"（cpart 块内全部改名宏）：**本轮已实现**，见三.1；
+  二.2 "考虑改为一次性分配"（数组 toString 的拼接代价）：**本轮已实现**，见三.2；
+  二.3 "可以"（接口元素在容器 toString 里按接口的 toString 虚分派）：**本轮已实现**，见三.3；
+  二.4 "考虑加入引号"（数组 toString 的字符串元素）：**本轮已实现**，见三.4；
+  二.5 "可以"（!= 没有 __ne__ 时退回 __eq__ 取反）：无代码改动，维持；
+  二.6 "可以"（Pointer::<T> 元素不可渲染）：无代码改动，维持；
+  二.7 "可以"（元组/数组 != 的同一性短路）：无代码改动，维持；
+  二.8 "可以。不过如果有可能的话，考虑使用 sq/fn __str__ ... string.convertFrom(Any) ...
+        此改动可以未来再进行"：本轮维持"public 且恰返回 string 的 toString"判据；
+        __str__/convertFrom 记为未来项（见二·7）；
+  二.9 "可以"（NULL 字符串元素按空串渲染）：**本轮已实现**，见三.4；
+  二.10 "考虑直接折叠 [].toString() 为 "[]"、[] == [] 为 true"：**本轮已实现**，见三.5；
+  二.11 "确认"（Viola 的逐元素 __ne__ 口径属有意与 CPython 不同）：无代码改动，维持；
+  二.12 "把语法以 EBNF 写入文档"：**本轮已完成**，新增 grammar_zh.md，见三.7。
+  67 轮的观察项 P1（数组 toString 平方代价）、T1（接口元素默认转换）、
+  T2（字符串元素不带引号）、T3（cpart 只挂起导入名）均在本轮随上述答复解决。
+汇总日期：2026-11-25（本地 master 提交：97a68f3；仅本地，未推送远程）。
+本轮改动清单见文末"附：本轮改动清单"；带语义决定的改动见"三"；
+本轮探索与覆盖测试发现的缺陷清单见"五"，代码注释中指向该清单的引用写作
+"开发疑问记录263五·N"。
+（263.txt、grammar_zh.md 之外的探针目录 scratch_M263/ 均不入库：
+开发疑问记录/、violac/whole_test/scratch_*/ 都在 .gitignore 里；
+grammar_zh.md 是交付文档，随手册入库。）
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接 262.txt 一与本轮新记录）
+
+262.txt 一的条目中，本轮**状态有变化**的是：
+  - 67二.1 cpart 块内宏挂起范围：**本轮已实现"全部挂起"**（本模块的类/模块级
+    变量/函数的改名宏也挂起，另含 __global__；见三.1）。cpart 里引用本模块的
+    C 名必须写完整的、带 $ 的名字（main$g、main$Foo、main$f$_0）。
+  - 67二.2 数组 toString 的平方代价：**本轮已实现**为逐元素渲染 + 一次分配
+    （10000 元素约 3.2s → 约 6ms），见三.2。
+  - 67二.3 接口元素在容器 toString 里走默认转换：**本轮已实现**为接口槽位
+    虚分派，见三.3。
+  - 67二.4 字符串元素不带引号：**本轮已实现**为单引号 + 转义，见三.4。
+  - 67二.9 NULL 字符串元素渲染成 null：**本轮已实现**为 ''，见三.4。
+  - 67二.10 [].toString()/[] == []：**本轮已实现**折叠，见三.5。
+  - 67二.12 EBNF：**本轮已完成**，见三.7。
+  - 本轮新记录（探索发现并已修）：D10 按位运算符优先级与手册/C 相反；
+    D11 模块级变量/using 的可见性前缀被前端一律误拒；D12 重复修饰符与冲突
+    可见性未被前端拒绝；D13 [].toString()/[] == [] 在模块级初值、类静态属性
+    与默认形参里仍在折叠之前渲染而报错；D14 私有别名可经跨模块 public 别名
+    "洗白"、且 public 签名中的私有别名会让导入方失败；D15 模块级多目标声明的
+    第二个及以后的名字不进符号表；D16 `([]) == []` 因括号节点不折叠；D17
+    模块级裸块/if/try 加可见性前缀被静默接受。细节见五·D10..D17。
+  - 本轮新记录（观察/待定）：T4 嵌套数组字面量里的空字面量 `[[1], []]` 推断
+    不到元素类型（预存在）；T5 `[].length()` 等非 toString 方法仍报
+    "Element type not specified"（本轮只折叠了 toString 与相等）；
+    T6 cpart_scope 模板手工 malloc 的 cpart 类实例在 LSan 下 32B 泄漏
+    （预存在、用户管理的 cpart 内存）；T7 `__str__`/`string.convertFrom(Any)`
+    未来项；T8 引号/转义口径与 CPython repr 的差异；T9 EBNF 附录 B4–B26
+    所列前端宽松处。见二与五·O。
+
+其余条目原样保留（细节见 262.txt 一，及其转引的 66/65/64/63/62/61/60/59/58/57/56/55/249.txt 一）：
+  - 38一.1 viola.io.open 的 encoding 未生效（0.2）。
+  - 38一.2 线程退役对象不释放；等待有代做、停滞诊断与有界阻塞。
+  - 38一.5/38一.26 异步变量必须被取用，否则进程退出时挂起（不加诊断）。
+  - 38一.6 跨模块类登记表只增不减。
+  - 38一.7 "使用未赋值变量"检查路径不敏感（219.txt二.8"可以不做"）。
+  - 38一.8 编译器嵌套深度上限（写产物阶段 C 栈预算）。
+  - 38一.9 数组字面量/数组类型体积限制（手册已写明）。
+  - 38一.10 析构异常文本带句柄创建位置：搁置。
+  - 38一.11 unsafe 类局部变量永不析构（216.txt二.1"认可"）。
+  - 38一.12 函数类型外套括号的两种写法不支持（不兼容改动）。
+  - 38一.13 _heapwalk 统计 CRT 活堆字节不可用：测量备忘。
+  - 38一.15 type_is_fully_concrete(None) 返回 True（文档已说明）。
+  - 38一.16 尾递归析构体按 216 口径（suppress_body_jump_marks）。
+  - 38一.17 析构体重抛进入时那条异常时多持有一份引用。
+  - 38一.18 标准库 API 面清单：0.2。
+  - 38一.19 viola.stat 在 Windows 上组/其他权限位等于用户位。
+  - 38一.20 构造函数的隐式成员槽位清理范围未逐一构造用例。
+  - 38一.21 接口元素/ptr 元素的元组 toString：维持明确报错。
+  - 38一.24 锁"持有者存活但无取得时刻"的 mtime 兜底。
+  - 38一.25 异步捕获闭包 UAF 已修；"具名函数直接调用改按结构体传递需加持有"备忘。
+  - 38一.29 路径字符串仍按 WTF-8（toCharString），print/perror 已按 surrogateescape。
+  - 38一.30 math.min/max 相等（含 ±0）时返回第二个。
+  - 38一.32 viola_libs/ 曾在 227.txt 时段整目录消失（原因未定位；近几轮未再发生）。
+  - 38一.33/34/35 Windows reparse 三条与 cpart sq 提前 return 缺口。
+  - 38一.36 默认形参值在模块初始化期急切物化（232.txt二.2"暂不需要"改）。
+  - 38一.38 折叠期不可判定的浮点常量转换保持运行期助手。
+  - 38一.40 cpart 手写 C 转换不受检查。
+  - 38一.43 NUL 路径文本按 Windows CPython 的 embedded null character。
+  - 38一.47/41一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41一.44 fn 函数体内的子句体仍是按需执行的块。
+  - 41一.45 a[i] == v; 等运算符表达式语句被接受（238.txt二.4"不需要"警告）。
+  - 41二 NULL 数组的失败口径与 NULL 分隔符同空串口径：维持。
+  - 42一 主线程卡在不经过收敛点的长 cpart 调用时，工作线程资源请求仍等待。
+  - 新·243 具名元组的复合元素类型仍不可写（46二.7(b)"暂时不需要"）。
+  - 47一.30 函数值/方法值调用不补默认值（到 0.2）。
+  - 47一.42 差分电池缺口：真符号链接、POSIX 系统级逐项 CPython 对照、
+    os.scandir/walk/environ/cpu_count 等 0.2 面。
+  - 47一.43 函数值 $managed 覆盖不到"按关键字传的接口/具体类静态类型实参"。
+  - 47一.44 深度嵌套类型的编译代价超线性（深度 200 约 38s、400 约 197s，247 口径）；
+    2MB 字符串字面量、约 1e4 项拼接、98KB 单个类未重测。
+  - 47二.8 viola_libs/viola/runtime.h 的 ClassTypeInfo.$flags 新增常量须同步置位。
+  - 新·246 isUnsafeManagedObject/function$isManaged 移入 runtime.h 后
+    check_runtime_decls.py 不再提示这两个名字。
+  - 新·246 实参物化范围：纯变量读也物化（51二.1"接受现状"）。
+  - 新·246 函数值/闭包调用实参物化按值自身类型声明临时量（51二.2"暂时不需要"）。
+  - 新·246 _struct_arg_temps 按表达式身份（id()）作键（51二.4"未来再改"）。
+  - 新·246 fn 体间接写 unsafe 成员仍允许（手册已写明）。
+  - 新·247 增量编译保守化（52三.17，未改）。
+  - 新·247 生成 C 的闭包清理块 `if ($$exc) goto $$cleanup;` 可能跳过局部量初始化
+    （52二.10"可以按后者处理"，仍未修）。
+  - 新·249 三个及以上通配来源的歧义报文只点名两个（用户答复"暂时不需要"）。
+  - 新·249 同一类不能实现同一泛型接口的两个"仅返回类型不同"的实例（重载规则）。
+  - 新·249 __get_parent_class 对未解析的点分父类名报 Unexpected character .
+    （预存在）；__get_interface 已归一为 $ 后按类型解析；两者口径可统一。
+  - 新·249 运行库 viola$threads$currentThreadId 不在 .vla 声明面（检查提示类）。
+  - 新·249 -DVIOLA_FLOAT_INT_CONVERT_CHECK=0 时成员转换的写回守卫仍生成。
+  - 新·249 模块级单条长左结合表达式链的编译代价超线性（24 项>90s、32 项>120s）；
+    250 未重测，留给 0.2。
+  - 新·250 traceback 计数器优化未实施（二.9"确认"）。
+  - 新·252 泛型参数遮蔽导入名时，作值使用的报错文本显示内部限定名（预存在）。
+  - 新·252 闭包写外层局部量的报错位置：部分形状指向闭包定义处而不是赋值处。
+  - 新·252 模块级前向调用的静态判据会拒绝永不执行的分支里的调用（保守性记录）。
+  - 新·254·A（59二.4）前向调用数据流仍未覆盖：函数值存入对象成员/数组后经
+    obj.f(...)/fs[i](...) 调用、经导入模块/方法回调（0.2）；另有 5 个相邻漏报形状。
+  - 新·254·B cpart 字段映射与用户原始 C 声明的交互：256 按接收者静态类型收窄、
+    257 确认口径（三.6），仍有"接收者类型不可知/被 C 局部量遮蔽"的边界（62二·3）。
+  - 新·254·C 返回槽位的"路径敏感"填充检查未做（0.2）。
+  - 新·255·B 前向调用数据流的 5 个漏报形状（D7-D11，未修，归 0.2）。
+  - 新·255·C `async string s = f();`（f 只返回 string）不在声明处串行化：维持现状。
+  - 新·255·D 跨模块泛型类用导入方模块定义的类型作类型实参（0.2 按(a)处理）。
+  - 新·255·F 对象更新块缺 } 且其后还有语句时仍报裸的 Unexpected EOF。
+  - 新·255·G functools.reduce 小 reduceSize 的时间复杂度（0.2 分块合并）。
+  - 新·255·H 标准库 API 面缺口（0.2 尽可能全部纳入；263 复核见本文件五·O8）。
+  - 新·256·B cpart 字段宏"接收者类型不可知/被 C 局部量遮蔽"边界：已知边界。
+  - 新·256·D 空元组解包：按 IndexError 处理（256 三.10）；确认。
+  - 新·258·A 线程所有权的残留口径：由"代为执行"回答，残余见 65 二·1..二·5。
+  - 新·258·B unsafe 成员赋值不 retain：维持（63 二·3 的答复(a)）。
+  - 新·258·C cpart 类/固定布局类不跟踪所有权：维持。
+  - 新·258·D 跨线程释放时析构体的方法调用：在所有者线程执行，所有者不可用
+    时就地执行（见 65 二·5）。
+  - 新·258·E 原始 C 与静态方法里的字段写入不受检查：维持。
+  - 新·259·B 接口变量重新赋值不归还旧值（预存在，见 65 五·259.7）。
+  - 新·259·C 抽象方法的空 C 体（预存在）。
+  - 新·260·F1 删除等待取活干默认关闭（确认，维持）。
+  - 新·262·P1 数组 toString 的平方代价：**本轮已修**（三.2）。
+  - 新·262·T1 接口元素在容器 toString 里仍走默认转换：**本轮已修**（三.3）。
+  - 新·262·T2 数组 toString 的字符串元素不带引号：**本轮已修**（三.4）。
+  - 新·262·T3 cpart 只挂起导入名：**本轮已修**（三.1）。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1.【低·口径】**cpart 全部挂起后的边界**：本模块的类/模块级变量宏也挂起了，
+    cpart 里引用它们要写完整 C 名。随之而来的两条边界：(a) 模块级 cpart 块
+    写在类/变量定义**之前**时，写 main$Foo/main$g 会因 C 的规定顺序而编不过
+    （宏挂起不改变声明顺序）；(b) 接收者写成完整 C 名（cpart_scope$cpScopeGlob）
+    时，字段的 `#define v v$f` 映射**不再发出**（字段宏按接收者的静态类型发，
+    完整 C 名不在识别表里），必须写字段 C 名 `->v$f`。确认这两条边界？
+    ↑确认。
+
+ 2.【低·口径】**引号与转义的口径**：容器渲染的字符串元素一律用**单引号**，
+    转义 `\\`、`\'` 与 `\n \r \t \b \f \v \a`，其余 C0 控制符与 DEL（U+0000–
+    U+001F、U+007F）写成 `\xNN`，其余码元原样输出（含 C1 控制符与代理对）。
+    CPython 的 repr 在字符串含单引号且不含双引号时改用双引号、并转义不可打印
+    Unicode；本实现**不**做这两点。确认这个简化口径？
+    ↑确认。
+
+ 3.【低·观察】**嵌套数组字面量的空元素推断**（预存在，T4）：`int32[][] a =
+    [[1], []];`、`[["a"], []]` 报 `Element type not specified`——外层字面量已
+    推断出元素类型 int32[]/string[]，内层的 `[]` 却仍停在 EmptyArrayTypeName。
+    单层 `int32[] a = [];` 正常。是否在 0.2 让嵌套位置的空字面量按外层元素类型
+    推断？本轮未改（非本轮改动引入）。
+    ↑可以。
+
+ 4.【低·口径】**空数组字面量的其他方法**（T5）：本轮只折叠 `[].toString()`、
+    `[] == []`/`[] != []`；`[].length()` 等仍报 `Element type not specified`。
+    确认维持（空字面量除这两项外仍要求上下文给出元素类型）？
+    ↑`[].length()`应当折叠为0。其他类似。
+
+ 5.【低·观察】**cpart_scope 模板的 LSan 泄漏**（T6）：模板里
+    `cp_scope_make_impl` 手工 malloc 的 cpart 类实例在进程结束前未释放，WSL
+    LSan 报 32B direct leak。cpart 类按手册由用户管理内存（不跟踪所有权），
+    该泄漏是模板写法而非编译器缺陷。是否在模板里补一次显式释放（或保持现状、
+    ASan 电池排除该模板）？
+    ↑可以补。
+
+ 6.【低·未来项】**__str__ 与 string.convertFrom(Any)**（67二.8 的答复）：用
+    `sq __str__() -> (string)` / `fn __str__() -> (string)` 作为"容器渲染专用"
+    标记、经 `static sq convertFrom(Any)` 调用。涉及 Any 类型与转换体系，本轮
+    未实现，记为未来项。确认方向与优先级（0.2 或之后）？
+    ↑此特性最早也要在0.2或之后实现，因为需要`Any`类型的支持。
+
+ 7.【低·前端宽松处】**grammar_zh.md 附录 B4–B26** 列出的前端宽松/差异（详见该
+    文档）：是否在 0.2 收紧其中哪些？重点包括：
+      - B5 `fn f(void)` 形参表无 void 特例、`void x` 形参；
+      - B6 `this` 作形参/返回项、`fn f(this int32 x)` 缺逗号也通过；
+      - B7 前端接受 `sq __new__::<T>`、任意返回表的 `sq __del__`；
+      - B9 闭包字面量作实参/转换操作数报 `Please use auto type here`；
+      - B10 数组字面量尾随逗号被拒（实参/元组允许）；
+      - B12 声明位置 `class C::<>`/`C::<T,>`/`fn f::<>` 接受；
+      - B13 类型扫描器过宽（`int[3] a;` 前端接受）；
+      - B14 数字后缀接受 `1u123`、`1sz` 等手册正则之外的写法；
+      - B15 未完成数字与相邻字符串被词法**静默丢弃**（`1e`、`"a""b"` 零记号）；
+      - B17 关键字实参不必在末尾（后端只查重/未知）；
+      - B18 `from m import a, *;`、`import a.;` 等宽松处；
+      - B19 接口 `impl J`、接口实例属性、类 `extends A, B` 前端接受；
+      - B20 自由函数 `static fn`/`wrapper fn`/`abstract fn` 前端接受；
+      - B24 类成员 `auto x;`/`static auto x = 1;` 留给后端拒绝。
+    本轮只改了 B1–B3（见五·D10–D12），其余未动。
+    ↑除B10的写法应当允许之外，其余写法均应拒绝。
+
+ 8.【低·兼容】**按位优先级修正的兼容性**（五·D10）：`a | b ^ c` 原按
+    `(a | b) ^ c` 解析、现按 `a | (b ^ c)`（与手册/C 一致）。已有源码若依赖
+    旧解析需加括号。确认这个不兼容修正是期望的？
+    ↑确认。
+
+ 9.【低·文本】**自由函数的冲突可见性文案**：`public private fn f()` 由后端报
+    `Method cannot be both public and private at the same time.`（对函数也用了
+    "Method"）。是否统一为"声明/函数"措辞（低优先级）？
+    ↑确认。
+
+10.【其他】本轮把 `[].toString()`/`[] == []` 的折叠提前到模块级定义完成时
+    （ConstDef.finish）、类静态属性与默认形参渲染前（见三.5/五·D13）。这些位置
+    的 `optimize()` 会被 Project.optimize 再调用一次；当前折叠是幂等的。若后续
+    给 optimize 加入非幂等步骤，需要重新审视这三处提前调用。确认这个内部口径？
+    ↑确认。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **cpart 块内的改名宏全部挂起**（262.txt二.1的答复"请全部挂起"）：
+    `SymbolTable.c_macro_names` 改为直接给出 `c_macro_target` 映射里的全部合法
+    源码名（导入名/别名、导入的类/变量/函数、本模块的类与模块级变量、
+    `__global__`），`CStmt._inner_text` 仍按块中实际写到的名字发出
+    `#pragma push_macro` + `#undef`、块末逆序 `pop_macro`。cpart 里引用本模块的
+    C 名要写完整名字（`main$g`、`main$Foo`、`main$f$_0`；`$` 不是源码标识符，
+    不会被宏匹配）。函数体内的局部变量仍按源码名书写——局部量映射在挂起之后
+    `#define`，同名时以局部量优先。模板 `template/cpart_scope` 改用
+    `cpart_scope$cpScopeGlob`/`->v$f`。
+ 2. **数组 toString 改为一次分配**（262.txt二.2的答复"考虑改为一次性分配"）：
+    `_array_to_string_body_lines` 先逐元素渲染并把片段收进 `viola$calloc` 的
+    片段表，再由新助手 `viola$collections$Tuple$$arrayJoin` 按总长一次分配
+    缓冲区、一次复制（`[` + 片段 + `, ` + ... + `]`）；NULL 片段渲染成 `null`
+    （非字符串元素口径不变），片段串与片段表由助手释放。运行库新增
+    `viola$lang$string$fromOwnedData`（接管堆缓冲区、析构释放）。实测 2000/
+    10000/20000 元素约 1/6/11ms（改前 2000 约 0.2s、10000 约 3.2s）。
+ 3. **接口元素的容器渲染按接口声明的 toString 虚分派**（262.txt二.3的答复
+    "可以"）：`_elem_to_string_lines` 对接口先查 `_interface_to_string_method`
+    （public、非静态、恰一个 string 返回值、参与虚分派且有槽位），命中时经
+    `viola$lang$interfaceVfunc(值->$$vtable, &接口TypeInfo)[槽位].$sync` 调用；
+    未声明（或签名不满足）时退回默认转换 `(类名@地址)`。接口元素为 NULL 时
+    仍渲染 `null`。
+ 4. **容器渲染的字符串元素加单引号并转义，NULL 按空串**（262.txt二.4/二.9的
+    答复）：新增运行库 `viola$lang$string$_quotedToString$_0`，`_elem_to_string_lines`
+    对 StringTypeName 直接调用它（数组与元组成员共用）。输出形如 `'ab'`、
+    `'a\nb'`、`''`（NULL 字符串与显式空串都是 `''`）。转义集合与 `\xNN` 口径
+    见二·2。`s.toString()` 本身不变（仍返回原串）。
+ 5. **空数组字面量的 toString/值相等折叠**（262.txt二.10的答复"考虑直接折叠"）：
+    `[].toString()` 折叠为字符串字面量 `"[]"`（`CallOp.optimize`），
+    `[] == []`/`[] != []` 折叠为 `true`/`false`（`BinaryMathOp.optimize`，
+    `validate` 对两侧都空不再报错）；括号透明（`([]) == []` 同样折叠）。为让**模块级初值、类静态属性与默认形参**
+    （在 Project.optimize 之前渲染）也生效，`ConstDef.finish`、`statics_init_text`
+    与 `_get_default_params_init` 在渲染前各做一次 optimize（幂等）。单侧为空
+    数组时仍按另一侧推断元素类型。
+ 6. **按位运算符优先级修正为与手册/C 一致**（探索发现，五·D10）：前端链改为
+    `_parse_and → _parse_bit_or → _parse_bit_xor → _parse_bit_and`，即低→高
+    `&&`、`|`、`^`、`&`。`1 | 2 ^ 3` 为 1、`6 & 3 ^ 1` 为 3、`1 ^ 6 | 1` 为 7。
+ 7. **模块级变量/类型别名的可见性修饰符恢复**（探索发现，五·D11）：
+    `_parse_const_def`/`_parse_type_alias_def` 用小写前缀比较；可见性写进符号
+    条目，后端按模块语义检查跨模块访问（`Can not access protected/private
+    member ...`）。重复声明多个目标（`int32 a = 1, b = 2;`）时前缀写到每一项。
+    类型别名在 `_resolve_alias` 解析前检查**用户书写的那个别名**的修饰符
+    （否则私有的别名会被跨模块照常使用，探针 probe_alias_vis）；链上的目标
+    别名是定义模块内部的引用，不再重复检查——`private using Inner = int32;
+    public using Outer = Inner;` 从外部用 Outer 可用（探针 probe_alias_chain）。
+ 8. **重复修饰符与冲突可见性在前端拒绝**（探索发现，五·D12）：
+    `_parse_prefixes` 用记号文本比较重复；方法/属性的可见性计数改小写前缀。
+    重复报 `Unexpected prefix: ...`，方法/属性冲突报 `Unexpected modifiers`，
+    自由函数冲突由后端报 `Method cannot be both ...`。
+ 9. **语法以 EBNF 写入文档**（262.txt二.12）：新增 `grammar_zh.md`（824 行：
+    词法、声明/类型/语句/表达式完整产生式、修饰符适用表、运算符优先级、
+    实现与手册差异附录 B、核对位置附录 C）；手册"简介"给出指引。文档以
+    `violac/src/frontend` 实现为准，B1–B3 已按本轮修复更新。
+ 10. **测试面**：`template/arrays` 更新字符串元素的引号/转义、NULL 字符串
+    `''`、接口 toString 虚分派、空接口元素 `null`、`[].toString()`/`[] == []`/
+    `[] != []` 断言（并新增 `ArrTostrIface`/`ArrTostrImpl`）；
+    `template/cpart_scope` 改用完整 C 名；`template/visibility` 新增模块级
+    public/private 变量、protected/public 类型别名与跨模块 public 变量/别名
+    断言；负向用例 `neg_empty_array_literal_eq` 改为 `[] == 1`（仍无处推断），
+    `neg_empty_array_tostr` 因形状合法而改名为 `neg_empty_array_method`
+    （`[].length()`）。
+ 11. **CACHE_VERSION → viola-0.1-alpha2-cache-66**（前端接受/拒绝、生成 C 文本
+    与运行库均有改动）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+1. 单元：python violac/unit_test/run_test.py → 8/8 PASS；新增
+   test_expression_parser.test_parse_single_expr_bitwise_precedence
+   （三种按位组合的两种书写顺序，断言外层运算符命令先于内层）。
+2. 声明一致性：check_runtime_decls.py 通过（282 条声明、native_async 新鲜、
+   ClassTypeInfo 布局）。
+3. 负向：**278/278 PASS**（最终代码；neg_empty_array_literal_eq 改为
+   [] == 1；neg_empty_array_tostr 改名为 neg_empty_array_method；新增
+   neg_private_alias_leak（D14）与 neg_public_block_prefix（D17））。
+4. 增量：PASS（含"跨模块数组 toString 在跳过路径上"）。
+5. 变更模板族：arrays_0..7、cpart_scope_0..7 全部 PASS；冒烟
+   classes/generics/overloading/functions_values/visibility/operators/
+   basic_types/literals/enums/interfaces/strings/xmodule 各 0 号 PASS。
+6. 探针（Windows zig cc，--O0）：probe_features、probe_cpart_all、
+   probe_arr_exc、probe_iface_ts、probe_extra、probe_front、probe_mod、
+   probe_mod_async、probe_mod_if、probe_foldchain、probe_nullresult、
+   probe_tostr_scale、probe_diamond、probe_alias_vis/probe_alias_chain/
+   probe_alias_priv、probe_vis_*、probe_multi、probe_vis_template 等 PASS。
+7. WSL gcc 15.2（套件结束后单独跑，tag wsl263，scratch_M263/wsl_e2e263.sh）：
+   **26/26 PASS**——15 个探针（probe_features/cpart_all/arr_exc/iface_ts/
+   extra/mod/diamond/alias_vis/foldchain/async_empty/mod_if/nullresult/review-p1/
+   p3/p10）+ 11 个模板工程（arrays_0、cpart_scope_0、equality_0、c_compat_0、
+   cpart_hunt_0、imports_0、module_alias_0、types_deep_0、visibility_0/3/7）。
+   （早期与套件并发时 imports_0 曾失败一次，单独复跑 PASS，属并发/编辑窗口
+   噪声；最终这次是干净环境下的全 PASS。）
+8. WSL ASan/LSan（detect_leaks=1）：probe_features、probe_arr_exc、
+   probe_iface_ts、probe_cpart_all、arrays_0、probe_mod、probe_extra、
+   probe_async_empty、probe_diamond、probe_foldchain、probe_mod_async、
+   probe_review/p1、p3、p10、probe_vis_template 全部 ASAN-CLEAN；
+   cpart_scope_0 报 32B direct leak（模板手工 malloc 的 cpart 类实例，见五·O3）。
+9. C 告警：arrays_0、cpart_scope_0、probe_features、visibility_0（main/dep/
+   mid）、visibility_3 在 gcc 15.2 -std=gnu99 -Wall -Wextra -O2 下无告警。
+10. 整体套件（617 工程 = 616 template_projects + runtime_test_project；8 分片，
+    tag M263suite，--O0，日志 scratch_M263/suite/shard0..7.log）：
+    8 分片 **74/80/70/83/65/85/86/74（合计 617）**，**617 PASS / 0 FAIL**。
+    说明：套件运行后期又落了 D14–D17 四项窄修复（别名可见性、多目标符号登记、
+    括号透明、前缀只作用于声明语句）；既有用例都不使用这些形状（所有模板别名
+    均为 public、无多目标模块声明、无 `([])`/带前缀裸块），受影响的 families
+    已在最终代码上单独复跑：arrays_0、equality_0、cpart_scope_0、module_alias_0、
+    imports_0、edge_cases_0 与重新生成的 visibility_0..7 全部 PASS。
+11. 审查（只读对抗审查代理，5 条发现全部实测）发现并修复 D14–D17；修复后
+    probe_review/p1、p3、p10 与既有 probe_alias_chain/vis/front/mod 等复跑 PASS，
+    p4（私有别名洗白）、p15（带前缀裸块）按预期被拒。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索与覆盖测试发现的缺陷清单（编号"263.x"与 D/O）
+
+**已修（编译器/运行库）**
+ D10【中·语义与手册相反，探索发现】按位运算符优先级：前端链
+    `_parse_and → _parse_bit_xor → _parse_bit_or → _parse_bit_and` 使 `|` 比 `^`
+    紧，`a | b ^ c` 解析为 `(a | b) ^ c`，而手册"运算符优先级"与 C 都是
+    `a | (b ^ c)`。修复：链改为 `_parse_and → _parse_bit_or → _parse_bit_xor
+    → _parse_bit_and`。探针 scratch_M263/probe_front（`1 | 2 ^ 3` 为 1、
+    `1 ^ 6 | 1` 为 7、`6 & 3 ^ 1` 为 3）。
+ D11【中·合法程序编不过，探索发现】模块级变量/using 的可见性前缀被一律误拒：
+    `_parse_const_def`/`_parse_type_alias_def` 拿小写前缀（`public`）与全大写
+    常量列表比较，`public int32 g = 1;` 报 `Unexpected prefix: public`。修复：
+    小写比较；前缀写进符号条目（多目标声明每项都写），后端
+    `check_module_access` 按模块语义检查。探针 probe_front、probe_vis_pub/
+    prot/priv（跨模块 protected/private 报定向错误）。
+ D12【低·非法程序被接受，探索发现】重复修饰符与冲突可见性未被前端拒绝：
+    `_parse_prefixes` 用 Token 对象与 str 比较（恒假）；方法/属性的可见性计数
+    用全大写常量与记号文本（恒假）。`public public class C`、`static static fn`、
+    `public private fn` 均可过前端。修复：按记号文本比较；方法/属性改小写。
+    探针 probe_dup（四种形状均报错）。
+ D13【中·本轮新特性收尾】`[].toString()`/`[] == []` 在**模块级初值、类静态
+    属性、默认形参**里仍在 optimize 之前渲染：`ConstDef.global_init_text`
+    由 add_def 在定义完成时立即读取（早于 Project.optimize），类静态属性与
+    默认形参同样在定义完成时渲染。折叠来不及生效，渲染空数组字面量报
+    `Element type not specified`（或生成未定义的 `viola$lang$empty$$array`）。
+    修复：`ConstDef.finish`、`ClassDef.statics_init_text`、
+    `SqDef._get_default_params_init` 在渲染前各 optimize 一次（幂等；折叠结果
+    写回静态属性表/默认参数表）。探针 probe_mod（模块级 `string gs =
+    [].toString();`、`bool gb = [] == []`、类静态属性、普通/泛型默认形参）。
+
+ D14【中·可见性漏洞，审查发现】私有别名可经跨模块 public 别名"洗白"：
+    `inner.vla` 声明 `private using Secret = int32;`，`mid.vla` 写
+    `public using Leak = inner.Secret;` 时不该被允许，但原先 `_resolve_alias`
+    只检查链首（且读符号表条目的内部解析完全不检查），mid 编译通过、main 可用
+    `mid.Leak`；同时 `helper` 的 public 函数签名使用自己的私有别名会让导入方
+    在**调用点**报私有访问（调用方从未写出该名字）。修复：`_resolve_alias` 按
+    链上每个别名的**引用方模块**检查（首个由当前模块引用，之后由前一个别名所在
+    模块引用）；`check_module_access`/`_check_alias_access` 在
+    `internal_resolution`（读别的模块符号表条目/签名）区间跳过。探针 p1（签名
+    私有别名可用）、p4/p5（mid 的洗白被拒、直接访问被拒）、probe_alias_chain
+    （同模块 Outer→Inner 可用）、probe_alias_vis/priv。
+ D15【中·跨模块符号缺失，审查发现】模块级多目标纯声明（`int32 ha, int32 hb;`）
+    的第二个及以后的名字不进符号表：`.vlasymtab` 一条 VAR 条目含多行声明，
+    `_read_global_var_decl` 只读第一行。同模块可用（命令流声明了它们），
+    跨模块按限定名访问报`Name helper.hb is not defined`。修复：逐行登记全部
+    非空声明（`_read_one_global_var`）。探针 p10（ha/hb 均可跨模块读）。
+    （纯声明无初值且模块内从未赋值时，存储仍按既有"外部提供"口径只生成
+    extern，需要模块内赋值或初值才有定义——与单目标一致。）
+ D16【低·折叠失效，审查发现】`([]) == []` 不折叠：`_both_empty_array_literals`
+    要求操作数是直接的 ArrayRef，括号节点（BracketsOp）挡在中间，报
+    "element type ... can not be inferred"，而 `([]).toString()` 正常，行为
+    不对称。修复：判定前剥掉括号节点。探针 p3（`([]) == []`、`([]) != []`、
+    `([]).toString()`）。
+ D17【低·非法程序被接受，审查发现】模块级裸块加可见性前缀
+    （`public { int32 blockLocal = 1; }`）被静默接受，前缀还贴到块内变量条目；
+    `public if/try` 同理。修复：`_parse_const_def` 只允许前缀作用于首命令为
+    `MAKE STMT DECL` 的声明语句（跳过 SET_INFO）。探针 p15（拒绝）。
+
+**观察/记录（不修）**
+ O1【低·预存在】嵌套数组字面量的空元素推断（T4）：`int32[][] a = [[1], []];`
+    报 `Element type not specified`。单层空字面量正常；见二·3。
+ O2【低·口径】空数组字面量的其他方法（`[].length()` 等）仍报
+    `Element type not specified`（T5，见二·4）。
+ O3【低·预存在】cpart_scope 模板手工 malloc 的 cpart 类实例在 WSL LSan 下
+    32B direct leak（T6）：cpart 类内存由用户管理，属模板写法；见二·5。
+ O4【低·未来项】`__str__` + `string.convertFrom(Any)`（T7，见二·6）。
+ O5【低·口径】引号/转义与 CPython repr 的差异（T8，见二·2）。
+ O6【低·前端】grammar_zh.md 附录 B4–B26 的前端宽松处（T9，见二·7）。
+ O7【低·兼容】按位优先级的修正改变 `a | b ^ c` 的解析（见二·8）。
+ O8【低·复核】标准库 API 面缺口（262.txt 新·255·H 的 263 复核）：
+    本轮未新增 stdlib 面；gap 清单与 67 相同（encoding、scandir/walk 等）。
+ O9【低·文本】待解析别名（`_pending_aliases`）报私有访问时位置仍可能是
+    line 0 col 0（TYPE_ALIAS 条目未携带源位置）；错误正文正确。已在 read_from
+    里改用别名的 src_info，但该条目本身的位置信息缺失，属预存在的条目格式
+    问题。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：
+    cpart 全部挂起（c_macro_names 改为 c_macro_target 的全部合法键）；
+    数组 toString 一次分配（ARRAY_JOIN_FUNC、_array_join_helper_text、
+    _array_to_string_body_lines 重写、tuple_type_impl_texts 分开发射元组/数组
+    助手）；
+    接口元素渲染虚分派（_interface_to_string_method、_elem_to_string_lines 的
+    接口分支）；
+    字符串元素加引号（_elem_to_string_lines 的 StringTypeName 分支）；
+    容器 NULL 短路对字符串元素的豁免（数组/元组实现各一处）。
+- backend/expression.py：
+    空数组字面量折叠（_both_empty_array_literals、BinaryMathOp.validate/
+    optimize、CallOp.optimize）；
+    折叠的提前渲染支持（无，另见 definition.py）。
+- backend/definition.py：
+    ConstDef.finish、ClassDef.statics_init_text、SqDef._get_default_params_init
+    在渲染前 optimize（五·D13）。
+- frontend/expression_parser.py：按位优先级链修正（五·D10）。
+- frontend/global_parser.py：模块级变量/using 可见性前缀（五·D11）、
+    _parse_prefixes 重复判断与方法/属性可见性冲突（五·D12）、
+    前缀只作用于声明语句（五·D17）。
+- backend/symbol.py（续）：别名按引用方模块检查 + internal_resolution 跳过
+    （五·D14）、多目标 VAR 条目逐行登记（五·D15）。
+- backend/expression.py（续）：括号透明（五·D16）。
+- utils/file_marks.py：CACHE_VERSION → viola-0.1-alpha2-cache-66。
+
+运行库（viola_libs）
+- viola/lang/string.h、viola/lang/string.c：
+    viola$lang$string$fromOwnedData（接管堆缓冲区）；
+    viola$lang$string$_quotedToString$_0（容器字符串元素的引号/转义）。
+
+手册与文档
+- manual_zh.md：数组/元组 toString 的引号与转义、NULL 字符串、接口 toString
+  虚分派、一次分配；"数组与元组的值相等"的空字面量折叠；"C语言兼容"与
+  "成员名撞上系统宏名"的 cpart 全部挂起与完整 C 名写法；访问修饰符的模块级
+  变量/using；第263轮口径变更（含 D10–D13）；简介指向 grammar_zh.md。
+- grammar_zh.md（新增）：按前端实现整理的完整 EBNF 语法与差异附录。
+
+测试与模板
+- template/arrays：字符串引号/转义、NULL 字符串、接口 toString、空字面量
+  折叠断言；新增 ArrTostrIface/ArrTostrImpl/arrTostrNullStr/arrTostrNullIface。
+- template/cpart_scope：模块级对象改用 cpart_scope$cpScopeGlob 与 ->v$f。
+- negative_tests：neg_empty_array_literal_eq 改为 `[] == 1`；
+  neg_empty_array_tostr 改名为 neg_empty_array_method（`[].length()`）；
+  新增 neg_private_alias_leak（D14，含 neg_alias_helpers/ 模块）与
+  neg_public_block_prefix（D17）。
+- unit_test/src/test_expression_parser.py：新增按位优先级用例（D10）。
+
+探针与证据（不入库）
+- violac/whole_test/scratch_M263/（probe_features、probe_cpart_all、
+  probe_arr_exc、probe_iface_ts、probe_extra、probe_front、probe_mod、
+  probe_tostr_scale、probe_vis_*、probe_dup、wsl_asan263.sh、suite/ 等）。
+
+提交
+- 本轮提交：97a68f3（仅本地 master，未推送远程）。

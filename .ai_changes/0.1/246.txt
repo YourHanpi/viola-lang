@@ -1,0 +1,398 @@
+Viola 0.1 当前仍存在的开发疑问（第246条汇总）
+
+来源：245.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实——
+      二.1"可以"：位置实参的值也物化到临时量，全部实参一律按书写顺序读取；
+      二.2"可以"：函数值/闭包调用的全部实参同样物化（打包只引用临时量）；
+      二.3"确认口径"：`$managed`标志"随值走"的口径确认，行为未改；
+      二.4"应当改成编译错误"：默认参数不在参数表末尾改为编译错误；
+      二.5"把file族统一为类名"：`on a null file handle`改为`on a null file`；
+      二.6"不需要扩大"：fn体里**间接**写unsafe成员维持允许（判据只看直接赋值目标）；
+      二.7"如果实现起来不难，可以现在做"：两个判定入口改为runtime.h里的
+      `static inline`，另对**final类**实参实现编译期省略——更宽的"全项目无
+      wrapper/unsafe后代即常量化假"需要后代事实表与重编触发，见一.28；
+      二.8"可以按照你的建议定口径"：空异常实例的`toString()`报可捕获异常，
+      `what()`照旧返回空串；
+      二.9"请对齐"：Windows上悬挂目录联接的`os.path.realpath`返回解析后的目标路径）。
+汇总日期：2026-10-12（本地master提交：7a4a98c；仅本地，未推送远程）。
+（246.txt与探针目录均不入库：`开发疑问记录/`与`violac/whole_test/scratch_*/`都在
+.gitignore里。）
+本轮改动清单见文末"附：本轮改动清单"；带语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录246"。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接245.txt一与本轮新记录）
+
+本节的编号沿用245.txt一（删去本轮已解决的条目：50一.42"函数值/闭包调用的关键字
+实参不物化"（二.2落实）、50一.44"方法值经实参传递后的串行化"（245五·F7已修）、
+50一.45"位置实参的读取时点"（二.1落实）、50一.46"默认参数不在末尾"（二.4落实）、
+50一.51"异常族NULL实例的what()/toString()口径"（二.8落实）、50一.52"悬挂目录联接的
+realpath"（二.9落实）；50一.50"运行期串行化判定的开销"部分落实，见下面第28条），
+状态有变化的条目在开头标注。
+
+ 1. 【38一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2）。
+ 2. 【38一.2】线程相关、0.1已接受的语义：(b)`retireIdleTopOne`刻意不释放退役线程
+    对象；(c)`reportPendingExceptions`的等待有代做、停滞诊断与有界阻塞。
+ 3. 【38一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发。
+ 4. 【38一.5·环境·状态更新】磁盘/缓存：本轮开工时C:盘空闲约53GB；`CACHE_VERSION`
+    本轮递增到`viola-0.1-alpha2-cache-49`；本轮的跑板产物在`test_compiled/`下
+    按tag分目录（见"四"）。
+ 5. 【38一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+ 6. 【38一.7】跨模块类登记表的只增不减：未动（本轮二.7的全项目判定若要落地，
+    需要在这张表上扩展，见第28条）。
+ 7. 【38一.8】"使用未赋值的变量"检查的判据边界（路径不敏感等）：219.txt二.8答复"可以不做"。
+ 8. 【38一.9】编译器的嵌套深度上限仍未消除（写产物阶段的C栈预算）。
+ 9. 【38一.10】数组字面量/数组类型的体积限制：未做代码处理（手册已写明）。
+10. 【38一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+11. 【38一.12·状态更新】`unsafe`类的局部变量永不被析构（216.txt二.1答复"认可"）。
+    本轮ASan电池在`destructors_0`上量到的正是这条语义的后果：模板第408/432行两个
+    unsafe实例（`FlatLeaf`/`BluntCounter`）在main里构造、到进程结束都不销毁，
+    LSan报"64 byte(s) leaked in 2 allocation(s)"——**预期内**，见四·8。
+12. 【38一.13】"函数类型外套一层括号"的两种写法都不成立；支持它是不兼容改动。
+13. 【38一.15】`_heapwalk`统计CRT活堆字节不可用：测量备忘。
+14. 【38一.16】`type_is_fully_concrete(None)`仍返回True（说明写在文档里）。
+15. 【38一.17】尾递归的析构体：仍按216口径（`suppress_body_jump_marks`）。
+16. 【38一.18】析构体里"重抛的正是进入时那条异常"时多持有一份引用：未动。
+17. 【38一.19】标准库API面清单：0.2范围。
+18. 【38一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+19. 【38一.21】构造函数的隐式成员槽位清理范围：未逐一构造用例。
+20. 【38一.22】接口元素/`ptr`元素的元组`toString`：维持原样（明确报错、不静默）。
+21. 【38一.24】锁"持有者存活但锁记录无取得时刻"的mtime兜底：未动。
+22. 【38一.25】异步"捕获闭包"的UAF已修（224）；"若日后把具名函数的直接调用也改成
+    按结构体传递，需要同步加上持有"这一条备忘仍在。
+23. 【38一.26】异步变量必须被取用（否则进程退出时挂起）：不加编译期警告/运行期报告。
+24. 【38一.29】路径字符串仍按WTF-8（`toCharString`）；`print`/`perror`的写出已按
+    surrogateescape（227），路径那条路未动。
+25. 【38一.30】`math.min`/`max`的相等口径：两个操作数相等（含`±0`）时返回第二个。
+26. 【38一.33/34/35·状态更新】Windows reparse族：245轮修好四条、本轮（二.9）把
+    **悬挂目录联接的realpath**对齐CPython（见五·F1）并顺带修好"联接指向文件时
+    返回空串且不报错"（见五·F2）；**仍维持**的三条：
+    `os.rmtree`顶层reparse的判据比CPython宽、POSIX侧顶层符号链接的异常文本与
+    CPython不同、Windows上文件操作族不带`(WinError n)`后缀。
+27. 【38一.32·环境】`viola_libs/`目录曾在227.txt记录的时段整目录消失（原因未定位）；
+    近几轮未再发生；恢复方式仍是`git checkout HEAD -- viola_libs/`。
+28. 【50一.50·状态更新】**运行期串行化判定的开销**：本轮把
+    `viola$lang$isUnsafeManagedObject`与`viola$lang$function$isManaged`改为
+    runtime.h里的`static inline`（生成的调用点从跨翻译单元调用变成几次指针读），
+    并对"实参静态类型是**final类**、祖先链无wrapper/unsafe"的实参在编译期省略
+    判定（动态类型必是该类自身，判定恒假）。**仍未做**：更宽的"编译期常量折叠"
+    ——"整个项目里没有该类的wrapper/unsafe后代"时把判定折成常量假。做对它需要：
+    (a)跨模块类事实表（`_CLASS_PARENT`一线）补记每个类的wrapper/unsafe标记
+    （要改`K|`记录格式与重放），(b)渲染期登记"我为类C省略了判定、我在模块M"，
+    (c)结算时若有**新登记**的wrapper/unsafe后代类沿祖先链命中C，把M标成必须重编
+    并请求第二趟（照`_TCO_APPLIED_METHODS`/`_note_override_hits`的形状做）。
+    现在只认"无条件成立"的形状；`isUnsafeManagedObject`本身每次只有几次指针读，
+    故收益有限、留给0.2评估。
+29. 【38一.35】`cpart sq`的"提前return"缺口：232.txt二.1答复"接受现状"。
+30. 【38一.36】默认形参值是模块初始化期急切物化的：232.txt二.2答复"暂不需要"改。
+31. 【38一.38】折叠期**不可判定**的浮点常量（long double来源等）在浮点→整型时保持
+    运行期助手（行为正确，但不给编译期报错）。
+32. 【38一.40】`cpart`里手写的C转换不受检查（编译器不解析那段的类型）。
+33. 【38一.43】NUL路径文本按Windows CPython的`embedded null character`（两平台统一）。
+34. 【41一.44】`fn`函数体内的**子句体**（catch/finally体）仍是按需执行的块。
+35. 【41一.45】`a[i] == v;`等运算符表达式语句被接受（238.txt二.4的答复"不需要"警告）。
+36. 【41一.47】异步等待点放置新口径下的行为差（等待点未执行时任务异常的时机）：
+    已写进手册，行为未变。
+37. 【41二·记录】运行库对"NULL数组"的失败口径与"NULL分隔符与显式空串同口径"：维持。
+38. 【42一·记录】主线程卡在**不经过任何收敛点的长cpart调用**里时，工作线程的资源
+    请求仍要等它返回（46二.4的答复"暂时保持现状"）。
+39. 【新·243】具名元组的**复合元素类型**仍不可写（47一.41）。46二.7(b)的答复是
+    "暂时不需要支持"，维持。
+40. 【47一.42·状态更新】差分电池未覆盖的角落：近几轮补上了Windows reparse族、
+    尾随分隔符路径、非法UTF-8源文件、**实参求值顺序**（本轮把"全部实参按书写顺序"
+    与CPython逐条对照，见四）等一大批对照，仍缺：`os.read`/`write`的**跨2GiB边界**、
+    `ftruncate`≥2GiB、`os.system`/`popen`交互、`viola.os.time`精度。
+41. 【47一.30/一.42续】函数值调用**不补默认值**（既有）：`fn g(int32 a, int32 b,
+    int32 c = 30)`下`auto fv = g; fv(b = 2, a = 1);`报`The called function value
+    expects 3 argument(s), but 2 given.`（243.txt一.30/47二.4"函数值/方法值调用不补
+    默认值，维持到0.2"的同一件事）。本轮物化改动不触及它。
+42. 【47一.43·状态更新】`fn`体的成员访问**不建依赖边**（**非**unsafe成员）：读、
+    写都仍不建边（`int32 t = this.field; this.field = 5; r = t + this.field;`里
+    `t`的读取时点不保证在写入之前——写在读之前的常见形状因根按源位置排序而保序）。
+    要顺序就写成`sq`方法（手册已写明）。unsafe成员的**直接**赋值自245二.2起是
+    编译错误、**间接**写入（`this.hidden.bump()`）自246二.6起维持允许，见三.6。
+43. 【47一.44·记录·状态更新】函数值结构体`$managed`标记覆盖不到的形状：函数值/
+    闭包调用（`_call_struct`）里**按关键字**传的接口/具体类静态类型实参——那一路
+    由运行期按名匹配填槽、不在实参槽位表里，`_managed_check_indices`看不到它们
+    （`async fv(iface = iobj)`形状：静态判据看不到wrapper对象、运行期判定也没有
+    槽位可读）。本轮物化把这类实参的**值**提前读进临时量，但判定仍读不到它们
+    （判定读的是打包后的槽位`$i`）。**已知缺口**，0.2与"关键字实参的静态类型
+    判定"一起做（要按名匹配的静态可知形状，或改为把关键字实参也按位置入表）。
+44. 【47五·47·复测】编译代价超线性（未修）：嵌套数组类型近似二次（深度40/60/80
+    编译19s/45s/75s，深度200在300s内编不完，源码仅479字节）；2MB单字符串字面量、
+    约1e4项字符串拼接、98KB的单个类（约2000方法）同样超时。**本轮新增记录**：实参
+    物化让每个多实参调用的生成C多若干行（每个非恒定实参一个临时量+一条赋值），
+    对"超大实参表"的编译时间有线性影响（未单独测量）。
+45. 【47二.8·记录】`viola_libs/viola/runtime.h`的`ClassTypeInfo.$flags`字段
+    （245轮新增）：新增运行库自带的ClassTypeInfo常量时要同步置标志位（当前只有
+    异常族在`lang/exception.c`里手工置位，其余运行库类型没有ClassTypeInfo）。
+46. 【新·246】`isUnsafeManagedObject`/`function$isManaged`移入runtime.h成为
+    `static inline`之后：`build_tools/lib_tools/check_runtime_decls.py`的
+    "有C实现但没有.vla声明"提示里不再出现这两个名字（它们本来就不在.vla声明面里，
+    只是记录这一变化）；`viola_libs/viola/runtime.c`里对应的两个非inline定义已删。
+47. 【新·246】实参物化的**范围**：为"从左到右"把**纯变量读**也物化了（`f(v, g())`
+    里`v`也落一个临时量）——判据只排除编译期常量（`is_const`）与类型引用，无法廉价
+    判定"变量不会被其它实参的前代码改写"。要不要在0.2加"简单局部变量不物化"的保守
+    优化（需要副作用/别名分析，如"其余实参的前代码里没有对该变量的赋值"）？见二.1。
+48. 【新·246】函数值/闭包调用（打包路径）的实参物化按**值自身类型**声明临时量，
+    槽位类型（以及浮点→整型的转换助手）仍在**打包点**做——因为按名匹配的关键字
+    实参在编译期归不到某个槽位。若日后想按声明类型物化（把转换也提前、保留常量
+    折叠的范围更大），需要"函数值的来源在编译期可知"（如`auto fv = 具名函数;`记录
+    来源函数），见二.2。
+49. 【新·246】`_struct_arg_temps`用**表达式身份**（`id()`）作键：表里同时存表达式
+    自身，使id在表存活期间不会被回收复用。若日后有人清空/重建该表（例如在
+    `substitute`/`instantiation`里），需要同时保证"表里的表达式与当前实参表一致"
+    （现在的口径是"同一次调用各副本共享该表、名字按id取一次"）。
+50. 【新·246】`fn`体里**间接**写unsafe成员仍允许（二.6的答复"不需要扩大"）：
+    `this.hidden.bump()`（`hidden`是unsafe成员、`bump`自写`this.n`）不在拒绝之列；
+    手册已写明"要副作用就用sq"。记录这一口径的边界即可。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1. 【低·口径】实参物化的**范围**（见一.47）：本轮按245.txt二.1/二.2的答复把物化
+    推广到全部实参，判据是"非编译期常量、非类型引用"——**纯变量读**（`f(v, g())`
+    的`v`）也会落一个临时量与一条赋值。代价是生成的C变长（每个多实参调用多若干
+    行）、编译时间线性增长（见一.44）；收益是求值顺序与CPython一致（`v`先读）。
+    要不要在0.2做"简单变量不物化"的保守优化（例如：形参是基本数据类型、实参是
+    局部变量/形参自身、且**其余实参的前代码里没有对该变量的赋值**——这需要一层
+    保守的副作用分析）？还是接受现状（0.1以正确性优先，C变长可读性问题另说）？
+    ↑暂时接受现状。
+ 2. 【低·口径】函数值/闭包调用的实参物化临时量按**值自身类型**声明（见一.48）：
+    槽位类型与浮点→整型的转换仍在打包点做。要不要在0.2支持"函数值的来源可知"时
+    按声明类型/形参名物化（`auto fv = 具名函数;`、`this.fv`的成员类型来自声明等），
+    使转换也提前到书写位置、并让"按名匹配"在编译期就能定下槽位？
+    ↑暂时不需要。
+ 3. 【低·口径】`async fv(iface = iobj)`（函数值调用的**关键字**实参、静态类型是
+    接口/具体类）的串行化判定缺口（见一.43）：静态判据看不到wrapper对象、运行期
+    判定没有槽位可读——该形状的调用**不会**因动态类型落到wrapper实现而串行化。
+    要不要在0.2补（可选的做法：把"关键字实参的静态类型"也纳入静态判据——按名匹配
+    的实参类型与形参类型在编译期不可知时，只能在运行期按`argTypes`逐槽判定，
+    即让`executeInline`的判定扩展到"关键字槽位填过之后"再判一次）？
+    ↑不需要补。只有wrapper类作用域内的方法需要串行化。
+ 4. 【低·记录】`_struct_arg_temps`的身份键口径（见一.49）：现在的实现依赖
+    "同一次调用的各副本共享该表、且表里存着表达式自身防止id复用"。要不要在
+    0.2改成按"实参在书写顺序里的序号"记（打包路径也能按下标对齐，避免身份键）？
+    ↑可以未来再改。
+ 5. 【低·记录】`fn`体中间接写unsafe成员维持允许（二.6的答复"不需要扩大"）：
+    记录该边界即可（一.50），还是希望在手册"unsafe与wrapper"一节再点明
+    `this.unsafe成员.方法()`这类形状不做检查（现在只写了"要副作用就用sq"）？
+    ↑可以在手册中说明。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **全部实参物化到临时量**（245.txt二.1/二.2的答复"可以"）：实参的值在其**书写
+    位置**读进临时量（前代码之后、调用守卫之前），C实参表与异步实参元组仍按声明
+    位置排列。三条路径统一：同步直接调用（`_materialize_args_text`按`_arg_list`
+    下标记临时量）、异步调用的实参元组（`TupleRef.set_materialize_members`收到
+    全部下标、求值顺序由`_async_arg_eval_order`给出）、函数值/闭包调用（打包路径
+    由`_materialize_struct_args_text`按**表达式身份**记临时量、经
+    `ClosureCallArgs.set_arg_texts`交给打包；**不带关键字实参的同步结构体调用**
+    走普通实参路径、与直接调用同一口径）。**不物化**的实参：编译期常量
+    （`is_const`——没有副作用、不会被别的实参改变，且物化会把编译期转换折叠推后到
+    运行期）与类型引用（`TypeRef`/`ClassRef`）。临时量是**借来的别名**
+    （不retain/release），所有权与释放点不变；带转换的实参（浮点→整型、向上转型）
+    的转换文本照旧由写入点给出（`implicit_cast_value_text`：常量走编译期折叠、
+    非常量走运行期助手）。
+ 2. **函数值/闭包调用的实参求值顺序与直接调用统一**（245.txt二.2的答复"可以"）：
+    位置实参原先在打包时（`$i = 实参`）读取、关键字实参在按名匹配的循环里读取，
+    两者的读取点都在**全部**实参前代码之后（`fv(c.n, b = c.bump())`得211、
+    `fv(b = c.n, a = c.bump())`得2011）。现在打包只引用物化后的临时量，读取
+    时点=书写位置（201与2010）。
+ 3. **默认参数不在参数表末尾改为编译错误**（245.txt二.4的答复"应当改成编译错误"）：
+    前端在参数表解析处报
+    `Non-default argument follows default argument: '<名>' has no default value,
+    but an earlier parameter does (default parameters must be at the end of the
+    parameter list).`，位置回退到该形参名（CPython的语法同样拒绝）。
+ 4. **`file`族空接收者报文末段改为类名**（245.txt二.5的答复"把file族统一为类名"）：
+    `reportNullFileOperation`由`... on a null file handle`改为`... on a null file`，
+    与编译器生成的`'<类名>.<方法名>' on a null <类名>`逐字同构（io模板族的断言与
+    手册同步改）。
+ 5. **空异常实例的默认`toString()`报可捕获异常**（245.txt二.8的答复"可以按照你的
+    建议定口径"）：判据是"接收者静态类型可转换为`viola.lang.exception.Exception`
+    且被调解析到string上的默认转换`_objectToString`"（`_null_checked_default_to_string`），
+    此时照常生成接收者非空检查——空异常实例的`toString()`报
+    `null receiver: cannot call 'Exception.toString' on a null Exception`
+    （`RuntimeException`族、带源位置）；`what()`照旧返回空串（原生实现自判空）。
+ 6. **`fn`体间接写unsafe成员维持允许**（245.txt二.6的答复"不需要扩大"）：判据维持
+    "赋值目标是unsafe成员的直接赋值"，`this.hidden.bump()`（方法体内间接写）不在
+    拒绝之列；要副作用就用`sq`（手册已写明）。
+ 7. **运行期串行化判定：入口内联 + final类省略**（245.txt二.7的答复"如果实现起来
+    不难，可以现在做"）：`viola$lang$isUnsafeManagedObject`与
+    `viola$lang$function$isManaged`改为`runtime.h`里的`static inline`（生成的调用点
+    从跨翻译单元调用变成几次指针读，定义放在"对象基类"一节之后）；另在
+    `_managed_check_indices`里对"静态类型是**final**类、且祖先链上没有wrapper/
+    unsafe类（含泛型来源）"的实参不生成判定（动态类型必是该类自身、判定的结果
+    恒假）。更宽的"全项目无wrapper/unsafe后代即折成常量假"需要后代事实表与
+    重编触发，见一.28（答复是"如果实现起来不难"，本轮的实现判断是"做对不难但要
+    动增量编译的判据表与第二趟触发，收益是每次调用省几次指针读"，留给0.2）。
+ 8. **`$managed`"随值走"的口径确认**（245.txt二.3的答复"确认口径"）：行为未改。
+    绑定方法值在**创建处**按接收者的静态/动态类型置位、随值流动（同一次绑定在
+    别处调用同样生效）；闭包、具名函数封装、未绑定/静态方法值恒为0。本轮为
+    二.2做的物化不动该标志的填写与读取时点。
+ 9. **非法UTF-8源文件的定向报错**（245五·F2）与**方法默认形参存储的限定名**
+    （245五·F1）：245轮已改，本轮复核无回归。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+（本节由主会话在全部跑板完成后填写。）
+
+ 1. 整体测试（viola → C → C编译器 → 运行）：按本轮改动重新生成了全部模板工程
+    （`python generate_test.py`，71族×8=568），按
+    `python scratch_runner.py --suite --shard=i/4`（`VIOLA_RT_CACHE_TAG=M246suite`）
+    跑4分片。结果：分片**130/150/141/148**（共569个工程，含`runtime_test_project`），
+    PASS **568**、FAIL **1**——唯一失败是`destructors_0`的
+    `wrapper objects are reclaimed on the unwinding path`（`_heapwalk`净增4296字节、
+    阈值4096，其余两段均为0）；收工时单独重跑该族**8/8 PASS**、该用例单独重跑
+    **4/4 PASS（三段均0字节）**——与241轮的`concurrency_hunt_2`、245轮的
+    `concurrency_hunt_4`同属"四分片满载下的偶发堆测量噪声"（后台线程在测量窗口里
+    的一次性分配），非本轮回归。`CACHE_VERSION`本轮递增到
+    `viola-0.1-alpha2-cache-49`。
+ 2. 负向测试：`python run_negative_test.py` → **214/214 PASS**（213条既有+本轮新增
+    `neg_default_param_not_last`：默认参数不在末尾报
+    `Non-default argument follows default argument: 'b' has no default value`）。
+ 3. 编译器单元测试：`python violac/unit_test/run_test.py`（**在仓库根目录运行**）→
+    **7/7 PASS**。
+ 4. 增量编译回归：`python run_incremental_test.py` → **PASS**（跨模块泛型类、元组
+    类型、异步包装元组等形状逐条打印ok）。
+ 5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py`
+    → **282条声明、0 error**；`native_async.c`新鲜度检查通过。两个判定入口移入
+    runtime.h成为static inline后，"有C实现但无.vla声明"的提示里不再出现它们
+    （见一.46）。
+ 6. 运行库C文件编译：12个运行库C文件按`zig cc -std=gnu99 -Wall -Wextra -O2`
+    （另用gcc复检路径族）编译均**0警告**（本轮改动过的runtime.c/runtime.h/
+    io/file.c/lang/exception.c/os/path.c在内）。
+ 7. WSL（POSIX/glibc、gcc）端到端：按`scratch_M246/main/wsl_run.sh`跑
+    **47 PASS + 0 预期失败**（本轮改动过的模板族 kw_args/functions_values/
+    method_value/io/async_dispatch/enums/object_update/runtime_check/stat_test/
+    classes/generics/exceptions/interfaces/inheritance/stdlib_check/tuple_args/
+    tuple_value/arrays/destructors/refcount，探针 argorder/exc_null_tostring/
+    mgdcheck/filehandle，以及245轮的探针族 fn_unsafe_read/arr_method_call/
+    null_texts/exc_null_catch/iface_sq/p9_base_wrapper/agAsync245的
+    p10/p11/p13/p15/p16/p03/agKw245的p1/p2/p4/p6）。**注意**：
+    `scratch_M246/main/pos_leak`与245轮的p3_leak/p12/p14一样用Windows专用的堆
+    度量（`_heapwalk`），glibc下编不过，故不在WSL名单里（Windows侧有等价证据，
+    见四·9）。
+ 8. WSL + ASan/LSan：以`scratch_M246/main/wsl_asan.sh`（`gcc -fsanitize=address
+    -fno-omit-frame-pointer`）跑了29个工程，**28个 ASAN CLEAN**（kw_args_0/2/7、
+    runtime_check_0/3、async_dispatch_0、method_value_0、functions_values_0、
+    object_update_0、io_0、exceptions_0、arrays_0、tuple_args_0、tuple_value_0、
+    refcount_0、interfaces_0、inheritance_0，探针argorder/exc_null_tostring/
+    mgdcheck/filehandle，agAsync245的p10/p13/p15/p16/p03，agKw245的p1/p2），
+    **1个 ASAN-ISSUE 是`destructors_0`的64字节（2个32字节对象）**——栈回溯表明
+    两个对象分别由`FlatLeaf$__new__`与`BluntCounter$__new__`在main里直接构造：
+    它们是模板里的**unsafe类实例**（第408/432行），而"`unsafe`类的局部变量永不
+    被析构"正是0.1已接受并写进手册的语义（见一.11），模板注释也写明"其内存由
+    用户管理，故不断言自动回收"——**预期内**，非本轮回归。
+ 9. 实参求值顺序的差分对照（Windows与WSL两侧都跑）：探针`scratch_M246/main/
+    argorder`逐条断言"读在写之前/之后"的形状——位置实参成员读、位置实参前代码、
+    关键字乱序、函数值调用的位置/关键字实参、异步三条路径、构造函数、方法、
+    泛型函数与语句形式。**改后用同一个探针在改前的编译器（245提交4933cdf，
+    临时worktree）上复跑作对照：12处不符**（同步/异步/异步语句形式的位置实参读
+    得**211**、函数值调用的关键字乱序得**2011**、纯位置函数值调用得**211**、
+    构造函数得 first=1/second=201、方法得216、泛型与语句形式得211），改后
+    全部与CPython一致（201/2010/2011/0与201/206/201/201）。
+    `scratch_M246/main/pos_leak`（2000轮×三条路径，对象实参=字符串/数组/元组
+    字面量与调用结果）`_heapwalk`净增 **0字节**（预热后两段均为0）——物化新增的
+    是栈上别名临时量，不改变所有权与释放点。
+10. 本轮探索子会话（两个，均由主会话复核关键结论）：
+    - **realpath对齐（agRealpath）**：约170项操作与CPython 3.14.7逐项对照
+      （realpath 41项 + 共享原语86项 + 破坏性9项 + 未变形状回归），改后 realpath
+      41/41 逐字相同（改前29处不同），全部对照里仅1处差异（见五·58）；发现并
+      修复两个缺陷（五·55/56）。
+    - **file族报文（filehandle）**：21项断言（5个操作 + NULL句柄析构），
+      改前实测可区分（旧文本10处失败）、改后逐字断言全过；io模板族8/8 PASS。
+11. 磁盘：开工时C:盘空闲约53GB，收工时**54GB**——按"不需要的编译产物可以删"的
+   口径清掉了`test_compiled/`下本轮与历轮的跑板产物与`__runtime_cache_*`旧tag缓存
+   共约**7.2GB**（该目录7.5GB→307MB；跑板日志已另存`scratch_M246/main/*.log`，
+    不入库）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录246"）
+
+（编号承接245.txt五的54条：本轮条目从55起。）
+
+**已修**
+
+55. 【探索·高·F1（realpath专用探针agRealpath）】**Windows `os.path.realpath`的
+    "系统解析不了就自己跟随链接"那一段从未真正执行**（两个缺陷叠加）：
+    (a)`readLinkDeepAlloc`的tag判定只认`IO_REPARSE_TAG_SYMLINK`，**junction
+    （MOUNT_POINT）被排除**（CPython的`nt._readlink`对两者一视同仁）；
+    (b)长度询问调用`readReparseSubstitute(current, NULL, 0, &len)`在任何重解析点上
+    **必然返回false**（契约是"数据可用但缓冲区不足时返回false并把所需长度写进
+    `*len`"），而这里把那个false当成了"读不到目标"直接break——于是每个重解析点都
+    在此断掉，整段跟随代码是死代码（能解析全靠`CreateFileW`自己跟随，系统跟随不了
+    就退化成逐级剥分量）。实测（改前→改后→CPython）：`realpath(悬挂目录联接)`
+    给`sb\j_dang`→`sb\gone`→`sb\gone`；二级联接链尾段缺失、路径中段悬挂联接、
+    成环联接（`cyc1`→`cyc2`）同理。修法见三.9与文末改动清单；
+    **41个realpath形状改后与CPython 3.14.7逐字相同（改前29处不同）**。
+56. 【探索·中·F2（同一探针）】**"联接指向文件"的realpath返回空串且不报错**：
+    `finalPathNameNonstrictAlloc`在"allowed集合之外的winerror"这一支写好了`*error`
+    仍落到`if (result == NULL) result = dupWide(tail);`兜底（那时tail是空串），
+    于是**失败退化成"成功返回空串"**（`realpath(j_file)=""`、errorNumber保持0）。
+    CPython抛`NotADirectoryError`（WinError 267）。修法：加`failed`标志，该支返回
+    NULL、由调用方按errno上报（与CPython在`_getfinalpathname`处直接raise同一形状）。
+57. 【实现·记录（本轮自身缺陷）】**同步函数值调用（无关键字实参）的物化漏做**：
+    物化最初只接在ClosureCallArgs的**打包**路径上（带关键字实参的同步结构体调用
+    与全部异步结构体调用），而"不带关键字实参的同步结构体调用"的实参走的是普通
+    实参路径（`_sync_arg_texts`）——探针的"纯位置实参函数值调用"用例暴露了它
+    （物化段生成了但没人引用、实参仍在C调用点按C的求值顺序读）。修法：把
+    "是否走打包"提为`struct_packs_args = _call_struct and (_is_async or
+    len(_kwarg_dict) > 0)`，非打包的同步结构体调用与直接调用同一口径（见三.1）。
+
+**已知/未修**
+
+58. 【探索·记录】**成环联接上`os.path.ismount`的异常族与CPython不同**：
+    CPython抛`FileNotFoundError`（WinError 161 → ENOENT），本库抛`OSError`
+    （`errnoFromWindowsError`没有161、落EIO）。**与realpath无关、改前改后相同**
+    （`handleIsMount`不碰本轮改的原语），179项操作对照里唯一一处差异（见四·10）。
+    要对齐就在`errnoFromWindowsError`加161→ENOENT一条。
+59. 【探索·记录】**两种重解析点形状本机造不出来**：悬挂的**符号链接**（本机没有
+    `SeCreateSymbolicLinkPrivilege`，`mklink /D`与手工`FSCTL_SET_REPARSE_POINT`
+    都被拒）与**相对目标**的重解析点（`mklink /J`把相对参数按当前目录解析后存成
+    绝对substitute name——这条恰好也是CPython的`_getlink`口径）。相关的相对目标
+    分支按CPython源码口径实现，只通过两个系统符号链接（`C:\Users\All Users`、
+    `Application Data`环）间接验证。
+60. 【记录·承接216】`_getfinalpathname_nonstrict`里CPython的`_findfirstfile`
+    （对1/5/32/50/87/1920/1921去查目录项以还原**尾分量真实大小写**）仍有意省略：
+    只影响不存在尾段的大小写，不影响路径本身（handleRealPath注释里已有记录）。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/expression.py：
+  - 全部实参物化（三.1）：`implicit_cast_value_text`、`CallOp._materialize_arg_positions/
+    _materialized_arg/_materialize_args_text`（原`_materialize_kwargs_text`推广）、
+    `_struct_materialize_args/_struct_arg_temp/_materialize_struct_args_text`、
+    `_struct_arg_temps`、`front_text`的物化段与收集排除、`as_async`/`instantiation`
+    的`set_materialize_members`改为全量下标；
+  - `ClosureCallArgs.set_arg_texts/_value_text`与打包点改用`implicit_cast_value_text`/
+    `float_int_convert_raw_text`（三.2）；
+  - `_null_checked_default_to_string`与`_null_receiver_type`的异常族回退（三.5）；
+  - `_statically_unmanaged_class`与`_managed_check_indices`的final类省略（三.7）；
+  - 两处注释里旧报文`on a null file handle`按实更新。
+- frontend/global_parser.py：默认参数不在末尾的编译错误（三.3）。
+- utils/file_marks.py：`CACHE_VERSION` → `viola-0.1-alpha2-cache-49`。
+
+运行库（viola_libs）
+- viola/runtime.h：`viola$lang$isUnsafeManagedObject`与
+  `viola$lang$function$isManaged`的`static inline`定义（三.7）。
+- viola/runtime.c：删去上述两个函数的外联定义（改为注释指向头文件）。
+- viola/io/file.c：`reportNullFileOperation`报文末段改类名（三.4）。
+- viola/lang/exception.c：`nullReceiverError`上方注释同步（说明两族文本逐字同构）。
+- viola/os/path.c（探索探针agRealpath）：`readLinkDeepAlloc`接受junction的
+  MOUNT_POINT tag（F1a）、长度询问调用改为只看长度（F1b）、相对目标只有符号链接
+  才按链接所在目录解析（F1c，按CPython `_readlink_deep`口径）；`finalPathNameNonstrictAlloc`
+  加`failed`标志使"allowed集合外的winerror"如实返回NULL（F2）。
+
+测试与文档
+- 模板/负向用例：`template/kw_args/main.vla`（+7条：位置实参读取顺序、函数值调用
+  的位置/关键字读序、异步函数值）、`template/runtime_check/runtime_check.vla`
+  （+5条：空异常实例的toString/what）、`template/io/io.vla`（4处断言文本）、
+  负向用例`neg_default_param_not_last.vla`（+1条）；
+- manual_zh.md：函数调用（实参一律按书写顺序求值与读取、默认参数必须在末尾）、
+  对象的声明/定义与访问（异常族NULL的toString）、口径变更新增"第246轮"一节；
+- 探针：`violac/whole_test/scratch_M246/`（main/…，不入库）。

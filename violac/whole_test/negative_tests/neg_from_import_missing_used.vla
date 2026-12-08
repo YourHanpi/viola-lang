@@ -1,4 +1,4 @@
-// from ... import 的不存在名字（开发疑问记录247五·D12）：改前 import 行静默
+// from ... import 的不存在名字（.ai_changes/0.1/247五·D12）：改前 import 行静默
 // 接受，使用点只报一句看不出与导入有关的 `Name ... is not defined`。现在使用
 // 点指出是哪个模块没有该符号（import 行本身仍不校验，未使用的名字不报错）。
 // 期望报错：has no such symbol

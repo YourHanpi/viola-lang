@@ -1,5 +1,5 @@
 // auto 没有目标类型可推断空数组字面量的元素类型：给出定向文案
-// （开发疑问记录265二.10的答复"可以"）。
+// （.ai_changes/0.1/265二.10的答复"可以"）。
 // 期望报错：Can not infer the type of an 'auto' variable from an empty array literal
 sq main() -> () {
     auto a = [];

@@ -1,4 +1,4 @@
-"""第269轮新增标准库API的回归模板填充器（73.txt二.7答复、见开发疑问记录269）。
+"""第269轮新增标准库API的回归模板填充器（268.txt二.7答复、见.ai_changes/0.1/269）。
 
 Usage:
     python newapi269sm.py <project_id>

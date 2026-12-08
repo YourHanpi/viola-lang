@@ -1,4 +1,4 @@
-// visibility模板：入口模块——直接导入mid.vla，不导入dep.vla（见开发疑问记录230二.3）。
+// visibility模板：入口模块——直接导入mid.vla，不导入dep.vla（见.ai_changes/0.1/230二.3）。
 // 覆盖两件事：
 //   (1) 传递依赖不可见：dep的函数与类虽然随mid的符号表复制进来，但入口模块
 //       写不出它们的名字（写了会报"Name ... is not defined: it is declared in
@@ -6,11 +6,11 @@
 //       记录，本模板只做正例：mid的接口照常可用）；
 //   (2) 保留类名按显式导入保留：本模块没有显式导入viola.lang.exception，故
 //       可以定义与内置异常族同名的类（TypeError），本模块内该名字指本类
-//       （见开发疑问记录230一.31）。
+//       （见.ai_changes/0.1/230一.31）。
 from viola.io import *;
 import mid;
 
-// 模块级可见性修饰符（第263轮起可用，见开发疑问记录263）：同一模块内可读写
+// 模块级可见性修饰符（第263轮起可用，见.ai_changes/0.1/263）：同一模块内可读写
 // 自己的 public/protected/private 变量与别名；public 的跨模块可用（见下）
 public int32 visPub_${PID} = ${MID_ARG};
 private int32 visPriv_${PID} = ${CODE_ARG};

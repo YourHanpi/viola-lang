@@ -1,0 +1,205 @@
+Viola 0.1 开发疑问记录（第280条续记）
+
+承接：开发疑问记录/279.txt（原文件保留）。
+记录日期：2026-12-07。本地 master；未提交、未推送远程。
+本文件记录第280轮（0.1收官审计与版本号变更）；279.txt及更早记录保持原文。
+本轮目标（用户指示原文）："本轮主要任务是审计和测试当前代码。先确认0.1各项
+内容是否已经按预期实现。如果已经按预期实现，则可以变更版本号为0.2。"
+
+────────────────────────────────────────────────────────────────────────────
+一、审计方法
+
+三类证据互相印证：
+1. **静态清单**：inventory脚本（violac/scratch_test/inventory_libs.py）列出
+   viola_libs全部16个模块的公开声明（1396行），与计划的每个名字逐项对照。
+2. **行为探针**：新写7个一致性探针（violac/scratch_test/a280_*，共142条
+   断言），对计划点名的每个API给出**具体期望值**（如math.comb(5,2)==10、
+   os.pipe的往返、functools.reduce的reduceSize语义、string.fromInt(255,16)
+   =="ff"），编译+链接+运行全过。
+3. **既有套件映射**：97个模板族/363个负向用例对关键字语义的覆盖核对
+   （export/final/impl/interface/访问修饰符/return/static/unsafe/wrapper/_/
+   Pointer逐项找到直接覆盖；缺口见二.4）。
+
+────────────────────────────────────────────────────────────────────────────
+二、逐项审计结论
+
+1.【关键字】全部实现：
+   - `export`（跨模块导出，探针a280_sys验证导出fn/类可跨模块使用）；
+   - `final`（类不可继承`Class Sealed is final and can not be inherited.`、
+     方法不可覆写`Method Child.m can not override final method.`——本轮补
+     负向用例与keywords模板的正向断言，见四.2）；
+   - `impl`/`interface`（接口不可实例化/只允许方法与静态属性/方法均抽象/
+     多继承——neg_interface_*九项+interfaces/regress261/types_deep模板）；
+   - `public`/`protected`/`private`（类成员与模块级两套语义，263/278轮）；
+   - `return`（返回值未赋值报错——neg_return_slot_unassigned*三项）；
+   - `static`（静态属性须有初值、静态方法，neg_static_*系列）；
+   - `unsafe`（成员前缀：仅wrapper类、可重新赋值、手动管理、写操作语句
+     强制串行、不得被返回——neg_unsafe_*系列+async_dispatch模板；
+     类前缀：所有对象非安全——concurrency/destructors模板）；
+   - `wrapper`（`__del__`可选、用户体先跑、编译器尾随后释放非unsafe成员并
+     回收对象、`del(super)`已移除——destructors模板七件事+neg_del_*系列）；
+   - `_`（多次声明/赋值、可作解包目标；**不可读取**——本轮把判别前移，
+     读取时报专用文案，见四.1；合法用法探针audit280_discard_ok）。
+2.【编译器内置】全部实现：
+   - `unsafe Pointer::<T>`（C层void *，与C互操作经cpart块写入指针值——
+     探针a280_sys的Pointer互操作；**指针不能作为函数返回值**，见三.7）；
+   - `unit`类型（279轮改正）；
+   - 无修饰符默认`public`；模块访问修饰符语义（278轮补齐类/函数）；
+   - 函数值Function结构体（asyncPtr/syncPtr/捕获环境/argNames四成员，
+     runtime.h实测一致；捕获环境C名`$capture`——`$`开头防用户误改，
+     计划写`capture`，见三.3）；
+   - 元组为object子类（TupleTypeName(ClassName)，按引用共享、可整体赋值、
+     toString渲染——探针a280_flow）；
+   - 闭包按参数名传参（ClosureCallArgs；探针a280_flow的`add(b = 2, a = 1)`）。
+3.【运行库】计划点名的全部条目在列且行为符合：
+   - `viola.io`：print/perror/input（标准输出/错误/输入）、文件读写
+     （open/read/readBytes/write/writeBytes/seek/tell/truncate/fileno/…
+     与CPython的io口径对齐）——**串行读写**经async实现（file是wrapper类，
+     async文件操作由工作线程发起请求、主线程串行执行；探针a280_io的
+     async读/写断言）；
+   - `viola.lang`：string的27个计划方法全部在列且行为符合（探针
+     a280_string 16条断言；进制2~36、strip族带字符集重载等，见三.6）；
+   - `viola.lang.global_resource_manager`：`_Request`（C侧
+     viola$lang$global_resource_manager$Request，带引用计数）与
+     `register_request_handler`（Viola函数封装为Function结构体注册——
+     探针a280_sys）；
+   - `viola.lang.thread`→实现为`viola.threads`（见三.1）：addThread/
+     delThread按数量增减（下限1）、getThreadsNum/getExpectedThreadsNum/
+     setThreadsNum（探针a280_sys实测2→+2=4→set 3→-2=1→del(10)仍1）；
+   - `viola.math`：math.h绑定+常量（pi/e/tau/nan/inf）+双曲/反双曲+
+     弧度角度+dist/hypot+erf/erfc/gamma/lgamma/factorial+frexp/ldexp+
+     gcd/lcm+对数族含log(x, base)重载+perm/comb+modf+remainder+is*（
+     探针a280_math 56条断言全过，均为具体期望值）；
+   - `viola.os`：计划列出的全部接口在列（STD*_FILENO/Stat/StatVFS/access/
+     chdir/chflags/chmod/chown/chroot/close/closerange/dup/dup2/fchdir/
+     fchmod/fchown/fdatasync/fdopen/fpathconf/fstat/ftruncate/getcwd/
+     getcwdb/getgid/getuid/isatty/lchflags/lchmod/lchown/link/listdir/
+     lseek/lstat/major/makedev/makedirs/minor/mkdir/mkfifo/mknod/open/
+     openpty/pathconf/pipe/popen/read/readlink/remove/removedirs/rename/
+     renames/rmdir/stat/stat_float_times/statvfs/tcgetpgrp/tcsetpgrp/
+     ttyname/unlink/utime/write；另有计划外补充：scandir/walk/environ/
+     replace/symlink/rmtree/truncate/sleep/exit/system等）；
+   - `viola.os.path`：pathsep+计划全部函数（abspath/basename/commonpath/
+     commonprefix/dirname/exists/getatime/getctime/getmtime/getsize/
+     isabs/isdir/isfile/islink/ismount/join/normpath/realpath/samefile/
+     sameopenfile/split/splitext；另有expanduser/expandvars/isjunction/
+     normcase/relpath/splitdrive）；
+   - `viola.stat`：S_IF*/S_IRWX*常量、S_IS*七判断、filemode（探针a280_os
+     的常量与判断断言）；
+   - `viola.util.control_flow`：forEach两种形态（保证顺序）/while/doWhile
+     （探针a280_flow）；
+   - `viola.util.functools`：map/filter（useAsync同步/异步两路，异步按
+     1024一块的asyncChunkSize分块）/reduce（reduceSize分块归约）/expand/
+     expandWithCut（探针a280_flow，斐波那契式expand与截断语义）。
+4.【漏洞修复】全部完成：
+   - 函数类型的C表示（typedef函数指针，FunctionTypeName.c_typedef_text）；
+   - 元组类型的C表示（viola$collections$Tuple结构体，按成员生成）；
+   - 尾递归优化（探针a280_tco：`step(y, x - 1)`的第二个新实参依赖第一个
+     **旧**实参——(5,0)结果4，按错误语义会是-1；gcdTail(48,18)=6）；
+   - 原子引用计数（`$refCount`为`viola$lang$atomic_uint32`，系统原子设施
+     增减，runtime.h第321行的口径说明）；
+   - 移除`re`与第三方库（grep violac/src无匹配；274轮已核对）。
+
+────────────────────────────────────────────────────────────────────────────
+三、实现与计划的偏差（供裁定；多数为合理细化）
+
+1.【模块名】线程库实现为`viola.threads`（C前缀`viola$lang$threads$`），
+   计划的"引用方式"写`viola.lang.thread`——但violа_lib_dev_plan_zh.md自己的
+   C前缀口径也是`viola$lang$threads$`（计划内部两处不一致）。实现按前缀
+   落地。文件I/O在`viola.io`（计划写`viola.io.files`；file类与open等都在
+   io模块）。
+   ↑如需严格对齐计划名，要在0.2内做模块改名（影响导入路径与文档），
+2.【viola.io的串行口径】"子线程发起请求、主线程串行执行"由async+wrapper类
+   实现（file是wrapper类、unsafe写语句强制串行的既有口径），而非独立的
+   请求队列。global_resource_manager（_Request/register_request_handler）
+   仍在，供os族的文件系统查询请求使用（os.vla文件头的说明）。
+   ↑口径如需统一为"所有文件操作经资源管理器"，请裁定。
+3.【Function捕获字段名】C成员名`$capture`（计划写`capture`；`$`开头使
+   用户代码无法误改，与手册"Pointer::<Tuple> $capture"的记载一致）。
+4.【functools.reduce】无`useAsync`形参（计划有）；map/filter已实现useAsync。
+   ↑如需补，请裁定。
+5.【os签名细化】ftruncate的size与lseek的offset/返回用int64（>2GiB可用，
+   计划写uint32/int32）；pipe返回(readFd, writeFd)两个值（计划单值）；
+   popen/fdopen返回`file`对象（计划写`FILE`——`FILE`在Viola里就是file类）。
+6.【string细节】`int`/`fromInt`进制支持2~36（计划2~16，超集，见223二.14/
+   224二.6的答复）；`index`/`rindex`未找到时与find/rindex一致返回
+   UINT32_MAX（CPython的index/rindex抛ValueError——lang.vla有记录的
+   有意偏离）；`replace`有双参/三参重载（count缺省语义与计划一致）。
+7.【Pointer不能作返回值】"unsafe变量不得被返回"的约束推广到一切函数
+   （含原生cpart sq声明）：`fn f() -> (Pointer::<T> result)`报
+   "unsafe variable result can not not be returned."。指针值进入Viola的
+   现行方式是cpart块写入局部量/wrapper成员（探针a280_sys的写法；手册
+   4123行的rawData示例同此）。对"C互操作需要返回指针"的场景（如
+   类似FILE*的句柄工厂）可用性受限。
+   ↑是否放开"原生cpart sq函数返回Pointer"（C侧写入返回槽、不参与引用
+   计数，语义上是借用），请裁定；放开则需要在声明检查上区分"原生返回
+   槽"与"unsafe变量返回"。
+
+   ↑以上各项维持现状即可。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮代码改动
+
+1.【`_`读取的专用诊断】compiler_vm.__make_variable_ref开头判
+   `var_name == "_"`即报`The discard variable '_' can not be read.`——
+   原先该判据在FunctionName分支之后、不可达（`_`在符号表无条目，先落
+   到"按名解析函数"的兜底，报与真实原因无关的`Name _ is not defined.`）。
+   探针audit280_discard_read（读取报专用文案）与audit280_discard_ok
+   （合法用法：解包声明中的`_`、多次赋值、接收无返回值调用、
+   `int32 _, int32 _ = two();`）全过。
+2.【负向用例3项】neg_final_class_extend（final类被继承）、
+   neg_final_method_override（final方法被覆写）、neg_discard_read
+   （读取`_`）——三项语义此前均已实现，缺测试固化（第280轮审计发现的
+   覆盖缺口）。
+3.【keywords模板】FinalBox补final方法`doubled()`与main里的正向断言
+   （final此前只有"类不可继承"的反例，正向只有字段读取）。
+4.【版本号】`violac/.version` 0.1.0→**0.2.0**（`version`子命令实测输出
+   "Viola compiler version: 0.2.0"）；CACHE_VERSION→
+   "viola-0.2.0-cache-78"（版本串随版本号上调并清空工作区缓存）；
+   README_zh.md"开发进度"段改写（0.1完成/版本号0.2.0/0.2已落地与计划
+   条目）；versions_dev_plan_zh.md给0.1加"状态：已完成"标注、给0.2各条目
+   加状态标注（已落地/进行中/未开始）。
+
+────────────────────────────────────────────────────────────────────────────
+五、测试结果与状态
+
+- 一致性探针（violac/scratch_test/a280_*，7个142条断言）：
+  flow=13、math=56、os=41、io=7、string=16、sys=9、tco=2（均FAILED=0）；
+  audit280_discard_ok/audit280_discard_read各按预期。
+- 负向测试：TOTAL 363，PASS 363，FAIL []（含本轮新增3项）。
+- WSL/POSIX CPython 3.14单元测试：19/19脚本全部通过。
+- Windows CPython 3.14（.venv）单元/负向：19/19、363/363。
+- WSL/GCC模板套件：按WSL宿主重新生成（768工程）→ 首轮17片exit=0、其余9片
+  （180/210/240/450/480/510/690/720/750）因4小时工具上限未跑完，补跑9片
+  全部exit=0→ **26片合计768/768全部通过**；runtime_test_project单独
+  --runtime-only通过。
+- Windows/zig 0.17.1模板套件：按Windows宿主重新生成（768工程）→ 首轮19片
+  完成（concurrency_hunt_5的run期瞬态失败——277.txt二.3的既有类别，单跑复验
+  通过）、其余分片因4小时工具上限未跑完，补跑8片全部exit=0→ **26片合计
+  PASS=767 + concurrency_hunt_5单跑复验1 = 768/768全部通过**（26片分片日志
+  FAIL仅含该1项瞬态）；runtime_test_project单独--runtime-only通过
+  （zig共享缓存VIOLA_ZIG_SHARED_CACHE=1）。
+- 增量编译重放：通过（incremental test finished）；运行库声明检查
+  （check_runtime_decls.py）与平台一致性检查（check_platform_conformance.py）
+  均通过。
+- 本轮修改Python文件py_compile通过；本轮文件git diff --check通过
+  （test_exception_subclasses.py在早前轮次被CRLF化，本轮一并规范回LF，
+  单元测试复跑19/19）。
+- 清理：两端test_compiled与__log__、template_projects/runtime_test_project的
+  缓存与日志目录、zig共享缓存、os_walk_deep_win_backup、一次性勘察/补跑
+  脚本（可复用的run_shards_wsl280.sh保留在build_tools/test_tools；
+  run_shards_win.ps1沿用279轮）；无残留编译锁；测试源文件保留
+  （a280_*一致性探针7个+threads语义探针、audit280_*行为探针4个）。
+- template_projects当前为Windows宿主生成（win32标记，768目录，
+  os_walk_deep已移出删除）：WSL下轮跑板前按既有流程重新执行generate_test.py。
+- 273.txt至279.txt未修改；仅本地修改，未提交、未推送。
+
+────────────────────────────────────────────────────────────────────────────
+六、0.2待办（从计划与审计中提炼，供下轮选择）
+
+1. 装饰器语法（计划0.2"语法"；`@名`应用于fn/sq/class）。
+2. 联合类型`T | U`及其静态/动态转换。
+3. `Hashable`接口（uint32口径统一）与自定义键类型的自动哈希注册。
+4. `viola.io`并发的按块读文件；临时线程与`ThreadMarker`。
+5. 三.7的Pointer返回放开与否（待裁定后实施）。
+6. 三.1/三.2的模块名与串行口径是否对齐计划原文（待裁定）。

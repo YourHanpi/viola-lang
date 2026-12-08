@@ -1,4 +1,4 @@
-// 抽象方法带函数体（开发疑问记录247五·D12）：`abstract fn` 必须无体，改前
+// 抽象方法带函数体（.ai_changes/0.1/247五·D12）：`abstract fn` 必须无体，改前
 // 函数体被静默忽略（具体子类不实现时经NULL虚槽位崩溃，见负向用例
 // neg_abstract_method_unimplemented）。
 // 期望报错：Abstract method NegAbsBody247.m

@@ -1,4 +1,4 @@
-// 完整点分路径不隐式导入模块（见开发疑问记录196二.5）：
+// 完整点分路径不隐式导入模块（见.ai_changes/0.1/196二.5）：
 // 期望报错：Module viola.util.functools is not imported: add `import viola.util.functools;` ...
 from viola.io import *;
 

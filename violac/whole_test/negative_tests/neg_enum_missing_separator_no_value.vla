@@ -1,6 +1,6 @@
 // 枚举体：带取值的项之后漏写分号，且下一项**没有**显式取值（`A = 1`换行`B`）——
 // 值记号被整段收成`1 B`，改前只在后端报`Unexpected token: B`；现在按"相邻原子"
-// 识别并按项名报缺失分隔符（第258轮起，见开发疑问记录258二·2的答复"可以做"）。
+// 识别并按项名报缺失分隔符（第258轮起，见.ai_changes/0.1/258二·2的答复"可以做"）。
 // 期望报错：The enum body separates its items with ';': 'B' follows 'A'
 enum NegEnumMissingValueNoValue {
     A = 1

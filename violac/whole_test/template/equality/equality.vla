@@ -1,4 +1,4 @@
-// equality 模板：数组与元组的值相等（`==` / `!=`，开发疑问记录261二.3）。
+// equality 模板：数组与元组的值相等（`==` / `!=`，.ai_changes/0.1/261二.3）。
 //
 // 覆盖：
 //   (1) 基本类型数组：相等/元素不等/长度不等；`!=` 逐元素用`__ne__`语义；
@@ -74,7 +74,7 @@ class ${DERIVED_NAME} extends ${BASE_NAME} {
 }
 
 // __eq__与__ne__不一致的类：容器的`!=`必须逐元素调用`__ne__`，不再对`__eq__`
-// 取反（开发疑问记录262二.6的答复"改为逐元素__ne__"）
+// 取反（.ai_changes/0.1/262二.6的答复"改为逐元素__ne__"）
 class ${LIAR_NAME} {
     public int32 id;
     public sq __new__(int32 i) -> (this) { this.id = i; }
@@ -82,7 +82,7 @@ class ${LIAR_NAME} {
     public fn __ne__(${LIAR_NAME} other) -> (bool result) { result = true; }
 }
 
-// 只定义__ne__的类（开发疑问记录262二.6）：容器的`!=`可用、`==`不可用
+// 只定义__ne__的类（.ai_changes/0.1/262二.6）：容器的`!=`可用、`==`不可用
 // （后者的负向用例为neg_array_eq_ne_only）
 class ${NEONLY_NAME} {
     public int32 id;
@@ -90,7 +90,7 @@ class ${NEONLY_NAME} {
     public fn __ne__(${NEONLY_NAME} other) -> (bool result) { result = this.id != other.id; }
 }
 
-// 接口元素的值相等（开发疑问记录262二.1的答复"可以"）：接口声明的__eq__经
+// 接口元素的值相等（.ai_changes/0.1/262二.1的答复"可以"）：接口声明的__eq__经
 // 接口槽位（viola$lang$interfaceVfunc）按实现对象的动态类型虚分派
 interface ${IFACE_NAME} {
     public fn __eq__(object other) -> (bool result);
@@ -339,7 +339,7 @@ sq main() -> () {
     }
     check(msg3.startsWith("${MSG_EQ}"), "${LABEL_THROW_TUPLE}");
 
-    // (9) `!=`按元素的`__ne__`（开发疑问记录262二.6）：__eq__与__ne__不一致时
+    // (9) `!=`按元素的`__ne__`（.ai_changes/0.1/262二.6）：__eq__与__ne__不一致时
     // 容器的不等不再取反__eq__；同一对象仍按同一性短路（不调__ne__）
     ${LIAR_NAME} liar1 = ${LIAR_NAME}(${V1});
     ${LIAR_NAME} liar2 = ${LIAR_NAME}(${V2});

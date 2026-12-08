@@ -1,4 +1,4 @@
-"""Random filler for the strings_hunt test template（见开发疑问记录209）.
+"""Random filler for the strings_hunt test template（见.ai_changes/0.1/209）.
 
 Usage:
     python strings_hunt.py <project_id> [<project_id> ...]
@@ -25,7 +25,7 @@ Generates: template_projects/strings_hunt_<project_id>/main.vla
 
 ASCII数据另用CPython自身做一次交叉核对（split/rsplit/find/rfind/count/strip/
 ljust等），即"实现口径"与"CPython口径"在ASCII上必须一致——不一致处按实测口径
-断言并在模板标签里标[实测]（开发疑问记录209列了这些分歧）。
+断言并在模板标签里标[实测]（.ai_changes/0.1/209列了这些分歧）。
 
 self_check在替换**完毕**的文本上重新检查：没有残留占位符、runner提供的每个
 占位符模板里真的用到、每条断言都带了依据标签（[手册]/[string.h]/[CPython]/
@@ -779,7 +779,7 @@ _SECTION_MARKER = re.compile(r"^\s*// =+ .* =+\s*$")
 
 
 def split_main_sections(content: str) -> str:
-    """把 main 的函数体按分节注释拆成多个小函数（见开发疑问记录209）。
+    """把 main 的函数体按分节注释拆成多个小函数（见.ai_changes/0.1/209）。
 
     304 条断言全写在一个 main 里时，生成的 C 里 main 是**单个巨型函数**，
     zig cc（LLVM）在 -O2 下优化它的耗时是超线性的（同类模板 stdlib_hunt 实测
@@ -850,7 +850,7 @@ def self_check(content: str, template_text: str, sub: dict, check_fn: str,
     if unused:
         raise SystemExit(f"ERROR: placeholders provided but never used: {unused}")
 
-    # 标签是断言的依据来源（见各断言的方括号后缀）：[223]是本仓开发疑问记录的编号，
+    # 标签是断言的依据来源（见各断言的方括号后缀）：[223]是本仓.ai_changes/0.1/的编号，
     # 与"[实测]"同类（225轮补：模板里已有12条[223]断言，此前不在允许表内，
     # 生成器每次都先写好文件再以rc=1退出——文件本身可用，但调用方会误以为生成失败）
     tags = ("[手册]", "[string.h]", "[CPython]", "[实测]", "[string.c]", "[223]")

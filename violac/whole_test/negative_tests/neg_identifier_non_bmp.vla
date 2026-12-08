@@ -1,4 +1,4 @@
-// 非BMP字符不能用于标识符，应在词法阶段报错（见开发疑问记录205）：
+// 非BMP字符不能用于标识符，应在词法阶段报错（见.ai_changes/0.1/205）：
 // 期望报错：Non-BMP character U+1D54F can not be used in an identifier
 // （字符串字面量与注释里的非BMP字符仍然合法，故本用例只在标识符位置放 𝕏。）
 from viola.io import *;

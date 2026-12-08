@@ -1,5 +1,5 @@
 // 接口里无体的静态方法：静态方法没有虚槽位，编译器为它生成空体，经接口名调用
-// 会**静默返回零值**（见开发疑问记录243五·11）。现在在声明处报错。
+// 会**静默返回零值**（见.ai_changes/0.1/243五·11）。现在在声明处报错。
 // 期望报错：Static method IShape.helper has no body
 interface IShape {
     public static uint32 KIND = 7;

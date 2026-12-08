@@ -1,4 +1,4 @@
-// 静态成员同样不能用auto（68.txt二.7/B24的答复，开发疑问记录264）。
+// 静态成员同样不能用auto（263.txt二.7/B24的答复，.ai_changes/0.1/264）。
 // 期望报错：'auto' is only allowed for local variables with an initializer
 class C {
     static auto x = 1;

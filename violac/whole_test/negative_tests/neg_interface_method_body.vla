@@ -1,4 +1,4 @@
-// 接口方法带函数体（开发疑问记录247五·D12）：接口的实例方法都是抽象方法，
+// 接口方法带函数体（.ai_changes/0.1/247五·D12）：接口的实例方法都是抽象方法，
 // 手册要求以 `;` 声明；改前函数体被静默忽略。接口的 `static fn` 不受限制。
 // 期望报错：Interface method NegIfaceBody247.m
 interface NegIfaceBody247 { fn m() -> (int32 r) { r = 1; } }

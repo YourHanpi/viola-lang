@@ -48,7 +48,7 @@ RUNTIME_SOURCES = [
     # hashmap字符串键的进程级随机key SipHash-2-4助手（UTF-16LE码元输入，
     # 见util/hashmap.vla）
     os.path.join("viola", "util", "hashmap.c"),
-    # 原生函数的异步包装（由build_tools/lib_tools/gen_async_wrappers.py生成，见开发疑问记录106）
+    # 原生函数的异步包装（由build_tools/lib_tools/gen_async_wrappers.py生成，见.ai_changes/0.1/106）
     os.path.join("viola", "native_async.c"),
     os.path.join("viola", "os.c"),
     os.path.join("viola", "os", "path.c"),
@@ -65,7 +65,7 @@ CC_CMD = shlex.split(os.environ.get("VIOLA_CC", "gcc")) or ["gcc"]
 
 
 def clang_bracket_depth_flags(cc_cmd: list[str]) -> list[str]:
-    """clang内核的C编译器（`zig cc`/`clang`）需要的括号嵌套上限（见开发疑问记录214二.21）。
+    """clang内核的C编译器（`zig cc`/`clang`）需要的括号嵌套上限（见.ai_changes/0.1/214二.21）。
 
     生成的C里"嵌套调用"与"嵌套字面量"是按层嵌套的括号，而clang默认
     `-fbracket-depth=256`：超过约250层时**C编译阶段**就会拒收，比本语言允许的
@@ -85,7 +85,7 @@ def clang_bracket_depth_flags(cc_cmd: list[str]) -> list[str]:
 GCC_FLAGS = [*GCC_FLAGS, *clang_bracket_depth_flags(CC_CMD)]
 # POSIX上数学库（libm）需要显式链接：生成的C用到remainder等函数，glibc把libm
 # 单独成库（Windows的CRT内含），不加-lm时链接期报"undefined reference to
-# `remainder'"（WSL实测，见开发疑问记录213二.15）。Windows下不加（其CRT无-lm）。
+# `remainder'"（WSL实测，见.ai_changes/0.1/213二.15）。Windows下不加（其CRT无-lm）。
 LIBM_FLAGS = [] if os.name == "nt" else ["-lm"]
 # hashmap.c uses BCryptGenRandom on Windows and pthread_once on POSIX.
 WINDOWS_CRYPTO_FLAGS = ["-lbcrypt"] if os.name == "nt" else []
@@ -101,7 +101,7 @@ GCC_TIMEOUT_BASE: int = 120
 GCC_TIMEOUT_PER_MB: int = 60
 GCC_TIMEOUT_MAX: int = 600
 
-# 子进程输出的解码（见开发疑问记录205五.13）：本机locale是GBK，而程序的输出
+# 子进程输出的解码（见.ai_changes/0.1/205五.13）：本机locale是GBK，而程序的输出
 # （运行库按UTF-8写出，见io/print.c）与C编译器的诊断都是UTF-8——按locale解码
 # 会让含CJK/emoji的输出在读取线程里抛UnicodeDecodeError（判PASS但输出丢失）。
 # 一律用 encoding="utf-8", errors="replace"。编译器（Python）自身往管道写的是
@@ -110,7 +110,7 @@ GCC_TIMEOUT_MAX: int = 600
 TEXT_KWARGS = {"text": True, "encoding": "utf-8", "errors": "replace"}
 
 
-# C编译阶段的缓存击穿（见开发疑问记录208一.3）：
+# C编译阶段的缓存击穿（见.ai_changes/0.1/208一.3）：
 # zig cc 命中缓存时不重放C诊断——manifest里只记输入文件的路径/大小/mtime/哈希，
 # 不存诊断文本，命中时cc1根本不执行（ziglang/zig#10800，0.14.1仍未修）。
 # 表现是"同一命令第二次编译得到0告警"的假象；删掉产物（--clear-output）也不解除
@@ -144,7 +144,7 @@ def _keep_test_output() -> bool:
 def child_python_env() -> dict:
     """编译器子进程的环境：强制其stdout/stderr按UTF-8写出，与TEXT_KWARGS配套。
 
-    另固定PYTHONHASHSEED（见开发疑问记录224二.12）：生成的C里若有任何一处取决于
+    另固定PYTHONHASHSEED（见.ai_changes/0.1/224二.12）：生成的C里若有任何一处取决于
     set/dict的迭代顺序，同一工程两次编译就会得到不同的字节（哈希种子随进程随机，
     用户答复"只在测试跑板上固定"，不改编译器内部）。种子在**解释器启动时**就定下，
     跑板进程内改os.environ对自身无效，只能在这里（派生子进程处）传下去——
@@ -166,8 +166,8 @@ def use_utf8_streams() -> None:
 
     输出重定向到文件/管道时（跑板分片、`> log.txt`），Python按locale(GBK)写，
     程序输出里的emoji会让 `print(r.stdout)` 抛UnicodeEncodeError——子进程的输出
-    明明取回来了，却在打印这一步丢掉（见开发疑问记录205五.13）。
-    固定为UTF-8后与仓库其余部分一致（缓存/中间产物已统一UTF-8，见开发疑问记录204
+    明明取回来了，却在打印这一步丢掉（见.ai_changes/0.1/205五.13）。
+    固定为UTF-8后与仓库其余部分一致（缓存/中间产物已统一UTF-8，见.ai_changes/0.1/204
     三.20）；errors="replace"保证任何情况下都不因编码而中断。"""
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -214,7 +214,7 @@ def _test_one(project: str, output_dir: str, env: dict) -> bool:
         os.path.join(project_dir, next(e for e in entries if not e.startswith("__") and e.endswith(".vla")))
     env["VIOLA_HOME"] = VIOLA_LIBS + (";" if os.name == "nt" else ":") + env.get("VIOLA_HOME", "")
     # 所有缓存（含工作区外运行库模块的缓存）都位于工作区的__viola_cache__下，
-    # 由编译器的--clear-cache统一清除（见开发疑问记录94）
+    # 由编译器的--clear-cache统一清除（见.ai_changes/0.1/94）
     # 1. viola -> C
     try:
         r = subprocess.run(
@@ -225,7 +225,7 @@ def _test_one(project: str, output_dir: str, env: dict) -> bool:
         )
     except subprocess.TimeoutExpired:
         # 原先此处未捕获超时：TimeoutExpired越出test_one后整个批次中止，后面的工程
-        # 一个都不跑（与gcc阶段同因，见gcc_timeout的说明与开发疑问记录205五.23）。
+        # 一个都不跑（与gcc阶段同因，见gcc_timeout的说明与.ai_changes/0.1/205五.23）。
         # 现在只判该工程FAIL(viola-timeout)，批次继续。
         print(f"FAIL(viola-timeout) {project}")
         return False
@@ -235,7 +235,7 @@ def _test_one(project: str, output_dir: str, env: dict) -> bool:
         # 两个流都要看：诊断正文可能整个落在另一个流里——编译器线程里未捕获的
         # Python异常由Controller.__target_wrapper打印到**stdout**，而stderr上
         # 只有`[CRITICAL] … Stop.`，原先只取stderr时正文一个字都看不到
-        # （见开发疑问记录210二.11）
+        # （见.ai_changes/0.1/210二.11）
         for text in (r.stderr, r.stdout):
             for line in (text or "").split("\n"):
                 if "rror" in line or "Exception" in line:
@@ -259,7 +259,7 @@ def _test_one(project: str, output_dir: str, env: dict) -> bool:
         )
     except subprocess.TimeoutExpired:
         # 超时不再越出test_one：原先它会把整个批次中止，后面的工程一个都不跑
-        # （见开发疑问记录205第3项）
+        # （见.ai_changes/0.1/205第3项）
         print(f"FAIL(gcc-timeout) {project} (>{timeout}s)")
         return False
     if r.returncode != 0:
@@ -274,7 +274,7 @@ def _test_one(project: str, output_dir: str, env: dict) -> bool:
     try:
         # 被运行的程序的输出是UTF-8（运行库按UTF-8写出，见io/print.c的
         # writeStringToStream）：按locale(GBK)解码会让含CJK/emoji的输出在读取
-        # 线程里抛UnicodeDecodeError（判PASS但输出丢失，见开发疑问记录205五.13）
+        # 线程里抛UnicodeDecodeError（判PASS但输出丢失，见.ai_changes/0.1/205五.13）
         r = subprocess.run([exe], capture_output=True, timeout=60, cwd=output_dir,
                            **TEXT_KWARGS)
     except subprocess.TimeoutExpired:

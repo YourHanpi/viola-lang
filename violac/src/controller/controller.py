@@ -11,7 +11,7 @@ from typing import Optional, Callable
 class FinishSignal:
     """工作线程完成信号：主控线程在它上面等待"有线程完成了任务"。
 
-    主控线程原先用定时轮询发现控制器空闲（见开发疑问记录225二.9）：小工程一次
+    主控线程原先用定时轮询发现控制器空闲（见.ai_changes/0.1/225二.9）：小工程一次
     编译有几十个任务，任务完成到被主控发现之间平均要白等半个轮询周期（-j=1的
     实测墙钟里轮询占了大头，真正干活的时间只有一小半）。改为工作线程结束处发
     一次通知、主控线程被即时唤醒，等待时间就从"轮询周期"降到"线程切换"。
@@ -64,7 +64,7 @@ class FinishSignal:
 class ThreadWithResult:
     """带返回值的线程封装类。"""
 
-    # 所有工作线程共享的完成信号（见FinishSignal与开发疑问记录225二.9）。
+    # 所有工作线程共享的完成信号（见FinishSignal与.ai_changes/0.1/225二.9）。
     finish_signal: FinishSignal = FinishSignal()
 
     def __init__(self, target: Callable[[...], TaskResult]) -> None:
@@ -82,7 +82,7 @@ class ThreadWithResult:
         判据是"还没有结果"：__target_wrapper在**所有**退出路径上都会写入结果
         （正常返回、RecursionError、Exception、BaseException，以及目标函数
         返回None的兜底），故"线程已结束"与"_result非None"等价，不会出现
-        "线程早已结束而此处永远为真"的情形（见开发疑问记录226二.13）。
+        "线程早已结束而此处永远为真"的情形（见.ai_changes/0.1/226二.13）。
         """
         return self._thread is not None and self._result is None
 
@@ -122,7 +122,7 @@ class ThreadWithResult:
                         print("The task thread returned no result: the task is treated as failed.")
                         self._result = TaskResult(TaskResultState.FAILURE)
                 except RecursionError:
-                    # 编译器自己的C栈耗尽（见开发疑问记录214五）：写产物阶段沿语句树/
+                    # 编译器自己的C栈耗尽（见.ai_changes/0.1/214五）：写产物阶段沿语句树/
                     # 表达式树/类型树递归下降，深到约900~1000层就会撞上CPython的C栈软
                     # 预算（约2.9MB、不随threading.stack_size放大），报
                     # "RecursionError: Stack overflow"。原先这种情况把编译器的Python
@@ -138,7 +138,7 @@ class ThreadWithResult:
                     self._result = TaskResult(TaskResultState.FAILURE)
                 except BaseException as exc:
                     # 任务线程以非正常方式结束（SystemExit、KeyboardInterrupt等
-                    # BaseException，见开发疑问记录226二.13）：SystemExit在任务线程里
+                    # BaseException，见.ai_changes/0.1/226二.13）：SystemExit在任务线程里
                     # 表示"请求退出"，但退出的决定权在主控——这里按任务失败记下，
                     # 让主控报出来并正常收尾（线程模块对线程里抛出的SystemExit是
                     # 静默吞掉的，进程不会因此退出）。原先这类异常直接穿透包装函数：

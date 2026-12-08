@@ -1,0 +1,5 @@
+from viola.io import *;
+
+sq main() -> () {
+    print("Hello, Viola!\n");
+}

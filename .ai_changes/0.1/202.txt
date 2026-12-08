@@ -1,0 +1,426 @@
+Viola 0.1 当前仍存在的开发疑问（第200条汇总）
+
+来源：201-196.txt（原文件保留，未作改动；其"↑"行给出的答复除下注明者外均已落实，
+      或在本文说明）。本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-19。
+本轮改动清单见本文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+
+一、仍未解决的问题（承接201-196.txt）
+
+1.【第110条/201-196.txt一.1】"在途异步任务期间增删线程"的强语义与线程数组的链表改造
+   - 201-196.txt的答复为"如果时间充足且修改方便，考虑链表"。本轮**未改动**，理由：
+     线程数组（`viola$threads$threads`）的10处访问点全部集中在threads.c内，改成
+     链表本身不难；但"退役块不可释放"的根因是**工作线程在无锁的情况下按下标读取
+     该数组**（pushStackA/popStackA等由运行中的工作线程调用）。改成链表后遍历
+     同样无锁，释放链表节点依旧会让并发读者访问已释放内存，故链表并不能解除
+     "旧块留存至进程结束"这一约束，只能把每次扩容的拷贝换成一次插入。
+     当前的退役块上限为64块（每块是指针数组，sizeof(void*)*容量），不访问已释放
+     内存，属于有界的空间开销而非正确性问题。
+   - 建议方向（供确认）：若要真正释放旧块，需先给"线程号 -> 线程对象"的查找加上
+     读写同步（例如以读写锁保护数组，或改为按线程号的稳定分配、永不移动的槽位），
+     再谈容器形式。那是一次涉及并发语义的改动，不宜与其它修复混做。
+   ↑待确认：是否需要按上述方向做一次并发语义改造（线程号查找的读写同步）？
+   ↑如果此改造不复杂，可以进行。
+
+2.【201-196.txt一.2】泛型实例的C名序号与"谁先请求"相关
+   - 201-196.txt二.5的答复为"可以按(a)方法执行"（全进程预扫描：把泛型实例化的定点
+     迭代提前到任何序号分配之前）。本轮**未改动**：这等于把两趟编译引入编译器
+     （先解析全部模块、定出全部泛型实例的集合，再逐模块编译），改动面覆盖前端
+     与后端的主流程，且与并行编译、模块缓存的交互需要重新设计。
+   - 现状不变：同一进程内一致（`_GENERIC_INSTANCE_INDEXES`按"泛型符号C名 + 类型
+     实参C名元组"分配），跨运行（并行编译的线程交错不同）不稳定；调试时以
+     `--clear-cache`整工作区重编译可得到自洽的编号。
+   ↑待确认：是否要把(a)（两趟编译）排入下一轮？若否，是否先用"按类型实参C名的
+     字典序排名"降低不稳定性（仍跨运行不稳定，但同一进程内与线程交错无关）？
+   ↑为了避免未来做的调试失效，请尽早实施两趟编译。
+
+3.【201-196.txt一.3】父类构造的隐式调用
+   - 201-196.txt的答复为"请按上述方向实现"，本轮**已实现**（父类构造的形参全部有默认
+     值时，编译器补的默认构造函数隐式调用它，实参取父类的默认值全局变量；这些
+     全局变量的extern声明随类生成在头文件中，故跨模块可用）。
+   - 遗留：**用户自己写的空构造函数**（`public sq __new__() -> (this) {}`）不会
+     隐式调用父类构造（只有编译器补的默认构造才隐式调用，`_is_default_ctor`）。
+     手册说明的是"包含动态属性的类必须添加构造方法"，未说明"自己写了构造函数
+     就要自己调用父类构造"是否会变。当前实测：不调用、且不报错。
+   ↑待确认：用户写的构造函数是否也应当隐式调用父类构造（或给出提示/报错）？
+   ↑应当报错。
+
+4.【201-196.txt二.3的后续】类型信息的匹配粒度
+   - 201-196.txt二.3的答复（改名为BasicTypeInfo、视为TypeInfo的"子类"、拆分
+     ClassTypeInfo、为函数/元组/泛型类型新增结构体）本轮**已实现**，详见"三"。
+   - 遗留：运行库的"非值类型"（string/slice/object，以及wrapper类、unsafe类、
+     cpart类）在匹配时只判"实参不是基本数据类型"，故`string`形参可以接收
+     `int32[]`实参这类不符仍被判为通过（两类都是"非值类型"）。实测这种调用不报
+     异常，而是把数组的结构体按string的结构体解释（`f(s = arr)`调用
+     `string.length`得到的是数组内存里的垃圾值）。要判出需要给每种非值类型一个
+     可比较的身份（string/slice已有各自的值常量，可按下标比较；
+     wrapper/unsafe/cpart类没有类型信息常量）。
+   ↑待确认：是否为wrapper类/unsafe类/cpart类也生成类型信息常量（使"非值类型"
+     之间的匹配可以按具体类型判定），还是维持"非值类型之间一律相容"？
+   ↑请为它们生成类型信息常量。但cpart类应当直接视为C结构体，不建议添加此常量。
+
+5.【201-196.txt一.4的后续】cpart块的限制
+   - 201-196.txt的答复为"可以暂时将cpart块限制在函数体以外"，本轮**已实现**（函数体内
+     出现`cpart { ... }`报编译错误）。遗留：若将来要支持在函数体内使用，需要
+     提供"按源码名引用Viola局部变量"的稳定形式（块内变量的C名是唯一名）。
+   ↑待确认：是否需要该形式？若需要，是提供名字映射表、还是允许cpart引用块内
+     变量时按唯一名书写？
+   ↑考虑名字映射表。如果可能，请使用预处理符号之类的不造成运行时开销的方式实现。
+
+6.【201-196.txt二.1的后续】尾递归循环回跳的监听器等待
+   - 201-196.txt的答复为"可以这么做"，本轮**已实现**（循环回跳清理等待本函数内尚未
+     等待的监听器，见"三"）。遗留：**嵌套块**内的监听器在循环回跳处只等待、
+     不复制返回值（返回值复制的目标变量可能不在函数作用域内，引用会生成未声明的
+     标识符）。函数体作用域内的监听器则等待并复制。
+   ↑待确认：是否需要把嵌套块内监听器的返回值复制也做全（需要把其目标变量提升到
+     函数体作用域，与"临时变量提升"同类）？
+   ↑可以这么做。
+
+7.【201-196.txt二.4】函数值调用的位置实参
+   - 201-196.txt的答复为"这一部分应当保持编译期检查，避免运行时开销"，本轮未改动
+     （现状即如此）✓。
+   ↑确认。
+
+8.【201-196.txt二.6】编译期断言的C99写法
+   - 201-196.txt的答复为"请尽量使用C99的写法"，本轮**已实现**（改用负长度数组的typedef，
+     见"三"）。
+   ↑确认。
+
+9.【201-196.txt二.7】块内声明与函数体声明同名
+   - 201-196.txt的答复为"暂时不允许这种写法"，本轮**已实现**（同一函数内函数体作用域与
+     代码块作用域之间不得有同名局部变量；兄弟块、嵌套块之间仍可各自声明同名变量，
+     见"三"）。
+   ↑确认。
+
+10.【201-196.txt二.8】"匹配到记号但未消费"的解析路径
+   - 201-196.txt的答复为"对于直接跳出函数体的路径，除了return;，还有异常处理相关"。
+     本轮据此排查了异常处理相关的解析路径，共发现**两处**：
+     (a) `catch 类型 { ... }`（省略异常变量名）——`_parse_catch_stmt`原先无条件
+         消费一个记号，省略变量名时被消费的是左花括号（见"三"）；
+     (b) `catch { ... }`（连类型也省略）——原先给出的是"Unexpected token: ("这类
+         与真实原因无关的报错（见"三"）。
+     return语句（`return;`）与throw语句、del(super)、try/finally的解析路径已逐条
+     检查，均正确消费末尾记号。
+   ↑待确认：`catch { ... }`（省略类型，等价于捕获任何异常）是否是应当支持的写法？
+   ↑可以支持。
+
+二、本轮新发现的疑问
+
+1. 多个catch子句原先完全不工作（两处独立的缺陷）
+   - 缺陷一：`TryStmt.input_variables/used_variables/declared_variables/new_variables`
+     等处写作`set(*map(...))`。Python的`set()`只接受一个可迭代对象：除子句数为1
+     （`set(x)`恰好可用）外均抛`TypeError: set expected at most 1 argument, got N`，
+     即**有两个及以上catch子句时编译器内部错误**。已改为`set().union(*map(...))`。
+   - 缺陷二：catch子句的跳转标记统一指向finally标签，而该标记只用于"本子句类型
+     不匹配"的分支（见Statement.text），于是第一个子句不匹配时直接越过其余子句。
+     已改为catch子句不设跳转标记（顺序尝试后续子句）。
+   - 疑问：类型匹配是C层逐个`convertibleTo`比较（O(子句数)），是否需要为常见情形
+     收集优化（例如先按对象的$$vtable缓存命中的子句）？0.1暂不需要。
+   ↑待确认：是否需要catch匹配的优化？
+   ↑可以尝试，如果太复杂再回退。
+
+2. finally子句的跳转标记未随所属try传播
+   - 现象：内层try中未被捕获的异常，经内层finally后**跳过外层catch**直接从函数
+     退出（`try { try {...} catch B b {...} finally {...} } catch A a {...}`中
+     `catch A a`不被尝试）。已修复（TryStmt.set_jump_mark把标记同步给finally）。
+   - 疑问：`insert_finally_stmt`（把块的等待/释放插到退出语句之前）与finally的
+     标记传播是否有其它交互需要检查？本轮实测覆盖了嵌套try、catch内抛出、
+     finally内抛出等组合。
+   ↑待确认：是否有其它"子句需要知道所属语句的跳转目标"的位置（如catch子句的
+     异常变量释放路径）？
+   ↑目前来看，使用goto的情况是异常处理（try/catch/finally/throw）和尾递归。你可以据此检查相关情况。
+
+3. 关键字实参不计入"读取的变量"，实参对象被提前释放
+   - 现象：`f(data = arr)`形式的函数值调用中，`arr`不被计入表达式的
+     `used_variables`，其释放语句因此被插到该调用**之前**；实参是对象时被调方
+     读到已释放的内存（实测形参为`int32[]`、以关键字传数组时崩溃；基本类型的
+     实参不释放，故此前未暴露）。已修复（CallOp.used_variables并入关键字实参）。
+   - 疑问：同类"某类表达式未计入used_variables"的问题是否还有别处？本轮检查了
+     位置实参、函数表达式、更新表达式、转换调用，未发现其它遗漏。
+   ↑待确认：是否需要为"所有表达式子节点都必须计入used_variables"加一条自动检查
+     （例如在单元测试中以反射遍历表达式树，比对子节点与上报的集合）？
+   ↑如果可实现，可以加入，但应当仅用于debug。
+
+4. 方法的默认参数原先完全不可用
+   - 现象：`ClassName.add_method`会经`MethodName.set_cls`**新建**一个MethodName
+     （其内部是新的FunctionName），而`default_params`没有随之复制，于是
+     "参数名 is not a default parameter"的内部错误：带默认值的**方法**（含构造
+     函数）完全不可用（函数不受影响，它不经set_cls）。已修复（set_cls复制
+     `_default_params`）。
+   - 疑问：`MethodName.as_async`同样新建MethodName，是否也需要复制默认值？
+     本轮未改动（异步方法调用尚未支持默认参数的省略形式）。
+   ↑待确认：异步方法调用是否要支持默认参数省略？
+   ↑需要支持。
+
+5. 关键字实参的运行期检查失败后，调用原先仍会执行
+   - 现象：检查（关键字名不存在/类型不符）上报异常后，调用照常执行；形参是
+     函数值时按非函数指针调用会崩溃，形参是对象时会解引用空槽位。已修复
+     （打包检查之后取回异常并以`$$exc == NULL`为条件跳过调用）。
+   - 疑问：该保护只加在"关键字实参的结构体调用"路径上；直接调用的实参检查在
+     编译期完成，不需要它。是否有其它"运行期检查失败但随后仍执行调用"的位置？
+     （异步包装体内的解包、数组越界检查都在被调方内部，由被调方的异常检查接管。）
+   ↑待确认：是否把所有调用的调用语句都加上`if ($$exc == NULL)`保护（代价是每个
+     调用多一次比较）？
+   ↑可以这么做。
+
+6. 复合类型的类型信息名称是内部C名
+   - 现象：报错文本中数组形参显示为`viola$lang$int32$$array`，而函数类型显示为
+     源码形式`(viola.lang.int32) -> (viola.lang.int32)`（元组/函数的raw_name是
+     源码形式，数组的不是）。已用`$name`承载名称，但数组的`raw_name`本身是
+     `元素C名 + $$array`。
+   ↑待确认：是否把数组类型信息的`$name`改成源码形式（如`int32[]`），使报错文本
+     与用户书写的类型一致？（需要给ArrayTypeName一个源码形式的名字。）
+   ↑请尽量这么做。
+
+7. 模块缓存与类型注册表
+   - 现象（本轮排查中发现，**未验证到实际失败，但机制上存在**）：
+     `_TUPLE_TYPE_DEFS`/`_ARRAY_TYPE_DEFS`/`_FUNCTION_TYPE_DEFS`与新增的类型信息
+     常量都由"本次进程内被编译的模块"登记，而`__main__.c`每次都会重新生成
+     （其中生成全部元组/数组的实现与类型信息常量）。增量编译（不加
+     `--clear-cache`）时被跳过的模块不再登记它用到的类型，若某类型只被这些模块
+     使用，`__main__.c`中就不会生成它的实现/常量，链接时报未定义符号。
+     测试流程一律带`--clear-cache`，故未暴露。
+   ↑待确认：是否需要让"跳过的模块"也把其类型注册信息从符号表缓存中恢复
+     （`.vlasymtab`中是否已包含足够信息），或让`__main__.c`的生成也按缓存补齐？
+   ↑可以这么做。
+
+8. 元组成员/元素的读取方式未见于手册
+   - 现象：`(int32, int32)`类型的变量写法上可以声明与传递，但`pair.$0`不被支持
+     （表达式解析报错），手册"集合数据类型"一节只给出类型写法`(T1, T2, ...)`。
+     本轮测试中改用"作为返回值解包"的方式使用元组。
+   ↑待确认：元组元素的读取语法是什么（0.1是否尚未实现）？若尚未实现，手册应当
+     写明；若已实现，手册应当补充。
+   ↑读取tupleVal的第n个元素使用tupleVal[n]，要求n为编译时常量。
+
+9. 分支体与finally体的"外层文本"原先丢失（闭包定义不输出）
+   - 现象：在`if`/`elif`/`else`的分支体内声明闭包（`auto f = sq(...)...`）时，
+     生成的C代码引用闭包的函数与捕获结构体，但**没有任何定义**：编译报
+     "invalid application of 'sizeof' to an incomplete type"与"use of undeclared
+     identifier"。根因是`CondStmt.outer_text`只输出条件表达式的外层文本、
+     `TryStmt.outer_text`未包含finally体，而闭包的函数定义与捕获结构体定义正是
+     经`BlockStmt.outer_text`逐层上报到模块级的。已修复（见"三"）。
+   - 疑问：其它"逐层上报到模块级"的文本是否也有遗漏的位置？本轮检查了所有
+     `outer_text`实现（共20处），除上述两处外均包含其子语句。函数体、`fn`体、
+     try/catch体、嵌套块均已覆盖。
+   ↑待确认：是否需要为outer_text的完整性加一条自动检查（例如单元测试中构造
+     各类语句并断言"子语句的outer_text出现在父语句的outer_text中"）？
+   ↑可以在debug期间使用，在生产环境下请去掉。
+
+10. 多返回值的函数类型在声明处无法解析
+   - 现象：`(int, int) -> (int, int)`是手册记载的函数类型写法，但在**声明**
+     （变量声明、形参列表）中出现时解析失败（"Unexpected token: )"）：全局解析器
+     的`_parse_type`在`->`之后只解析**一个**返回类型，遇到逗号即报错。表达式
+     解析器（`_parse_type_list`）一侧是支持列表的，故这种类型只能用在表达式里。
+     已修复（见"三"）。
+   - 疑问：是否有其它"手册记载但解析器只支持单个"的类型写法（如字典类型
+     `dict::<K, V>`，手册标注TODO；多维数组`T[][]`等）？本轮试了`T[][]`可用。
+   ↑待确认：字典类型是否排入后续版本？
+   ↑所有返回值应当都允许元组。此外，字典类型已经排入0.2版本。
+
+12. 泛型方法（方法自身声明泛型参数）完全不可用
+   - 现象：手册"泛型"一节记载的`public fn convertTo::<U>() -> (PCMWave::<U> result) {...}`
+     （方法自身的泛型参数）无法编译。最小复现：
+     ```viola
+     class H::<T> {
+         public fn map::<U>(U x) -> (U r) { r = x; }
+     }
+     ```
+     修复前报"Type U not found"（方法自身的泛型参数未在参数类型解析期间注册），
+     把注册补上之后继续在泛型类的实例化路径上失败（`ClassName.instantiation_full`
+     按**类的**类型实参替换方法的形参/返回类型，方法自身的泛型参数不在其中，
+     依次表现为KeyError与`__contains__`的TypeError）。
+   - 本轮处理：在符号表读取到"方法自身声明泛型参数"时直接报编译错误
+     `Generic method <名称> is not supported yet.`，避免以内部错误（Python异常）
+     的形式失败；方法自身泛型参数的注册与查找范围修正一并保留（见"三"）。
+     真正的支持需要把"方法级泛型参数的替换点"从"类实例化"移到"方法调用"，
+     涉及实例化机制与缓存键（泛型实例的C名按类型实参生成）。
+   ↑待确认：泛型方法是否排入后续版本？若排入，是否按"调用点实例化"（与泛型函数
+     一致）实现？
+   ↑按照原计划，打算当前版本实现。此版本并没有给出预期发布时间，因此不需要担心时间限制。考虑到未来对类型系统修改的兼容性，此事项的优先级较高，但应排在本文件的【一、2.】之后。
+
+13. 生成代码的C99整洁性（本轮顺带发现的两处）
+   - 头文件中每个异步包装函数的声明结尾是`;;`（重复分号，`-pedantic`下报
+     `-Wextra-semi`）；生成的.c/.h文件末尾没有换行（`-pedantic`下报
+     `-Wnewline-eof`）。均已修复（见"三"）。
+   - 仍在的是：标识符中的`$`（`-Wdollar-in-identifier-extension`，一处十万余条
+     告警）——这是全项目的命名方案，无法用C99的可移植写法表达；因此"生成的代码
+     能在-std=c99 -pedantic下无告警"这一目标在命名方案不变的前提下不可达。
+     实际要求（能用C99编译器编译）已满足：`-std=c99`（不加-pedantic）编译通过。
+   - 另一个仍在的：`__global__`宏在各模块头文件中被重复定义（`-Wmacro-redefined`）。
+     各模块的.c只用自己的定义（宏在其自身头文件末尾定义），`__main__.c`不以宏
+     调用各模块的`$__global__`，故未观察到实际问题。
+   ↑待确认：是否需要把`$`命名方案改为可移植的替代（如`_v_`前缀）？改动面极大，
+     建议维持现状。
+   ↑之前设计此命名方案的时候，主要是为了避免标识符冲突，因此采用了一个比较奇怪的符号作为分隔符。所以我认为即使能成功修改，也会引入更多不安全因素。不必修改，除非确实有安全且可移植的方法。
+
+三、本轮已修改的语义决定（按"显然与预期不符者直接修改、不必批准"执行，列出以便回溯）
+
+1. `catch`子句按书写顺序尝试，且异常变量名可以省略、类型也可以省略。
+   依据：201-196.txt二.8"对于直接跳出函数体的路径……还有异常处理相关"。
+   - `catch 类型 { ... }`：变量名省略时按丢弃变量处理；
+   - `catch { ... }`：类型省略时捕获任何异常（类型默认为所有异常的基类）。
+   实测`try { throw X(); } catch Other o { } catch X e { }`能命中第二子句
+   （修复前第二子句从不执行，异常直接抛出）。
+2. catch子句不设跳转标记（顺序尝试后续子句），finally子句的跳转标记随所属try
+   传播（未被捕获的异常经finally后交给外层try）。
+   依据：同上（"异常处理相关"的解析/跳转路径），实测见"四"。
+3. 关键字实参计入`CallOp.used_variables`。
+   依据：显然与预期不符（实参在调用前被释放）。
+4. 关键字实参的运行期检查失败后跳过被调用的调用（`if ($$exc == NULL) { 调用 }`）。
+   依据：显然与预期不符（检查失败后调用一个非函数指针会崩溃）。
+5. `MethodName.set_cls`复制`default_params`（方法的默认参数因此可用）。
+   依据：显然与预期不符（带默认值的方法完全不可用）。
+6. `set(*map(...))`改为`set().union(*map(...))`（两处以上子句的try不再触发内部错误）。
+   依据：显然是缺陷。
+7. 父类构造的形参全部有默认值时，编译器补的默认构造函数隐式调用它。
+   依据：201-196.txt一.3的答复"请按上述方向实现"（父类构造默认值的全局变量在类头文件中
+   补extern声明，故跨模块可用）。
+8. 同一函数内，函数体作用域与代码块作用域之间不得有同名局部变量。
+   依据：201-196.txt二.7的答复"暂时不允许这种写法"。兄弟块、嵌套块之间仍可各自声明
+   同名变量（201-196.txt三.1不变）。
+9. `cpart { ... }`语句只允许出现在函数体之外。
+   依据：201-196.txt一.4的答复"可以暂时将cpart块限制在函数体以外"。
+10. 尾递归函数的循环回跳清理同时等待本函数尚未等待的监听器（嵌套块内的监听器
+    只等待、不复制返回值）。
+    依据：201-196.txt二.1的答复"可以这么做"。
+11. 类型信息层次化：`viola$dynamic$TypeInfo`成为所有类型信息的公共前缀
+    （`$parent`、`$name`、`$kind`），`BasicTypeInfo`是它的别名（基本数据类型、
+    ptr、非值类型），新增`ClassTypeInfo`（公共前缀 + `vfunc`/`$del`/`$interfaces`）、
+    `ArrayTypeInfo`（+ `$element`）、`TupleTypeInfo`（+ `$memberCount`/`$members`）、
+    `FunctionTypeInfo`（+ `$argCount`/`$args`/`$returnCount`/`$returns`）。
+    判别种类不再用魔数（`VIOLA_TYPE_TAG_MAGIC`已删除），改用`$kind`。
+    依据：201-196.txt二.3的答复。
+12. 为数组、元组、函数类型生成类型信息常量（每种类型一个全局单例，定义在唯一的
+    编译单元`__main__.c`中，各模块头文件中是对应的extern声明）；运行库自带的无
+    虚分派类型string/slice/object也各有自己的常量。函数值的`argTypes`因此可以
+    对这些类型做运行期检查（实测`string[]`传给`int32[]`形参、数组传给函数值形参
+    都被判出并抛可捕获的异常）。
+    依据：201-196.txt二.2的答复"请生成相应标签"。
+13. wrapper类的布局断言改用C99的负长度数组typedef（`typedef char <名>[条件 ? 1 : -1];`）。
+    依据：201-196.txt二.6的答复"请尽量使用C99的写法"。
+14. `CondStmt.outer_text`包含分支体、`TryStmt.outer_text`包含finally体。
+    依据：显然是缺陷（分支体内声明的闭包的定义从未输出，生成的C代码编译失败）。
+15. 全局解析器的`_parse_type`在`->`之后解析**返回类型列表**（原先只解析一个，
+    多返回值的函数类型因而无法在声明处书写）。
+    依据：显然是缺陷（手册"集合数据类型"记载了`(T1, T2, ...) -> (R1, R2, ...)`）。
+16. 异步包装函数声明的结尾不再重复分号；生成的.c/.h末尾补换行。
+    依据：C99整洁性（见"二"第13条）。
+17. 带自身泛型参数的方法（泛型方法）在符号表读取时直接报
+    `Generic method <名称> is not supported yet.`（原先以"Type U not found"或
+    内部错误的形式失败）；其泛型参数的注册与查找范围修正一并保留。
+    依据：手册记载了泛型方法但实现不完整（见"二"第12条），先给出明确的报错。
+
+四、本轮测试结果
+
+1. 本轮新增/修改的回归用例已并入仓库的测试模板
+   （`violac/whole_test/template/regression/regression.vla`第21~30项）：
+   多个catch子句按顺序尝试、catch体内抛出交给外层、内层未匹配的异常经finally
+   交给外层、catch省略变量名、关键字实参的对象存活到调用、数组形参的运行期类型
+   检查、方法的默认参数、父类构造默认参数的隐式调用、分支体内声明的闭包、
+   多返回值的函数值调用。
+2. 新增标准库综合测试模板（`template/stdlib_full`、`template_runner/stdlib_full.py`，
+   8个工程随整体测试运行）：函数值的类型信息与运行期检查、多catch子句、嵌套try的
+   异常传播、默认参数、尾递归中的异步等待、`Array::<T>`泛型包装类的虚分派、
+   string/array/math/os.path/control_flow/functools的常用接口（共36条断言）。
+3. 新增负向用例（`violac/whole_test/negative_tests/`）：
+   `neg_scope_name_conflict.vla`（函数体与块内同名局部变量）、
+   `neg_cpart_in_function.vla`（函数体内的cpart块）。
+4. 编译器的单元测试（`violac/unit_test`）全部通过。
+5. 运行库声明与实现的一致性检查（`build_tools/lib_tools/check_runtime_decls.py`）
+   通过。
+6. 生成的C代码以`zig cc -std=c99`（不加-pedantic）编译通过；`-pedantic`下除
+   标识符中的`$`（命名方案所致）外无告警（见"二"第11条）。
+7. 整体测试（viola -> C -> C编译器 -> 运行）：`VIOLA_CC="zig cc" python
+   run_full_test.py 0`（328个模板工程 + runtime_test_project，含本轮新增的
+   stdlib_full 8个工程与扩充后的 regression 模板）：
+   **TOTAL: 329 PASS: 329 FAIL: []**。
+8. 运行库声明与实现的一致性检查、编译器单元测试、整体测试均以本轮修改后的代码
+   通过；测试机的C编译器为zig cc（clang 19），生成代码在 -O0 与 -O2 下均通过。
+
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/compiling_item.py
+  * 新增parent_item访问器（供沿父级链查找所属函数）。
+- backend/statement.py
+  * CondStmt.outer_text包含分支体、TryStmt.outer_text包含finally体（分支体内
+    声明的闭包的定义原先不输出）。
+  * 新增FunctionScopeNames与find_function_scope_names：同一函数内"函数体作用域"
+    与"代码块作用域"的局部变量名登记（DeclStmt.add_var据此报错）。
+  * DeclStmt新增function_scope_names参数；add_var登记并检查。
+  * BlockStmt.new_listeners之外的function_scope_names/set_function_scope_names。
+  * BlockStmt.finish：保存清理路径的监听器等待文本（含与不含返回值复制两份）。
+  * 新增BlockStmt.loop_listener_wait_texts（循环回跳清理的等待文本）。
+  * TryStmt.add_except_stmt：不再为catch子句设置跳转标记。
+  * TryStmt.set_jump_mark/remove_jump_mark/_apply_finally_jump_mark：把跳转标记
+    同步给finally子句。
+  * TryStmt/CatchStmt/ThrowStmt的`set(*map(...))`改为`set().union(*map(...))`。
+- backend/definition.py
+  * _wrapper_layout_asserts改用c99_static_assert（负长度数组typedef）。
+  * SqDef._body创建时建立FunctionScopeNames；FnDef替换函数体块时同样建立。
+  * SqDef新增function_scope_names属性与_loop_listener_wait_texts。
+  * _source：尾递归的循环回跳清理插入监听器等待；GlobalDef（is_global_init）
+    与普通sq共用函数体拼装（无返回值槽位、无尾递归、无异步包装体，
+    "模块级变量不在函数退出处释放"）；finish中不对全局初始化函数做尾递归检测。
+  * Definition.is_global_init（GlobalDef覆写为真）。
+  * ConstructorDef._implicit_super_call_text：父类构造的形参全部有默认值时隐式
+    调用（实参取$default$全局变量）；新增default_param_decl_names。
+  * ClassDef.header_no_wrap：为各构造函数"带默认值的形参"生成extern声明。
+  * ClassDef.outer_text：类型信息常量的初始化式带$kind。
+- backend/expression.py
+  * CallOp.used_variables并入关键字实参。
+  * 关键字实参的结构体调用：打包检查之后取回异常，并以`$$exc == NULL`为条件
+    跳过调用。
+  * TYPE_INFO_T改为ClassTypeInfo；新增TYPE_INFO_BASE_T；运行期检查的转换
+    改用viola$dynamic$TypeInfo*。
+- backend/symbol.py
+  * _NO_VTABLE_CLASS_TAG_NAMES（string/slice/object各自的类型信息常量）。
+  * type_tag_c_name、_array_type_tag_text/_tuple_type_tag_text/
+    _function_type_tag_text、_type_tag_member_array_text等：复合类型的类型信息
+    常量的定义文本。
+  * SymbolTable.type_def_texts附带类型信息常量的extern声明；
+    新增SymbolTable.type_tag_impl_texts（定义文本，输出到__main__.c）。
+  * runtime_type_tag_expression：数组/元组/函数类型返回各自的类型信息常量；
+    泛型类模板与伪实例返回NULL。
+  * MethodName.set_cls复制default_params。
+  * _TYPE_TAG_STRUCT_NAMES常量表。
+- backend/project.py
+  * __main__.c的runtime_defs追加SymbolTable.type_tag_impl_texts()。
+- backend/compiler_vm.py
+  * MAKE STMT DECL改经__make_decl_stmt：沿父级链定位所属函数并传递其
+    FunctionScopeNames。
+- frontend/global_parser.py
+  * _parse_catch_stmt：异常变量名可省略（原先无条件消费一个记号）、类型可省略。
+  * _parse_stmt_no_async：函数体内的`cpart { ... }`报错。
+  * _parse_type：`->`之后按列表解析返回类型（多返回值的函数类型原先无法在
+    声明处书写）。
+
+运行库（viola_libs）
+- viola/runtime.h
+  * TypeInfo改为所有类型信息的公共前缀（$parent/$name/$kind）；新增
+    ClassTypeInfo/ArrayTypeInfo/TupleTypeInfo/FunctionTypeInfo；
+    BasicTypeInfo为TypeInfo的别名；删除魔数（改用$kind）；新增string/slice/object
+    的类型信息常量声明；argumentMatches/tagName的签名改用viola$dynamic$TypeInfo*；
+    Exception$$vtable的类型改为ClassTypeInfo；Function.argTypes的说明更新。
+- viola/runtime.c
+  * 类型信息常量的定义（含string/slice/object）；isTypeTag删除（改用$kind）；
+    typeInfoEquals（复合类型的结构比较）；argumentMatches按$kind分派并对复合类型
+    做结构比较；implementsInterface/interfaceVfunc改用ClassTypeInfo的字段。
+- viola/lang/exception.c
+  * Exception$$vtable的初始化式按新布局（$kind为CLASS）。
+
+测试（violac/whole_test）
+- template/regression/regression.vla：新增第21~30项回归用例（见"四"第1条）。
+- template/stdlib_full/stdlib_full.vla与template_runner/stdlib_full.py：新增
+  标准库综合测试模板（见"四"第2条）。
+- negative_tests/neg_scope_name_conflict.vla、neg_cpart_in_function.vla：新增。
+
+文档（manual_zh.md）
+- "变量的作用域"：补充"函数体与代码块之间不得有同名局部变量"及其示例。
+- "异常处理"：补充多catch子句的顺序语义、异常变量名与类型都可省略、
+  catch内抛出/未匹配的异常在finally之后交给外层try。
+- "函数调用"：补充默认参数在方法与构造函数中可用、父类构造形参全有默认值时
+  子类默认构造隐式调用它。
+- "函数值"：argTypes的含义更新（类型信息）；补充"检查失败后调用不执行"；
+  新增"类型信息（TypeInfo）"小节说明层次结构与每种类型一个全局单例。
+- "C语言兼容"：补充`cpart { ... }`语句及其"只允许出现在函数体之外"的限制。

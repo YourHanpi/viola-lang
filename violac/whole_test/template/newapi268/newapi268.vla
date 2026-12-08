@@ -1,4 +1,4 @@
-// newapi268 模板：第268轮新增标准库API的回归（开发疑问记录268三、72.txt二.6）。
+// newapi268 模板：第268轮新增标准库API的回归（.ai_changes/0.1/268三、267.txt二.6）。
 //
 // 覆盖（8个变体只改变数值、名字后缀与临时文件名）：
 //   (1) math.isclose/isqrt/exp2（含默认公差与异常）；
@@ -164,7 +164,7 @@ sq main() -> () {
     }
 
     // (5) open encoding
-    string ep = "r268api_${PID}_latin1.txt";
+    string ep = "r268api_${PID}_latin1-196.txt";
     file ef = open(ep, "w", "latin-1");
     write(ef, "héllo-${A}");
     ef.close();
@@ -172,7 +172,7 @@ sq main() -> () {
     check(read(rf) == "héllo-${A}", "${LABEL_ENCODING_LATIN1}");
     rf.close();
     ${REMOVE}(ep);
-    string up = "r268api_${PID}_utf16.txt";
+    string up = "r268api_${PID}_utf211-196.txt";
     file uf = open(up, "w", "utf-16-le");
     write(uf, "中文-${B}");
     uf.close();

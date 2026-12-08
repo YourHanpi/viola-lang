@@ -1,4 +1,4 @@
-"""第269轮 os.scandir/os.walk 的回归模板填充器（见开发疑问记录269）。
+"""第269轮 os.scandir/os.walk 的回归模板填充器（见.ai_changes/0.1/269）。
 
 Usage:
     python newapi269os.py <project_id>

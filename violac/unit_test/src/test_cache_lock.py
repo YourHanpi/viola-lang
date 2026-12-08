@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Unit tests for cache file concurrency (see 开发疑问记录128).
+"""Unit tests for cache file concurrency (see .ai_changes/0.1/128).
 
 写侧以"w"打开缓存文件时会先截断，读侧若不加锁直接读取，
 就可能读到写了一半的内容（模块导入映射因此不完整，后端报

@@ -1,0 +1,265 @@
+Viola 0.1 当前仍存在的开发疑问（第196条汇总）
+
+来源：开发疑问记录.txt（原文件保留，未作改动）与《Viola 0.1 当前仍存在的开发
+      疑问（汇总）》（即197.txt）。197.txt中已在本轮（第196条）答复并落实的条目
+      不再列入本文；本文只收录本轮之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-17。
+本轮改动清单见本文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+
+一、仍未解决的问题（承接197.txt）
+
+1.【第110条】"在途异步任务期间增删线程"的强语义不支持
+   - 197.txt的答复为"现在可以先搁置此问题"，本轮未改动。
+   - 现状：addThread/delThread按容量增长、旧块不释放，只保证不访问已释放内存；
+     线程数组与各线程栈仍无独立的读写同步。若日后要放开交错场景，需重新评估
+     （197.txt原文建议链表或RCU式回收）。
+
+2.【第190条·遗留项】手册"抽象类/接口"一节的示例未逐一复核是否符合新的分派范围
+   - 本轮只按实现语义改了toString相关的文档（见"三"的第3条）。
+   - **抽象类一节**的示例已复核：按该示例的结构实测（抽象类→抽象子类→具体子类、
+     抽象方法重写、super = 父类名(...) 调用父类构造、经抽象基类形参分派），
+     结果正确（面积6、周长12）。复核过程中发现并修复了"父类构造调用丢弃实参
+     求值代码"的缺陷（见"附"）。
+     手册该示例中的Image类型为示意用的未定义类型，不影响其余部分。
+   - **接口一节**的示例已复核：按该示例的结构实测（接口静态属性、类impl接口、
+     接口继承接口、接口类型的变量/形参、经接口类型分派到实际类型的方法）结果
+     正确（circle/3.14159/square/4/7）。
+   - 该节中"接口作泛型实参等组合"仍无测试样本（197.txt第190条汇总已注明该限制
+     于第184条内答复为"不需要限制"，本轮未新增覆盖）。
+     ↑我当时没有说清楚：是“不需要禁止接口作为泛型实参”，因此请补齐相关功能并测试。
+
+3.【第190条·遗留项1的后续；原条目为第183条的"请生成TypeInfo"】泛型类实例
+   的虚分派无法在本轮安全放开，仍然维持原状
+   - 本轮曾按197.txt的答复"请生成TypeInfo"放开（symbol.py的virtual_slots不再对
+     is_generic_instance早退，并在实例化时保留模板的接口列表），结果**崩溃**，
+     已回退。原因（实测）：
+     a) 跨模块的泛型实例，其TypeInfo从未被初始化。以`array.Array::<int>`
+        （viola.util.array）为例，产物中`Array__0$$vtable`的所有字段都保持静态
+        初始值`{NULL,NULL,NULL,NULL,NULL}`——全工程搜不到任何
+        `Array__0$$vtable.<字段> = ...`的赋值语句；定义该实例的模块的
+        `viola$util$array$__global__`（__main__.c中确有调用）函数体为空。
+     b) 因而调用点一旦改为经`$vtable->vfunc`分派（如`w.length()`编译为
+        `((TypeInfo*)(w)->$$vtable)->vfunc[2].$sync`），vfunc为NULL即段错误。
+     最小复现（实测，放开后必崩、回退后正常）：
+       import viola.util.array as array;
+       sq main() -> () {
+           int[] numbers = [1, 2, 3, 4];
+           array.Array::<int> w(numbers);
+           print(w.length().toString());      // 经vtable分派，vfunc为NULL
+       }
+   - 结论：放开虚分派还需要"让泛型实例的TypeInfo就绪"——至少在定义该实例的
+     模块中生成并调用其`__global__`初始化（$vfunc/$parent/$name/$del/$interfaces），
+     并把实例定义交给该模块（本轮未做，跨模块实例的__global__为空，说明这条
+     链路本身也还没通）。
+     ↑**这在语法上就是不正确的！因为int是基本数据类型，不是对象类型，因此不会也不应该有方法。**
+   - 仍未解决（原状，与本轮之前相同）：
+     a) 泛型类的泛型父类无法解析：`class TwiceBox::<T> extends Box::<T>` 报
+        `CompilerException: Type Box::<T> not found`（本轮未改）。
+     b) 泛型父类的TypeInfo未生成，ClassDef把$parent强制置NULL，运行期
+        convertibleTo/implementsInterface无法沿继承链上溯（本轮未改）。
+     c) 泛型类的默认构造（无自定义__new__者，如`Array::<int>()`）报
+        `CompilerException: Method not found: Array__0.__new__()`。
+     d) 泛型实例的接口槽位数组与实例方法C名是否一致，尚无测试样本覆盖。
+     ↑请尝试解决这些问题。
+
+4. 调用结果临时变量的释放仍有缺口
+   - 本轮修复了"作为实参的调用结果临时变量从不释放"（197.txt第1条）：函数体块沿
+     不引入C作用域的嵌套块展开后，函数级统一释放得以收集它们。实测
+     `int marker = sink(makeTicker());`中对象析构正常发生。
+   - 仍存在以下不足：
+     a) 释放点在**函数退出时**（函数级统一释放处），而该临时变量的值在同一条
+        语句内即已消费，生命周期长于必要（同一语句内用完即可释放）。
+     b) 位于**引入C作用域的块**内的调用结果临时变量（源码中的`{}`块语句、
+        if/try/catch/finally等分支体内部）仍无释放点：其C声明在该嵌套C块内，
+        函数级清理处引用会超出作用域，故body_statements不展开这类块。
+     c) 尾递归函数的循环体绕过函数级清理：return语句本轮已改为跳转到函数级
+        清理标签`$$cleanup`（原先用C的return，会跳过该标签；与开发疑问记录130
+        所述"return既不经块末尾的等待、也不经本块的清理路径"是同一现象），
+        普通函数因此已正常释放。但**尾递归**（递归调用被编译为`goto`回到函数
+        开头）仍会绕过该标签：实测
+          sq loopTail(int i) -> () { if (i>=5) { return; } int rr = sinkTicker(makeTicker());
+            loopTail(i+1); }
+        中5个对象一个也没有析构（各轮迭代复用同一个临时变量，只有最后一轮的值
+        留在其中，而循环体的goto不经过清理标签）。
+   ↑内存安全是很重要的，请尽可能修复这些问题。
+
+二、本轮新发现的疑问
+
+1. 关键字不能用作标识符，但此前的报错与真实原因无关（已改善，语义待确认）
+   - 现象：`(int) -> (int) fn = addOne;`、`int fn = 1;`、`int sq = 1;` 均解析失败。
+   - 经复核，197.txt第5条判断的"在它之前已经有其它语句时解析失败"**不成立**：
+     失败与语句位置无关，真正原因是变量名写成了保留字fn/sq（`int fn = 1;`
+     在任何位置都失败）。197.txt的q10用例用的是first/second，q11b/q11d用的才是fn。
+   - 本轮改动：报出明确错误 `Keyword 'fn' can not be used as an identifier.`；
+     并修正闭包识别——fn/sq只有在后跟`(`时才是函数字面量的开头，否则按普通
+     语句继续收集记号（此前会误报"Please use auto type here."）。
+   - 待确认：若确实希望`fn`、`sq`等保留字可以作标识符（类似Rust的`r#fn`），
+     需要语言层面的改动（词法上区分保留字与标识符、以及名称位置的特判），
+     本轮未做。
+   ↑至少目前不打算允许此类保留字作为标识符。
+
+2. 以属性形式调用零参数方法（`a.length`）时结果类型解析失败
+   - `uint64 l2 = a.length;` → 内部错误
+     `AttributeError: 'NoneType' object has no attribute 'convertible_to'`
+     （backend/statement.py的DeclStmt.finish，取到return_type为None后直接调用）。
+   - `print(a.length.toString())` → `CompilerException: Variable to get attribute
+     is not a class type`。
+   - 对照：`print(a.length)`、`uint64 l2 = a.length();`、`a.length().toString()`
+     均正常。即问题只出在"不带括号调用有返回值的方法"这一书写形式。
+   - 待确认：属性式调用是否应受支持？若不支持，应在解析期报出明确错误；
+     若支持，应把结果类型取为方法的返回类型（当前拿不到）。
+   ↑暂不支持属性式调用，请在解析期报错。
+
+3. 实参类型不符不报编译错误（改为运行期崩溃或错误结果）
+   - 调用点完全没有实参类型校验，用户函数同样如此。实测（均编译通过）：
+     * `print(2)`（print的形参类型为string）→ 运行期0xC0000005
+       （把整数2当作字符串指针解引用）；
+     * 自定义 `fn takesString(string s)` 传 `2`；`fn takesA(A a)` 传 `3`
+       （把整数当对象指针）；`fn takesInt(int i)` 传 `"abc"`。
+   - 197.txt第8条的答复也提到了"基本数据类型不应支持方法调用"，与此相关但不同：
+     本条是**调用点缺少实参类型校验**。
+   - 待确认：是否应在调用点校验实参类型？若要实现，需要先确定允许哪些隐式转换
+     （如int字面量→float64、子类→父类、泛型实参推断），否则会拒绝现有合法程序。
+     本轮未做：这属于语言语义决定，且检查不当会把可编译的合法程序拒之门外。
+   ↑应当检验实参类型。基本数据类型的隐式转换同C语言；允许子类转为父类；除了wrapper泛型类和unsafe泛型类应当不变之外，其余应当协变（因为数据只读可以保证其安全性）。
+
+4. 泛型函数体内以完整点分路径引用模块成员未覆盖
+   - 本轮实现了"以完整点分路径引用模块成员"（见"三"的新特性）：
+     `viola.util.functools.map::<int, int>(...)`在**模块级**与**普通函数体内**
+     均实测通过（含泛型实参）。
+   - 但**泛型函数体内**的点分路径（该路径文本需要随实例化重建）尚无测试样本，
+     未验证。
+   ↑请修复并验证。
+
+5. 点分路径触发的"隐式导入"的影响面待确认
+   - 本轮实现：解析时扫描记号流，把以完整点分路径引用、且未导入的模块按import
+     语句处理（登记导入映射与符号表、生成IMPORT定义）。对每个点分链取其最长的、
+     确实存在于工作区或VIOLA_HOME中的模块前缀。
+   - 待确认：(a) 是否应限定形式（当前任何能匹配到模块文件的点分链都会加载）；
+     (b) 是否需要在手册中把它写成正式的导入形式；(c) 解析缓存未做版本标记，
+     旧缓存（用旧编译器解析、其中没有该机制）与新后端混用时行为未知
+     （测试流程一律--clear-cache，故未暴露）。
+   ↑(a)模块级的protected和private定义不应允许外部加载。(b)如果不涉及到很大源代码改动，请在需要直接访问相应符号时要求显式import。(c)请加上版本标记。
+
+6. 异常链的语义细节
+   - 本轮把"清理路径上取回、而此时已有异常在传播"的任务异常挂到当前异常的
+     被抑制异常链上（新增Exception.$suppressed/$suppressedNext），`what()`把
+     这些消息一并给出（以`\n\tcaused by: `分隔），析构时一并释放。
+   - 待确认：
+     a) `what()`返回拼接后的消息是否合适（也可另加方法，如`suppressed()`返回
+        被抑制异常的个数或列表，而`what()`只返回自身消息）。
+     b) 退出路径上的等待（throw/return之前插入的等待）会**先**取回任务异常并
+        写入listener->exception，随后的throw语句再覆盖它——这一书写形态下任务
+        异常仍会丢失（本轮未改：它发生在退出路径而非清理路径）。
+        实测形态：`sq t() -> () { async fail(); throw Exception("primary"); }`
+        （该throw的等待先执行，故清理路径上的等待被绕过、不触发抑制）。
+        把抛出放进被调函数（`async fail(); raisePrimary();`）则走清理路径，
+        两个异常都被报告。
+     ↑重点是所有引发的异常都应当报告（无论有多少个、无论来自哪个线程），除非异常已经被处理。
+
+7. 类成员赋值的retain与unsafe成员
+   - 本轮为对象更新运算符的成员写入补上了retain（与普通成员赋值
+     store_retain_text同一约定）。
+   - unsafe成员（类型为unsafe的类、或unsafe修饰的成员）是否也需要同样的处理
+     未逐一核对：unsafe变量不参与引用计数，但"对象成员"这一位置是否例外，
+     需要确认。
+   ↑不需要例外。此时应当由用户保证清理。
+
+8. 对象更新运算符副本语义的确认
+   - 本轮把`obj => { ... }`的副本改为"新对象（$refCount=1、$parent=NULL）+
+     逐成员复制（对象成员retain）"；数组源保持memcpy（其副本只作为__setitem__
+     的接收者）。
+   - 待确认：这与"更新运算符产生一个与源共享不变部分的新对象"的预期是否一致。
+     当前不做结构共享/写时复制，恒为成员级复制（对含大数组的类成员会复制其
+     指针并retain，不是复制底层数据）。
+   ↑与预期一致。
+
+三、本轮已修改的语义决定（按"显然与预期不符者直接修改、不必批准"执行，列出以便回溯）
+
+1. 禁止用户重写__del__：除wrapper类、unsafe类、cpart类与原生绑定类外，类中
+   定义__del__报明确编译错误
+   （原先报内部错误`__del____$_0$_1 is already defined.`）。见197.txt附A。
+2. unsafe类（类级unsafe）改按wrapper类处理：不自动注册编译器生成的析构，
+   改为生成$__del__super供del(super)调用，并要求用户实现`sq __del__()`。
+   说明：仓库与viola_libs中没有任何类级unsafe的用例，故无破坏性；
+   若认为unsafe类应保留自动析构，请告知。
+3. 未定义toString的类，其默认转换结果由"类名@地址"改为"<类名@地址>"
+   （viola_libs/viola/lang/string.c的snprintf格式串），手册同步修改。
+   同时手册补充说明：基本类型不是类、没有方法表，`x.toString()`只是string上
+   静态转换函数（_int32ToString等）的语法糖。
+5. 异常对象的结构体新增$suppressed/$suppressedNext两个字段（runtime.h）。
+   编译器侧的内建Exception类（symbol.py的ExceptionTypeName）同步新增同名属性
+   ——**必须同步**，否则用户定义异常子类的C结构体会在这两个字段的偏移处安放
+   自己的成员，运行库写这两个字段时越过分配长度（本轮一度出现，已修）。
+6. 手册中"值到字符串的转换"一节改为以string的静态转换函数为主体叙述。
+7. 新增编译器命令`MAKE STMT BLOCK_SCOPE`（供后端区分"引入C作用域的块"），
+   `MAKE STMT BLOCK`的语义不变。
+   ↑3.不建议这么做，否则可能会引起混乱。其余：可以这么做。
+
+本轮测试结果：整体测试（viola -> C -> gcc -> 运行）**全部工程通过**：
+  以`python run_full_test.py 0`（不跳过任何工程）跑满313个工程，PASS 313 / FAIL 0。
+  工程集：whole_test的40个模板各8份（其中regression与stdlib_check为本轮新增）
+  与runtime_test_project。另以新增的negative_tests抽查编译期报错。
+
+附：本轮改动清单
+
+编译器（violac/src）
+- frontend/global_parser.py
+  * 新增_KEYWORD_TOKEN_TYPES与_raise_if_keyword()：标识符位置上的保留字报明确错误。
+  * _get_import_prefix：点分链未匹配到导入前缀、但其中一段前缀确实是模块文件时，
+    报"Module <模块> has no member <成员>."（原先报与真实原因无关的
+    "Type <首段> not found"）。
+  * 新增_starts_func_literal()：fn/sq只有后跟`(`时才算函数字面量开头。
+  * _parse_block_stmt按new_scope输出MAKE STMT BLOCK_SCOPE。
+  * 新增_module_source_exists()（带缓存）、__collect_dotted_chains()、
+    _load_referenced_modules()：把以完整点分路径引用的模块按import处理，
+    并在parse()中于语句解析前调用。
+- backend/compiler_vm.py
+  * __make_stmt_block(introduces_c_scope=False)、新增命令BLOCK_SCOPE。
+- backend/statement.py
+  * ReturnStmt改为跳转函数级清理标签（新增FUNCTION_CLEANUP_LABEL），原先用C的
+    return会跳过函数级统一释放；实测带return的函数中作为实参的调用结果临时变量
+    现已正常释放。
+  * 父类构造调用（super = 父类名(...)）补上各实参的求值代码（front_text）：
+    实参中作为值使用的调用其返回值先落入临时变量，原先该临时变量只被声明而
+    从未赋值，父类构造收到未初始化的实参。
+  * BlockStmt/FnBlockStmt新增introduces_c_scope与同名属性。
+  * body_statements沿不引入C作用域的嵌套块展开（修复函数级统一释放从不生效）。
+  * 新增SUPPRESS_EXC_FUNC；清理路径的等待改为"已有异常在传播时抑制任务异常"
+    而不是丢弃。
+- backend/definition.py
+  * _cleanup_variables(body_text)按函数体文本过滤临时变量（等价表达式对象
+    的声明未被渲染时不得收集，否则生成未声明的变量）。
+  * _source先把函数体文本取出再生成函数级统一释放。
+  * __del__相关：wrapper/unsafe类的成员清理函数与禁令、报错文案。
+- backend/symbol.py
+  * _read_method_decl禁止非wrapper/unsafe/cpart/原生类定义__del__。
+  * _read_class_decl对unsafe类不再自动注册__del__。
+  * （泛型实例的虚分派曾放开，实测崩溃后已回退，见"一"的第3条。）
+  * ExceptionTypeName新增$suppressed/$suppressedNext属性（与运行库结构体一致）。
+- backend/expression.py
+  * set_func：调用未实例化的泛型函数时报明确错误（要求写明类型实参）。
+  * UpdateExpr：新增_copy_lines，类类型源改为逐成员复制（修复对象更新运算符
+    的memcpy浅拷贝导致的双重释放/堆破坏）；更新项的成员写入补retain。
+
+运行库（viola_libs）
+- viola/runtime.h：Exception新增$suppressed/$suppressedNext；声明suppress()。
+- viola/lang/exception.c：新增suppress()；__del__释放被抑制异常链；
+  what()在存在被抑制异常时拼接待报告消息；新增releaseString前置声明。
+- viola/lang/string.c：默认toString改为"<类名@地址>"。
+
+文档（manual_zh.md）
+- 默认toString示例改为"<main.Plain@0x...>"并说明地址不可依赖。
+- "值到字符串的转换"一节改写为以string静态转换函数为主体。
+
+测试（violac/whole_test）
+- 新增template/regression/regression.vla与template_runner/regression.py：
+  覆盖对象更新副本语义、调用结果临时变量的释放、泛型实例虚分派、完整点分模块
+  路径、基本类型toString与string静态转换、抽象基类分派与父类构造实参求值、
+  被抑制异常链，共14项检查。
+  （以HEAD编译器编译同一工程会在第一项即失败，故可作为回归测试。）
+- 新增template/stdlib_check与template_runner/stdlib_check.py：抽查字符串/数组
+  方法、functools、math、os.path与完整点分模块路径，共20项检查。
+- negative_tests新增neg_keyword_as_identifier.vla、
+  neg_generic_typeargs_omitted.vla、neg_del_override.vla、
+  neg_module_member_missing.vla。

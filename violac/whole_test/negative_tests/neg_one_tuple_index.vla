@@ -1,4 +1,4 @@
-// 一元组（`(val,)`/`(T,)`，见开发疑问记录219二.6）的成员个数由类型给出（1个），
+// 一元组（`(val,)`/`(T,)`，见.ai_changes/0.1/219二.6）的成员个数由类型给出（1个），
 // 越界下标仍须是编译期错误——与二元组同一判据（见neg_tuple_index_out_of_range）。
 // 期望报错：Tuple index 1 is out of range
 from viola.io import *;

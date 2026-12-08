@@ -12,7 +12,7 @@ def generate_project(count: int) -> None:
     if os.path.exists("./template_projects"):
         shutil.rmtree("./template_projects")
     os.mkdir("./template_projects")
-    # 固定生成器子进程的哈希种子（见开发疑问记录224二.12）：模板里若有取决于
+    # 固定生成器子进程的哈希种子（见.ai_changes/0.1/224二.12）：模板里若有取决于
     # set/dict迭代顺序的文本，两次生成出的源码工程就会不同。种子在解释器启动时
     # 决定，只能在派生处传下去。
     env = dict(os.environ)
@@ -27,7 +27,7 @@ def generate_project(count: int) -> None:
             continue
         for i in range(count):
             # 用sys.executable而不是字面量"python"：WSL只有python3命令，
-            # 硬编码"python"会在WSL报FileNotFoundError（见开发疑问记录269五·269-D3）
+            # 硬编码"python"会在WSL报FileNotFoundError（见.ai_changes/0.1/269五·269-D3）
             result = subprocess.run([sys.executable, os.path.join(runner_dir, name), str(i)], env=env)
             if result.returncode != 0:
                 failed.append(f"{name}[{i}]")

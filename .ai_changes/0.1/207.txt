@@ -1,0 +1,378 @@
+Viola 0.1 当前仍存在的开发疑问（第207条汇总）
+
+来源：206.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实，或在下注明）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-22。
+本轮改动清单见本文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"；本轮代码注释中指向该清单的引用写作
+"开发疑问记录207"（即本文件）。
+
+一、仍未解决的问题（承接206.txt）
+
+1.【206.txt一.1(iii)】生成代码里分配的NULL判定：**已按答复统一**——编译器生成的代码不再
+   直接调用C的`malloc`，一律走运行库助手`viola$malloc`/`viola$mallocArray`（乘积溢出检查）/
+   `viola$calloc`/`viola$realloc`，三者"要么返回可用内存、要么报错后崩溃"，调用点因而
+   无需再判NULL（判NULL会变成永不成立的分支）。本轮把**运行库自身**的分配也一并统一了
+   （111处改为助手；7处"失败有明确回退"的站点刻意保留裸分配并加注释，见"三"第7条）。
+   ↑确认。
+
+2.【206.txt一.4(a)(b)】`insert`负位置与越界`IndexError`文本：**均已实现**（负位置从末尾
+   计数、报错文本给出书写的有符号下标）。见`indexing_matrix`模板的对应断言。
+   ↑确认。
+
+3.【206.txt一.5(b)】`[a::c]`（省略上界带步长）：**已可书写**——词法层把不成泛型起点的`::`
+   输出为SCOPE记号，解析层在方括号内拆成两个COLON（`_expand_scope_tokens`）；方括号外的
+   `::`仍按"Unexpected token"报错（负例`neg_slice_double_colon_outside_bracket`）。
+   遗留见"二"第2条（**负步长**的切片语义仍报异常）。
+   ↑确认。
+
+4.【206.txt一.6(b)】`isidentifier()`：**已与语言的标识符规则一致**——运行库带上与词法层
+   同一张C99标识符码点表（`build_tools/lib_tools/gen_c99_ident_table.py`生成，
+   `compare_isidentifier.py`对拍，全BMP 65536码点0差异）。
+   ↑确认。
+
+5.【206.txt二.5】`viola.io.open`的`encoding`参数**仍未生效**（推迟到0.2，未变）。
+   ↑确认。
+
+6.【206.txt五、记录未修】本轮**新修**：第10条（`run_full_test`的viola编译阶段超时未捕获）、
+   第9条（删除无用参数`runtime-stringChunkSize`）、第13条中的"语句形态`this.method();`"
+   （前端改为表达式语句；负例`neg_sq_call_as_value`）、以及手册示范的对象更新块
+   `;`分隔形式（原为解析失败）。**仍在**：
+   (a) 第8条"可异步调用的实参在同一作用域被生成两次"；
+   (b) 第12条"局部变量名与返回槽位同名报`Variable r is already declared`"；
+   (c) 第13条余项"嵌套花括号cpart、裸元组声明`(int,int) t;`"；
+   (d) 第14条`tail_async`探针；
+   (e) 第15条"删到只剩主线程时队列任务无人执行、每删一个线程泄漏一个结构体"（0.1接受的语义）；
+   (f) 第16条"`store_retain_text`判据与其它retain路径统一"；
+   (g) 第17条"`try`/`finally`包裹的递归不再尾递归优化（约5万~10万层栈溢出）"。
+   ↑确认。
+
+7.【206.txt二.9(a)】`zig cc`命中缓存时**不回放诊断**（重复同一`-c`命令得到"0告警"的假象）：
+   仍是跑板的坑，本轮改用"每次换`-o`路径"规避。
+   ↑确认。
+
+8. 本轮新发现、**未修**的问题（详见"五【记录未修】"）：
+   (a) 负步长切片（`a[::-1]`）报可捕获异常而不按CPython语义实现（缺`hasStart`字段）；
+   (b) 编译器对**长表达式链**的编译时间超线性增长（字符串拼接约20项即需数分钟，
+       见"二"第3条）；
+   (c) 生成代码顶部的诊断抑制`#pragma`覆盖面包含用户`cpart`内联代码；
+   (d) `fn`函数不做尾递归优化（约10^6层栈溢出），尾递归每轮约5µs；
+   (e) `input()`对孤立`\r`与连续`\r\r\n`的处理与CPython不同（`a\rb\n`被读作一行）；
+   (f) 编译期诊断的位置质量：`__del__`误用的位置仍指向前一个成员（前端未在
+       METHOD/CLASS/FUNCTION记录里写位置；读侧已支持，改则需提升缓存版本）；
+   (g) 编译器对重复引号的宽松处理：`f("abc"中"")`把中缀引号当相邻字面量并**静默丢弃**
+       尾随实参记号（复现探针`scratch_projects/p207r1_tmplquote`）。
+   ↑确认。
+
+二、本轮新需要答复的疑问
+
+1. **`replace(..., count=0)`的口径**：手册1062行写"count为0时替换全部"，而CPython是
+   "一次也不替换"。运行库按手册实现（`count == 0 ? total : min(total, count)`），
+   本轮新建的`stdlib_edge`模板原先照CPython生成期望值因而报错，已改为按手册口径
+   （见`template_runner/stdlib_edge.py`的注释）。**是否在0.2对齐CPython？**
+   （若改，属语义变更，需要一并改手册。）
+   ↑对齐CPython。
+
+2. **负步长切片**：`a[::-1]`（及字符串`[::-1]`）当前报
+   `slice step must not be negative: step -1 ...`（可catch）。原因是切片结构只有
+   `hasEnd`、没有"下界是否被写出"的字段，`a[::-1]`与`a[0::-1]`在运行期完全同值而CPython
+   结果不同。**是否本轮/0.2补上`hasStart`**（`SliceRef`写入 + 数组模板 + 字符串切片一并
+   改动，改完即可按CPython语义实现`a[::-1]`与负步长的扩展切片赋值）？
+   手册与`runtime.h`的注释均已写明这一限制。
+   ↑可以改动。
+
+3. **编译器对长表达式链的性能**：实测（本机，单人无争用）同一条字符串拼接链的编译时间
+   随项数超线性增长：8项≈6秒、10项≈9秒、12项≈16秒、20项>5分钟（21项的探针在旧代码上
+   跑了11分钟以上、内存6~8GB）。瓶颈是`Expression.declared_temporaries`：它按表达式图
+   逐字段遍历，被每个语句/每个块各调用一次，总体为"重复遍历同一子图"。本轮只做了
+   常量级优化（按类缓存`isinstance`判定，去掉了3.5M次ABC检查）；**结构性修复**
+   （把"收集临时量"改为登记式，或在语句/函数层只算一次并记忆化）建议排入0.2。
+   现状规避：把超长拼接拆成多条语句或分段函数。
+   ↑确认。
+
+4. **数组/字符串越界切片赋值的报错文本**在负下标时自相矛盾：`a[-1:-3] = [9]`（长度5）报
+   `array slice range is invalid: start -1 > end -3`——书写值-1并不大于-3，真正比较的是
+   归一化后的4 > 2。这是206.txt一.4(b)"报书写值"的既定决策的副作用。是否改为
+   "start -1→4 > end -3→2"这类**双写**形式？
+   ↑可以。
+
+5. **常量折叠的边界**（延续206.txt二.2的答复）：
+   (a) `int64 a = 9223372036854775808;`（=2^63，超int64未超uint64）**被接受**并按目标
+       类型回绕为-9223372036854775808；而`18446744073709551616`报"Integer literal out of
+       range"。手册只说"常量结果超出int64/uint64范围"按编译错误上报——是否维持现状？
+       ↑可以。
+   (b) `-1 << 1`（被移位的值为负）**被接受**并折叠为-2；`1 >> -1`与`1 << 32`正确报错。
+       手册把"负数移位"列为折叠期错误，措辞是否只指"移位量为负"？
+       ↑是的。
+
+6. **`viola.io.open`的失败/非法模式改为抛异常**（本轮语义变更，见"三"第5条）：
+   原来的口径是"静默返回空句柄"（手册未声明）。改后`open(不存在,"r")`、`open(p,"zzz")`、
+   读只写句柄、写只读句柄都抛可捕获异常，且`x`模式按C11独占创建实现。**确认接受？**
+   （需要兼容旧行为的调用方现在必须catch。）
+   ↑确认接受。
+
+7. **诊断抑制`#pragma`的作用域**：`viola/src/backend/project.py`在每个生成的编译单元
+   顶部加`#pragma GCC diagnostic ignored "-Wunused-parameter/-Wunused-label/-Wunused-variable"`，
+   这是206.txt二.9(c)"清理告警"的答复实现。但该块作用域整份文件，**用户`cpart`里手写的C
+   同样被压掉这三类告警**。是否改为"只在生成代码段抑制"（在cpart前后push/pop）？
+   ↑可以。
+
+三、本轮已修改的语义决定（按"显然与预期不符者直接修改、不必批准"执行，列出以便回溯）
+
+1. **`fn`函数体内"先声明后赋值"的裸声明被整条丢弃**（编译失败：生成的C引用未声明的
+   标识符；HEAD同样可复现，属既有缺陷）。根因：函数体按依赖排序时，变量名映射的是
+   "最后一次引入该变量的语句"（即后面的赋值），裸声明语句既无值、又无人依赖它，故从不
+   输出。修法：新增"变量→首次引入该语句"的登记表，排序时把纯声明语句插到"首次涉及该
+   变量"的语句之前（`statement.py`的`FnBlockStmt._variable_declarations`/
+   `_declaration_of`/`_sort_stmt`）。**受影响写法**：`fn`体内`uint32 t2; ... t2 = ...;`
+   这类写法此前无法编译，现在可用。
+
+2. **空更新块`obj => {}`（更新块里一条更新项都没有）**：原先对数组/字符串走
+   `malloc + memcpy`的浅拷贝，副本与源共享数据区而各自计数为1，源释放后副本的data悬空
+   （实测堆破坏`0xC0000374`；`string t = s => {};`同样崩）。改为**无更新项时直接沿用
+   源对象并另持一次计数**（本语言的数组/字符串按"数据不可变"设计，修改一律返回新对象，
+   与"复制一份"不可区分）。判据是"带`$refCount`的运行库对象类型"（数组、字符串等）；
+   编译器生成的结构体与cpart结构体仍按原路径。
+
+3. **扩展切片赋值（步长不为1）按CPython口径**：`a[1:5:2] = [x, y]`只替换下标1与3、
+   长度不变，且**新数组个数必须与命中下标个数严格相等**，否则报
+   `attempt to assign sequence of size N to extended slice of size M`（CPython的
+   `ValueError`文案）。原先该路径**完全忽略步长**、按步长1的拼接处理（`a[0:4:2]=[7,8]`
+   等价于`a[0:4]=[7,8]`，静默错值）；**步长为0的赋值**原先也静默按1处理，现报
+   `array slice step must not be 0`。步长为负仍报"不支持"（见"二"第2条）。
+   手册"数组"一节已补说明；`indexing_matrix`模板新增4条断言。
+
+4. **`split("")`/`rsplit("")`抛异常**：206.txt二.8的答复是"可以（对齐CPython）"，但原文把
+   CPython的行为描述错了——CPython对空分隔符**抛`ValueError: empty separator`**（不是
+   返回`["a","b","c",""]`）。本轮按CPython的**实际行为**实现：抛可捕获的语言级异常
+   （`what()`为`empty separator`），手册已改写。
+
+5. **`viola.io.open`的失败与非法模式**：抛可捕获异常（原本静默）；`mode`按
+   `r/w/a/x`+可选`+`+可选`b`/`t`校验（大小写敏感，`"br"`/`"rt"`/`"+r"`这类顺序不同的
+   写法合法）；`x`/`xb`按C11**独占创建**（MS CRT的`fopen`不支持`x`，改为`_open`+`_O_EXCL`
+   +`_fdopen`）；读只写句柄/写只读句柄各自抛异常；`a+`打开后**读位置在文件末尾**
+   （CPython口径；ISO C对此为实现定义）。
+
+6. **OOM策略全面统一**（承206.txt一.1的答复）：运行库自身111处分配改用
+   `viola$malloc/mallocArray/calloc/realloc`；**字符串重复（`s * n`、`repeat`）**的乘积
+   溢出也走同一条OOM路径（原先回绕后越界写、实测段错误，无诊断）；新增`viola$realloc`。
+   空串（`data == NULL`）上的`split`/`rsplit`/`lstrip`/`strip`原先做`NULL + offset`指针
+   运算（`--O0`下进程直接中止、`try/catch`抓不住；`-O2`侥幸通过），新增`subString`子串
+   助手统一规避。
+
+7. **少数分配刻意保留"回退"语义**（不并入报错后崩溃，各站点已加注释）：线程槽扩容失败
+   **回滚**本次创建（原语义，见206.txt一.1(a)）、`viola.io`读缓冲扩容失败保留已读数据、
+   `input()`缓冲扩容失败退回空串/已有内容、`open`构造模式串失败回退原模式串。
+   手册的OOM段已把这几条例外写明。
+
+8. **异常路径上的两处资源泄漏**（既有缺陷，实测RSS线性增长）：
+   (a) `throw`表达式内的临时量从不释放（`throw Exception("m" + i.toString())`约168B/次）：
+       `ThrowStmt`原先不提供"携带值表达式"，语句级释放恒为空；现按其全部临时量减去
+       "承载者自身的临时量"生成释放（正常路径与异常早退路径各释放一次，传播槽位持有的
+       那一次不动）；
+   (b) 每次"抛出→捕获"在A栈（回溯标记栈）留下标记（约16B/次）：异常跳转越过了
+       语句级的`popStackA`；现按"函数入口深度"归还（`definition.py`新增
+       `frame_depth_record_text`/`frame_depth_restore_text`），异步包装与构造函数初始化
+       同样接线。200万次抛出后RSS回到平台期。
+
+9. **三处类型检查漏洞**（漏检会生成非法C）：
+   (a) 作为其它调用实参的调用**不校验实参类型**（`id(f(s))`编译通过、C阶段报
+       `incompatible pointer to integer conversion`）：`CallOp.validate`现递归校验位置
+       实参、关键字实参与被调表达式的接收者；`AttrOp.validate`补校验接收者；
+   (b) `ptr`形参接受基本类型实参：`BaseTypeName.convertible_to`在任一侧为`ptr`时只允许
+       `ptr→ptr`（手册："ptr形参接受一切非基本数据类型的实参"）；
+   (c) 元组作类型实参报Python`KeyError: 'TUPLE_TYPE_REF'`：`compiler_vm.py`补上
+       `TUPLE_TYPE_REF`条目（前端早已发出该命令）。
+
+10. **类成员的函数值不能直接调用**（`h2.f(9)`报`Method not found`，而`(h2.f)(9)`与先赋
+    局部变量都可以）：属性为函数类型时按函数值调用（`CallOp`的`_call_struct`路径）。
+
+11. **对象更新块的条目分隔符**：`;`与`,`都接受，且空块、尾随分隔符、连续分隔符合法
+    （手册"数组"一节的示范用`;`，而实现原先只认`,`——手册示范照抄无法编译）。
+
+12. **块注释吞掉同一行后续内容**（`int x = 1; /* c */ int y = 2;`里第二条声明被整条丢弃，
+    表现为`Type y not found`）：词法状态在`*/`后仍让`CHAR`自环，已修。
+
+13. **`isabs`等路径函数对齐`ntpath`**：驱动器相对路径（`C:a`、`C:..`）不再是绝对路径、
+    任意单字符盘符（`1:/a`）是绝对路径、尾分隔符归目录部分（`basename("x/")==""`、
+    `dirname("x/")=="x"`）、UNC前缀（`//server/share`）按ntpath切分与拼接。**有意保留**的
+    差异见手册（`isabs("/")`等无盘符根路径仍为true；`commonpath`跨盘符/混合根时按本模块
+    "失败不抛异常"口径返回空串，CPython抛`ValueError`）。
+
+14. **`CACHE_VERSION`→`viola-0.1-alpha2-cache-7`**（本轮前端改动改变了记号流缓存的内容：
+    对象更新块分隔符、块注释吞行；同前几次的理由，被跳过的模块若沿用旧记号会得到旧的
+    错误结果）。**下一次编译会全量重编译一次**。
+
+四、本轮测试结果
+
+1. 整体测试（viola → C → C编译器 → 运行）：
+   `cd violac/whole_test && python scratch_runner.py --suite`（8分片并行，`--shard=i/8`）
+   → **TOTAL: 418 PASS: 418 FAIL: []**（分片：47/56/46/57/50/57/59/46）。
+   418 = `template_projects`的417个工程 + `runtime_test_project`；较上轮410个增加8个
+   （新增模板`stdlib_edge`的8个变体）。
+2. 负向测试：`python run_negative_test.py` → **62/62 PASS**（上轮55→62，本轮新增7个）。
+3. 编译器单元测试：`python violac/unit_test/run_test.py`（仓库根）→ **6/6 PASS**。
+4. 增量编译回归：`python run_incremental_test.py` → 通过。运行库声明与实现一致性：
+   `python build_tools/lib_tools/check_runtime_decls.py` → 通过（0 error，4条既有提示）。
+5. 静态编译零告警：`viola_libs`的12个C文件在`zig cc -std=gnu99 -Wall -Wextra -O2`下
+   **0告警**；生成的C（抽查`basic_types`/`exceptions`/`indexing_matrix`/`stdlib_matrix`
+   的产物）同样0告警（生成代码顶部只压制"未用形参/无来源的标签/未被读取的异常槽位"
+   三类噪声，其余类别仍可见且为空）。
+6. 探针测试：本轮并行开了4路探索性测试（字符串/数组、文件IO/OS/路径、语言核心、
+   线程/数学/运行时）与1路改动审计，共约150个探针工程、上万条断言（含8个变体的
+   `stdlib_edge`模板、逐点对照CPython的字符串矩阵、871项`ntpath`对照、1350条
+   `viola.math`对照、4线程并发引用计数与线程增删压力、200万次抛出→捕获的RSS平台化
+   验证等），以及若干内存安全探针（大循环RSS、`--O0`下的UB复现）。
+7. 跑板注意（本轮实际踩到）：
+   (a) 本机有4个**孤儿`zig.exe`进程**（父进程已消失、各占1.3~2.5GB、最早的一个从13:44
+       起就活着，疑为被超时杀掉的回归运行留下的）；它们占内存与CPU，是"单工程编译
+       超50分钟"的部分原因。本轮未能清理（需要按PID授权`taskkill`）。
+   (b) `stdlib_edge`模板原先每个变体注入约730条断言，生成的`main.vla.c`达6.4MB，
+       `zig cc -O2`单次编译需15分钟以上（本机有上面那些孤儿进程时更久），两个分片
+       长时间停在该模板上、整套跑板因此不可用。处置：每变体的注入上限设为120条
+       （`template_runner/stdlib_edge.py`的`MAX_ASSERTIONS`），C体积降到约1.4MB；
+       8个变体合计仍覆盖约960条边界用例。**根治**在代码生成：实测生成代码约9KB/条
+       语句（每条语句都带自己的诊断标记常量），建议0.2排期压缩
+       （见"五【记录未修】"第2条）。
+   (c) 跑板的C编译超时由300秒放宽到1800秒、**并捕获超时**（`FAIL(c-compile-timeout)`
+       后继续跑其余工程）：多分片争用时大工程的编译会超过300秒而误报`FAIL(c-compile)`；
+       而原先`TimeoutExpired`未捕获会让整个分片中止、后面的工程一个都不跑。
+   (d) 跑板与编辑互相干扰：改模板后必须**重新生成**`template_projects`（本轮有两次
+       失败即"改了模板但跑的是旧生成物"：`stdlib_matrix`的`basename`尾分隔符期望、
+       `stdlib_edge`的pipe期望），改动`viola_libs`会使运行库缓存键变化（并行分片会
+       抢建缓存）。
+
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录207"）
+
+（说明：本轮由多路会话并行修复，代码注释里的"207五.N"沿用了各自的草稿编号，
+与下面整理的序号不一一对应——同一号码在不同注释里可能指不同缺陷。查证时请以
+缺陷的文字描述为准；下一轮起会统一按本文件的序号引用。）
+
+【已修复】
+1. `fn`函数体内裸声明（`uint32 t2;`后赋值）整条丢失 → 生成的C引用未声明标识符、编译失败
+   （高；HEAD亦可复现）。
+2. 空更新块`obj => {}`对数组/字符串做浅拷贝 → 源释放后副本悬空，heap corruption
+   `0xC0000374`（高，内存安全）。
+3. `throw`表达式内的临时量从不释放（约168B/次，线性增长）（高，泄漏）。
+4. 每次"抛出→捕获"在A栈残留标记（约16B/次，200万次后RSS近400MB）（高，泄漏）。
+5. 字符串重复（`s * n`/`repeat`）乘积回绕 + 分配不判NULL → 段错误、无诊断（高）。
+6. 作为其它调用实参的调用不校验实参类型（`id(f(s))`）→ 生成非法C（中高，漏检）。
+7. `ptr`形参接受基本类型实参（`f(42)`传入`sq f(ptr p)`）→ 生成非法C（中高，漏检）。
+8. 元组作类型实参 → Python`KeyError: 'TUPLE_TYPE_REF'`（中，编译器内部错误）。
+9. 类成员的函数值不能直接调用（`h2.f(9)`报`Method not found`）（中）。
+10. 手册示范的对象更新块（条目用`;`分隔）解析失败；单条时报`Unexpected EOF`且位置指向
+    文件末尾（中，手册示范不可用）。
+11. 块注释`*/`后同一行的记号被吞掉（`/* c */ int y = 2;`里第二条声明整条丢弃）（中高）。
+12. `viola.io.open`打不开文件/非法模式/读写能力不符一律静默（读得空串、写无效），
+    `x`模式完全无效（中；静默错值）。
+13. 路径函数的5类`ntpath`偏差（驱动器相对的`isabs`、尾分隔符的`basename`/`dirname`、
+    UNC切分、`join`前缀）（中）。
+14. `"a+"`打开后读位置在文件开头（CPython在末尾）（低）。
+15. 运行库约111处分配不判NULL（OOM时为空指针写）：其中5个模块的`malloc/calloc/realloc`
+    经审计确认无判空（高，内存安全；已统一）。
+16. 空串上的`split`/`rsplit`/`lstrip`/`strip`做`NULL + offset`指针运算 → `--O0`下进程
+    直接中止、不可捕获（`-O2`侥幸通过）（高，UB）。
+17. 扩展切片赋值忽略步长（`a[0:4:2] = [7,8]`等价于`a[0:4] = [7,8]`）（中，静默错值）。
+18. 切片赋值的步长为0静默按1处理（中，静默错值）。
+19. `stdlib_edge`模板/生成器自身两处缺陷：`${PIPE_WORD}`被再包一层引号产生`""ok😀""`
+    （词法失败）、`replace(count=0)`期望按CPython算而与手册口径不符（测试缺陷）。
+20. `stdlib_matrix`模板对`basename("dir/sub/")`的期望是改动前的行为（测试缺陷）。
+
+【记录未修（含本轮新提出者）】
+1. 负步长切片（`a[::-1]`）报异常而不实现CPython语义（缺`hasStart`）（见"二"第2条）。
+2. 编译器对长表达式链的编译时间超线性（20项>5分钟；本会话已做常量级优化）（见"二"第3条）。
+3. 生成代码顶部的`#pragma`抑制覆盖用户`cpart`代码（见"二"第7条）。
+4. `fn`不做尾递归优化（约10^6层栈溢出）；`sq`尾递归每轮约5µs（已写入手册）。
+5. `input()`对孤立`\r`、连续`\r\r\n`的处理与CPython不同（`a\rb\nc\n`被读作两行）。
+6. `__del__`误用的报错位置仍指向前一个成员（前端未在METHOD/CLASS/FUNCTION记录里写位置）。
+7. 编译器的重复引号宽松性：`f("abc"中"")`静默丢弃尾随实参记号（探针
+   `p207r1_tmplquote`）。
+8. `commonpath`跨盘符/混合根时返回空串（CPython抛`ValueError`；手册已写出口径差异）。
+9. `isabs("/")`、`isabs("/a/b")`（无盘符根路径）为true（CPython 3.13起为false；手册已写）。
+10. `viola.os`各接口失败静默（`stat`给全0结构）（手册已写明）。
+11. Windows上`viola.stat`的组/其他权限位等于用户权限位（手册已写明）。
+12. `upper`/`lower`/`swapcase`仅ASCII（不做Unicode SpecialCasing；手册已写明）。
+13. `replace(count=0)`口径与CPython不同（见"二"第1条）。
+14. 越界切片赋值的报错文本在负下标下自相矛盾（见"二"第4条）。
+15. 常量折叠边界：2^63字面量被接受并回绕；负值左移被接受（见"二"第5条）。
+16. 局部变量名与返回槽位同名报错（206.txt五、第12条，未变）。
+17. 可异步调用的实参在同一作用域被生成两次（206.txt五、第8条，未变）。
+18. `try`/`finally`包裹的递归不再尾递归优化（206.txt五、第17条，未变）。
+19. 线程：删到只剩主线程时队列任务无人执行、每删一个线程泄漏一个结构体（206.txt已接受）。
+20. `store_retain_text`判据与其它retain路径的统一（206.txt五、第16条，未变）。
+21. 嵌套花括号cpart、裸元组声明`(int,int) t;`（206.txt五、第13条余项，未变）。
+22. 各类"笔误写法"的诊断指向性（`for (int i = 0; ...)`、`return expr;`、`(is T)v`、
+    `const int C = 3;`）——未改（改动会牵动"接受/拒绝"的判定）。
+23. 编译错误日志一律附带Python traceback（诊断风格，待定）。
+
+附：本轮改动清单
+
+编译器（violac/src）
+- frontend/lexer.py：`::`不成泛型起点时输出SCOPE（承206一.5(b)）；块注释在`*/`后立即结束
+  （不再吞同一行的后续记号）。
+- frontend/global_parser.py：`_expand_scope_tokens`（方括号内的SCOPE拆成两个COLON）；
+  隐式导入增加`viola.lang.function`（承206一.2）；`_END_TOKEN_TEXTS`与`_collect_until`
+  的括号嵌套跟踪（7处语句级收集改用），记号耗尽时报出期望记号并把位置改为收集起点；
+  语句分派新增`__starts_with_assign_target`/`__top_level_assign_pos`（`this.method();`
+  作为表达式语句、`this.a.b = x`报明确错误，见负例`neg_sq_call_as_value`/
+  `neg_this_member_chain_assign`）；`src_info_path`（报错里的文件名保留`.vla`后缀）。
+- frontend/expression_parser.py：`_parse_update`接受`;`与`,`、允许空块/尾随/连续分隔符；
+  上界省略而带步长时不再发`SET_END`（承206一.5(b)）。
+- backend/expression.py：生成代码的分配一律走OOM助手（承206一.1）；常量折叠按目标类型与
+  域检查（承206二.2）；`&&`/`||`短路（承206二.1）；字符串字面量静态化（承206二.5）；
+  `CallOp.validate`递归校验实参与接收者、`AttrOp.validate`校验接收者；成员函数值调用
+  （`_call_struct`）；空更新块返回源对象（`_is_managed_object`）；`declared_temporaries`
+  的按类缓存类型判定（性能）。
+- backend/statement.py：`ThrowStmt`的临时量释放（`_temp_release_variables`）；
+  `FnBlockStmt`的声明排入（`_variable_declarations`/`_declaration_of`/`_sort_stmt`的
+  插入趟）；A栈帧深度归还的接线；catch/finally的释放与`$$parked`守卫（异常泄漏）；
+  异常赋值的显式C转换（承206一.3(a)）；变量声明的按类型零初始化；`label_text`。
+- backend/definition.py：`frame_depth_record_text`/`frame_depth_restore_text`（同步函数、
+  异步包装、构造函数初始化、模块初始化函数）；默认值的编译期检查（承206）。
+- backend/symbol.py：切片步长为0的赋值检查、扩展切片赋值（`__setitem__$_1`）；
+  `sliceAssignSizeError`；`insert`负位置（承206一.4(a)）；越界报错用书写下标
+  （承206一.4(b)）；`hasEnd`与负步长检查（承206一.5）；`_PREDEFINED_TYPE_DEFS`
+  （承206）；`BaseTypeName.convertible_to`对`ptr`的处理；`src_info_path`。
+- backend/compiler_vm.py：`TUPLE_TYPE_REF`条目。
+- backend/project.py：诊断抑制块（承206二.9(c)）。
+- utils/file_marks.py：`CACHE_VERSION`→`cache-7`；utils/compiler_params.py：删除
+  `runtime-stringChunkSize`（承206五、第9条）。
+
+运行库（viola_libs）
+- runtime.h/.c：`viola$realloc`新增；`sliceAssignSizeError`声明；OOM助手说明与"回退例外"。
+- lang/string.c：`subString`助手（空串NULL+offset）；字符串重复的溢出检查；111处分配
+  统一；`isidentifier`的C99码点表（承206一.6(b)）；空分隔符抛异常（承206二.8）；
+  `indexErrorSigned`/`sliceErrorSigned`/`sliceNegativeStepError`/`sliceStepError`
+  （承206一.4(b)/一.5）。
+- lang/global_resource_manager.c、lang/exception.c、io/file.c、io/print.c、os.c、
+  os/path.c、math.c、stat.c、native_async.c、threads.c：分配统一（+7处保留回退并注释）；
+  `open`的失败/非法模式/`x`模式/读写能力/`a+`读位置；路径函数的ntpath对齐；二进制模式与
+  `ensureBinaryStdio`（承206二.6/二.7）；线程栈扩容统一"报错后崩溃"（承206一.1(c)）。
+- .vla：注释同步（无签名变更）。
+
+测试与文档
+- `template/indexing_matrix`（+扩展切片赋值4条断言、步长为0的赋值、runner同步）、
+  `template/stdlib_edge`+runner（`${PIPE_WORD}`引号、pipe的字节口径期望
+  `${PIPE_EXPECT}`、`replace(count=0)`口径、`MAX_ASSERTIONS=120`限流、模板头注释
+  更新为"空串NULL+0已修"）、`template/stdlib_matrix`（`basename`尾分隔符期望）、
+  `template/classes`+runner（承206）。
+- 新增负向用例7个（承206）：`neg_assign_to_imported_constant`、
+  `neg_class_named_function`、`neg_multi_return_single_target`、
+  `neg_slice_double_colon_outside_bracket`、`neg_slice_omitted_extra_colon`、
+  `neg_sq_call_as_value`、`neg_this_member_chain_assign`。
+- `build_tools/lib_tools/gen_c99_ident_table.py`、`compare_isidentifier.py`（承206）。
+- `scratch_runner.py`：C编译超时300秒→1800秒并捕获超时（`FAIL(c-compile-timeout)`
+  后继续，见"四"第7(c)条）。
+- `manual_zh.md`：扩展切片赋值与负步长限制、`viola.io.open`的异常口径与mode语法、
+  `x`模式、`a+`读位置、OOM诊断文本与"回退例外"、`upper/lower/swapcase`仅ASCII、
+  `os.time`毫秒、尾递归优化（`sq`有、`fn`无）、`viola.os`失败静默口径、路径函数的
+  ntpath口径与有意保留的差异。
+
+测试结果补记（最终一轮，2026-09-23 凌晨）
+- 整体测试（8分片并行）：**TOTAL: 418 PASS: 418 FAIL: []**。
+- 本轮的解析语义改动（对象更新块分隔符、块注释吞行）已由新增的
+  `test_global_parser`/`test_lexer`单测与负向用例覆盖；`indexing_matrix`的
+  扩展切片赋值断言（4条）与`stdlib_edge`的8个变体全部通过。
+- 遗留：`viola_libs`的4条`check_runtime_decls`提示（`global_resource_manager`的
+  `init`/`drainRequests`、`string`的`__del__$_0`、`path`的`registerPathHandlers`：
+  有实现而无.vla声明，属内部函数，未处理）。

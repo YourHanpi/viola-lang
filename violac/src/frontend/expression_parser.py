@@ -77,7 +77,7 @@ _EXPR_SPLITTERS: set[str] = {"COMMA", "L_BRACKET", "L_SQUARE_BRACKET", "L_CURLY_
 # 一个**新的表达式**（声明/赋值的初值、关键字实参`f(x = -3)`、更新项`.x = -1`都
 # 可能是以一元运算符开头的表达式），故它后面同样期望操作数。原先只看
 # _EXPR_SPLITTERS，ASSIGN不在其中，`f(x = -3)`里的`-`于是没被改写成NEG、在
-# 操作数位置以`Unexpected token: -`报错（位置实参`f(-3)`正常，见开发疑问记录239五
+# 操作数位置以`Unexpected token: -`报错（位置实参`f(-3)`正常，见.ai_changes/0.1/239五
 # 的agStd探针r2_negkw）。
 _OPERAND_EXPECTING_TYPES: set[str] = _EXPR_SPLITTERS | {"ASSIGN"}
 
@@ -88,7 +88,7 @@ _OPERAND_EXPECTING_TYPES: set[str] = _EXPR_SPLITTERS | {"ASSIGN"}
 # check_unary_op=False，`!-x`/`~-x`/`~+x`/`!+x`/`- -x`这类**合法**写法在需要
 # 操作数的位置看到SUB/ADD而以`Unexpected token: -`报错，与手册"运算符优先级"
 # 一节的"一元运算符从右到左结合"相悖（同一个`-`在`-!x`里能解析、在`!-x`里不能，
-# 见开发疑问记录222任务D）。_OPERATOR_TYPES本身只描述二元运算符，故另立一个
+# 见.ai_changes/0.1/222任务D）。_OPERATOR_TYPES本身只描述二元运算符，故另立一个
 # 集合，避免"二元"这一含义被稀释。
 _PREFIX_OPERATOR_TYPES: set[str] = {"POS", "NEG", "NOT", "INVERSE", "UNPACK"}
 
@@ -96,7 +96,7 @@ _PREFIX_OPERATOR_TYPES: set[str] = {"POS", "NEG", "NOT", "INVERSE", "UNPACK"}
 # __check_operand_end）：字面量、标识符与本层关键字、左括号、一元运算符。
 # SCOPE（方括号外的`::`）也在其中：方括号内的`::`在加载记号时已被拆成两个
 # COLON（见_expand_scope_tokens），泛型起点是另一个记号GENERIC_START，故落在
-# 操作数里的SCOPE一定是误写（`5::-1`，见开发疑问记录208）。
+# 操作数里的SCOPE一定是误写（`5::-1`，见.ai_changes/0.1/208）。
 _OPERAND_START_TYPES: set[str] = {
     "IDENTIFIER", "THIS", "L_BRACKET", "L_SQUARE_BRACKET", "L_CURLY_BRACKET",
     "INT32", "UINT32", "INT_N", "UINT_N", "SIZE_T", "FLOAT", "DOUBLE",
@@ -104,11 +104,11 @@ _OPERAND_START_TYPES: set[str] = {
     "POS", "NEG", "NOT", "INVERSE", "UNPACK", "SCOPE",
 }
 
-# 对象更新块（`src => { ... }`）中条目之间的分隔记号。第256轮按60.txt二.9的
-# 答复"考虑严格化为只允许分号形式"收紧为**只允许分号**（见开发疑问记录
+# 对象更新块（`src => { ... }`）中条目之间的分隔记号。第256轮按255.txt二.9的
+# 答复"考虑严格化为只允许分号形式"收紧为**只允许分号**（见.ai_changes/0.1/
 # 256三.x）：逗号分隔不再是等价写法，报定向错误；尾随分号仍可写、最后一项后的
 # 分号可省略；空块合法。前导与连续分号同样拒绝（改前二者都被静默接受，
-# 见开发疑问记录207五.6与255三.6）。
+# 见.ai_changes/0.1/207五.6与255三.6）。
 _UPDATE_ITEM_SEPARATORS: list[str] = ["SEMICOLON"]
 # 更新项的值表达式在此结束：除条目分隔符外，**逗号**也要结束值——这样
 # `{ .x = 1, .y = 2 }` 的逗号留给_parse_update报"只允许分号"的定向错误，
@@ -117,7 +117,7 @@ _UPDATE_VALUE_ENDS: list[str] = _UPDATE_ITEM_SEPARATORS + ["COMMA", "R_CURLY_BRA
 
 _BLANK_TOKEN: Token = Token("", ["_BLANK"])
 
-# 无后缀整数字面量的提升范围（见_parse_int，开发疑问记录204五）
+# 无后缀整数字面量的提升范围（见_parse_int，.ai_changes/0.1/204五）
 _INT32_MAX: int = 0x7FFFFFFF
 _INT64_MAX: int = 0x7FFFFFFFFFFFFFFF
 _UINT64_MAX: int = 0xFFFFFFFFFFFFFFFF
@@ -127,12 +127,12 @@ def _parse_int_literal_value(text: str) -> Optional[int]:
     """按进制前缀把整数字面量的文本解析为Python int；非法数字返回None。
 
     与后端IntegerLiteral._parse_int的约定一致：0x十六进制、0o/前导0八进制、
-    0b二进制（见开发疑问记录204五）。
+    0b二进制（见.ai_changes/0.1/204五）。
 
     词法器只按前缀吞下记号，**不校验该进制里的数字是否合法**：`08`、`0x`、
     `0xZZ`、`0o8` 都会成为INT32记号，原先在此直接`int(text, base)`会抛
     `ValueError`，用户拿到的是编译器的Python回溯（无`[ERROR]`行、无源位置，
-    见开发疑问记录223五H2）。现在返回None，由调用方按普通编译错误报出。
+    见.ai_changes/0.1/223五H2）。现在返回None，由调用方按普通编译错误报出。
     """
     try:
         if text.startswith(("0x", "0X")):
@@ -236,7 +236,7 @@ class ExprParser(GlobalParser):
         command = parsing_result.command
         # 单趟构建结果列表：原先每替换一个RAW都要把整条命令表重建两次
         # （command[:i] + result + command[i+1:]），E个表达式×C条命令即O(E×C)，
-        # 且每轮都要重新求一次len(command)（见开发疑问记录224二.9）。语义等价：
+        # 且每轮都要重新求一次len(command)（见.ai_changes/0.1/224二.9）。语义等价：
         # 原实现替换后把游标跳过插入的len(result)条，所以游标始终停在"原表里
         # 未被替换的下一条"上，插入的命令本身从不被再扫描——正是下面遇到RAW就
         # extend、否则append的同一顺序；result为空时两者同样把该RAW条目删掉。
@@ -308,16 +308,16 @@ class ExprParser(GlobalParser):
                     passed = cache_mtime >= os.path.getmtime(global_command_path)
                     if passed:
                         # 被导入模块的声明面变化不会改写本模块的命令流：表达式缓存
-                        # 还必须不早于"依赖源文件时间戳"（见开发疑问记录247五·D1）
+                        # 还必须不早于"依赖源文件时间戳"（见.ai_changes/0.1/247五·D1）
                         passed = cache_mtime >= dependency_source_stamp(cache_path)
                     if passed:
                         # 也验证写入缓存时的源内容摘要，防同mtime改写复用旧表达式
-                        # （开发疑问记录271·D2）。
+                        # （.ai_changes/0.1/271·D2）。
                         passed = cache_matches_dependency_sources(cache_file_path) \
                             and cache_matches_dependency_sources(global_command_path)
                 except OSError:
                     # 两个命令流之一在"检查存在"与"取mtime"之间被并发进程删掉
-                    # （同一工作区上的另一次编译、--clear-cache，见开发疑问记录211五.16）：
+                    # （同一工作区上的另一次编译、--clear-cache，见.ai_changes/0.1/211五.16）：
                     # 按"缓存不可用"处理（下面按未命中重建），而不是让FileNotFoundError
                     # 以内部错误打断整次编译
                     passed = False
@@ -330,7 +330,7 @@ class ExprParser(GlobalParser):
                 # 全局命令流与表达式命令流都不在：本模块的解析结果尚未写出（或刚被
                 # 清掉），此时读数只会抛FileNotFoundError、把整次编译以内部错误打断
                 # （偶发，实测在满载并发时约1/16~2/3次不等；HEAD上同样偶发，见
-                # 开发疑问记录210五"缓存文件读写竞态"）。重新安排全局解析：它会把
+                # .ai_changes/0.1/210五"缓存文件读写竞态"）。重新安排全局解析：它会把
                 # 两个命令流写出（或报出真正的解析错误），比在此崩溃可诊断得多。
                 if not note_cache_rebuild_attempt("parse-expr", global_command_path):
                     self._logger.error(f"Cannot read the parse cache of {file_path}; "
@@ -351,7 +351,7 @@ class ExprParser(GlobalParser):
             parsing_result: ParsingResult = ParsingResult.try_read(cache_path)
             if parsing_result is None:
                 # 命令流/符号表/表达式记号缓存中有一个在"检查存在"与"读取"之间
-                # 消失或读不出来（并发编译、--clear-cache，见开发疑问记录211五.16）：
+                # 消失或读不出来（并发编译、--clear-cache，见.ai_changes/0.1/211五.16）：
                 # 重新安排全局解析重建它们（有界重试），而不是让FileNotFoundError
                 # 以内部错误打断整次编译、丢掉真正的报错正文
                 if not note_cache_rebuild_attempt("parse-expr", cache_path):
@@ -375,12 +375,12 @@ class ExprParser(GlobalParser):
             if command is None or self._error_count > 0:
                 # _raise报出的错误（如模块里没有该成员）：结果里对应位置是残缺的，
                 # 不再进入后端，否则后端会在残缺结果上再报一条与真实原因无关的
-                # 错误（见开发疑问记录202二.2）
+                # 错误（见.ai_changes/0.1/202二.2）
                 self._logger.error(f"Failed to parse {file_path}")
                 return TaskResult(TaskResultState.FAILURE)
             os.makedirs(os.path.dirname(cache_file_path), exist_ok=True)
             # 原子写出（写临时文件+改名）：命令流在写出期间不会以"截断到一半"
-            # 的形态被并发读者看到（见utils.cache_io与开发疑问记录211五.16）
+            # 的形态被并发读者看到（见utils.cache_io与.ai_changes/0.1/211五.16）
             # 缓存文件的写出对"缓存目录刚被并发进程清空"容错（见utils.cache_io）
             if write_text_atomic_resilient(
                     cache_file_path, "\n".join(command).replace("\n\n", "\n")):
@@ -410,7 +410,7 @@ class ExprParser(GlobalParser):
         if result is not None and self._current < len(expr_tokens):
             # 表达式未消费完全部记号：余下的记号不再产生任何命令，语句会被静默
             # 改变含义（如把不是运算符的标识符写进表达式：`a >= 0 and b >= 0`
-            # 生成`a >= 0 >= 0`，见开发疑问记录197）。此处按语法错误报出
+            # 生成`a >= 0 >= 0`，见.ai_changes/0.1/197）。此处按语法错误报出
             self._raise_unexpected_token()
             return None
         return result
@@ -421,7 +421,7 @@ class ExprParser(GlobalParser):
 
         改写与否只看**当前记号左侧**的信息（check_unary_op：期望一个操作数），
         故按右结合连着写的一元运算符（`- -x`、`!-x`）逐个都能改写
-        （见_PREFIX_OPERATOR_TYPES与开发疑问记录222任务D）。
+        （见_PREFIX_OPERATOR_TYPES与.ai_changes/0.1/222任务D）。
         """
         check_unary_op: bool = True
         while self._current < self._tokens_num:
@@ -461,8 +461,8 @@ class ExprParser(GlobalParser):
         """解析函数调用参数列表。
 
         每层实参列表（`f(f(f(...)))`）都是一层嵌套：按层计数，超限时报出带源
-        位置的编译错误（见frontend.utils.count_nesting与开发疑问记录212二.6）；上限取
-        MAX_NESTING_DEPTH=1000（213轮由2000降到1000，见开发疑问记录213二.1）。
+        位置的编译错误（见frontend.utils.count_nesting与.ai_changes/0.1/212二.6）；上限取
+        MAX_NESTING_DEPTH=1000（213轮由2000降到1000，见.ai_changes/0.1/213二.1）。
         """
         command: list[str] = []
         if not self._match_type("L_BRACKET"):
@@ -472,7 +472,7 @@ class ExprParser(GlobalParser):
         if self._match_type("R_BRACKET"):
             self._next()
             return []
-        # 本实参表里是否已经出现过关键字实参（见开发疑问记录68二.7/B17）
+        # 本实参表里是否已经出现过关键字实参（见.ai_changes/0.1/68二.7/B17）
         seen_kwarg: bool = False
         while self._current < self._tokens_num:
             if self._match_type("R_BRACKET"):
@@ -497,7 +497,7 @@ class ExprParser(GlobalParser):
                 # 必须位于实参表最后。原先前端放行、由后端在构造调用AST时才报
                 # "Trying to set an argument without name after keyword arguments."
                 # （`f(a = 1, 2)`因此能过前端），现在按语法错误在实参起点直接
-                # 拒绝（见开发疑问记录68二.7/B17）。位置实参在前、关键字实参在
+                # 拒绝（见.ai_changes/0.1/68二.7/B17）。位置实参在前、关键字实参在
                 # 后（`f(1, a = 2)`）与纯关键字调用不受影响。
                 # 分隔符/右括号不是实参的开头（如`f(a = 1, , b)`的空实参、
                 # `f(a = 1, }`的括号错配）：留给下面的表达式解析报更贴切的
@@ -511,7 +511,7 @@ class ExprParser(GlobalParser):
             # 泛型参数表的尖括号同样要计数：`f::<int, string>(...)`作为实参时，
             # 类型实参之间的逗号不是实参分隔符——原先不计数，实参在第一个逗号处
             # 被截断，其后的记号无法归属而报出与真实原因无关的"Unexpected token"
-            # （见开发疑问记录202二.5）
+            # （见.ai_changes/0.1/202二.5）
             bracket_count: int = 0
             square_bracket_count: int = 0
             curly_bracket_count: int = 0
@@ -595,14 +595,14 @@ class ExprParser(GlobalParser):
                     return None
                 if is_prefix and len(id_list) > 0 and "_this" not in id_list \
                         and self.__type_brackets_then_dot_follow() > 0:
-                    # `int32[].方法名`（未绑定数组方法值，见开发疑问记录244二.7）：
+                    # `int32[].方法名`（未绑定数组方法值，见.ai_changes/0.1/244二.7）：
                     # **类型名**后跟空下标（可多级，`int32[][]`）再接成员，按
                     # "数组类型引用的成员"解析——与`using Ints = int32[];`之后写
                     # `Ints.方法名`同一形状（那条路径一直可用）。改前空下标不产生
                     # 任何命令、类型名被当值引用，报`Type name 'int32' can not be
                     # used as a value`。
                     # 名字不是类型时（`arr[].m`）发**空下标专用**的类型引用命令：
-                    # 后端据此报定向报文（见开发疑问记录245二.6的答复"可以"——
+                    # 后端据此报定向报文（见.ai_changes/0.1/245二.6的答复"可以"——
                     # 原先只报`TypeRef is not a type`，读不出问题在哪）。值后面的
                     # 空下标本就无意义（改前静默丢掉`[]`、当作`arr.m`），两种
                     # 形状都不再有静默分支。
@@ -710,7 +710,7 @@ class ExprParser(GlobalParser):
         结束位置由切分结果确定；子解析器若提前返回，其后的记号会被_next_to跳过而
         不产生任何命令，表达式因而被静默改变含义（如`a >= 0 and b >= 0`中的
         `and b`：and不是运算符，子解析器解析完`0`即返回，余下记号被跳过，生成
-        `a >= 0 >= 0`，见开发疑问记录197）。此处报错并使解析失败，而不是生成错误的
+        `a >= 0 >= 0`，见.ai_changes/0.1/197）。此处报错并使解析失败，而不是生成错误的
         代码。
 
         判据看的是残余记号的**形态**，而不是列举某个"坏记号"清单：合法的提前返回
@@ -721,7 +721,7 @@ class ExprParser(GlobalParser):
         是被静默丢弃的操作数。原先只查标识符与SCOPE，故这些形态直到本轮仍被放行：
         `f(5 5)`的第二个5、`f("a" 5)`的5、`f(true false)`的false、`f(g(1) 2)`的2、
         `(5 5) + 1`里括号内的第二个5、`f(5 (1))`与`f(5[0])`里的一整段后缀都会消失
-        （见开发疑问记录209）。相邻的字符串字面量是合法的（_parse_string会连续读入
+        （见.ai_changes/0.1/209）。相邻的字符串字面量是合法的（_parse_string会连续读入
         拼成一个字面量），故不会留在残余里。
 
         :return: 操作数是否恰好解析到结束位置（否则已报出错误）。
@@ -762,7 +762,7 @@ class ExprParser(GlobalParser):
         原先的写法是建好全部运算符后按源顺序给操作数赋值（`SET_EXPR_LEFT`一次、
         随后全为`SET_EXPR_RIGHT`）：第二个操作数就落进最外层运算符的右侧槽位，
         第三个操作数再赋同一槽位，报内部异常"Expression is already set"，
-        最小例`int w = 2 ** 3 ** 2;`无法编译（见开发疑问记录205）。
+        最小例`int w = 2 ** 3 ** 2;`无法编译（见.ai_changes/0.1/205）。
         """
         token_start, token_end, op_list = self._split_by_bin_op(list(op_maker_commands.keys()), end_pos)
         if len(op_list) == 0:
@@ -824,8 +824,8 @@ class ExprParser(GlobalParser):
         """解析圆括号表达式（分组、调用、元组、类型转换）。
 
         每层圆括号都是一层嵌套：按层计数，超限时报出带源位置的编译错误
-        （见frontend.utils.count_nesting与开发疑问记录212二.6）；上限取
-        MAX_NESTING_DEPTH=1000（213轮由2000降到1000，见开发疑问记录213二.1）。
+        （见frontend.utils.count_nesting与.ai_changes/0.1/212二.6）；上限取
+        MAX_NESTING_DEPTH=1000（213轮由2000降到1000，见.ai_changes/0.1/213二.1）。
         """
         if not self._match_type("L_BRACKET"):
             self._raise_unexpected_token()
@@ -840,7 +840,7 @@ class ExprParser(GlobalParser):
         # 类型转换`(as T)value`：判定须在左括号之后立刻进行——原先该分支位于
         # self._back()之后，那时当前记号又回到了左括号本身，`_match_type("AS")`
         # 永远不成立，手册记载的类型转换因此从未解析成功（`(as int32)x`被当作
-        # 实参列表解析并报"Unexpected token: as"，见开发疑问记录200）。
+        # 实参列表解析并报"Unexpected token: as"，见.ai_changes/0.1/200）。
         if self._match_type("AS"):
             self._next()
             type_name = self._parse_type()
@@ -905,7 +905,7 @@ class ExprParser(GlobalParser):
         end_pos: int = self._current
         self._back_to(start_pos)
         self._next()
-        # 尾随逗号（一元组`(val,)`，见开发疑问记录219二.6）：comma分支把start_pos
+        # 尾随逗号（一元组`(val,)`，见.ai_changes/0.1/219二.6）：comma分支把start_pos
         # 停在逗号上，故此处退回来再前进一格后正好落在本层的`)`上——最后一段是空的。
         # 空段只允许出现在**末尾**，此时不解析表达式（直接解析`)`会报
         # "Unexpected token: )"），且本层的`)`留给下面统一消费：若在此处`_next()`
@@ -924,7 +924,7 @@ class ExprParser(GlobalParser):
             self._next()
         # 子表达式的解析停在本层的右括号上（_parse_expr以end_pos为界，
         # 不在界内消费括号），此处消费它，否则括号表达式之后的后缀
-        # （如(a + 1).toString()）无法解析（见开发疑问记录166）
+        # （如(a + 1).toString()）无法解析（见.ai_changes/0.1/166）
         if self._match_type("R_BRACKET"):
             self._next()
         if is_tuple:
@@ -932,12 +932,12 @@ class ExprParser(GlobalParser):
         # 括号表达式之后允许继续调用与取索引（如(f)(x)、(arr)[0]）：
         # CALLABLE_ENDING是INDEXABLE_ENDING的子状态、后者又是EXPR_ENDING的子状态，
         # 故原先以EXPR_ENDING收尾的用法（二元运算符等）不受影响
-        # （见开发疑问记录175(a)）
+        # （见.ai_changes/0.1/175(a)）
         return ["MAKE EXPR BRACKETS_OP"] + command, _ExprState.CALLABLE_ENDING
 
     @_set_loc_command_with_state
     def _parse_closure_expr(self) -> Optional[tuple[list[str], _ExprState]]:
-        """表达式位置的闭包字面量：一律拒绝（见开发疑问记录68二.7与附录B9）。
+        """表达式位置的闭包字面量：一律拒绝（见.ai_changes/0.1/68二.7与附录B9）。
 
         闭包字面量只支持`auto 名 = sq/fn(...) -> (...) {...};`的**声明语句**形式，
         由全局语句扫描器识别后交给global_parser._parse_closure_stmt直接解析；
@@ -965,8 +965,8 @@ class ExprParser(GlobalParser):
         """解析花括号表达式（对象更新）。
 
         每层花括号都是一层嵌套：按层计数，超限时报出带源位置的编译错误
-        （见frontend.utils.count_nesting与开发疑问记录212二.6）；上限取
-        MAX_NESTING_DEPTH=1000（213轮由2000降到1000，见开发疑问记录213二.1）。
+        （见frontend.utils.count_nesting与.ai_changes/0.1/212二.6）；上限取
+        MAX_NESTING_DEPTH=1000（213轮由2000降到1000，见.ai_changes/0.1/213二.1）。
         """
         if not self._match_type("L_CURLY_BRACKET"):
             self._raise_unexpected_token()
@@ -988,7 +988,7 @@ class ExprParser(GlobalParser):
         只数圆括号：方括号/花括号/泛型尖括号不影响圆括号配平，嵌套的元组
         类型与内层短lambda各有自己的括号计数。操作数位置的`(...)`后跟`->`
         只有短lambda一种解释（函数类型引用不在操作数位置出现，见grammar_zh.md
-        附录B22与开发疑问记录81），判据无歧义；括号倒挂/找不到配平（EOF）按
+        附录B22与.ai_changes/0.1/81），判据无歧义；括号倒挂/找不到配平（EOF）按
         非短lambda处理，交给既有括号表达式解析给出报错。
         """
         pos: int = self._current
@@ -1032,7 +1032,7 @@ class ExprParser(GlobalParser):
         匿名DEF紧随（打开函数作用域与SQ执行态）、体块、逐条赋值、DEF完成、
         SET_DEF挂接。
 
-        - 至少一个参数：零参`()`与零参函数类型同形，按81.txt的设计取舍拒绝，
+        - 至少一个参数：零参`()`与零参函数类型同形，按276.txt的设计取舍拒绝，
           提示写显式闭包；参数表不允许尾随逗号（与函数形参同一口径）。
         - 参数类型复用**声明位置**的类型文本扫描器（GlobalParser._parse_type：
         含导入别名限定、成员名改写与类型切片复核）——表达式解析器自己的
@@ -1041,7 +1041,7 @@ class ExprParser(GlobalParser):
           _parse_expr_ends_with的QUESTION计数保护），尾随逗号与调用实参表
           同一口径；空列表拒绝。
         - 槽位名`$1..$n`：`$`不属于用户标识符字符集（词法层在cpart外拒绝，
-          见lexer与开发疑问记录222二.5），永不与用户形参冲突。
+          见lexer与.ai_changes/0.1/222二.5），永不与用户形参冲突。
         """
         if not self._match_type("L_BRACKET"):
             self._raise_unexpected_token()
@@ -1149,7 +1149,7 @@ class ExprParser(GlobalParser):
         _parse_expr_ends_with的QUESTION计数保护，不会截断项；键与值都允许是
         任意表达式（含三目、括号内逗号等）。同一字面量内两种形态混用报定向
         错误（`{k: v, x}`与`{x, k: v}`），不给"猜测其中一种"的假成功。
-        尾随逗号与数组字面量同一口径（`{1, 2,}`合法，见开发疑问记录68二.7/B10）；
+        尾随逗号与数组字面量同一口径（`{1, 2,}`合法，见.ai_changes/0.1/68二.7/B10）；
         空项（`{,}`、`{k:}`、`{:v}`）按"缺少表达式"报出。
         """
         if not self._match_type("L_CURLY_BRACKET"):
@@ -1232,7 +1232,7 @@ class ExprParser(GlobalParser):
         # 首个记号必须在此单独计数：循环体先_next再检查括号，因而看不到起始记号，
         # 若表达式以括号开头（如`(cond ? a : b) + x`、`[a ? b : c][0]`），
         # 括号内的`?`会被当作顶层`?`而在此提前结束扫描，括号之后的部分被静默丢弃
-        # （语句中余下的记号不再产生任何命令，见开发疑问记录193）。
+        # （语句中余下的记号不再产生任何命令，见.ai_changes/0.1/193）。
         if self._match_type("L_BRACKET"):
             bracket_count += 1
         elif self._match_type("L_SQUARE_BRACKET"):
@@ -1243,7 +1243,7 @@ class ExprParser(GlobalParser):
         # 再被下面的循环条件当成终结符。外层左括号由调用者先行消费（数组字面量的
         # `[`、对象更新体的`{`、索引项的`[`），并未计入此处的计数，故`t[0] + 1`里的
         # `]`曾按"计数回到1"被判成外层右界，元素被截成`t[0]`、其后的`+ 1`另成一个
-        # 元素（见开发疑问记录204五）
+        # 元素（见.ai_changes/0.1/204五）
         matched_closer: bool = False
         start_pos: int = self._current
         while self._current < self._tokens_num and (
@@ -1291,7 +1291,7 @@ class ExprParser(GlobalParser):
         """解析以分隔符分割的表达式列表。
 
         allow_trailing_comma：消费掉分隔符（逗号）后若立刻落在结束记号上，
-        一并接受。仅用于数组字面量（`[1, 2,]`，见开发疑问记录68二.7/B10）；
+        一并接受。仅用于数组字面量（`[1, 2,]`，见.ai_changes/0.1/68二.7/B10）；
         索引列表与对象更新项保持原行为。空列表`[,]`与连续逗号`[1,,2]`不受
         影响：本分支只在**已解析出元素**后、刚跳过逗号时生效，而空的末段在
         这里被当作"尾随逗号"而不是"缺少元素"。
@@ -1335,7 +1335,7 @@ class ExprParser(GlobalParser):
         if self._match_types(["GT", "RSHIFT"]):
             # 空的类型实参列表（如`f::<>(...)`）：此处即可判定，不必交给_parse_type
             # ——原先它会按类型解析`>`并报出"Unexpected token: >"，与真实原因无关。
-            # 文本与后端GenericCall.finish的校验一致（见开发疑问记录203一.10）
+            # 文本与后端GenericCall.finish的校验一致（见.ai_changes/0.1/203一.10）
             self._raise("Type arguments should not be empty")
             return None
         result = self._parse_type_list(["CALL ADD_TYPE_ARG"])
@@ -1363,7 +1363,7 @@ class ExprParser(GlobalParser):
             value: Optional[int] = _parse_int_literal_value(value_text)
             if value is None:
                 # 该进制里含非法数字（`08`、`0x`、`0o8`…）：按普通编译错误报出，
-                # 而不是抛Python的ValueError回溯（见开发疑问记录223五H2）
+                # 而不是抛Python的ValueError回溯（见.ai_changes/0.1/223五H2）
                 self._raise(f"Invalid integer literal: {value_text}")
                 return None
             if value > _INT32_MAX:
@@ -1572,7 +1572,7 @@ class ExprParser(GlobalParser):
         # 上界省略而写了步长（如s[a::c]）：方括号内的SCOPE在加载记号时已被拆成
         # 两个相邻的COLON（见global_parser._expand_scope_tokens），越过第一个
         # 冒号即落在第二个冒号上，此处不再解析上界——不发SET_END，上界按"没写"
-        # 处理（hasEnd=0，见开发疑问记录206一.5(b)与205）
+        # 处理（hasEnd=0，见.ai_changes/0.1/206一.5(b)与205）
         if stop_token_begin is not None and self._current != step_token_begin:
             if step_token_begin is not None:
                 stop_expr_end_pos: int = step_token_begin - 1
@@ -1588,7 +1588,7 @@ class ExprParser(GlobalParser):
                 return command, _ExprState.CALLABLE_ENDING
         self._next()
         # 步长也省略时（s[a::]、s[a:b:]、s[::]）此处已落在end_pos上：不发
-        # SET_STEP，步长取默认值1（见开发疑问记录206一.5(b)）
+        # SET_STEP，步长取默认值1（见.ai_changes/0.1/206一.5(b)）
         if self._current >= end_pos:
             return command, _ExprState.CALLABLE_ENDING
         step_result = self._parse_question_expr(end_pos)
@@ -1603,8 +1603,8 @@ class ExprParser(GlobalParser):
         """解析方括号表达式（数组、索引）。
 
         每层方括号都是一层嵌套：按层计数，超限时报出带源位置的编译错误
-        （见frontend.utils.count_nesting与开发疑问记录212二.6）；上限取
-        MAX_NESTING_DEPTH=1000（213轮由2000降到1000，见开发疑问记录213二.1）。
+        （见frontend.utils.count_nesting与.ai_changes/0.1/212二.6）；上限取
+        MAX_NESTING_DEPTH=1000（213轮由2000降到1000，见.ai_changes/0.1/213二.1）。
         """
         if not self._match_type("L_SQUARE_BRACKET"):
             self._raise_unexpected_token()
@@ -1621,7 +1621,7 @@ class ExprParser(GlobalParser):
             result = self._parse_expr_splits_with(["COMMA"], ["R_SQUARE_BRACKET"], ["CALL ADD_ARG"], self._parse_expr)
         else:
             # 数组字面量允许尾随逗号（`[1, 2,]`）；索引列表`a[i,]`不允许（见
-            # 开发疑问记录68二.7/B10）
+            # .ai_changes/0.1/68二.7/B10）
             result = self._parse_expr_splits_with(["COMMA"], ["R_SQUARE_BRACKET"], ["CALL ADD_VALUE"],
                                                   self._parse_expr, allow_trailing_comma=True)
         if result is None:
@@ -1639,7 +1639,7 @@ class ExprParser(GlobalParser):
         "Hello, world!\\n"），但后端仍会对载荷做一趟转义扫描，故须先把原文
         编码成"扫描后还原为原文"的载荷：反斜杠加倍、换行与空格写成\n与\s
         （与普通字符串一致）。原先只加倍了反斜杠，原始字符串里的空格会被
-        命令的分词吃掉（见开发疑问记录204五）。
+        命令的分词吃掉（见.ai_changes/0.1/204五）。
         """
         return content.replace("\\", "\\\\").replace("\n", "\\n").replace(" ", "\\s")
 
@@ -1648,7 +1648,7 @@ class ExprParser(GlobalParser):
         r"""把普通字符串（含三引号长字符串）的原文编码为命令载荷。
 
         载荷约定（与后端compiler_vm.__decode_string_payload的单趟解码、
-        表达式层StringLiteral._unescape的转义表一致，见开发疑问记录204五）：
+        表达式层StringLiteral._unescape的转义表一致，见.ai_changes/0.1/204五）：
         * 真实空格写成`\s`（命令按空格分词且执行时会strip，原样写会丢空格）；
         * 真实换行写成`\n`（与转义表的`\n`写法相同，由_unescape还原为换行）；
         * `\\`（源文的转义反斜杠，值为一个反斜杠）整对原样写出；
@@ -1659,7 +1659,7 @@ class ExprParser(GlobalParser):
         `\\`再写出。否则它与后面那个字符凑出的`\s`/`\n`会与"编码出来的空格/
         换行"撞车：`"\\s"`（值 反斜杠+s）与`"\s"`（值 空格）的载荷都成了
         `\s`，而后者必被解码成空格。加倍后这两个反斜杠自成一对，后端扫描时
-        整对跳过，后面的s不再与它配对（见开发疑问记录204五）。
+        整对跳过，后面的s不再与它配对（见.ai_changes/0.1/204五）。
         """
         result: list[str] = []
         index: int = 0
@@ -1781,7 +1781,7 @@ class ExprParser(GlobalParser):
         `::<T>`分支在匹配后先跳过GENERIC_START记号：原先缺少这一步，递归调用
         _parse_type_list时当前记号仍是`::<`，内层_parse_type因此直接报
         "Unexpected token: :<"，泛型函数的类型实参于是不能写成泛型类型
-        （如`idOf::<Box::<int>>(b)`，见开发疑问记录202二.6(b)）。泛型类的构造
+        （如`idOf::<Box::<int>>(b)`，见.ai_changes/0.1/202二.6(b)）。泛型类的构造
         调用`Box::<Box::<int>>(...)`此前正常只是因为声明位置由global_parser的
         类型解析器处理，与表达式位置无关。
 
@@ -1789,7 +1789,7 @@ class ExprParser(GlobalParser):
         _type_extra_closures，供_parse_type_list递减自己的层级（见其注释）。
 
         表达式位置的类型语法（类型转换`(as T)value`与泛型实参`f::<T>(...)`）
-        从本轮（215）起也要按层计数（见开发疑问记录215二.5）：本方法经_parse_type_list
+        从本轮（215）起也要按层计数（见.ai_changes/0.1/215二.5）：本方法经_parse_type_list
         递归解析嵌套的元组/泛型类型，**每层嵌套恰好经过本方法一次**，故装饰
         count_nesting(MAX_NESTING_DEPTH)；数组后缀`[]`由本方法末尾的循环顺序
         消费、不进递归（同一层的多个后缀不会互相累计），故在那里按本层的
@@ -1804,7 +1804,7 @@ class ExprParser(GlobalParser):
             # 手册允许多种位置书写限定名（"泛型"一节：声明与表达式两种位置均可；
             # "类型转换"一节同样），而表达式位置原先只接受单个标识符——类型实参
             # `f::<mod.Class>(...)`与转换`(as mod.Class)value`都在点号处报
-            # `Unexpected token: .`（见开发疑问记录232五D1）。逐个消费`DOT IDENTIFIER`
+            # `Unexpected token: .`（见.ai_changes/0.1/232五D1）。逐个消费`DOT IDENTIFIER`
             # 并拼成一个类型名（类型名进的是按空白分割的命令流，故各段之间不能有
             # 空格），与声明位置（global_parser._parse_type）同一形状。只看DOT之后
             # 紧跟标识符的情形，其余（如点号后是空白/其它记号）交给上层的既有报错。
@@ -1819,7 +1819,7 @@ class ExprParser(GlobalParser):
             # `maybe::<array.Array::<int32>>(...)`按别名原名查找会报
             # `Type array.Array not found`——别名此前只在**声明**位置被改写，
             # 表达式位置（类型实参与转换）的类型名按用户书写原样进命令流
-            # （见开发疑问记录238五）。本方法经_parse_type_list递归解析嵌套类型，
+            # （见.ai_changes/0.1/238五）。本方法经_parse_type_list递归解析嵌套类型，
             # 故`array.Array::<array.Array::<int32>>`里里外外两层都在此改写。
             type_name: str = ".".join(type_name_parts)
             imported_type_name: Optional[str] = self._import_qualified_type_name(type_name)
@@ -1845,7 +1845,7 @@ class ExprParser(GlobalParser):
             result.append("MAKE EXPR TUPLE_TYPE_REF")
             self._next()
             if self._match_type("R_BRACKET"):
-                # 空元组类型`()`（第266轮起，见开发疑问记录266二.3/二.5）：
+                # 空元组类型`()`（第266轮起，见.ai_changes/0.1/266二.3/二.5）：
                 # 表达式位置的类型语法（转换`(as ()[])x`、泛型实参`id::<()>`、
                 # 函数类型`() -> (int32)`）原先要求类型表至少一项，`()`在
                 # `_parse_type_list`的首项处报`Unexpected token: )`；空元组
@@ -1869,7 +1869,7 @@ class ExprParser(GlobalParser):
                     return None
                 result.append("MAKE EXPR TUPLE_TYPE_REF")
                 self._next()
-                # 空的返回组`()`（`(as () -> ())x`，见开发疑问记录266二.2）：
+                # 空的返回组`()`（`(as () -> ())x`，见.ai_changes/0.1/266二.2）：
                 # 返回表没有元素，直接越过闭合括号
                 if self._match_type("R_BRACKET"):
                     self._next()
@@ -1882,7 +1882,7 @@ class ExprParser(GlobalParser):
                 # 命令名与后端注册的一致（见compiler_vm.py的SET_RETURN_TYPES）：
                 # 原先写的是单数 SET_RETURN_TYPE，后端没有这个名字，于是**表达式位置**
                 # 出现函数类型（如`(as (int)->(int))x`、泛型实参写函数类型）时以
-                # KeyError: 'SET_RETURN_TYPE' 崩掉编译器（见开发疑问记录216）
+                # KeyError: 'SET_RETURN_TYPE' 崩掉编译器（见.ai_changes/0.1/216）
                 result += ["CALL FINISH", "CALL SET_RETURN_TYPES", "CALL FINISH"]
                 if inner_result[1] < 0:
                     self._type_extra_closures = -inner_result[1]
@@ -1895,14 +1895,14 @@ class ExprParser(GlobalParser):
             # 数组后缀`[]`由本循环顺序消费、不进递归，同一层的兄弟后缀（`int[][]`）
             # 与同层多元素（`(int, int, int)`）都不会互相累计，故这里按"本类型自身的
             # 第几个后缀"计数，并加上本方法在解析阶梯上的层号（self._nesting_depth，
-            # 由count_nesting维护）与上限比较（见开发疑问记录215二.5）
+            # 由count_nesting维护）与上限比较（见.ai_changes/0.1/215二.5）
             array_depth += 1
             if self._nesting_depth + array_depth > MAX_NESTING_DEPTH:
                 self._raise(NESTING_TOO_DEEP_MESSAGE)
                 return None
             # 元素类型的引用由SET_TYPE取用后须显式弹出（SET_TYPE不弹出，见上）：
             # 否则上层（如`f::<int[]>(...)`）取到的栈顶是元素类型的引用而不是
-            # 数组类型的引用（见开发疑问记录200）
+            # 数组类型的引用（见.ai_changes/0.1/200）
             result = ["MAKE EXPR ARRAY_TYPE_REF"] + result + ["CALL SET_TYPE", "CALL POP"]
             self._next()
             if not self._match_type("R_SQUARE_BRACKET"):
@@ -1935,7 +1935,7 @@ class ExprParser(GlobalParser):
                 # 陈旧值就会把本层自己的闭合也当成"已被内层消费"——三层嵌套泛型
                 # （`Box::<Box::<Box::<int32>>>(x)`，闭合记号是`>>`+`>`）因此在
                 # 表达式位置报`Unexpected token: (`（两层时恰好抵消、不触发；见
-                # 开发疑问记录239五的agParse探针N_deep_*与_parse_type的计数器）
+                # .ai_changes/0.1/239五的agParse探针N_deep_*与_parse_type的计数器）
                 self._type_extra_closures = 0
                 result += inner_result + type_ending_commands
                 if extra_closures > 0:
@@ -1947,7 +1947,7 @@ class ExprParser(GlobalParser):
                 return result, 0
             elif self._match_type("COMMA") and expect_comma:
                 self._next()
-                # 尾随逗号（一元组类型`(T,)`，见开发疑问记录219二.6）：逗号之后直接
+                # 尾随逗号（一元组类型`(T,)`，见.ai_changes/0.1/219二.6）：逗号之后直接
                 # 闭合本层，与CPython的`(val,)`同形；只认`)`（本列表的元组形态），
                 # 泛型实参表的`::<int,>`（由GT/RSHIFT闭合）仍按原样报错。
                 if self._match_type("R_BRACKET"):
@@ -1999,10 +1999,10 @@ class ExprParser(GlobalParser):
     def _parse_update(self) -> Optional[list[str]]:
         """解析对象更新表达式（花括号内的属性和索引更新）。
 
-        分隔符只允许**分号**（见开发疑问记录256二.9的答复与_UPDATE_ITEM_SEPARATORS）：
+        分隔符只允许**分号**（见.ai_changes/0.1/256二.9的答复与_UPDATE_ITEM_SEPARATORS）：
         空块合法；最后一项后的分号可省略；尾随分号合法。逗号、前导分号与
         连续分号都是**编译错误**（改前逗号是等价分隔符、前导/连续分隔符被静默
-        接受，见开发疑问记录207五.6与255三.6）。
+        接受，见.ai_changes/0.1/207五.6与255三.6）。
         """
         command: list[str] = []
         if not self._match_type("L_CURLY_BRACKET"):
@@ -2055,7 +2055,7 @@ class ExprParser(GlobalParser):
                 self._raise_unexpected_token()
                 return None
         # 记号耗尽：位置落在记号流末尾（语句被截断时甚至指到文件末尾），与真正的
-        # 问题（这个块没有配对的`}`）无关，故改报块起始位置（见开发疑问记录207五.6）
+        # 问题（这个块没有配对的`}`）无关，故改报块起始位置（见.ai_changes/0.1/207五.6）
         self._src_info.set_loc(start_line, start_col, start_line, start_col)
         self._raise(f"Unexpected end of expression: the object update block starting at line "
                     f"{start_line} col {start_col} has no matching '}}'")
@@ -2092,7 +2092,7 @@ class ExprParser(GlobalParser):
                     return None
                 command: list[str] = ["MAKE EXPR UPDATE"] + source_result + \
                                       ["CALL SET_SRC_EXPR"] + modifier_result[0]
-                # 裸链式写法`p => {.a = 1} => {.b = 2}`（开发疑问记录253二.10的
+                # 裸链式写法`p => {.a = 1} => {.b = 2}`（.ai_changes/0.1/253二.10的
                 # 答复"可以按此修并覆盖裸链式写法"）：按左结合逐段包装，
                 # 等价于`(p => {.a = 1}) => {.b = 2}`——后一段的源是前一段的
                 # 更新式。原先这里只消费第一个`=>`就返回，第二个留在记号流里，
@@ -2116,7 +2116,7 @@ class ExprParser(GlobalParser):
         return result[0]
 
     def _reject_closure_value(self) -> None:
-        """更新项的值位置遇到闭包字面量时给出定向错误（见开发疑问记录256五·D256-4）。
+        """更新项的值位置遇到闭包字面量时给出定向错误（见.ai_changes/0.1/256五·D256-4）。
 
         闭包只能以`auto 名 = sq/fn(...) -> (...) { ... };`的**声明语句**引入，
         表达式位置不支持。语句扫描器在花括号外会先行识别并拒绝；更新块内
@@ -2181,7 +2181,7 @@ class ExprParser(GlobalParser):
         原先本函数对同一段区间会被优先级阶梯上的**每一层**各扫一遍：最松的一层
         没找到本层运算符就把整段原样交给下一层，11层各扫一遍同一区间。区间本身还
         随调用链嵌套（`f(g(h(...)))`的每层区间几乎同样长），两者相乘使整次编译的
-        这一形状是O(n²)（见开发疑问记录225二.2(b)；实测callchain400：4466次调用、
+        这一形状是O(n²)（见.ai_changes/0.1/225二.2(b)；实测callchain400：4466次调用、
         平均区间1187个记号、占编译墙钟64.5%）。
 
         改为"每段区间只分类一次"：区间内**顶层运算符**与具体是哪一层无关，一次
@@ -2279,7 +2279,7 @@ class ExprParser(GlobalParser):
                     next_pos += 1
                 classified.append((pos, types[0], next_pos))
                 # 不移到操作数的第二个记号：_next会跳过操作数的首个记号，
-                # 使其后的括号不再被计数（如a + (b + 1).y中的(，见开发疑问记录166）
+                # 使其后的括号不再被计数（如a + (b + 1).y中的(，见.ai_changes/0.1/166）
                 pos = next_pos
                 last_pos = pos
                 continue

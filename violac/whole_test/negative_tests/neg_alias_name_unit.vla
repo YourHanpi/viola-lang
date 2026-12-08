@@ -1,5 +1,5 @@
 // unit 在类型位置有专门含义（空元组类型`()`的名字），不能作别名名
-// （开发疑问记录265五·D50；第279轮起由void改名为unit）。
+// （.ai_changes/0.1/265五·D50；第279轮起由void改名为unit）。
 // 期望报错：The type name 'unit' can not be used as an alias name
 using unit = int32;
 

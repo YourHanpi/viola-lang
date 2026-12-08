@@ -1,4 +1,4 @@
-// 抽象类不能被实例化（开发疑问记录247五·D2）：手册写明"使之成为抽象类（不能
+// 抽象类不能被实例化（.ai_changes/0.1/247五·D2）：手册写明"使之成为抽象类（不能
 // 被实例化）"，而改前带自定义构造的抽象类会被正常构造出来；没有构造时又落到
 // 误导性的 `Method not found: A.__new__()`。
 // 期望报错：Abstract class NegAbsInst247 can not be instantiated

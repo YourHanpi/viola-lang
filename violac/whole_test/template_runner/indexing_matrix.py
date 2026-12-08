@@ -1,4 +1,4 @@
-"""Random filler for the indexing_matrix test template (见开发疑问记录205).
+"""Random filler for the indexing_matrix test template (见.ai_changes/0.1/205).
 
 Usage:
     python indexing_matrix.py <project_id> [<project_id> ...]
@@ -66,7 +66,7 @@ def generate(project_id: str) -> None:
     n = count
     neg_n = -n
 
-    # ---- 负步长（见开发疑问记录208）的期望值：一律由CPython算出 ----
+    # ---- 负步长（见.ai_changes/0.1/208）的期望值：一律由CPython算出 ----
     # 扩展切片赋值 a[n-1:1:-2] 的命中下标序列与新值（个数必须与命中个数相等，
     # 否则按CPython的ValueError文案报错）
     neg_hits = negative_step_hits(n)
@@ -171,7 +171,7 @@ def generate(project_id: str) -> None:
         "${D_STEP2}": dump(values[1:5:3]),
         "${D_STEP3}": dump(values[-4:-1:2]),
         "${D_STEP_OMIT2}": dump(values[::2]),
-        # 负步长（见开发疑问记录208）：省略下界/写出下界0、写出的负下界、
+        # 负步长（见.ai_changes/0.1/208）：省略下界/写出下界0、写出的负下界、
         # 变量形式的边界与步长，期望值都取自CPython
         "${D_REV}": dump(values[::-1]),
         "${D_REV_FROM_0}": dump(values[0::-1]),
@@ -186,7 +186,7 @@ def generate(project_id: str) -> None:
         "${D_STEP_1_3}": dump(values[1::3]),
         "${D_TMP_SLICE_13}": dump(values[1:3]),
         "${D_INS_FRONT}": dump([ins] + values),
-        # insert(-1,...)：负数从末尾计数，即插在末元素之前（见开发疑问记录206一.4(a)）
+        # insert(-1,...)：负数从末尾计数，即插在末元素之前（见.ai_changes/0.1/206一.4(a)）
         "${D_INS_BEFORE_LAST}": dump(values[:-1] + [ins] + values[-1:]),
         "${D_INS_AT2}": dump(values[:2] + [ins] + values[2:]),
         "${D_INS_END}": dump(values + [ins]),
@@ -202,7 +202,7 @@ def generate(project_id: str) -> None:
         "${D_PATCH_GROW}": dump(values[:1] + [patch[0], patch[1], patch[2]] + values[3:]),
         "${D_PATCH_INS}": dump(values[:2] + [patch[0]] + values[2:]),
         # 扩展切片赋值（步长不为1）：按CPython口径逐位置替换，[1:5:2]命中下标1与3
-        # （见开发疑问记录207五.11）
+        # （见.ai_changes/0.1/207五.11）
         "${D_PATCH_STEP}": dump(values[:1] + [patch[0], values[2], patch[1]] + values[4:]),
         "${D_M_LAST_ROW}": dump(row2),
         "${D_M_MID_ROW}": dump(row1),
@@ -219,21 +219,21 @@ def generate(project_id: str) -> None:
         "${S_MID}": digits[-3:-1],
 
         # 运行期异常文本：越界的下标按用户书写的原始（有符号）值报出
-        # （内部访问仍用归一化后的下标；见开发疑问记录206一.4(b)）
+        # （内部访问仍用归一化后的下标；见.ai_changes/0.1/206一.4(b)）
         "${MSG_NEG_OOB}": f"array index out of range: {-(n + 1)} (size: {n})",
         "${MSG_NEG_OOB2}": f"array index out of range: -100 (size: {n})",
         "${MSG_POS_OOB}": f"array index out of range: {n} (size: {n})",
-        # 切片赋值的范围报错给出书写的起止值（见开发疑问记录206一.4(b)），并在
-        # 归一化值与书写值不同时双写（见开发疑问记录208二.4）：a[3:1]两个值都
+        # 切片赋值的范围报错给出书写的起止值（见.ai_changes/0.1/206一.4(b)），并在
+        # 归一化值与书写值不同时双写（见.ai_changes/0.1/208二.4）：a[3:1]两个值都
         # 未越界故与归一化后相同（不带箭头），a[2:-100]的end归一化后是0（原先
         # 只报截断后的0、看不出书写了什么）
         "${MSG_SLICE_31}": "array slice range is invalid: start 3 > end 1",
         "${MSG_SLICE_2NEG}": "array slice range is invalid: start 2 > end -100→0",
-        # 扩展切片赋值的长度不符（文案与CPython的ValueError一致，见开发疑问记录207五.11）
+        # 扩展切片赋值的长度不符（文案与CPython的ValueError一致，见.ai_changes/0.1/207五.11）
         "${MSG_SLICE_SIZE}":
             "attempt to assign sequence of size 1 to extended slice of size 2",
         # 负步长的扩展切片赋值：命中个数由CPython算出，给出的个数若不符即报同一条文案
-        # （见开发疑问记录208）
+        # （见.ai_changes/0.1/208）
         "${MSG_SLICE_SIZE_NEG}":
             f"attempt to assign sequence of size 1 to extended slice of size {len(neg_hits)}",
 
@@ -254,7 +254,7 @@ def generate(project_id: str) -> None:
         print(f"WARNING: unresolved placeholders: {remaining}")
 
     # 模板目录里不应留下编译缓存（本目录被.gitignore覆盖，但别让它跟着模板一起
-    # 进入仓库快照：见开发疑问记录205）
+    # 进入仓库快照：见.ai_changes/0.1/205）
     for leftover in ("__viola_cache__", "__log__"):
         shutil.rmtree(os.path.join(template_dir, leftover), ignore_errors=True)
 

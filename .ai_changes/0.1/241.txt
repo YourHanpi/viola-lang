@@ -1,0 +1,396 @@
+Viola 0.1 当前仍存在的开发疑问（第241条汇总）
+
+来源：240.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实——二.1"引入递归
+      深度上限"（自嵌套泛型自动展开到4层，更深层按未展开壳处理、需显式写出）；
+      二.2"可以先维持现状"（多返回值尾递归的保守边界不动）；二.3"必须修好"
+      （异步并行恢复可扩展：1M轮异步任务6.3s→0.36s、4×0.25M并行0.14s，见三.8）；
+      二.4"应当补充实现"（os.path的normcase/expanduser/expandvars）；
+      二.5"应当放宽"（os.lseek/ftruncate到int64）；二.6"确认"（statvfs保守值维持）；
+      二.7"可以"（手册明确Windows no-op名单）；二.8"是的"（异步单目标元组）；
+      二.9"尽可能修"（方法名作值）；二.10/二.11"按位置参数类型/按声明类型选重载"；
+      二.12"可以"（double→float64显示统一+别名））。
+汇总日期：2026-10-06（本地master提交：9415b94；仅本地，未推送远程）。
+（241-196.txt与探针目录均不入库：`开发疑问记录/`与`violac/whole_test/scratch_*/`都在
+.gitignore里。）
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录241"。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接240.txt与本轮新记录）
+
+本节的编号沿用 240.txt 一（删去本轮已解决的条目：45一.14的os.path/位宽两处、
+45一.26的异步单目标多返回值、45一.44~46三条"新·240"），状态有变化的条目在开头标注。
+
+ 1. 【38一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2）。
+ 2. 【38一.2】线程相关、0.1已接受的语义：(b)`retireIdleTopOne`刻意不释放退役线程
+    对象——本轮ASan量化：每退役一个线程泄漏1.6KB（16B对象+两个栈结构+两个容量64
+    的数组），p05_churn 60轮增删2线程实测190080B/600次分配，与设计注释一致；
+    (c)`reportPendingExceptions`的等待仍无上限，但本轮补上了代做、停滞诊断与
+    有界阻塞（见五.5），不再"静默挂死"。
+ 3. 【38一.3】tuple/数组的其它类型检查缺口：本轮补了"函数值数组字面量的元素签名"
+    （见五.2），仍未穷举（元组字面量元素是否同样检查未逐一验证，见二.7(e)；
+    本轮三份探索报告见五）。
+ 4. 【38一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发。
+ 5. 【38一.5】磁盘/缓存：本轮开工时C:盘空闲约42GB，收工时约38GB（跑板期间一度
+    降到达35GB，未清理）；`CACHE_VERSION`本轮递增到`viola-0.1-alpha2-cache-44`；
+    zig全局缓存本轮未测（重测耗时长），未做清理。
+ 6. 【38一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+ 7. 【38一.7】跨模块类登记表的只增不减：未动。
+ 8. 【38一.8】"使用未赋值的变量"检查的判据边界（路径不敏感等）：219.txt二.8答复
+    "可以不做"。
+ 9. 【38一.9】编译器的嵌套深度上限仍未消除（写产物阶段的C栈预算）。
+10. 【38一.10】数组字面量/数组类型的体积限制：未做代码处理（手册已写明）。
+11. 【38一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+12. 【38一.12】`unsafe`类的局部变量永不被析构（216.txt二.1答复"认可"）。
+13. 【38一.13】"函数类型外套一层括号"的两种写法都不成立；支持它是不兼容改动。
+14. 【38一.14·本轮已办】标准库API面小于CPython的两处已补（os.path三函数、
+    lseek/ftruncate位宽）；其余仍属0.2的补全范围。
+15. 【38一.15】`_heapwalk`统计CRT活堆字节不可用：测量备忘。
+16. 【38一.16】`type_is_fully_concrete(None)`仍返回True（说明写在文档里）。
+17. 【38一.17】尾递归的析构体：仍按216口径（`suppress_body_jump_marks`）。
+18. 【38一.18】析构体里"重抛的正是进入时那条异常"时多持有一份引用：未动。
+19. 【38一.19】标准库API面清单：0.2范围。
+20. 【38一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+21. 【38一.21】构造函数的隐式成员槽位清理范围：未逐一构造用例。
+22. 【38一.22】接口元素/`ptr`元素的元组`toString`：维持原样（明确报错、不静默）。
+23. 【38一.24】锁"持有者存活但锁记录无取得时刻"的mtime兜底：未动。
+24. 【38一.25】异步"捕获闭包"的UAF已修（224）；"若日后把具名函数的直接调用也改成
+    按结构体传递，需要同步加上持有"这一条备忘仍在。
+25. 【38一.26】异步变量必须被取用（否则进程退出时挂起）：不加编译期警告/运行期报告。
+26. 【38一.27·本轮已办】异步多返回值调用的单目标形状已支持（auto与显式元组目标，
+    见三.1）。
+27. 【38一.29】路径字符串仍按WTF-8（`toCharString`）；`print`/`perror`的写出已按
+    surrogateescape（227），路径那条路未动。
+28. 【38一.30】`math.min`/`max`的相等口径：两个操作数相等（含`±0`）时返回第二个。
+29. 【38一.33/34/35】`os.rmtree`顶层reparse的判据比CPython宽；POSIX侧顶层符号链接的
+    异常文本与CPython不同；Windows上文件操作族不带`(WinError n)`后缀。均未动。
+30. 【38一.32·环境】`viola_libs/`目录曾在227.txt记录的时段整目录消失（原因未定位）；
+    本轮未再发生（每轮开工与收工都核对目录完整）；恢复方式仍是
+    `git checkout HEAD -- viola_libs/`。
+31. 【38一.33】`"ab" * -1`（`ljust`/`rjust`/`zfill`/`repeat`同理）以不可捕获的方式
+    终止进程并打印OOM消息：有意偏离CPython，手册已写明。
+32. 【38一.36】类自己（或互相引用）的名字在类体内不算已声明：`class A { public A
+    next; }`报`Type A not found`（链表/树这类自引用结构目前写不出来）。本轮对抗
+    探索复核（含泛型变体`A::<B::<T>>`）仍未动。
+33. 【38一.35】`cpart sq`的"提前return"缺口：232.txt二.1答复"接受现状"。
+34. 【38一.36】默认形参值是模块初始化期急切物化的：232.txt二.2答复"暂不需要"改。
+35. 【38一.38】折叠期**不可判定**的浮点常量（long double来源等）在浮点→整型时保持
+    运行期助手（行为正确，但不给编译期报错）。
+36. 【38一.40】`cpart`里手写的C转换不受检查（编译器不解析那段的类型）。
+37. 【38一.43】NUL路径文本按Windows CPython的`embedded null character`（两平台
+    统一）：233.txt二.4的答复是"保持现状即可"，未动。
+38. 【40一.42·测试基建】`arg_owner`族（`tt_live()`堆字节测量）在满载下偶发：
+    本轮`arg_owner_1`在4分片跑板里失败一次（BOUND=16384），单独重跑**4/4 PASS**，
+    与编译器无关（同38一.43的BOUND=16384堆字节噪声）。
+39. 【41一.44】`fn`函数体内的**子句体**（catch/finally体）仍是按需执行的块
+    （238.txt二.6的答复"可以保持现状"，未动）。
+40. 【41一.45】`a[i] == v;`等运算符表达式语句被接受（238.txt二.4的答复"不需要"
+    警告，未动）。
+41. 【41一.47】异步等待点放置新口径下的行为差（等待点未执行时任务异常的时机）：
+    已写进手册，行为未变。
+42. 【41二·记录】运行库对"NULL数组"的失败口径与"NULL分隔符与显式空串同口径"
+    （236轮统一，非问答项）：维持。
+43. 【新·241】主线程卡在**不经过任何收敛点的长cpart调用**里时，工作线程的
+    资源请求仍要等它返回（本轮D2修复已覆盖"纯计算的生成代码"，cpart内部没有
+    收敛点；见二.4）。
+44. 【新·241】本轮对抗探索复核的**既有缺口**清单（HEAD同样，非本轮引入）见二.7，
+    包括：具名元组的复合元素类型不可写、静态成员的类型提到自嵌套实例/数组`= []`
+    时生成的C编不过、首次使用处的内联嵌套泛型构造`Method not found`、重载方法作值
+    不按声明类型选、接收者按关键字传参在运行期才报错、生成C的
+    `-Wpointer-to-int-cast`警告。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1. 【中·口径】自嵌套泛型的自动展开深度上限（240.txt二.1的答复"引入递归深度上限"）：
+    实现为编译器内命名常量`MAX_SELF_NESTING_DEPTH = 4`（symbol.py）：模板体内的
+    自嵌套实例自动展开到第4层，第5层起登记为"未展开的壳"，要显式写出该类型才会
+    按需补齐（`auto`链到第4层可用、第5层起给定向报错；显式写第5/6层可用）。
+    取值4是否合适？是否要可配置（编译期宏/环境变量，若不配置就固定）？
+    另一个小问题：超限报错的**位置**落在类声明（`class Box::<T>`那行）而不是
+    触发它的调用点，报文本身已定向（"...is not instantiated: it is a deeper level
+    of a self-nesting generic family. Write the type explicitly..."），是否要把
+    位置精确到调用点？
+    ↑考虑允许配置，并且把位置精确到调用点。
+ 2. 【中·口径】方法名作值（240.txt二.9的答复"尽可能修"）本轮做到：**类名上的
+    方法**可作值（`auto s = C.sm;`，接收者成为函数类型的第一个形参：
+    `(C, int32) -> (int32) s = C.sm;`，调用` s(c, 1)`）；覆写链上取到最派生的覆写
+    （本轮修）；重载方法未选定重载时报候选。**没做**的两条：
+    (a)**实例接收者**上的方法（`c.sm`）仍不能作值取（沿用原报错"call it with
+    parentheses"）——绑定语义（要不要做、怎么表达绑定后的函数类型）需要口径；
+    (b)**重载方法**作值仍不按声明类型选定（`(C, int32) -> (int32) f = C.pick;`
+    报"multiple overloads"；被重载的**函数名**已可按声明类型选定）。这两条是否
+    继续做？
+    ↑可以继续做。其中对于(a)的口径，如果有动态方法`fn dynMethod(int32) -> (int32)`位于类`C`下，那么对于`C obj`，
+    应当有：`C.dynMethod`的类型为`(C, int32) -> (int32)`，而`obj.dynMethod`的类型为`(int32) -> (int32)`。
+ 3. 【低·口径】240.txt二.12的答复建议在`viola.lang`命名空间写
+    `using double = float64;`，实际实现为**内建别名**（与`int`/`int32`同款：
+    任意模块直接可写`double`，诊断显示`float64`）。副作用：用户写
+    `using double = float64;`会报`Type alias double already exists.`。
+    认可"内建别名"口径吗？另外`float`/`long_double`是否也要作为源码别名
+    （如`float`=float32）？手册的类型别名一节是否要写明`double`是内建别名？
+    ↑可以按照你的想法执行。
+ 4. 【中·记录】异步资源请求的"排空窗口"（本轮D2修复，见五.6）：主线程纯计算时
+    工作线程的os/io请求也能被及时处理（提交方置标记、主线程在函数调用/返回的
+    收敛点开窗排空）。残留边界两条：(a)主线程卡在一个**不经过任何收敛点的长
+    cpart调用**里时仍要等它返回（已写进注释）；(b)"保持清醒窗口"1ms内提交方被
+    抢占超过窗口、且主线程恰在入睡判定时，该请求吃一次超时（有界，Windows上
+    约15ms）。是否需要进一步收窄（如在cpart边界也放收敛点/把窗口调大）？
+    ↑暂时保持现状，如果出现问题再处理。
+ 5. 【低·记录】`os.lseek`的offset/返回值与`ftruncate`的size放宽到int64后仍是
+    **有意偏差**：CPython是任意精度整数，>2^63的偏移/长度本库无法表达
+    （已写进os.vla注释）；失败上报口径不变。
+    ↑确认。
+ 6. 【低·测试基建】WSL下`stdlib_hunt`族的期望值由`template_runner/stdlib_hunt.py`
+    **无条件按ntpath生成**（第49行`import ntpath`），POSIX下会把posixpath的正确
+    行为判为FAIL（"normpath folds a long path"）。是否让生成器按平台切换期望
+    （Windows用ntpath、POSIX用posixpath），或在WSL跑板里明确排除该族？
+    ↑按平台切换期望。
+ 7. 【低·记录】本轮对抗探索复核的**既有缺口**（HEAD逐字节同样，非本轮引入），
+    是否需要排期：
+    (a) 类自引用（一.32）的泛型变体（`A::<B::<T>>`互引）同样报"Type ... not found"；
+    (b) **具名元组**的元素类型为复合类型时不可写：`((int32,string)inner,int32z)`
+        报`Type ... not found`（无名写法`((int32,string),int32)`可用）；
+    (c) 静态成员的类型提到自嵌套实例、或数组`= []`初始化时生成的C编不过
+        （`static public Box::<Box::<T>>[] protos = [];`→同名变量的多个冲突定义/
+        未定义的类型名；HEAD的生成C同样编不过，只是报错不同）；
+    (d) 首次使用处的**内联嵌套泛型构造**`Wrap::<Wrap::<int32>>(Wrap::<int32>(5))`
+        报`Method not found: Wrap::<Wrap::<int32>>.__new__(...)`（先声明变量再
+        赋值可用）——本轮之前它被另外的报错挡住，属独立既有缺口；
+    (e) 元组字面量的元素是否也做"函数值签名"检查（本轮补的是数组字面量，见五.2；
+        未逐形状验证元组）。
+    ↑(a)(c)(d)(e)需要修复，(b)中的具名元组暂时不需要支持。
+ 8. 【低·记录】生成代码在"具名实参类型不符"的路径上有`-Wpointer-to-int-cast`
+    警告（`async_dispatch`族可复现：把`string`指针强转`int32`写进注定失败的调用
+    槽位；运行期该调用必被TypeError拒绝，值不会被用）。要不要消除（例如按目标
+    类型生成零值填充）？本轮运行库12个C文件在两平台均0警告，这条只在**生成C**上。
+    ↑可以尽量消除，但优先级不高。
+ 9. 【低·记录】`s(c = c, x = 5)`（用关键字传接收者）在**运行期**才报
+    `s() got an unexpected keyword argument 'c'`（位置传接收者正常）。接收者没有
+    源码名、只能位置传——要不要在编译期就拒绝"接收者按关键字传"？
+    ↑可以。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **异步调用的单目标元组形状可用**（240.txt二.8的答复"是的"）：`async auto t =
+    two();`（`two`返回`(int32, string)`）与显式的`async (int32, string) t =
+    two();`都推断/接收**整个元组**（可下标读成员或再`*t`整体解包）；226轮"异步
+    多返回值单目标形状另行设计"的限制随之放开。负向用例`neg_async_tuple_target`
+    退役（其形状现在是合法程序），断言进了`async_dispatch`模板。
+ 2. **方法名作值**（240.txt二.9的答复"尽可能修"）：**类名上的方法**可以像函数名
+    一样作值取——`auto s = C.sm;`、显式类型`(C, int32) -> (int32) s = C.sm;`
+    （作值取时**接收者是函数类型的第一个形参**），调用时把接收者作为第一个实参
+    （`s(c, 1)`）。覆写链上取到**最派生**的覆写（本轮对抗探索发现的问题，见五.1）；
+    重载方法未选定重载时报`Method C.pick has multiple overloads: ...`并列出候选；
+    **实例接收者**上的方法（`c.sm`）仍报原定向错误。
+ 3. **重载名作值按已知的函数类型选定重载**（240.txt二.10/二.11的答复）：三处都
+    生效——声明/初始化位置（`(int32) -> (int32) f = ov;`）、**赋值位置**
+    （`f = ov;`，`f`已声明为函数类型；含成员目标的更新式`.f = ov`，见五.3）、
+    **实参位置**（`call(ov, 41)`，按被调方相应位置形参的类型）。报文改进：
+    "非函数声明目标"报`Function ov has multiple overloads and can not be assigned
+    to int32: the declared type is not a function type (...)`；"声明类型是函数类型
+    但没有匹配的重载"报`... can not be assigned to (int64) -> (int32): no overload
+    matches the declared type (...)`（改前两种都建议"写显式函数类型"，而后者本就
+    写了、前者写了也没用）。
+ 4. **`double`是`float64`的源码内建别名，诊断统一显示`float64`**（240.txt二.12的
+    答复"可以"）：`double x = 1.5;`、`fn f(double x)`、`double[]`、
+    `Box::<double>`、`(as double)`都可写；重载候选表/赋值不符等诊断改前显示内部
+    C名`double`（`C.pick2(double, int32)`），现在一律`float64`
+    （`C.pick2(float64, int32)`）。实现口径见二.3（内建别名，不是
+    `viola.lang`里的`using`声明）。
+ 5. **自嵌套泛型实例自动展开的深度上限4**（240.txt二.1的答复"引入递归深度上限"）：
+    见二.1；`MAX_SELF_NESTING_DEPTH`为编译器内命名常量，第4层为止自动展开、第5层
+    起按"未展开的壳"处理（需源码里显式写出该类型才补齐），编译必然终止、产物
+    确定（两次`--clear-cache`编译的C逐字节一致）。
+ 6. **`os.path`新增`normcase`/`expanduser`/`expandvars`**（240.txt二.4的答复
+    "应当补充实现"）：逐条对齐CPython 3.14的`ntpath`/`posixpath`（Windows侧
+    `LCMapStringEx`不变区域小写、`%VAR%`/`$VAR`/`${VAR}`与单引号段；POSIX侧
+    `normcase`恒等、只认`$VAR`/`${VAR}`）。差分实测：Windows 139用例×6个环境
+    变体、POSIX 139用例×5个变体，与CPython逐字节一致；三者都是纯字符串/环境
+    变量运算、不访问文件系统、失败不上报。
+ 7. **`os.lseek`的offset/返回值与`os.ftruncate`的size放宽到`int64`**（240.txt二.5
+    的答复"应当放宽"）：改前分别是`int32`/`uint32`（>2GB偏移/>4GB截断无法表达）；
+    Windows走`_lseeki64`/`_chsize_s`、POSIX侧定义`_FILE_OFFSET_BITS=64`取64位
+    `off_t`；失败上报口径不变。24操作差分电池（含>4GB稀疏文件、负值、坏fd）
+    两平台与CPython逐条一致。
+ 8. **异步并行恢复可扩展**（240.txt二.3的答复"必须修好"，性能修复、口径未变）：
+    根因是每个函数调用/返回解析"线程号→线程对象"都要取线程表读写锁
+    （winpthreads下4线程争用单次>800ns，尾递归每轮迭代约55次查找）。修复：
+    线程本地查找缓存（注册表"代"失效，四处表变动点全部加代）+等待循环改条件
+    变量**有界阻塞**（任务完成/入队广播、超时兜底）+"保持清醒"窗口唤醒主线程；
+    随后对抗测试又修了两处（见五.5/五.6/五.7）。实测（16核、`-O2`、中位数）：
+    同步1.3M轮≈0.5s；单个1M轮异步任务≈0.36s（≈同步）；两个0.5M轮（3线程）≈0.23s；
+    四个0.25M轮（5线程）≈0.14s；修复前分别为4.2s/6.3s/15.6s/27.8s。
+ 9. **手册修订**：线程调度一节改写"异步并行可扩展"并写明资源请求的排空窗口；
+    os一节补no-op名单（mkfifo/mknod，二.7的答复"可以"）、lseek/ftruncate位宽；
+    路径处理一节补三个新函数；泛型一节补"自嵌套自动展开深度上限4"；重载/函数值
+    一节补方法名作值与三处按声明类型选重载；新增"第241轮"口径变更一节。
+10. **对抗探索发现的两个缺陷修复**（非问答项）：覆写链方法作值去重（五.1）；
+    函数值数组字面量的元素签名检查（五.2，顺带修好两个此前以空报文编译失败的
+    形状）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+（本节由主会话在全部跑板完成后填写；见下方"附：本轮改动清单"与"五"。）
+
+ 1. 整体测试（viola → C → C编译器 → 运行）：按本轮改动重新生成了全部模板工程
+    （`python generate_test.py`，70族×8），按 `python scratch_runner.py --suite
+    --shard=i/4`（`VIOLA_RT_CACHE_TAG=main`，含`runtime_test_project`）跑4分片。
+    结果：分片**129/148/138/146**（共561个工程），唯一失败`arg_owner_1`是
+    **满载下的堆字节测量噪声**（`tt_live()`的BOUND=16384，见一.38），单独重跑
+    **4/4 PASS**（连跑三次全过）——即全部561个工程在本轮编译器上通过。
+    `CACHE_VERSION`本轮递增到`viola-0.1-alpha2-cache-44`。
+ 2. 负向测试：`python run_negative_test.py` → **199/199 PASS**（197条既有中的
+    4条按新诊断文本更新：`neg_float_index`/`neg_float_slice`/`neg_ovl_ambiguous`/
+    `neg_overload_no_match`的`double`→`float64`；`neg_async_tuple_target`退役；
+    新增3条：neg_method_value_instance / neg_method_value_overload /
+    neg_func_array_element_mismatch）。
+ 3. 编译器单元测试：`python violac/unit_test/run_test.py` → **7/7 PASS**。
+ 4. 增量编译回归：`python run_incremental_test.py` → **PASS**。
+ 5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py`
+    → **282条声明、0 error**；`native_async.c`由生成器重新生成（8文件清单）且
+    新鲜度检查通过；`check_platform_conformance.py` → PASS。
+ 6. WSL（POSIX/glibc、gcc 15.2）端到端：本轮改动的3个模板族
+    （overloading/async_dispatch/os_path_test）＋另5个受影响族
+    （async_wait_point/concurrency/exceptions/stdlib_deep/os_test）与8个探针
+    （agAsync241的p1_matrix/p41k_iso；agFe241的p1_depth4_auto_chain/
+    p9_method_value/p8_async_auto_tuple/p11_assign_overload_decl_type；
+    agHunt241b的m10_ovr_simple/o9c_update），共**16/16 PASS**。
+    （`concurrency_hunt`/`stdlib_hunt`两族按既有口径不在WSL跑：前者cpart用
+    `__declspec`/`K32GetProcessMemoryInfo`，后者期望值按ntpath生成，见二.6。）
+ 7. WSL + ASan/LSan：`async_dispatch_0`、`overloading_1`、`p1_matrix`、`p11_deep`
+    **ASAN CLEAN**；`p05_churn`/`p10_delwait`只报**已记录的**"退役线程对象不释放"
+    泄漏（190080B/600次分配，与agHunt241c的自测数值一致，一.2(b)），无UAF/越界。
+ 8. 运行库12个C文件：Windows `zig cc -Wall -Wextra -O2` 与 WSL
+    `gcc -std=gnu99 -Wall -Wextra -O2` 均**0警告**。
+ 9. 探索/验证子会话（六个，均由主会话复核关键结论）：
+    - **标准库对抗探索（agHunt241a）**：string/io/math/functools/函数值/异常族/
+      转换/stat/util，**未发现新缺陷**；覆盖记录见五.8。
+    - **编译器对抗探索（agHunt241b）**：发现4族缺陷（五.1~五.4），其中前两条
+      本轮已修；并用"HEAD逐字节对照"把其余失败逐条归类为既有缺口（二.7）。
+    - **异步运行时对抗测试（agHunt241c）**：发现退出路径挂死（五.5）与资源请求
+      推迟（五.6），TSan/ASan 复核新机制，均已修（五.5~五.7）。
+    - **编译器修复会话（agFe241，两轮）**、**异步修复会话（agAsync241，两轮）**：
+      落实上述修复并各自带前/后证据。
+10. 本轮探针与证据目录：`violac/whole_test/scratch_M241/`
+    （main/agAsync241/agStd241/agFe241/agHunt241a/agHunt241b/agHunt241c，不入库）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录241"）
+
+**已修**
+
+ 1. 【编译器对抗·高】**覆写链上的方法作值**（`class Over extends Base`覆写`sm`后
+    `auto t = Over.sm;`）报假"multiple overloads"且两个候选签名相同
+    （`sm(int32), sm(int32)`）：子类方法表里同时留着基类与覆写两份条目（表键含
+    接收者），调用路径按实参类型选、从不受影响，**作值路径**却按名字收候选。
+    修法：方法值路径按"接收者更派生者胜"去重（`_dedup_overridden_methods`）；
+    三级覆写、静态方法覆写、接口实现、真正的重载（不同形参）各自验证。
+ 2. 【编译器对抗·崩溃】**函数值数组字面量的元素签名不检查**：`(C, int32) ->
+    (int32)[] fs = [C.sm, C.smul];`（元素签名不一致）编译通过、调用时按错误签名
+    调用，运行期rc=3崩溃（无输出的访问违例）。根因既有（裸函数版本`[hh, g]`在
+    HEAD同样崩溃），但本轮的方法值让它更易触达。修法：`ArrayRef.add_value`补
+    `FunctionTypeName`元素分支，按与声明槽位同一文案在元素位置报错
+    （`(int32) -> (int32) cannot be assigned to (int32, int32) -> (int32).`）；
+    顺带修好两个此前以**空报文**编译失败的形状（动态函数值数组、更新式元素写入，
+    现在都能编译运行）。
+ 3. 【编译器对抗·低】**更新式成员目标**不按成员声明类型选重载：`r = h => { .f = ov };`
+    报"multiple overloads"（简单赋值目标已支持）。修法：`UpdateExpr.add_property`
+    接`DeferredOverloadRef`，按成员类型解析。
+ 4. 【编译器对抗·低】**不可实现的建议**：`int32 x = ov;`（目标不是函数类型）与
+    `(int64) -> (int32) f = ov;`（声明类型无匹配重载）此前都建议"写显式函数类型"，
+    而前者写了也没用、后者本就写了；改为两条定向文案（见三.3）。
+ 5. 【异步对抗·高】**退出路径永久静默挂死**：`reportPendingExceptions`的等待循环
+    只有`drainRequests`+自旋——没有代做（队列里有任务但无人可领时主线程不取）、
+    没有停滞诊断、没有有界等待。可达形状：cpart构造的"从未被等待的监听器"，
+    以及**竞态**——任务入队后立刻`setThreadsNum(1)`（工作线程还没领起就被退役），
+    p18复现；p08变体B实测45秒超时只见横幅。修法：与`waitListener`同构
+    （代做+停滞诊断+条件变量有界等待+等待计数）。复测：p08 A/B、p18三个变体
+    全部rc=0并正确报告任务异常。
+ 6. 【异步对抗·中】**主线程纯计算时工作线程的资源请求无限期推迟**：`drainRequests`
+    只在三个等待循环里被调用，主线程跑75秒尾递归计算期间，工作线程的一次
+    `os.getcwd`等了**75.48秒**（p17）；原先注释声称的"最晚POLL毫秒"只在主线程
+    处于等待循环时成立。修法：提交方置原子标记、主线程在生成代码每次调用/返回
+    的收敛点开一个1秒"排空窗口"（窗口内每64个收敛点排空一次）。复测：
+    p17的task_wait_ms 27078→**0**；p03/p04的每次调用耗时+0.6%、p16的
+    "空闲后第一个请求"最大延迟15~55ms→**≤2.4ms**；异步吞吐探针无回归。
+ 7. 【异步对抗·低】**免锁握手**：TSan报告`listener->done`与`WorkerSlot.idle`的
+    "一侧持锁、一侧不持锁"（既有写法，无死锁）；改为release/acquire原子，
+    TSan三个探针0告警。顺带修掉`s_mainParked`叫醒握手在锁外的**丢失唤醒窗口**
+    （主线程与工作线程同时parked时一方"起床"抹掉另一方的parked标记），
+    这也是"空闲后第一个请求"15~55ms量子尾巴的来源（见五.6的复测数字）。
+ 8. 【标准库对抗·覆盖记录（无新缺陷）】string 206用例差分、数组/元组83用例、
+    math 106用例、io文件API、print/input字节口径、functools
+    （map/filter/reduce/expand/expandWithCut/forEach/while/doWhile）、函数值
+    （签字校验/关键字调用/运行期TypeError文案）、异常族
+    （IndexError/ZeroDivisionError/FileNotFoundError/OSError、suppressed与上下文
+    链）、转换（截断/收窄/NaN/inf报错文案）、viola.stat常量对位CPython 3.14、
+    util.Array包装、20000轮句柄泄漏窗口（0增量）——全部通过；"Function成员
+    不可从用户代码读"与"数组默认toString打印地址"经核对属文档化口径，记录备查。
+ 9. 【记录·本轮在途回归】修复会话自检中发现并修掉：静态方法调用
+    （`string.fromInt(v)`）被二.9的新判据误判为"方法当值"——`CallOp`的被调方身份
+    登记时点在三处路径上过晚（函数开头未先登记、副本重建断链、构造/`__call__`
+    分支在`_bind_method`之后才登记）；三处都改为先登记身份再绑定。这是**改动
+    过程中**的暂态（探索会话发现时报告、修复会话在轮内修掉），不进入最终产物。
+
+**未修（按严重度排序，均记录待答复）**
+
+10. 【编译器对抗·记录】类自引用/泛型互引（一.32、二.7(a)）。
+11. 【编译器对抗·记录】具名元组的复合元素类型不可写（二.7(b)）。
+12. 【编译器对抗·记录】静态成员的类型提到自嵌套实例/数组`= []`生成C编不过
+    （HEAD同样，二.7(c)）。
+13. 【编译器对抗·记录】首次使用处的内联嵌套泛型构造`Method not found`（二.7(d)）。
+14. 【编译器对抗·低】重载**方法**作值不按声明类型选（二.2(b)）。
+15. 【编译器对抗·低】接收者按关键字传参在运行期才报错（二.9）。
+16. 【编译器对抗·低·生成C】错误类型的具名实参路径产生`-Wpointer-to-int-cast`
+    警告（二.8）。
+17. 【记录】既有现象：冷编译与首次带缓存编译之间，运行库异步函数类型的生成文本
+    有差异（与泛型无关，`generics_0`等即可复现；warm第二次起逐字节稳定）。
+    （本轮未动。）
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/expression.py：
+  - 方法值路径：`AttrOp._method_value`的覆写去重（`_dedup_overridden_methods`，
+    见五.1）；被调方身份登记的时点修正（见五.9）；
+  - 数组字面量元素签名检查：`ArrayRef.add_value`补`FunctionTypeName`分支
+    （见五.2）；
+  - `DeferredOverloadRef`的`report_non_function_target`/`report_unmatched_function_target`
+    （见五.4）与`match_declared_type`（见五.3）；
+- backend/statement.py：`DeclStmt`/`AssignStmt`共用的
+  `_resolve_deferred_value_overloads`（声明位置也建占位，见五.4）；
+  `UpdateExpr.add_property`接成员类型解析（见五.3）；
+- backend/symbol.py：`MAX_SELF_NESTING_DEPTH=4`与`_self_nesting_depth`/
+  `_same_family_nesting_depth`（见三.5）；`FLOAT64`的内建别名注册
+  （`double`，见三.4）；`display_type_name`走`NUMERIC_TYPE_ALIASES`（见三.4）；
+- backend/compiler_vm.py：声明位置的占位构造与解析挂接（见五.4）；
+- utils/file_marks.py：`CACHE_VERSION` → `viola-0.1-alpha2-cache-44`。
+
+运行库（viola_libs）
+- threads.c/threads.h：线程本地查找缓存与注册表代（`s_registryEpoch`，四处
+  表变动点）、等待循环的有界阻塞（`VIOLA_THREADS_WAIT_POLL_MS`）、
+  任务完成的锁内广播、主线程"保持清醒"唤醒（`wakeParkedMainThread`）；
+  第二轮：`reportPendingExceptions`等待循环补代做/停滞诊断/有界等待（见五.5）、
+  资源请求的"排空窗口"（`s_resourceRequestArmed`，见五.6）、`done`/`idle`的
+  原子访问与叫醒握手加锁（见五.7）；
+- os.vla/os.c：`lseek`的offset/返回与`ftruncate`的size放宽到int64
+  （`_lseeki64`/`_chsize_s`/`_FILE_OFFSET_BITS`，见三.7）；
+- os/path.vla/os/path.c：新增`normcase`/`expanduser`/`expandvars`（见三.6）；
+- native_async.c：按生成器重新生成（282条$async实现）。
+
+测试与文档
+- negative_tests：新增3条（neg_method_value_instance / neg_method_value_overload /
+  neg_func_array_element_mismatch）；4条更新诊断文本；`neg_async_tuple_target`退役；
+- template/{async_dispatch,overloading,os_path_test}：新增本轮语义的断言
+  （异步单目标元组、方法名作值/覆写链、按声明类型选重载、函数值数组、
+  os.path三函数）；
+- build_tools/lib_tools/check_platform_conformance.py：三个新函数移出"未写明差异"表；
+- manual_zh.md：线程调度一节（可扩展性+排空窗口）、os一节（no-op名单、
+  lseek/ftruncate）、路径处理一节（三函数）、泛型一节（深度上限）、
+  重载/函数值一节（方法值、三处选重载）、新增"第241轮"一节。
+- 探针：`violac/whole_test/scratch_M241/`（不入库）。

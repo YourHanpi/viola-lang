@@ -1,4 +1,4 @@
-// 闭包写入检查下探嵌套块（54.txt的【可能存在的新问题】）：外层变量只声明、
+// 闭包写入检查下探嵌套块（249.txt的【可能存在的新问题】）：外层变量只声明、
 // 尚未赋值，闭包体在**嵌套块里**写它。改前记录只落在嵌套块上、闭包定义处
 // 看不到，生成的C在C阶段报use of undeclared identifier；现在同样报编译错误。
 // 期望报错：is captured by a closure and cannot be assigned inside it

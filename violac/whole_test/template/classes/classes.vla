@@ -2,9 +2,9 @@ from viola.io import *;
 import viola.os;
 // Viola Classes Test Template
 // Tests: class declaration, constructors, static methods, instance methods, object creation
-//        statement-form self method calls (this.otherMethod();, 见开发疑问记录206)
+//        statement-form self method calls (this.otherMethod();, 见.ai_changes/0.1/206)
 
-// 类上的魔术运算符重载（见开发疑问记录223二.6）：`-c`/`~c`/`a + b` 的结果是
+// 类上的魔术运算符重载（见.ai_changes/0.1/223二.6）：`-c`/`~c`/`a + b` 的结果是
 // **新对象**，只写入显式接收它的变量（接收者本身不被改写）——与"每个变量只
 // 允许赋值一次"的语言口径一致，也与二元运算符的既有行为统一（原先一元重载
 // 的结果临时量被丢弃、语义不明；本探针把它固定下来）。
@@ -74,7 +74,7 @@ class ${CLASS_NAME} {
     }
 
     // 语句形态的自身方法调用（this.otherMethod();）：原先它被语句分派当成成员赋值
-    // 语句（this.成员 = 值;）解析而报"Unexpected token"，见开发疑问记录206
+    // 语句（this.成员 = 值;）解析而报"Unexpected token"，见.ai_changes/0.1/206
     public sq ${BUMP_TWICE_METHOD}() -> () {
         this.${BUMP_METHOD}();
         this.${BUMP_METHOD}();
@@ -92,7 +92,7 @@ class Point {
     }
 }
 
-// 抽象方法实现与父类默认构造（开发疑问记录247五·D1/D6）：AbsLeaf247不写构造，
+// 抽象方法实现与父类默认构造（.ai_changes/0.1/247五·D1/D6）：AbsLeaf247不写构造，
 // 编译器补的默认构造应隐式调用父类构造（父类形参全有默认值），baseValue=7；
 // 抽象方法tag()在具体类里实现，调用不再经NULL虚槽位。
 abstract class AbsBase247 {
@@ -142,7 +142,7 @@ sq main() -> () {
     Point p1(${POINT_X}, ${POINT_Y});
 
     // 类魔术运算符重载：结果只进显式接收的变量，接收者不被改写
-    // （见开发疑问记录223二.6）
+    // （见.ai_changes/0.1/223二.6）
     MagInt ma(10);
     MagInt mneg = -ma;
     MagInt minv = ~ma;
@@ -156,7 +156,7 @@ sq main() -> () {
         viola.os.exit(1);
     }
 
-    // 抽象方法实现 + 编译器补的默认构造隐式调用父类构造（开发疑问记录247五·D1/D6）
+    // 抽象方法实现 + 编译器补的默认构造隐式调用父类构造（.ai_changes/0.1/247五·D1/D6）
     AbsLeaf247 absLeaf();
     if (absLeaf.tag() != 7) {
         print("FAILED: abstract impl / implicit parent default ctor (" + absLeaf.tag().toString() + ")\n");

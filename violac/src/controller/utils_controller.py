@@ -54,7 +54,7 @@ Commands:
             --clear-log             Clear the workspace log dir (<workspace>/__log__) before compiling.
             --debug-marks           Debug build: fill in each statement debug mark's source line in the
                                     generated C (off by default; products are not byte-identical to a
-                                    normal build). See 开发疑问记录223 二.5(b).
+                                    normal build). See .ai_changes/0.1/223 二.5(b).
     help                            Show this help message.
     license                         Show the license of violac.
     version                         Show the version of violac.

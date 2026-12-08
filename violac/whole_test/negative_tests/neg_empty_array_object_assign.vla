@@ -1,4 +1,4 @@
-// 同上：object目标没有元素类型可推断（见开发疑问记录264五·D25）。
+// 同上：object目标没有元素类型可推断（见.ai_changes/0.1/264五·D25）。
 // 期望报错：Element type not specified
 sq main() -> () {
     object o = [];

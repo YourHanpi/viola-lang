@@ -1,0 +1,503 @@
+Viola 0.1 当前仍存在的开发疑问（第258条汇总）
+
+来源：257.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实——
+  二.1 "考虑改为：将wrapper对象绑定到创建它的线程上，所有该对象的方法必须由
+             该线程完成，即该对象由创建它的线程持有"：已实现（三.1、五·258.1/258.2）：
+             源码声明的wrapper/unsafe类（含源码子类、泛型实例）的实例记录
+             创建线程的令牌，实例方法入口比较令牌，不同则以可捕获
+             RuntimeException拒绝调用；跨线程"代为执行/所有权转移"未实现，
+             留作二·1的疑问；
+  二.2 "可以做"：已实现（三.2、五·258.3）：枚举项漏写分号且下一项无取值时，
+             按"相邻原子"给出与带取值形状同形的定向诊断；类型转换的右括号不误报）。
+汇总日期：2026-11-22（本地master提交：36c24ab；仅本地，未推送远程）。
+本轮改动清单见文末"附：本轮改动清单"；带语义决定的改动见"三"；
+本轮探索与覆盖测试发现的缺陷清单见"五"，代码注释中指向该清单的引用写作
+"开发疑问记录258五·N"。
+（258.txt与本轮探针目录均不入库：`开发疑问记录/`与`violac/whole_test/scratch_*/`
+都在.gitignore里。）
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接257.txt一与本轮新记录）
+
+257.txt一的条目中，本轮**状态有变化**的是：
+  - 61二.1（60二.11）unsafe/wrapper串行化的方向：62二.1的答复"把wrapper对象绑定
+    到创建它的线程"已实现（三.1）。实现取"拒绝跨线程调用"而非"代为执行"；残留
+    的口径问题见二·1（任务内创建对象的归属、退役线程、析构体内的调用）。
+  - 60新·255·F 对象更新块缺`}`且其后还有语句时仍报裸的
+    `Unexpected EOF: expected ';'`：仍未修（文件末尾形状已修，见255.txt三.6）。
+  - 新·257·A 串行化方向：已由线程所有权回答；分析（含per-object rwlock不可行的
+    理由）保留在257.txt二·1，本轮未改宽口径，所有权检查作为安全网叠加在其上。
+  - 新·257·B 枚举漏写分号且下一项无取值：已修（三.2）。
+  - 新·257·C 泛型实例的等待语句按实例重建的编译代价：仍未单独测量（实例数与
+    监听器数线性；本轮未重测）。
+  - 本轮探索新记录的既有缺陷（见五）：前向父类声明被误报为"native类"
+    （258.10）、导入模块内部签名/成员前向引用类失败（258.11）、静态属性初值用
+    自身类构造失败（258.12）、stdlib差分的若干预存在差异（258.13）。
+
+其余条目原样保留（细节见257.txt一，及其转引的61/60/59/58/57/56/55/249.txt一）：
+  - 38一.1 `viola.io.open`的`encoding`未生效（0.2）。
+  - 38一.2 线程退役对象不释放；等待有代做、停滞诊断与有界阻塞。
+  - 38一.5/38一.26 异步变量必须被取用，否则进程退出时挂起（不加诊断）。
+  - 38一.6 跨模块类登记表只增不减。
+  - 38一.7 "使用未赋值变量"检查路径不敏感（219.txt二.8"可以不做"）。
+  - 38一.8 编译器嵌套深度上限（写产物阶段C栈预算）。
+  - 38一.9 数组字面量/数组类型体积限制（手册已写明）。
+  - 38一.10 析构异常文本带句柄创建位置：搁置。
+  - 38一.11 `unsafe`类局部变量永不析构（216.txt二.1"认可"）。
+  - 38一.12 函数类型外套括号的两种写法不支持（不兼容改动）。
+  - 38一.13 `_heapwalk`统计CRT活堆字节不可用：测量备忘。
+  - 38一.15 `type_is_fully_concrete(None)`返回True（文档已说明）。
+  - 38一.16 尾递归析构体按216口径（`suppress_body_jump_marks`）。
+  - 38一.17 析构体重抛进入时那条异常时多持有一份引用。
+  - 38一.18 标准库API面清单：0.2。
+  - 38一.19 `viola.stat`在Windows上组/其他权限位等于用户位。
+  - 38一.20 构造函数的隐式成员槽位清理范围未逐一构造用例。
+  - 38一.21 接口元素/`ptr`元素的元组`toString`：维持明确报错。
+  - 38一.24 锁"持有者存活但无取得时刻"的mtime兜底。
+  - 38一.25 异步捕获闭包UAF已修；"具名函数直接调用改按结构体传递需加持有"备忘。
+  - 38一.29 路径字符串仍按WTF-8（`toCharString`），`print`/`perror`已按surrogateescape。
+  - 38一.30 `math.min`/`max`相等（含±0）时返回第二个。
+  - 38一.32 `viola_libs/`曾在227.txt时段整目录消失（原因未定位；近几轮未再发生）。
+  - 38一.33/34/35 Windows reparse三条与`cpart sq`提前return缺口。
+  - 38一.36 默认形参值在模块初始化期急切物化（232.txt二.2"暂不需要"改）。
+  - 38一.38 折叠期不可判定的浮点常量转换保持运行期助手。
+  - 38一.40 `cpart`手写C转换不受检查。
+  - 38一.43 NUL路径文本按Windows CPython的`embedded null character`。
+  - 38一.47/41一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41一.44 `fn`函数体内的子句体仍是按需执行的块。
+  - 41一.45 `a[i] == v;`等运算符表达式语句被接受（238.txt二.4"不需要"警告）。
+  - 41二 NULL数组的失败口径与NULL分隔符同空串口径：维持。
+  - 42一 主线程卡在不经过收敛点的长`cpart`调用时，工作线程资源请求仍等待。
+  - 新·243 具名元组的复合元素类型仍不可写（46二.7(b)"暂时不需要"）。
+  - 47一.30 函数值/方法值调用不补默认值（到0.2）。
+  - 47一.42 差分电池缺口：真符号链接、POSIX系统级逐项CPython对照、
+    `os.scandir`/`walk`/`environ`/`cpu_count`等0.2面。
+  - 47一.43 函数值`$managed`覆盖不到"按关键字传的接口/具体类静态类型实参"。
+  - 47一.44 深度嵌套类型的编译代价超线性（深度200约38s、400约197s，247口径）；
+    2MB字符串字面量、约1e4项拼接、98KB单个类未重测。
+  - 47二.8 `viola_libs/viola/runtime.h`的`ClassTypeInfo.$flags`新增常量须同步置位。
+  - 新·246 `isUnsafeManagedObject`/`function$isManaged`移入runtime.h后
+    `check_runtime_decls.py`不再提示这两个名字。
+  - 新·246 实参物化范围：纯变量读也物化（51二.1"接受现状"）。
+  - 新·246 函数值/闭包调用实参物化按值自身类型声明临时量（51二.2"暂时不需要"）。
+  - 新·246 `_struct_arg_temps`按表达式身份（`id()`）作键（51二.4"未来再改"）。
+  - 新·246 `fn`体间接写unsafe成员仍允许（手册已写明）。
+  - 新·247 增量编译保守化（52三.17，未改）。
+  - 新·247 生成C的闭包清理块`if ($$exc) goto $$cleanup;`可能跳过局部量初始化
+    （52二.10"可以按后者处理"，仍未修）。
+  - 新·249 三个及以上通配来源的歧义报文只点名两个（用户答复"暂时不需要"）。
+  - 新·249 同一类不能实现同一泛型接口的两个"仅返回类型不同"的实例（重载规则）。
+  - 新·249 `__get_parent_class`对未解析的**点分**父类名报`Unexpected character .`
+    （预存在）；`__get_interface`已归一为`$`后按类型解析；两者口径可统一。
+  - 新·249 运行库`viola$threads$currentThreadId`不在`.vla`声明面（检查提示类）。
+  - 新·249 `-DVIOLA_FLOAT_INT_CONVERT_CHECK=0`时成员转换的写回守卫仍生成
+    （助手退化为纯C转换、守卫恒真，只增加代码体积）。
+  - 新·249 模块级**单条**长左结合表达式链的编译代价超线性（24项>90s、32项>120s；
+    与async无关）；250未重测，留给0.2。
+  - 新·250 traceback计数器优化未实施（二.9"确认"）。
+  - 新·252 泛型参数遮蔽导入名时，作值使用的报错文本显示内部限定名
+    （`Type name 'helper.Foo' ...`）而不是用户写的`Foo`（预存在，见252.txt五·195）。
+  - 新·252 闭包写外层局部量的报错位置：部分形状指向闭包定义处而不是赋值处
+    （252.txt五·190的次要记录）。
+  - 新·252 模块级前向调用的静态判据会拒绝永不执行的分支里的调用
+    （`if (false) { late(); }`，252.txt五·196的保守性记录）。
+  - 新·254·A（59二.4）前向调用数据流仍未覆盖：函数值存入对象成员/数组后
+    经`obj.f(...)`/`fs[i](...)`调用、经导入模块/方法回调（0.2）；另有5个相邻
+    漏报形状（254.txt新·255·B）。
+  - 新·254·B cpart字段映射与用户原始C声明的交互：256按接收者静态类型收窄、
+    257确认口径（三.6），仍有"接收者类型不可知/被C局部量遮蔽"的边界，见62二·3。
+  - 新·254·C 返回槽位的"路径敏感"填充检查未做（0.2）。
+  - 新·255·B 前向调用数据流的5个漏报形状（D7-D11，未修，归0.2，三.1同处）。
+  - 新·255·C `async string s = f();`（f只返回string）不在声明处串行化：用户答复
+    "暂时不需要要求"，维持现状。
+  - 新·255·D 跨模块泛型类用导入方模块定义的类型作类型实参（0.2按(a)处理）。
+  - 新·255·F 对象更新块缺`}`且其后还有语句时仍报裸的`Unexpected EOF:
+    expected ';'`（文件末尾形状已修，见255.txt三.6）。
+  - 新·255·G `functools.reduce`小reduceSize的时间复杂度（0.2分块合并）。
+  - 新·255·H 标准库API面缺口（0.2尽可能全部纳入）。
+  - 新·256·B cpart字段宏"接收者类型不可知/被C局部量遮蔽"边界：口径已确认
+    （62三.6），保留为已知边界。
+  - 新·256·D 空元组解包：按IndexError处理（256三.10）；确认。
+
+**本轮新记录（细节见五/二）**：
+  - 新·258·A 线程所有权的残留口径：跨线程调用取"拒绝"（可捕获异常）而非
+    "提交给所有者线程执行"；任务内创建对象返回主线程后的归属、退役线程对象的
+    可用性、析构体在非所有者线程上的方法调用，见二·1/二·2。
+  - 新·258·B `unsafe`成员（含`unsafe string v`这类对象类型）赋值不retain：
+    把临时量存进unsafe成员、临时量释放后继续使用会悬空（探针实测UAF；
+    手册"unsafe由用户手动管理内存"的口径），见二·3。
+  - 新·258·C `cpart`类与"祖先链含运行库固定布局类"的wrapper不跟踪所有权
+    （结构体由运行库/用户C给出，加字段会越界）；C代码直接创建的未知线程共享
+    令牌0，见二·4。
+  - 新·258·D 跨线程释放时析构体里的方法调用：所有权异常在释放点上报；
+    若该异常最终未被捕获（如在进程退出的释放路径上），进程以未捕获异常退出，
+    缓冲的stdout可能丢失（见二·2的观察与既有未捕获异常出口口径）。
+  - 新·258·E 原始C（`cpart`）与**静态方法**里的字段写入不受方法入口检查；
+    对象更新式生成的新对象沿用源对象的所有者（worker创建的对象在主线程克隆后
+    仍不可用）。均为已记录口径，见二·2/二·4与手册。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1.【中·口径】线程所有权模型的越界形状（62二·1的实现取舍）。
+    本轮按"对象由创建它的线程持有"实现了**检查**：实例方法入口比较对象的
+    `$ownerThread`与当前线程令牌，不同则抛可捕获RuntimeException
+    （`thread ownership: '<类>.<方法>' can only be called from the thread that
+    created the object ...`，带源位置）。即"必须由该线程完成"落实为
+    **其它线程不得发起**，而不是"把调用交给所有者线程执行"或"所有权随返回
+    转移"。由此产生三个需要确认的形状：
+    (a) **任务内创建、返回给主线程的对象**：归执行该任务的工作线程所有；
+        主线程随后调用它的方法被拒绝（任务本身也已结束）。当前建议的写法是
+        任务只返回普通数据，或让对象的使用全部留在该任务/线程上。若希望
+        "返回即转移所有权"，需要定义转移时机（返回值复制时？最后一个监听器
+        完成时？）与多方持有（引用计数>1 时无法确定唯一所有者）。
+    (b) **所有者线程退役**（delThread/setThreadsNum）：其令牌不再出现在任何
+        线程上，归它所有的对象从此只能被释放（析构不检查），方法调用一律
+        拒绝。是否需要"退役时把对象标记为可被任意线程接管"或"退役时拒绝退役
+        （有对象存活）"？0.1当前维持前者（拒绝调用）。
+    (c) **代为执行**（actor式）：把跨线程调用提交给所有者线程、调用方阻塞
+        等待。它能在不拒绝的前提下保住"由该线程完成"，但需要每线程邮箱、
+        所有者正忙/正等待时的死锁诊断，以及方法入口自持引用（与62二·1(e)的
+        生命周期问题相同）。0.2是否要做？
+    请确认：(a) 维持拒绝；(b) 维持拒绝；(c) 归0.2研究。
+    ↑考虑(c)。为此，考虑给每个线程加一个自己的任务队列，当需要获取新任务时，优先检查此任务队列；如果此任务队列为空，则仍然检查公共任务队列。
+
+ 2.【低·口径】析构体在非所有者线程执行时的方法调用（62二·1实现的直接推论）。
+    析构**入口**不检查（对象可能在最后持有者的线程释放），但析构**体**里的
+    `this.read()`/`this.close()`等调用仍受检查：对象在别的线程释放时，这些
+    调用会抛所有权异常，并像其它析构异常一样在释放点所在语句末尾上报
+    （探针probe_dtor_call实测：工作线程替换模块级wrapper时，旧对象的
+    `__del__`体里的`this.read()`抛出，任务在等待点接住）。
+    可选的替代口径：
+      (i) 维持（析构体只能用cpart/字段访问做清理，或让对象在创建线程释放）；
+      (ii) 析构体内对`this`的方法调用放行（需要线程本地"正在析构本对象"标记，
+           并且只放行接收者是`this`的调用）；
+      (iii) 释放点一律回到所有者线程执行（需要前述代为执行机制）。
+    建议0.1维持(i)、0.2随(c)一起考虑。请确认。
+    ↑考虑(iii)。
+
+ 3.【低·语义】`unsafe`对象成员的赋值不retain（62之前的既有口径，本轮探针
+    再次撞上）：`wrapper class Box::<T> { unsafe T v; ... }`里
+    `Box::<string> b("xy"); string s = b.getv();`——构造/`setv`把临时字符串存进
+    `v`（unsafe成员不retain），临时量在调用语句末尾释放后`getv`读到已释放的
+    字符串：ASan实测heap-use-after-free（`refcount_inc`在已释放对象上）；
+    HEAD同样失败（不是本轮回归）。手册写的是"unsafe变量由用户手动管理内存"，
+    所以这是**用户责任**；但把`string`/类实例这类编译器管理的对象存进unsafe
+    成员后很容易误用。可选方案：
+      (a) 维持（文档明确"unsafe成员不retain，存对象时要自己保住来源"）；
+      (b) 对象类型的unsafe成员赋值也retain（析构不release——所有权仍在用户，
+          但至少有引用保持）；会改变unsafe的内存管理口径；
+      (c) 编译期警告/报错"把非字面量对象存进unsafe成员"（误报多，不推荐）。
+    建议0.1维持(a)并在手册补一句；请确认。
+    ↑可以维持(a)。
+
+ 4.【低·口径】所有权跟踪的边界（实现已按此收窄，确认即可）：
+    - 只跟踪**结构体由编译器生成**的源码wrapper/unsafe类及其源码子类、泛型实例；
+    - `cpart`类（结构体由用户C给出）与布局由运行库固定的类（string/file/异常族/
+      Stat/StatVFS等，`has_fixed_field_layout`）及其后代不跟踪——运行库按自己的
+      结构体分配对象，多一个`$ownerThread`字段会越界；异常对象本就跨线程传播；
+    - 字段的直接读写（`w.n`、对象更新式的成员赋值）不是方法调用，不检查；
+    - `__new__`写令牌（定义所有权）、`__del__`入口不检查（见二·2）；
+    - C代码直接创建的线程（不经过workerMain）令牌为0，彼此共享"未知线程"身份
+      （与`currentThreadId`的0回退同口径）；运行库内部不带线程上下文的入口
+      不应调用这类对象的方法；
+    - **定义在普通基类上的方法按动态类型检查**（三.1）：普通类实例（动态类型
+      不受管）不做检查；`cpart`/静态方法里的字段写入与原始C写字段不受检查。
+    是否维持以上边界？
+    ↑unsafe对象不应被外界直接访问，其余可维持。
+
+ 5.【低·诊断】枚举"相邻原子"启发式的覆盖：当前把"标识符紧跟在字面量/标识符/
+    `)`/`]`/`}`之后（中间只有空白/注释）"视为漏写分号，`)`若是`(as ...)`类型
+    转换的右括号则放行（`(as int32) x`），数组/元组/对象更新的右括号之后仍报。
+    若语言将来引入别的"两个原子相邻"的合法写法（例如隐式乘法、并置字符串），
+    需要把它们加入白名单。0.1是否就按这一启发式？
+    ↑可以。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **wrapper/unsafe对象绑定到创建它的线程**（62二·1的答复，见五·258.1/258.2）：
+    - 符号表（backend/symbol.py）：新增`OWNER_THREAD_FIELD_NAME="$ownerThread"`
+      与`is_owner_tracked_class(cls)`。在`_read_class_decl`加`$$vtable`之后
+      （类体解析之前）为可跟踪类添加该`uint64`字段；判据只看类自身与祖先链的
+      wrapper/unsafe标记与布局固定标记，每个模块读同一条CLASS条目得到同一结果
+      （`.vlasymtab`由前端写出，编译期加的字段不会出现在里面，故必须在这里
+      统一补）。泛型实例经`_copy_members_into`复制字段；对象更新式的克隆
+      （`$clone`）逐成员复制时一并复制（新对象沿用源对象的所有者）。
+    - 构造（backend/definition.py的ConstructorDef）：入口构造函数在
+      `$refCount/$parent/$$vtable`之后写
+      `this->$ownerThread = viola$threads$currentThreadToken();`；该语句不进入
+      `$__new__super`（`super = 父类(...)`不重置所有权）；泛型实例化重建
+      `_vtable_stmt`时同样按实例类写入。
+    - 方法入口：`SqDef._ownership_guard_text`为**实例方法**（定义侧
+      `FunctionName.is_method`且首形参是MethodName加的`_this`）生成
+      `if (_this != NULL && _this->$ownerThread != viola$threads$currentThreadToken())
+      { <按RuntimeException上报>; return; }`，位于函数体最前（head_text之前，
+      此时未retain形参、未压A栈，早退无需清理；返回槽位保持调用方旧值）。
+      报文形如`thread ownership: 'W.bump' can only be called from the thread
+      that created the object (wrapper/unsafe objects are owned by their creating
+      thread)`，带`at <文件> line <行>`位置行，异常族与空接收者检查相同
+      （RuntimeException，`catch (RuntimeException e)`可接住）。静态方法、
+      构造函数、析构函数不生成；`_this == NULL`时不检查（空接收者由调用点
+      自己的检查上报）。
+    - **定义在普通基类上的方法按动态类型检查**（探索发现的守卫缺口，见
+      五·258.2）：普通基类的静态接收者没有该字段，但其普通子类可能被
+      wrapper/unsafe类继承。`$flags`的高位（第8位起）编码`$ownerThread`字段在
+      实例结构体中的偏移/8（`offsetof`，只在可跟踪类上置位；异常族等受管但
+      布局固定的类保持0），运行库`viola$lang$objectOwnerToken(object)`按对象的
+      动态类型（`$$vtable`）取出令牌；入口改为
+      `if (objectOwnerToken(_this) != 0 && objectOwnerToken(_this) != token()) ...`。
+      普通类实例偏移为0、不检查；`may_have_tracked_dynamic_type`只对"结构体由
+      编译器生成、非接口、非final、祖先链无固定布局类"的类生成该分支
+      （final类不可被继承，动态类型就是自身）。报文点名**定义方法的类**
+      （如`P.inc`）。
+    - 运行库（viola_libs/viola/threads.{h,c}）：新增
+      `viola$threads$currentThreadToken()`——主线程恒为1；每个工作线程在创建时
+      从全局原子计数器分配一个**永不复用**的令牌（0保留给未知线程），并在
+      `workerMain`入口写进TLS；之后每次调用只读TLS、不取锁。与
+      `currentThreadId`的区别是线程号会被复用、令牌不会（退役线程的对象不会被
+      新线程冒充）。
+    - 语义：一次调用内的全部操作在同一线程执行（244/245的串行化判据不变）；
+      跨线程**直接**调用这类对象的方法被确定性拒绝（改前经间接路径的触达会
+      静默竞争/丢更新）；在任务里创建的对象归执行该任务的工作线程所有；工作
+      线程退役后其对象只能被释放；析构体里的方法调用同样受检查（见二·2）。
+      手册"unsafe与wrapper"一节新增说明；模板族`thread_owner`（8变体）覆盖
+      创建线程调用、async退化、经模块级变量/接口/泛型实例/普通子类/绑定方法值
+      的跨线程拒绝、任务内自建自用、任务创建对象返回主线程、被拒调用无部分写入。
+
+ 2. **枚举项漏写分号且下一项无取值时的定向诊断**（62二·2"可以做"，见五·258.4）：
+    `_enum_value_missing_separator`在原有"深度0赋值号"之外增加"相邻原子"迹象：
+    `A = 1`换行`B`的值记号是`1 B`，标识符`B`紧跟能结束值的记号`1`，报
+    `The enum body separates its items with ';': 'B' follows 'A' without a
+    separator ...`（与带取值形状同一句式，数据仍来自后端）。`)`后跟标识符
+    只有在`(`是`(as ...)`类型转换的括号时放行（`(as int32) x`不误报）；`f(1) B`
+    的`)`不是转换括号，照常报告。负向用例新增
+    `neg_enum_missing_separator_no_value`、`neg_enum_missing_separator_after_call`；
+    模板`enums`的Computed枚举新增`FOURTH = (as int32) 7`与`FIFTH = ...`，
+    钉住"真实转换操作数不被误报"。
+
+ 3. **跨模块泛型wrapper实例补出编译器生成的`__del__`**（探索发现的既有缺陷，
+    见五·258.3）：符号表`_register_auto_destructors`补出析构时，把它同步补到
+    "本趟之前已建好的"泛型实例的方法表——用**注册后**的方法（自身名已带
+    `$_0`）实例化，C名与定义模块生成的（`Box__0$__del__$_0$_0`）一致。
+    修复前使用方模块在库函数签名里先见到`Box::<int32>`（快照早于析构补出），
+    释放该实例的局部量报`Method not found: lib.Box::<int32>.__del__()`
+    （HEAD可复现）。
+
+ 4. **泛型实例方法的`is_method`/`is_native`/`is_c_part_body`标记随实例化保留**
+    （见五·258.1）：`FunctionName.instantiation`/`instantiation_full`原先新构造的
+    声明一律按普通函数处理，泛型类实例上的方法因此丢掉方法身份——模块级前向
+    调用检查可能把它当普通函数误报，线程所有权检查也认不出实例方法（泛型
+    wrapper实例的方法因而没有守卫，探针probe_owner2实测）。两处新构造都改为
+    透传这三个标记。
+
+ 5. **导入模块的类在模块级构造/静态调用不再被误报为"前向声明"**（探索发现的
+    既有缺陷，见五·258.5）：`ClassName`新增"由别的模块声明"标记`is_foreign`
+    （`_read_class_decl`在读取导入条目时置位）。两处模块级前向调用检查
+    （`compiler_vm.__check_module_forward_member_call`与
+    `project.SourceFile._class_declaration_src_info`）对导入类直接跳过：导入类
+    的初始化由被导入模块的`__global__`先完成；且它在使用方符号表里的
+    `src_info`指向**使用方**的共享SourceInfo（后续条目会覆盖行号），按行号比较
+    会误报（`import lib; Lib g(1);`原先报
+    `Module-level call to constructor of class lib.Lib before its declaration
+    (it is declared at line 160)`，行号160其实是别的文件的条目留下的）。
+    `xmodule`模板新增模块级构造导入普通类/泛型实例的断言。
+
+ 6. **`os.closerange`的上界改为不含**（探索发现的既有缺陷，见五·258.6）：
+    CPython的`os.closerange(fd_low, fd_high)`关闭`[fd_low, fd_high)`，原实现
+    （Windows/POSIX两处`handleCloseRange`）都写成`fd <= fd2`，每个区间多关一个
+    描述符（`closerange(91, 92)`连92一起关、`closerange(93, 93)`会关掉93）。
+    `os_test`模板新增高位描述符90/91/92的断言（上界仍可`fstat`、空区间一个都
+    不关）。
+
+ 7. **模板与负向用例**：新增模板族`thread_owner`（8变体，见三.1，含普通基类
+    方法的动态检查形状）；`enums`模板新增转换操作数取值（见三.2）；`os_test`
+    模板新增`closerange`上界断言；`xmodule`模板新增导入类模块级构造断言；
+    负向用例新增2条（见三.2与五·258.4）。
+    `CACHE_VERSION` → `viola-0.1-alpha2-cache-61`。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+1. 单元：`python violac/unit_test/run_test.py` → **8/8 PASS**。
+2. 增量：`python run_incremental_test.py` → **PASS**（跳过19个模块，跨模块泛型
+   函数/类、元组类型、异步包装元组五组均 ok）。
+3. 负向：`python run_negative_test.py` → **266/266 PASS**（257既有264 + 本轮新增2：
+   neg_enum_missing_separator_no_value、neg_enum_missing_separator_after_call）。
+4. 定向模板与探针（Windows，--O0）：
+   - 新模板族 `thread_owner` 0..7：**8/8**（12类形状：所有者线程调用、
+     async退化、经模块级变量/接口/泛型实例/普通子类/绑定方法值的跨线程拒绝、
+     **普通基类方法的动态类型检查**、任务内自建自用、任务创建对象返回主线程、
+     被拒调用无部分写入）；
+   - `enums` 0..7：**8/8**（Computed新增 `(as int32) 7` 与 `... - 1`）；
+   - `os_test` 0..7：**8/8**（新增 closerange 上界/空区间断言）；
+   - `xmodule` 0..7：**8/8**（新增模块级构造导入普通类/泛型实例）；
+   - `async_dispatch`/`async_wait_point`/`generic_async`/`exceptions`/
+     `destructors` 及 `runtime_test_project`：**49/49**（第一次冒烟；
+     改前的守卫与结构体布局未破坏既有行为）。
+   - 探针（scratch_M258/probes 与 scratch_M258/*）：probe_struct、probe_owner、
+     probe_owner2、probe_gen2、probe_gen3、probe_genwrap、probe_genmethod、
+     probe_extra、probe_finally_owner、probe_cpart_method、probe_dtor_call、
+     enum_probe、enum_probe2 全部PASS；敌方探针 o1_inherit_plain、
+     o1c_lost_update、o1d_async_inherited、o2_iface_plain、o1b_cross 在修复后
+     全部按拒绝口径PASS（修复前 o1c 实测丢失更新 v=11），
+     imp_plain_imp/imp_static_imp/imp_gen_K 修复后PASS（修复前误报"声明在后"）。
+5. 整体套件：`python scratch_runner.py --suite --shard=i/8 --O0`
+   （600模板工程 + runtime_test_project = 601；tag M258suite；运行前以同参数
+   预热运行库缓存并生成全部工程；8分片耗时约50分钟）。分片TOTAL：
+   **73/78/68/82/64/82/81/73（合计601）**，**601 PASS / 0 FAIL**。
+   （日志 scratch_M258/suite/shard0..7.log；本轮无 arg_owner 满载噪声。）
+   这些工程覆盖了全部既有模板族（含 concurrency_hunt、stdlib_*、arg_owner、
+   destructors/refcount/type_info/泛型/异步/异常等），新守卫与新`$flags`
+   编码未引起任何回归。
+6. WSL/POSIX端到端（scratch_M258/wsl_e2e258.sh，gcc 15.2，tag wsl258e2e）：
+   **33个正例全部PASS**（thread_owner_0/3/7、xmodule_0/5、os_test_0/6、
+   enums_0/3、async_dispatch_0、generic_async_0；probe_owner、probe_owner2、
+   probe_gen2、probe_gen3、probe_genmethod、probe_extra、probe_finally_owner、
+   probe_cpart_method、probe_dtor_call、enum_probe、enum_probe2；
+   agExplA的o1_inherit_plain、o1c_lost_update、o1d_async_inherited、
+   o2_iface_plain、o1b_cross、imp_plain_imp、imp_static_imp、imp_gen_K）；
+   负向6条（新增2条 + 既有枚举/泛型4条）**6/6 PASS**（日志
+   scratch_M258/wsl_e2e258.log；首次脚本里3条负向的失败是与同时运行的Windows
+   负向套件共用`negative_tests/__viola_cache__`产生的竞态，单独复跑6/6通过）。
+7. WSL+ASan/LSan（scratch_M258/wsl_asan258.sh，gcc -fsanitize=address，
+   detect_leaks=1，tag wsl258asan）：thread_owner_0、probe_owner、probe_owner2、
+   probe_gen3、agExplA/o1_inherit_plain、agExplA/o2_iface_plain **6/6 CLEAN**
+   （无AddressSanitizer/LeakSanitizer报告；日志
+   scratch_M258/wsl_asan258_final.log）。改前的 thread_owner_0/5 因本地unsafe
+   实例（手册记载不自动析构）各报40B泄漏，模板已改为用模块级实例。
+8. 最终复核（提交前冻结代码上重跑）：单元 **8/8**；负向 **266/266**
+   （scratch_M258/suite/negative258_final.log）；增量 **PASS**（
+   VIOLA_RT_CACHE_TAG=M258final）；`check_runtime_decls.py` 一致性/新鲜度/
+   ClassTypeInfo布局三项通过；定向族 thread_owner/enums/os_test/xmodule 各
+   **8/8**；探针 o1_inherit_plain/o1c_lost_update/o1d_async_inherited/
+   o2_iface_plain/o1b_cross、imp_plain_imp/imp_static_imp/imp_gen_K
+   （修复后）全部PASS；WSL负向6/6。
+9. 整体套件分片TOTAL：73/78/68/82/64/82/81/73 = **601 PASS / 0 FAIL**；
+   WSL e2e 33正例 + 6负向 PASS；WSL ASan/LSan 6/6 CLEAN。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索与覆盖测试发现的缺陷清单（编号"258.x"）
+
+**已修**
+ 258.1【高·守卫缺口】泛型类实例的方法丢掉`is_method`标记：`FunctionName.
+    instantiation`/`instantiation_full`新构造的FunctionName一律按普通函数处理，
+    泛型wrapper实例的实例方法因而没有线程所有权守卫（跨线程调用静默执行）；
+    模块级前向调用检查也可能把它们当普通函数。→三.4。探针probe_owner2/owner2
+    覆盖。
+ 258.2【高·守卫缺口】**定义在普通基类上的方法**没有所有权守卫：普通基类的静态
+    接收者没有`$ownerThread`字段，原实现只按静态接收者判类，于是
+    `class P { sq inc() {...} }` + `wrapper class W extends P`的实例
+    `gW.inc(...)`从工作线程调用时静默执行（探针o1c_lost_update实测丢失更新：
+    addThread(2)下v=11，串行应为12、拒绝应为10；o1d/async、o2/接口、
+    o1b/跨模块同形）。现在普通基类的方法入口按对象的动态类型检查（`$flags`
+    高位的字段偏移 + `viola$lang$objectOwnerToken`，见三.1），跨线程同样抛
+    `thread ownership: 'P.inc' ...`。模板`thread_owner`新增形状8覆盖。
+    这是新功能自身的缺口，不是HEAD回归。
+ 258.3【中·编译失败】跨模块泛型wrapper类实例缺编译器补出的`__del__`（预存在，
+    HEAD复现）：使用方模块先读到库函数签名`-> (Box::<int32> r)`时建的实例快照
+    里没有`__del__`（符号表的补出发生在读完全部条目之后），释放该实例的局部量
+    报`Method not found: lib.Box::<int32>.__del__()`。→三.3。探针probe_genwrap
+    与模板`thread_owner`（泛型实例的释放路径）覆盖。
+ 258.4【低·诊断】枚举项漏写分号且下一项无取值（`A = 1`换行`B`）只报后端的
+    `Unexpected token: B`；现在按"相邻原子"给出定向诊断，`(as T)`转换的右括号
+    不误报。→三.2。负向用例2条、模板`enums`。
+ 258.5【高·误拒绝】（预存在，HEAD复现）导入模块的类在模块级构造/静态方法调用
+    被报成"类声明在后面"：`import lib; Lib g(1);`→
+    `Module-level call to constructor of class lib.Lib before its declaration
+    (it is declared at line 160)`；`lib.C.stat()`与泛型类同样（探针
+    imp_plain_imp/imp_static_imp/imp_gen_K）。根因：导入类的`ClassName.src_info`
+    指向**使用方**的共享SourceInfo，后续条目读入时行号被覆盖。→三.5。
+    xmodule模板新增模块级构造导入类/泛型实例的断言。
+ 258.6【中·错误行为】（预存在，HEAD复现）`os.closerange`的上界写成含入
+    （Windows/POSIX两处`fd <= fd2`）：`closerange(91, 92)`连92一起关、
+    `closerange(93, 93)`会关掉93；CPython是`[fd_low, fd_high)`。→三.6。
+    os_test模板新增断言。
+ 258.7【高·安全网】wrapper方法入口的检查在合法形状上不改变结果：async语句在
+    所有者线程退化同步、接口接收者动态落到wrapper实现、绑定方法值、泛型方法、
+    尾递归方法、try/finally内的任务、对象更新克隆、null接收者（不误报）、
+    普通类（动态类型不受管时不做检查）——全部探针与模板`thread_owner`、
+    `async_dispatch`、`classes`覆盖（这是对本轮新检查本身的覆盖，不是既有缺陷；
+    列在此处以示口径）。
+
+**未修（预存在/口径待确认，已在二/一记录并保留探针）**
+ 258.8 `unsafe`对象成员赋值不retain：`unsafe string v`存临时量后悬空
+    （ASan heap-use-after-free；HEAD同样失败，见二·3）。
+ 258.9 所有权跟踪的边界（cpart类、运行库固定布局类、字段直接读写、静态方法/
+    原始C的写入、C线程的令牌0）见二·4与五·258.14。
+ 258.10【高·误拒绝】（预存在，HEAD复现）同模块的**前向父类声明**被报成
+    `Class D can not extend the native class W`：预扫描趟只为类建了空壳（没有
+    `$$vtable`），正式趟的"native绑定类"判据把后置声明的父类当成native类。
+    `class IntBox extends Box::<int32>`（Box后置）同形。根因见
+    `_read_class_decl`的native判据与`_pre_register_class_items`的pre_pass分支
+    （后者有意不解决"父类后置声明"）。探针fwd_plain/fwd_wrap/fwd_gen_inherit。
+ 258.11【高·误拒绝】（预存在，HEAD复现）**导入模块内部**在类声明之前用函数签名/
+    成员类型引用该类时整个导入失败（`Type lib.P not found`）：导入的
+    `.vlasymtab`按源码顺序逐条读入，没有本模块那套`_pre_register_class_items`
+    预注册趟。单模块内同形可用。探针fwd_sig_plain/fwd_field_lib/gen_sig_first_lib。
+ 258.12【中·误诊断】（预存在，HEAD复现）静态属性初值用**自身类**构造：
+    `class C { static public C proto = C(); ... }`报
+    `C cannot be assigned to int32.`（指向构造体内的成员赋值）；泛型自身实例
+    （`S::<int32> proto = S::<int32>(5)`）报`Method not found:
+    S::<int32>.__new__(int32)`。同类但在其它类上构造可用（o33c）。
+ 258.13【低·stdlib差异】（预存在，源码与HEAD逐字节相同）CPython差分发现的其余
+    条目：`realpath("nul.")`/`"nul "`/`"nul:"`保留后缀而CPython去掉；
+    `os.fdopen`包装后描述符在该file对象"最后一次使用"处随析构关闭（CPython在
+    对象close/结束时才关；语言层面"最后一次使用即释放"的既定口径）；
+    `commonpath([])`/`join([])`/不同盘符返回空串而CPython抛异常（os/path.vla
+    写明纯字符串操作"不上报"）；Windows `statvfs`按字节填
+    `f_blocks`/`f_frsize=1`（无Python对照，自洽但不符合`statvfs_result`的
+    块计数惯例）；"文件当目录用"的中间分量仍报FileNotFoundError（手册写的是
+    重分类为Not a directory；与CPython实际一致）；`math.dist`长度不符的报文是
+    中文（CPython有英文文案，手册未承诺）。
+ 258.14 观察（口径见手册/二·2）：跨线程释放时析构体里的方法调用会抛所有权异常；
+    该异常若在退出路径上未被捕获，进程以未捕获异常退出、缓冲的stdout丢失
+    （探针o4_dtor_cross）。原始C（`cpart`写字段）与**静态方法**里的字段写入
+    不受方法入口检查（o3_direct_field/o5_static）；对象更新式生成的新对象沿用
+    源对象的所有者（o11_clone_owner，worker创建的对象克隆后仍归该worker）。
+ 258.15 其余条目见"一"的承接清单。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：`OWNER_THREAD_FIELD_NAME`/`is_owner_tracked_class`/
+  `may_have_tracked_dynamic_type`；`ClassName.is_foreign`/`mark_foreign`；
+  `_read_class_decl`为可跟踪类补`$ownerThread`并给导入条目置is_foreign；
+  `FunctionName.instantiation`/`instantiation_full`透传
+  is_method/is_native/is_c_part_body；`_register_auto_destructors`把补出的
+  `__del__`同步补到已建好的泛型实例（`_add_auto_destructor_to_instances`）。
+- backend/definition.py：`THREAD_TOKEN_FUNC`；`SqDef._ownership_guard_text`
+  （静态字段检查 + 普通基类的动态类型检查）与`_source`中的入口检查；
+  ConstructorDef（含泛型实例化）写`$ownerThread`；`outer_text`的`$flags`高位
+  编码`offsetof($ownerThread)/8`。
+- backend/compiler_vm.py、backend/project.py：模块级前向调用检查对导入类
+  （`is_foreign`）跳过。
+- frontend/global_parser.py：`_enum_value_missing_separator`增加"相邻原子"
+  迹象与`(as ...)`白名单。
+- utils/file_marks.py：CACHE_VERSION → viola-0.1-alpha2-cache-61。
+
+运行库（viola_libs）
+- viola/threads.h：声明`viola$threads$currentThreadToken`。
+- viola/threads.c：WorkerSlot.token、s_nextThreadToken、TLS令牌缓存、
+  workerMain入口写入、currentThreadToken实现。
+- viola/runtime.h：`VIOLA_CLASS_FLAG_OWNER_OFFSET_SHIFT`与
+  `viola$lang$objectOwnerToken`（按动态类型取创建线程令牌）。
+- viola/os.c：两处`handleCloseRange`的上界改为不含（`fd < fd2`）。
+- viola/os.vla：`closerange`的注释改为`[fd1, fd2)`。
+
+检查与测试
+- 模板：新增`template/thread_owner` + `template_runner/thread_owner.py`（8变体，
+  12类形状，含普通基类方法、泛型实例、接口、绑定方法值）；`template/enums`的
+  Computed新增转换操作数取值与断言；`template/os_test`新增`closerange`上界
+  断言；`template/xmodule`新增模块级构造导入普通类/泛型实例的断言与
+  `lib_items`里的普通类。
+- 负向用例2条：neg_enum_missing_separator_no_value、
+  neg_enum_missing_separator_after_call。
+- manual_zh.md：unsafe与wrapper的线程所有权、枚举相邻原子诊断、第258轮口径变更。
+
+探针与证据（不入库）
+- violac/whole_test/scratch_M258/（探针、日志、WSL/ASan脚本；见四）。
+
+提交
+- 本轮提交：36c24ab（仅本地master，未推送远程）。

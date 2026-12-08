@@ -3,7 +3,7 @@
 //       exists、getatime、getctime、getmtime、getsize、isabs、isdir、
 //       isfile、islink、isjunction、ismount、join、normpath、realpath、
 //       samefile、sameopenfile、split、splitext
-// 216轮新增（开发疑问记录216，20.txt五.3"其余结论"）：isjunction（3.12新增接口，
+// 216轮新增（.ai_changes/0.1/216，215.txt五.3"其余结论"）：isjunction（3.12新增接口，
 // 改前本库没有；POSIX恒false且不访问文件系统）、islink对junction给false
 // （bpo-37834）、realpath解析重解析点并还原大小写（改前Windows上等效abspath）、
 // realpath在POSIX上改为CPython逐分量lstat的移植（改前直接调realpath(3)：把
@@ -11,7 +11,7 @@
 // 而非strict的CPython一次也不抛）。
 // 断言见文件末尾"216轮"一节，两平台分支的期望值都是CPython实测值。
 //
-// 失败上报（2026-09-25，开发疑问记录212二.9/二.10，213二.10/二.13；
+// 失败上报（2026-09-25，.ai_changes/0.1/212二.9/二.10，213二.10/二.13；
 // 210一.7/二.7的口径已修订）：需要访问文件系统的函数按CPython口径**分族**——
 //   ① 谓词族（exists/isdir/isfile/islink/ismount）**吞掉一切失败**、一律返回
 //      false，不抛异常（含内嵌'\0'的路径、空串、权限失败、非法字符等）。
@@ -66,7 +66,7 @@ sq checkHas(string text, string needle, string label) -> () {
 }
 
 // 清理用：路径可能不存在（上次运行没留下残留，或残留不是当初那种东西），
-// 而 remove/rmdir 现在会抛可捕获异常（见开发疑问记录209二.6），故清理调用吞掉异常
+// 而 remove/rmdir 现在会抛可捕获异常（见.ai_changes/0.1/209二.6），故清理调用吞掉异常
 sq removeQuiet(string path) -> () {
     try {
         viola.os.remove(path);
@@ -121,7 +121,7 @@ sq main() -> () {
     check(viola.os.path.isabs(absPath), "os.path.abspath is absolute");
     print("os.path: string ops ok\n");
 
-    // ---- 241轮新增：normcase / expanduser / expandvars（见开发疑问记录241二.4）----
+    // ---- 241轮新增：normcase / expanduser / expandvars（见.ai_changes/0.1/241二.4）----
     // 这里只断言**两平台一致**的形状；平台特有的期望值（Windows按不变区域小写、
     // POSIX恒等）由 scratch_M241/agStd241 的差分探针覆盖（对位CPython 3.14的
     // ntpath/posixpath，139用例×6/5个环境变体逐字节一致）。
@@ -171,7 +171,7 @@ sq main() -> () {
     check(viola.os.path.isabs(realPath), "os.path.realpath(file) is absolute");
     if (isWinPath) {
         // 设备名前缀 + 缺失尾段：CPython 的 ntpath.realpath 会解析到卷根再去前缀，
-        // 给 C:\x（见开发疑问记录256五·D2）。改前给 \\.\C:\x（原样保留前缀）
+        // 给 C:\x（见.ai_changes/0.1/256五·D2）。改前给 \\.\C:\x（原样保留前缀）
         string devMissingReal = viola.os.path.realpath("\\\\.\\C:\\os_path_dev_missing256");
         checkStr(devMissingReal, "C:\\os_path_dev_missing256",
                  "os.path.realpath strips the \\.\\ device prefix");
@@ -257,7 +257,7 @@ sq main() -> () {
     check(viola.os.path.exists("") == false, "os.path.exists(\"\") is false");
     print("os.path: ENOENT (predicates keep false, value family raises)\n");
 
-    // 内嵌NUL（见开发疑问记录212二.10）：**谓词族吞掉、取值族上报**
+    // 内嵌NUL（见.ai_changes/0.1/212二.10）：**谓词族吞掉、取值族上报**
     string nulExisting = "ospath_${PID}_file.txt\0tail";
     string nulMissing = "ospath_${PID}_no_such_zz\0tail";
     // 谓词族：一切失败都给false，不抛。存在的真实文件也不能给true——NUL之后
@@ -287,7 +287,7 @@ sq main() -> () {
     } catch (Exception exNulIslink) {
         report(false, exNulIslink.what(), "no exception", "islink(NUL) does not raise");
     }
-    // ismount：谓词族里**按平台分口径**的例外（见开发疑问记录225二.5的答复
+    // ismount：谓词族里**按平台分口径**的例外（见.ai_changes/0.1/225二.5的答复
     // "按平台拆分：POSIX侧给false、Windows侧维持抛异常"）——
     //   · Windows：含内嵌NUL时抛异常（自213二.10起；CPython的ntpath.ismount
     //     走_getvolumepathname，在那里抛ValueError）；
@@ -340,7 +340,7 @@ sq main() -> () {
     }
     print("os.path: NUL paths (predicates swallow, value family raises)\n");
 
-    // 空串（见开发疑问记录212二.10的CPython对照；213二.13起取值族的空串也抛）：
+    // 空串（见.ai_changes/0.1/212二.10的CPython对照；213二.13起取值族的空串也抛）：
     // exists("")为false；getsize("")在CPython里是FileNotFoundError
     // （实测Windows Python 3.14.7：[WinError 3]），故本库也抛；
     // realpath("")是当前目录的绝对路径（CPython同），不抛
@@ -391,7 +391,7 @@ sq main() -> () {
     // （尾随分隔符）判一次，把过长路径报成"Filename too long"。**非尾随**的
     // "把文件当目录用"（file/sub）CPython在Windows上给FileNotFoundError
     // （errno 2/winerror 3）——只有尾随分隔符形状（file/）才是NotADirectoryError
-    // （见开发疑问记录254五·255.14）；POSIX上file/sub本来就是ENOTDIR。
+    // （见.ai_changes/0.1/254五·255.14）；POSIX上file/sub本来就是ENOTDIR。
     // isWinPath 在 main 开头（pathsep 断言之后）定义，这里直接复用
     string shapeFileAsDir = filePath + "/sub";
     try {

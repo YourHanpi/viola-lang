@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""校验运行库原生函数的「.vla声明」与「C实现」是否一致（见开发疑问记录197一.4）。
+"""校验运行库原生函数的「.vla声明」与「C实现」是否一致（见.ai_changes/0.1/197一.4）。
 
 背景：编译器对原生（声明式）函数的实参校验按其 .vla 声明进行，生成的调用
 按声明拼写实参（形参按值、输出形参传地址）与返回值槽位。运行库的实现若与
@@ -13,11 +13,11 @@
   2. 实现的返回类型为 void（Viola的函数一律经形参回传返回值）；
   3. 报告有 C 实现但没有 .vla 声明的函数（可能是漏了声明，也可能是运行库
      内部函数——仅提示，不判为失败）；
-  4. viola_libs/viola/native_async.c 是否为生成器的最新输出（见开发疑问记录
+  4. viola_libs/viola/native_async.c 是否为生成器的最新输出（见.ai_changes/0.1/
      228一.35、二.2）：在临时文件里按DECL_FILES重新生成一次并逐字节比对，
      不一致即报"[过期]"——改了.vla却忘记重跑生成器时，在检查期就发现，
      而不是留到链接期报undefined symbol。
-  5. ClassTypeInfo位置初始化器的字段数（开发疑问记录254二.5的答复"可以纳入
+  5. ClassTypeInfo位置初始化器的字段数（.ai_changes/0.1/254二.5的答复"可以纳入
      检查"）：runtime.h里viola$dynamic$ClassTypeInfo的字段表是顺序约定，
      exception.c的12处位置初始化与definition.py给每个类生成的初始化模板
      都按位置书写；给结构体末尾加字段（如253的$clone）时漏改任何一处，
@@ -43,7 +43,7 @@ from gen_async_wrappers import (  # noqa: E402
     FuncDecl, collect_decls, namespace_of, parse_runtime_structs, render_output)
 
 # 参与检查的声明文件（相对仓库根目录）：与gen_async_wrappers的用法一致。
-# viola/lang/exception.vla自开发疑问记录218二.4起加入：原生绑定类Exception的
+# viola/lang/exception.vla自.ai_changes/0.1/218二.4起加入：原生绑定类Exception的
 # 方法（__new__/what/__del__）也是"实现由运行库提供"的原生方法，此前不在清单里
 # 既漏了检查、也漏了$async实现（用户代码`async string m = e.what();`在链接期报
 # undefined symbol，见报告）。
@@ -376,7 +376,7 @@ def check_class_type_info_layout() -> tuple[list[str], list[str], int, int]:
 
 
 def check_native_async_fresh(decls: list[FuncDecl]) -> Optional[str]:
-    """检查提交的native_async.c是否为生成器的最新输出（见开发疑问记录228一.35、二.2）。
+    """检查提交的native_async.c是否为生成器的最新输出（见.ai_changes/0.1/228一.35、二.2）。
 
     用与生成器docstring相同的10个声明文件（即DECL_FILES；调用方已收集为decls）
     渲染一次，在临时文件里与viola_libs/viola/native_async.c逐字节比较（先按
@@ -458,7 +458,7 @@ def main() -> int:
             # 存在把本命名空间的函数名拼进C名的宏定义即认为已实现。
             # 命名空间前缀要先把重载序号`$_N`剥掉再取：`viola$math$min$_1`的
             # 前缀是`viola$math$`而非`viola$math$min$`（否则宏生成的**重载**
-            # 会被误报为"缺少实现"，见开发疑问记录226）。
+            # 会被误报为"缺少实现"，见.ai_changes/0.1/226）。
             macro_count += 1
             base_name: str = re.sub(r"\$_\d+$", "", decl.c_name)
             if macro_generated(c_text, base_name[:base_name.rfind("$") + 1]):

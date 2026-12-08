@@ -3,7 +3,7 @@ from viola.os import exit;
 // Viola Generics Test Template
 // Tests: generic classes
 
-// 泛型函数体内以**具体类型**实参调用另一个泛型函数（见开发疑问记录222二.1）：
+// 泛型函数体内以**具体类型**实参调用另一个泛型函数（见.ai_changes/0.1/222二.1）：
 // 模板上的形参还是类型参数T，此时不能按具体类型判定"能不能转"——原先这报
 // `Argument 1 (x) of ...: int32 cannot be converted to T.`（误报，阻断合法代码）。
 // 现在模板上跳过、语句树实例化后按具体类型重查；本探针是回归守卫。
@@ -15,7 +15,7 @@ fn genProbeOuter::<T>(T x) -> (int32 result) {
     result = genProbeInner::<T>(0) + 1;
 }
 
-// 泛型类实例上的**方法默认形参**（见开发疑问记录222）：默认值在每个实例上有一份
+// 泛型类实例上的**方法默认形参**（见.ai_changes/0.1/222）：默认值在每个实例上有一份
 // 独立存储（C名 `<方法C名>$$default$<形参>`）、随实例类型实例化；省略实参时按实例取
 // 默认值。原先"非泛型方法 + 泛型类实例"这条路径丢失默认形参，`b.defd()` 报
 // `Method not found: ...defd()`（本探针是回归守卫）。
@@ -31,7 +31,7 @@ class DefBox::<T> {
     }
 }
 
-// 接收者本身是类型参数的成员访问/方法调用（见开发疑问记录223二.1）：
+// 接收者本身是类型参数的成员访问/方法调用（见.ai_changes/0.1/223二.1）：
 // 泛型体内 `x.toString()`（x的类型是T）、`this.v.toString()`（成员v的类型是T）、
 // `a[0].toString()`（a的类型是T[]）在模板上无从解析（AttrOp.find_method要求
 // 接收者是类类型），原先报 `Variable to get attribute is not a class type`。
@@ -45,13 +45,13 @@ fn genRecvFirst::<T>(T[] a) -> (string r) {
 }
 
 // 泛型**函数**的默认值需要临时量（string 字面量）时，每个实例各有一份默认值
-// 存储与临时量（开发疑问记录247五·D3）：改前两个实例都生成同名的
+// 存储与临时量（.ai_changes/0.1/247五·D3）：改前两个实例都生成同名的
 // `viola$lang$string *$$_2`，合法程序在C阶段报 redefinition。
 fn genPad247::<T>(T x, string suffix = "!") -> (string r) {
     r = genRecvToString::<T>(x) + suffix;
 }
 
-// 数组默认值按形参声明类型改写元素（开发疑问记录247五·D3附带缺陷）：改前
+// 数组默认值按形参声明类型改写元素（.ai_changes/0.1/247五·D3附带缺陷）：改前
 // int32[]字面量被直接赋给uint8[]的默认值存储，zig cc只警告、gcc 14+报
 // incompatible-pointer-types，编过时元素也按错误宽度解释。
 fn genArrPad247::<T>(T x, uint8[] data = [1, 2]) -> (int32 r) {
@@ -72,7 +72,7 @@ class RecvBox::<T> {
 
 // 泛型体内的闭包捕获T型变量：每个实例的捕获结构体要有**各自的C名**
 // （原先沿用模板的号，两个实例生成同名不同成员类型的结构体，C编译器报
-// `redefinition of '$$_3$Capture'`，见开发疑问记录223）。
+// `redefinition of '$$_3$Capture'`，见.ai_changes/0.1/223）。
 fn genClosureCapture::<T>(T x) -> (string r) {
     auto f = sq() -> (string s) {
         T y = x;
@@ -130,7 +130,7 @@ class Pair::<${TYPE_PARAM_A}, ${TYPE_PARAM_B}> {
     }
 }
 
-// 自嵌套泛型实例（见开发疑问记录240五/D1-D4）：
+// 自嵌套泛型实例（见.ai_changes/0.1/240五/D1-D4）：
 // - `SwapPair::<A,B>`的`swap()`签名里出现`SwapPair::<B, A>`（同模板、不同实参，
 //   不是更深一层）：改前嵌套实参查不到实例，报`SwapPair::<string, int32> is not
 //   defined.`；
@@ -180,7 +180,7 @@ class NestBox::<T> {
     }
 }
 
-// 互相引用的两个泛型类（成员声明层面，见开发疑问记录242二.7(a)）：
+// 互相引用的两个泛型类（成员声明层面，见.ai_changes/0.1/242二.7(a)）：
 // MirrorA::<T>的成员类型写MirrorB::<T>，MirrorB::<T>又反过来写MirrorA::<T>。
 // 两个模板都还没实例化就互指，解析成员类型时不得要求对方已完整展开（也不得
 // 因为没有实例就先报错）；实例化只按各自的类型实参替换。
@@ -202,7 +202,7 @@ class MirrorB::<T> {
     }
 }
 
-// 静态成员的类型提到"本类实例族"（见开发疑问记录242二.7(c)）：
+// 静态成员的类型提到"本类实例族"（见.ai_changes/0.1/242二.7(c)）：
 // `protos`的类型是`StaticBox::<T>[]`（伪实例），`sibs`是`T[]`。每个实例各有一份
 // C存储、类型随实例替换；而`StaticBox::<T>`这个伪实例可能在类体尚未读完时创建
 // （`protos`的类型串先于其后的成员被解析），拿出来用时其成员表必须已补齐，否则
@@ -222,7 +222,7 @@ class StaticBox::<T> {
 }
 
 // 深度上限只约束"类体里提到"的自嵌套；源码里显式写出的类型要就地补齐
-// （见开发疑问记录242二.7(d)）。本类不定义lift这类返回自身嵌套的方法，避免
+// （见.ai_changes/0.1/242二.7(d)）。本类不定义lift这类返回自身嵌套的方法，避免
 // 生成"跳过的成员"警告（那些方法体里的更深层仍受上限约束，属既定行为）。
 class DeepBox::<T> {
     public T value;
@@ -239,7 +239,7 @@ class DeepBox::<T> {
 // 静态成员的类型提到超过自动展开上限的更深层实例：声明本身可编译（该静态的
 // 存储不生成），**读取**它会按"未展开的壳"报出定向错误；先把该类型在源码里
 // 显式写出来（声明一个它的变量）即就地补齐，读取随之可用
-// （见开发疑问记录242五与neg_static_deep_shell_read）。
+// （见.ai_changes/0.1/242五与neg_static_deep_shell_read）。
 class DeepStaticBox::<T> {
     public T value;
     static public DeepStaticBox::<DeepStaticBox::<DeepStaticBox::<DeepStaticBox::<DeepStaticBox::<T>>>>>[] deeps = [];
@@ -253,7 +253,7 @@ class DeepStaticBox::<T> {
     }
 }
 
-// unit 作为泛型实参（开发疑问记录265二.4的答复"作为泛型参数应当支持"；
+// unit 作为泛型实参（.ai_changes/0.1/265二.4的答复"作为泛型参数应当支持"；
 // 第279轮起空元组类型名由void改为unit）：
 // `unit` 与 `()` 等价，`Pointer::<unit>`/`VoidArgBox::<unit>` 与
 // `Pointer::<()>`/`VoidArgBox::<()>` 同义。泛型实例的方法形参按类型实参变成
@@ -277,7 +277,7 @@ class VoidArrBox::<T> {
 
 using EmptyElem = ();
 
-// 默认值表达式的类型含当前泛型形参（`Box::<T>()`，见开发疑问记录265五·D46）：
+// 默认值表达式的类型含当前泛型形参（`Box::<T>()`，见.ai_changes/0.1/265五·D46）：
 // 泛型实例化原先不实例化默认值表达式本身，实例的默认值初始化引用从未生成的
 // 实例C名（C阶段 `use of undeclared identifier 'Box__1'`）。此处T=unit的方法
 // 与T=int32的自由函数各占一条回归。
@@ -341,7 +341,7 @@ sq main() -> () {
     DefBox::<string> db2("${STR_VAL}");
     checkGeneric(db2.defd() == 3, "a second instance of the generic class has its own default");
 
-    // 泛型函数的默认值临时量按实例隔离（开发疑问记录247五·D3）
+    // 泛型函数的默认值临时量按实例隔离（.ai_changes/0.1/247五·D3）
     checkGeneric(genPad247::<int32>(5) == "5!", "generic function default temp: int32 instance");
     checkGeneric(genPad247::<string>("z") == "z!", "generic function default temp: string instance");
     checkGeneric(genArrPad247::<int32>(1) == 2, "generic array default typed by the formal (int32 instance)");

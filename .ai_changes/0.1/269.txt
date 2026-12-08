@@ -1,0 +1,557 @@
+Viola 0.1 当前仍存在的开发疑问（第269条汇总）
+
+来源：268.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实或评估——
+  二.1 编译器内建 dict/set（方案 a，"考虑投入，条件不成熟可暂缓"）：
+        本轮评估后**暂缓至 0.2**——可变对象是语言首个"别名可见"语义，
+        hash 契约（自定义 __eq__ 与默认 hash）与类型解析特判三项风险集中，
+        0.2 计划本就列有 Hashable/SipHash；函数式初版本轮已做最低限度加固
+        （fillArray/zeroArray 改 concat 倍增、get(key,default)/putAll/
+        fromPairs/set.addAll/removeAll），见三.17、四、附。评估报告要点
+        与分步计划见二.1。
+  二.2 format 自由函数（a）：268 轮已实现，维持；string.format 方法糖（b/c）
+        未做（依赖容器落地后做原生方法，随二.1 一并推迟）。
+  二.3 泛型数据槽 void 调用：不做（等泛型特化）。
+  二.4 多目标 `() a, () b = nov();`：维持拒绝。
+  二.5 `auto x = nov();`：确认 268 轮口径，无改动。
+  二.6 os.environ 过渡形态：维持（dict 未内建）。
+  二.7 第三批标准库 API（"前置条件成熟的都补上"）：string 5 方法
+        （capitalize/title/center/casefold/partition+rpartition）、math 6 函数
+        （copysign/fsum/cbrt/expm1/nextafter/ulp）、file truncate/fileno、
+        os.scandir/walk 均已落地；translate（依赖映射类型）与 environ 快照
+        （依赖 dict）暂缓；序列化只出方案，见二.2。见三.1–三.13。
+  二.8 换行翻译（"可以"）：**本轮已落地**——文本读取路径通用换行翻译
+        （\r\n 与孤立 \r 折成 \n，含跨读取边界合并），见三.11。
+  二.9 UnicodeError 族 + OS 编码名（"考虑引入/考虑使用OS库"）：均已落地——
+        UnicodeError/UnicodeEncodeError/UnicodeDecodeError 族（继承链对齐
+        CPython 3.14）、编码/解码失败点换族（报文不变）；编码名集合经
+        Windows 代码页枚举与 POSIX iconv 扩大、encode/decode 与 open 同源。
+        见三.14–三.15。
+  二.10 getpid/cpu_count=0：确认维持，无改动。
+  二.11 类头错误恢复停止集合扩大（"尽可能，难则回退"）：**本轮已扩大**——
+        扫描类体左花括号途中遇到"任何不可能出现在类头与 { 之间的记号"即停，
+        INTERFACE 例外保持，类型记号不误伤。见三.16。
+  二.12 无锁队列/别名分析/虚分派：维持 0.2，无改动。
+汇总日期：2026-11-28（本地 master；仅本地，未推送远程）。
+本轮改动清单见文末"附"；带语义决定的改动见"三"；本轮探索与覆盖测试发现
+的缺陷清单见"五"，代码注释中指向该清单的引用写作"开发疑问记录269五·X1"等。
+（探针目录 scratch_*、scratch_work 均不入库。）
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接 268.txt 一与本轮新记录）
+
+268.txt 一的条目中，本轮**状态有变化**的是：
+  - T53 `open` 的 encoding 平台/编码面：本轮经操作系统库扩大编码名接受面
+    （Windows 代码页、POSIX iconv；string.encode/decode 与 open 同源），
+    见三.14；错误族随 UnicodeError 落地（三.15）。二进制模式与 encoding
+    并存、部分多字节读的增量解码残余按原文保留。
+  - T54 readline/readlines 换行：本轮已为文本读路径引入通用换行翻译
+    （\r\n 与孤立 \r 折成 \n），见三.11；写路径（\n→\r\n）仍不做翻译，
+    属已知偏离（见五·269-X1）。
+  - T55 string.encode/decode 错误族：本轮引入 UnicodeError/
+    UnicodeEncodeError/UnicodeDecodeError 族并换族，见三.15；编码别名面
+    随 OS 库扩大（三.14）。
+  - T56 哈希表/string.format：内建容器（268.txt 二.1 方案 a）本轮评估后
+    **暂缓至 0.2**（语义决定缺口与风险，见二.1）；函数式初版本轮做了
+    最低限度加固（见三.17）。
+  - T58 类头错误恢复：本轮把停止集合扩大到"不可能出现在类头与 { 之间的
+    记号"（见三.16）。验收：负向套件 331/331（无期望更新、诊断未回归）、
+    test_global_parser.py 127/127、六个畸形类头探针（p1–p6）均只报一个
+    聚焦错误、无字面量块二次解析级联。
+
+268.txt 一列举的其余条目（T31–T46 中未点名者、T48、38一.*、41一.*、42一、
+43–47一、新·24x–新·267 各条）本轮**无状态变化**，按原文保留。与本轮工作
+直接相关的几条另注：
+  - T49（泛型数据槽 void 调用）/T50（多目标 () 解包）/T51（auto x = nov()）：
+    按 268.txt 二.3/二.4/二.5 的答复维持现状，无代码改动。
+  - T52 os.environ 过渡形态：维持（内建 dict 暂缓，见二.1）；environ 快照
+    依赖 dict，前置条件不成熟，仍缓。
+  - T57 os.getpid 命名与 cpu_count 哨兵 0：确认（268.txt 二.10），无改动。
+  - 38一.18/新·255·H 标准库 API 面：本轮补第三批中前置条件成熟者
+    （string 5 方法、math 6 函数、file truncate/fileno、os.scandir/walk）；
+    string.translate（依赖映射类型）与 environ 快照（依赖 dict）仍缓。
+  - 38一.29 路径字符串按 WTF-8：不变。
+  - 新·254·A/新·255·B 前向调用数据流漏报：不变（0.2）。
+  - 47一.42 差分电池缺口：本轮为新 API 新增 CPython 差分（见四）。
+  - 268.txt 二.12（无锁队列/别名分析/RC 下沉/泛型虚分派）：维持 0.2。
+
+本轮新记录（观察/待定）：
+  T60【低·环境】编译器对解释器版本的隐式要求：Windows 托管 Python 3.12.16
+      下 backend/symbol.py 的 TypeName 注解前向引用在导入期 NameError
+      （PEP 649 之前的即时求值），unit_test 8 个文件中 2 个无法导入；
+      WSL Python 3.14.4（延迟求值）下 9/9 PASS。既定开发/测试流程为 WSL 3.14，
+      故不影响正确性；若要求编译器支持 <3.14 解释器，最小修法是
+      `from __future__ import annotations` 或前移定义（未做，待裁量）。
+      ↑Windows环境有Python 3.14，在项目的虚拟环境路径下。
+  T61【低·性能】hashmap 初版墓碑：重建只由"size 负载超 3/4"触发，与墓碑数
+      无关。高 churn（交替增删）下 size 稳定、不触发重建；墓碑槽位被后续插入
+      经 probeFree 优先复用，故稳态下墓碑数有界。但 probeFind 查找仍须越过
+      墓碑，删除多、同槽位再插入少的负载下探测链可变长——正确性不受影响，
+      性能口径已在 hashmap.vla 文件头记录。0.2 内建容器一并解决，本轮记录。
+      ↑确认。
+  T62【低·平台】os.scandir 的 Windows 侧（handleScandir，FindFirstFileW 路
+      径）本机无 gcc 环境，仅经代码审查、未经 Windows 编译验证；junction
+      不算符号链接的口径未在 Windows 实测（WSL/CPython 3.14.4 差分 43 例
+      全过）。
+      ↑确认。
+  T63【低·性能】os.walk 的递归深度等于目录树深（层内推进是尾递归、跨层
+      下沉不是），无 TCO 优化；极深目录树下有栈深度上限，本轮记录。
+      ↑确认。
+  T64【低·平台】file.truncate 的 Windows 分支（_chsize_s，#ifdef _WIN32）
+      仅按 os.c 的 handleFtruncate 同接口写法，本机无 MSVC/gcc，未经
+      Windows 编译验证；WSL 实测的是 ftruncate 路径（io 差分 26 例全过）。
+      ↑确认。
+  T65【低·测试工具】w269-strmath 的 CPython 差分探针 diff269sm.py（不入库）
+      在空 fillchar 回退路径里用旧的错误公式手工计算期望值（left=marg/2+
+      (marg&1)），对 "a".center(8, "") 报 FAIL（期望'    a   '）；CPython
+      3.14.4 实测 'a'.center(8)='   a    '（left=marg/2+(marg&width&1)=3），
+      与 Viola 输出一致。探针脚本自清理后被删，缺陷随工具消失；若日后重建
+      差分电池，空 fillchar 的期望值应调用 CPython 的 str.center 而非手工
+      公式。codec/strmath/frontend 三子会话除本条外未上报新疑问。
+      ↑确认。
+  T66【环境·既有口径确认】本轮 WSL 全套件暴露出四个"Windows 语义族"在
+      POSIX 下必败：concurrency_hunt（cpart 直接调 Win32 API，237.txt 起
+      既有口径）、stdlib_hunt/stdlib_edge（期望值按 ntpath 生成，241-196.txt 起
+      既有口径）、regress267（模板固定断言 ntpath.splitdrive 口径——如
+      "C:/tmp/x"→("C:", "/tmp/x")，而 POSIX 下 splitRoot 的 driveLen 恒为
+      0、实现返回 ("", 整条路径)，模板与平台语义的矛盾使该族只在 Windows
+      构建下可过）。path.c 自 267 轮未改、268 轮的 641 工程绿套件在
+      Windows 跑，故非本轮回归；与 concurrency_hunt 同列为"不在 WSL 跑"
+      的族。若日后要求在 WSL 也能全绿，可给这四个族的 runner 加平台
+      条件生成（未做，待裁量）。
+      ↑可以。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+二.1 内建可变 dict/set 容器的 go/no-go（268.txt 二.1(a) 的评估结论）
+
+  **结论：本轮暂缓，保留 viola.util.hashmap 函数式初版作 0.1 过渡，内建
+  容器列为 0.2。** 可行性评估（证据索引全文存 scratch_work 探针目录，
+  不入库）要点：
+  - 数组这条既有内建容器可复用约 70%：类型表示/注册表/方法表/逐元素 RC/
+    相等性生成均有同形先例（symbol.py:6239/5059/5475/11003/11983）。
+  - 必须新做的 30% 恰是风险集中点：
+    1. hash 来源：语言与运行库目前没有任何哈希设施；需按 K 生成 hash
+       （string 须按 UTF-16 码元而非 UTF-8 字节，runtime.h:538-556）、
+       运行库 C 助手与 type_supports_hashable 门控。自定义 __eq__ 与默认
+       身份 hash 的契约问题正是 0.2 计划（versions_dev_plan_zh.md:369-370
+       的 Hashable + SipHash-2-4）推迟的原因。
+    2. 可变语义：manual_zh.md:7 明示"数据不可变"，无循环语句、无下标可变
+       赋值先例；可变 dict 将是语言首个"经一个别名改、另一个别名可见"的
+       用户级语义，涉及别名可见性、与更新式 `=>` 的交互、async 竞态、
+       `d[k]`/`d[k] = v`/`in`/字面量等一系列语言级决定。
+    3. 类型解析特判：`dict::<K,V>` 内建化需要在泛型实例化路径
+       （symbol.py:10103）对占位模板做特判（数组从未走过这条路），另有与
+       现有 viola.util.hashmap 的重名迁移问题。
+  - 收益错位：0.1 的真实用途（os.environ、format kwargs、小规模映射）
+    函数式初版已够用；O(n²) 痛点本轮已由 concat 倍增解决（基准约 14 倍），
+    并补齐 get(key,default)/putAll/fromPairs/set.addAll/removeAll。
+  - 若审阅后仍决定提前投入，分步计划已备好：S1 类型骨架 → S2 hash/eq 机器
+    （白名单 K）→ S3 核心方法（开放寻址+墓碑+扩容）→ S4 外围
+    （keys/values/toString/async 包装/TypeInfo 集成）→ S5 测试与文档；
+    每步独立可编译可测试。
+  **待裁量**：是否认可"内建容器推迟到 0.2、0.1 维持函数式 hashmap"？
+  ↑哈希表仍然应当保持数据不可变，但仍应当做到O(1)查询时间，因此第2条不需要担心。
+  第1条和第3条我没有看明白，请解释一下“自定义`__eq__`与默认身份hash的契约问题”
+  和“对占位模板做特判”的含义。如果当前实现已经能做到O(1)的查询和插入时间，
+  则考虑利用当前的hashmap实现`dict`和`set`。（备注：不可原地写入，必须用
+  `=> {}`运算符或者`update`方法产生新对象。）
+
+二.2 序列化模块设计方案（268.txt 二.7"考虑利用编译的中间代码实现"的落实）
+
+  调研结论：编译器在后端已掌握每个类的字段名/字段类型/完整继承链
+  （ClassDef.ordered_properties 含继承字段），且已有两个"编译期按类型
+  生成代码"的同构先例——$clone（definition.py:4246-4292，逐字段复制、
+  RC 加引用、经 vtable 按运行期实际类分派）与数组/元组 toString（按元素
+  类型单态化生成、经 .vlareg 重放）。运行期 ClassTypeInfo 没有字段表
+  （runtime.h:108-135），Go 式运行期 reflect 此路不通；无反射语言的通行
+  解（Zig comptime、Rust serde derive）即编译期生成。
+
+  候选方案：
+  - **方案 A（推荐）**：编译期仿 $clone 为每个类生成
+    $serialize/$deserialize，运行库新增 viola.util.json（纯 Viola
+    parser/writer + JsonValue 类族）。按定义方模块生成，不新增 .vlareg
+    登记项；ClassTypeInfo 末尾加入口（check_runtime_decls 第 5 项有兜底）；
+    wrapper/unsafe/cpart/Pointer/函数值编译期定向拒绝（与
+    _clone_supported 同判据）。工作量中偏大，建议分两期。
+  - 方案 B（运行期字段元数据表 + C 侧通用 walker）：产物小但需新建运行期
+    类型标签体系，RC 手写易错，偏离既定方向，不推荐。
+  - 方案 C（纯库 Serializable 接口 + 手写）：零编译器风险、最快落地，是
+    方案 A 的共同地基，适合作为第一期。
+  **推荐路线**：第一期做方案 C 的纯库地基（viola.util.json parser/writer +
+  JsonValue 类族，零编译器改动先验收格式口径）；第二期做编译器生成接入
+  （含 ClassTypeInfo 扩字段、CACHE_VERSION 递增、增量编译回归）。
+  ↑可以按照你的推荐路线进行。
+
+  **请您裁量的开放问题**：
+  1. 接口/object 静态类型字段的 JSON 是否带 `$type` 标签以便反序列化还原
+     实际类？
+  2. 枚举按名字还是按整数值序列化？
+  3. 浮点写出精度口径（最短往返 repr 还是固定精度）？
+  4. 环的防护：ptr 访问集合（可报"哪条路径成环"）还是简单深度上限？
+  5. 私有（非 public）字段是否参与序列化？
+  6. 反序列化类型不符/缺字段/多字段：新增 SerializationError 族还是复用
+     ValueError？
+  7. 本期仅 JSON 是否足够（二进制格式不做）？
+  ↑1.需要带。2.按值序列化，但请注意：枚举的值未必是整数。3.按浮点数原本的类型。
+  4.通常不应直接操作ptr。5.应当参与。6.按照你认为更符合语义的做法进行，两者均可。
+  7.足够。
+
+【各子会话上报的新疑问：无（codec/strmath/frontend 三子会话收尾报告均无
+新增疑问；唯一工具缺陷 C706 记入一·T65）】
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+1. string.capitalize()：首字符大写、其余小写（CPython 口径），ASCII 映射
+   （"ßx"→"ßx" 属已知偏离）。
+2. string.title()：词首大写、词内小写；词边界按 ASCII 字母判定（数字/下
+   划线/连字符/撇号断词，对齐 CPython 3.14 实测）。
+3. string.casefold()：ASCII 折叠（"ß"→"ß" 属已知偏离，全量折叠需 Unicode
+   表）。
+4. string.center(width[, fillChar])：奇数填充多出的一个给左侧（CPython 实
+   测）；width≤原长原样返回；fillChar 取首码元、空串按空格（与 ljust/rjust
+   既有口径一致，不抛 TypeError 属无异常偏离）。
+5. string.partition(sep)/rpartition(sep)：三槽返回；空分隔符抛
+   ValueError("empty separator")（与 split 同文案同路径）；未找到
+   partition 给 (原串,'','')、rpartition 给 ('','',原串)。
+6. math.copysign/cbrt/expm1/nextafter：按 IEEE/C 库口径，不抛异常（expm1
+   上溢给 inf 不抛，与"浮点域/范围错误不抛"既有口径同族）。
+7. math.ulp(x)：nan 原样、±inf 给 +inf、±0/次正规给 2^-1074、其余
+   2^(e-53)（次正规钳到 2^-1074），不抛。
+8. math.fsum(a)：Shewchuk partials（移植 CPython 3.14 math_fsum），含
+   half-even 末尾修正；两处偏离：中间上溢给 ±inf 不抛（CPython 抛
+   OverflowError）、+inf/-inf 并存给 nan 不抛（CPython 抛 ValueError）。
+9. file.truncate([size])：截断到 size（缺省当前流位置），返回新长度；扩展
+   部分读出为 \0；**截断前先 flush 写缓冲**（差分探针抓到的真 bug：不
+   flush 时延迟落盘的缓冲内容会覆盖刚扩展的 \0 段，CPython 内部同样先
+   flush）；负 size 透传 OS 的 EINVAL→OSError；只读句柄→
+   UnsupportedOperation（挂 OSError 家族，文本用本库方向错误）；关闭后
+   →ValueError("I/O operation on closed file.")（与 CPython 3.14 全等）。
+10. file.fileno()：返回 int32 底层描述符；关闭后 ValueError（CPython 文本
+    无句点，已知文本偏离、族一致）。
+11. 文本读取路径通用换行翻译：read/readline/readlines 在解码后把 "\r\n"
+    与孤立 '\r' 译为 '\n'（CPython universal newlines）；限长读取末尾的
+    '\r' 不到 EOF 时暂不交付、原始字节插到既有 pendingBytes 暂存区**最前
+    面**下一读合并（复用既有暂存区，未新增 file 字段），readline 的 peek
+    推回追加在暂存区**末尾**（UTF-16 按码元扫描 0x000D/0x000A、推回 2 字
+    节）；**EOF（含恰好读足）处末尾 '\r' 立即译为 '\n' 交付**；二进制路
+    径（readBytes/writeBytes）与写路径不受影响；read(length)/readline(size)
+    长度维持**按字节计**（CPython 按翻译后字符计，已知偏离，手册已记）；
+    seek 丢弃待决状态（CPython TextIOWrapper 同）。
+12. os.scandir(path)：返回 DirEntry[]（无生成器，数组是既有惯例）；
+    is_dir()/is_file() 跟随符号链接（悬空链接 false）、is_symlink() 只反映
+    条目自身（junction 不算）；类型信息 scandir 时一次取齐、方法不做系统
+    调用；失败即抛（ENOENT→FileNotFoundError、ENOTDIR→NotADirectoryError）。
+13. os.walk(top, topdown=true, followlinks=false)：返回 WalkResult[]
+    （dirpath/dirnames/filenames 三元组对位）；dirnames 含"指向目录的符号
+    链接"、filenames 含其余一切（含悬空链接与特殊类型）；followlinks=false
+    不递归进入链接目录；**有意偏离**：无 onerror，任一层 scandir 失败即抛
+    （顶层不存在抛 FileNotFoundError，而 CPython 给零条结果）。
+14. 编码名集合扩大（268.txt 二.9）：Windows 经 EnumSystemCodePagesW+
+    GetCPInfoExW 枚举系统代码页、按显示名记号匹配，另接受
+    cp<N>/windows-<N>/纯数字写法；POSIX 经 iconv（glibc 内置，无额外链接
+    依赖）接受 iconv 认识的名字。string.encode/decode 与 open 共享同一份
+    解析器与编解码层；encode/decode 是一次性**严格**转换（utf-8 也严格），
+    与 open 的 utf-8 surrogateescape 口径区分。
+15. UnicodeError 族（268.txt 二.9）：新增 UnicodeError（父 ValueError）、
+    UnicodeEncodeError/UnicodeDecodeError（父 UnicodeError），继承链对齐
+    CPython 3.14；catch (ValueError) 接住全部三个、catch (UnicodeError)
+    接住两个子类。编码/解码失败点换族（file.c 读路径→Decode、写路径→
+    Encode、string.encode/decode 同步），报文文本不变；未知编码名仍
+    LookupError。
+16. 类头错误恢复停止集合扩大（268.txt 二.11）：扫描类体左花括号途中遇到
+    "任何不可能出现在类头与 { 之间的记号"即停（字面量、语句级关键字、运
+    算符、}、;、IMPORT/FROM/USING 等）；INTERFACE 例外保持（static
+    interface 报错的级联消除）；CLASS/ENUM/FN/SQ 保持停止（_handle_error
+    重启记号）。验收探针 p1–p6（类名缺失接数组字面量、类头杂散记号接元组
+    字面量、extends 残缺、多父类、impl 列表后缺类体紧跟另一类、泛型形参
+    表未闭合接字符串字面量）均只在类头或随后首个顶层定义报一个错误，无
+    级联；负向套件 331 例零失败、无期望更新。
+17. hashmap 加固（不改语义）：zeroArray/fillArray 改 concat 倍增（构造
+    O(n²)→O(n)）；新增 dict.get(key, default)、dict.putAll(keys, values)
+    （长度不等抛 ValueError）、hashmap.fromPairs（按最终容量一次建表）、
+    set.addAll/removeAll。函数式/不可变语义不变。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+- 基线（master a6357c5，WSL py3.14.4）：unit 8/8 PASS；negative 331 全过；
+  端到端冒烟 PASS。
+- w269-hashmap（d119797）：探针断言 33/33 PASS；构造基准约 14 倍提升
+  （200 次构造容量 1024 dict：1.43–2.72s → 0.10–0.13s）。
+- w269-exc（60bb647）：unit 9/9 PASS（新增 test_exception_subclasses.py
+  4 条）；check_runtime_decls 通过（316 条声明、native_async 逐字节新鲜）；
+  check_platform_conformance PASS；regress269exc 模板族 8/8 PASS（WSL
+  --O0，TOTAL 9/9 含 runtime_test_project）。
+- 合并后 master（8a054cd + fea2b8a）：unit 9/9 PASS（WSL py3.14.4，
+  VIOLA_RT_CACHE_TAG=M269main）。
+- 换族探针基线（master fea2b8a 换族前，WSL tag M269main）：编译运行通过，
+  语义如预期未生效——decode→ValueError 被接住(r2=1)、UnicodeDecodeError/
+  UnicodeError/UnicodeEncodeError/file.read/file.write 五点均兜底 -1、未知
+  编码 LookupError=1，整体 REFAMILY PROBE FAIL。探针本身可用，换族后应七
+  点全 1。【换族后结果：七点全 1、整体 REFAMILY PROBE PASS（WSL tag
+  M269main，master 换族提交前复测）】
+- w269-os（26049b3）：模板族 newapi269os 8/8 PASS（含 runtime_test_project
+  9/9）；unit 8/8 PASS；check_runtime_decls 311 条 PASS；
+  check_platform_conformance PASS；CPython 3.14.4 差分 43 例逐行一致
+  （scandir 每条目 name/path/is_dir/is_file/is_symlink 与 walk 每层
+  dirpath/dirnames/filenames 排序后 diff 为零）。
+- w269-io（e03582b）：模板族 newapi269io 8/8 PASS（truncate 六情形、
+  fileno、换行翻译全路径、异步）；unit 8/8 PASS；check_runtime_decls 与
+  check_platform_conformance 通过；CPython 3.14.4 差分探针 26 例 = 23 全
+  一致 + 3 已知偏离（异常族一致）+ 0 意外。注意：换行翻译改变了
+  readline/read 对 \r\n 的行为，旧 io 族模板若断言原样保留 \r\n 会在全套
+  件里挂——按白名单纪律未动旧模板，由合并后统一套件评估（见下）。
+- w269-codec（49792c6）：模板族 newapi269codec 8/8 PASS；套件 9/9（含
+  runtime_test_project）；check_runtime_decls 通过（native_async 逐字节
+  新鲜、ClassTypeInfo 布局一致）；check_platform_conformance PASS；
+  ASan/LSan 探针（-fsanitize=address、detect_leaks=1:exitcode=99）
+  ALL PASS、exit=0 无泄漏；CPython 3.14 差分 278 例中 63 处分歧全部归类
+  （charmap 系报错形状 49——CPython 合并连续不可编码字符为区间、Viola 报
+  首字符单点，单字节 iconv 族 codec 名 CPython 恒为 charmap；编码映射边
+  4——glibc 的 GBK/BIG5 认识 € 而 CPython 不认识、≤0xFF 转义写法 \x 与
+  \u 之别；原因短语 3——illegal/incomplete、truncated data；接受面
+  6——windows-936/big-5/cp936 宽松扩展、hz/iso2022_jp glibc 无表、
+  utf-7 故意黑名单），无崩溃、无往返错误。
+- w269-strmath（13387c1）：模板族 newapi269sm 8/8 PASS；runtime_test_project
+  PASS；check_runtime_decls 通过（323 条声明、native_async 逐字节新鲜）；
+  check_platform_conformance PASS；CPython 3.14 差分 1781 例：分歧均为
+  已记录的已知偏离（casefold/capitalize/title 只映射 ASCII、center 空
+  fillchar 按空格、expm1/fsum 上溢口径），唯一 FAIL（C706 空 fillchar
+  场景期望='    a   '）经 CPython 3.14.4 实测复核为探针期望值 bug——
+  CPython 的 'a'.center(8)='   a    '（3 左 4 右）与 Viola 输出一致，
+  Viola 行为正确（见五·T65）。
+- w269-frontend（e97d1eb）：unit 8/8 PASS（test_global_parser.py 127/127，
+  含 9 个新用例）；负向套件 331/331 PASS、无期望更新（诊断未回归）；验收
+  探针 p1–p6 六个畸形类头场景均只报一个聚焦错误、无级联。
+- 换族探针（master 换族后，WSL tag M269main）：七点全 1——decode→
+  UnicodeDecodeError 接住、ValueError 父链接住、UnicodeError 父链接住、
+  encode→UnicodeEncodeError、file.read→UnicodeDecodeError、file.write→
+  UnicodeEncodeError、未知编码 LookupError，整体 REFAMILY PROBE PASS。
+- 统一验证链快速段（master 换族后，WSL tag M269suite）：unit **9/9 PASS**；
+  negative **331/331 PASS**；incremental **PASS**（"ok array toString across
+  skipped module"、"incremental test finished"）。generate_test.py 首次跑出
+  FileNotFoundError('python')——该工具硬编码"python"命令、WSL 只有
+  python3（269-D3，已修为 sys.executable 并复跑）。新族专项首轮误跑成
+  TOTAL:1（链脚本漏了先用 template_runner 生成分片工程，跑板器误用、非
+  产品缺陷），已改用"分片生成+套件"两步复跑。
+- A2 段（master 换族后，WSL tag M269suite）：generate_test 复跑 **PASS**
+  （269-D3 修复生效）；5 个新族专项（分片生成 + 套件两步）：newapi269io、
+  newapi269os、newapi269sm、newapi269codec、regress269exc 各 **9/9 PASS**
+  （8 分片 + runtime_test_project）。
+- 8 分片全套件（master 换族后，WSL tag M269suite、--O0、6 分片并行）：
+  689 个模板工程，**657 PASS、32 FAIL，失败全部落在"Windows 语义族"白
+  名单**——concurrency_hunt_0..7（8 例，cpart 直接调 Win32 API、WSL 不可
+  编译，237.txt 起既有口径）、regress267_0..7（8 例，模板固定断言 ntpath
+  的 splitdrive 口径，path.c 自 267 轮未改、POSIX 下 splitRoot 的
+  driveLen 恒为 0，属"Windows 语义族"而非本轮回归）、stdlib_edge_0..7
+  与 stdlib_hunt_0..7（16 例，期望值按 ntpath 生成，241-196.txt 起既有口径）。
+  白名单外 **0 失败**；268 轮的 641 工程绿套件是在 Windows 跑的，本轮
+  WSL 套件与前述口径一致（见一·T66）。
+- 统一验证链 C（269-D3/D4/D5/D6 全部修复后的 master 工作区，WSL tag
+  fix269d4unit/fix269d4）：unit **9/9 PASS**；negative **331/331 PASS、
+  无期望更新**（269-D5 的入口缺失检查不影响既有负向用例——无 sq main
+  的 41 例均为语法错误类，在 parse 阶段即按原期望失败）；incremental
+  **PASS**（"ok array toString across skipped module"、"incremental test
+  finished"）；generate_test **PASS**（269-D3 修复后 template_projects
+  全量重生成正常）。
+- 6 分片全套件复跑（269-D4/D5/D6 修复后的 master 工作区，WSL tag
+  fix269d4、--O0、6 分片并行）：689 个模板工程，**657 PASS / 32 FAIL，
+  失败清单与"Windows 语义族"白名单逐名吻合**——concurrency_hunt_0..7
+  （8 例 FAIL(c-compile)，cpart 直接调 Win32 API）、regress267_0..7
+  （8 例 FAIL(run rc=1)，模板固定断言 ntpath splitdrive 口径）、
+  stdlib_edge_0..7 与 stdlib_hunt_0..7（16 例 FAIL(run rc=1)，期望值
+  按 ntpath 生成）。**白名单外 0 失败**，与换族后 B2 基线（657/32）
+  完全一致——269-D4/D5/D6 三处修复未引入任何套件级回归（分片 TOTAL：
+  114+124+98+101+100+120=657）。
+- ASan/LSan 14 工程电池（269-D4/D5/D6 修复后的 master 工作区，WSL tag
+  asanfix，-fsanitize=address、detect_leaks=1:exitcode=99）：**13 PASS /
+  1 FAIL**——classes/exceptions/generics/io/os_test/os_path_test/strings/
+  runtime_test_project/newapi269io/newapi269os/newapi269sm/newapi269codec/
+  regress269exc 各 _0 全部 RC=0 无泄漏无越界；唯一 FAIL 为 stdlib_edge_0，
+  run RC=1（**非** sanitizer 报错），失败点 "FAILED isabs [C:\]" 即一·T66
+  白名单的 ntpath 语义族（期望值按 Windows ntpath 生成，POSIX 下必败，
+  241-196.txt 起既有口径）。**runtime_test_project 由修复前 RC=99（52B 泄漏）
+  转为 RC=0，269-D4 修复经 sanitizer 复跑确认。**
+
+────────────────────────────────────────────────────────────────────────────
+五、缺陷清单（269.x 与 D/H/E/X 编号）
+
+269-D1【已修】string.center 填充分布：269 轮初版按 left = marg/2 + (marg&1)
+    （marg 为奇数一律给左侧），原长为奇数且 marg 为奇数时与 CPython 相反
+    （CPython 公式 left = marg/2 + (marg & width & 1)）。w269-strmath 的
+    1781 例 CPython 差分探针发现并修正；修正后 1781 例复核一致（除已知
+    偏离与工具 bug C706，见一·T65）。
+269-D2【工具】diff269sm.py 探针空 fillchar 期望值公式错误（见一·T65），
+    非编译器/标准库缺陷；探针已自删，仅留档。
+269-D3【已修·测试工具】generate_test.py 第 26 行硬编码 "python" 命令调
+    各 template_runner，Windows 上可用但 WSL 只有 python3，统一验证链在
+    WSL 跑时抛 FileNotFoundError('python')。已改为 sys.executable（与
+    其余跑板器一致）并复跑通过。
+269-D4【已修·前置缺陷】UpdateExpr 字面量源泄漏：对象更新式的源是**转交
+    所有权的直接值**（数组/元组字面量、嵌套转换器的结果）时，UpdateExpr
+    只归还需物化的源（函数调用等，_src_temp_release_lines 原有分支），不
+    归还字面量源的那一份计数——`int64[] a = [1, 2, 3] => { [0] = 7; };`
+    每次泄漏一个字面量容器（ASan/LSan 实测 52 字节：40 字节结构体 + 12
+    字节数据区，分配点 runtime_test_project/main.vla:899）。**二分定位
+    其为 ≤268 轮就存在的前置缺陷**（在 268 基点 a6357c5 与 io 合并点
+    c2ff640 上同样复现，非本轮回归；268.txt 的"14/14 CLEAN"与现状矛盾，
+    推断其电池跑完后代码又变过或未真正覆盖此路径）。机理：字面量源的
+    memcpy 浅拷贝副本与源共享数据区，副本在首个下标/切片更新项处只被
+    free（结构体），源的数据区此后不再被引用；字面量的临时变量不经
+    declared_temporaries 登记、不进入语句级临时量释放，只有实参位置由
+    CallOp.transferred_temp 登记，故更新式是唯一的归还点。修复（与
+    ArrayConvertExpr.front_text 的 elif 分支同款判据与形态，见 233 轮
+    同类修复）：expression.py 的 _src_temp_release_lines 在物化失败且
+    `self._src_expr.transfers_ownership` 时对源文本补
+    `if (源临时量) { free_text }`（按计数释放、归零析构连带数据区）；
+    空更新块的"沿用源+另持一次"路径同样被覆盖（另持后计数为 2，归还
+    一次后结果持有剩余一份）。释放排在正文末尾（全部更新项之后），
+    此时 memcpy 副本已被 free、不再引用源的数据区，归零析构是安全的。
+    验证：runtime_test_project 的 ASan/LSan 复跑 **RC=0 无泄漏**（修复
+    前 RC=99、52B），unit 9/9 PASS（WSL tag fix269d4）；其余验证见四的
+    补充行。
+269-X1【已知偏离·保留】写路径不做换行翻译（\n 不写成 \r\n）：文件一律按
+    二进制模式打开，与 POSIX 口径一致；CPython 文本模式在 Windows 才会
+    翻译。本库语义自洽、手册已记，保留。
+269-X2【已知偏离·保留】限长读取长度按字节计（非码元数），见 io 分支
+    CPython 差分 26 例中 3 例已知偏离；手册已记。
+269-D5【已修】入口缺失不报编译错误：入口文件（-i 给出的模块）一个 main
+    都没有时，顶层语句被编进模块初始化（__global__），而 __main__.c 仍照常
+    拼出 `<入口命名空间>$main$_0(listener)`——该函数不存在，直到 C 编译才
+    报 implicit declaration/undefined reference（269-D4 探针初版无意间踩
+    中：只写了顶层语句没写 sq main，Viola 编译 exit=0、gcc 才报错）。手册
+    已明确"程序入口必须写成 sq main() -> ()"（223 二.15 起），但
+    project.py 的 _check_entry_function 只查 fn main 与畸形入口、不查
+    "没有 main"。已在该检查末尾补 found_main 分支，入口缺失时报
+    "The entry point main is not defined: ..."（位置指向入口文件）。验证：
+    无 main 探针按新文案报编译错误、带 sq main 的同一工程正常编译并运行。
+    注：被导入的非入口模块里的顶层语句仍按模块初始化语义进 __global__
+    （既有行为，未改动）；顶层语句在入口文件里被静默丢弃的风险随本检查
+    一并消除（入口文件无 main 现在直接拒绝）。
+269-D6【已修·const 纪律】string.c 的 partitionImpl 把借用串（const
+    viola$lang$string *s）retain 后直接交给返回槽位，但 retain 调用
+    `viola$lang$refcount_inc(&s->$refCount)` 用的是 const 指针——gcc
+    -Wdiscarded-qualifiers 警告（runtime.h 的 refcount_inc 取非 const
+    _Atomic 指针）。语义本就正确（对象本体非 const、const 只是借用标记，
+    且下面两个返回槽位早已去 const），改为显式
+    `&((viola$lang$string *)s)->$refCount`，与既有写法一致。验证：string.c
+    以 -Wall -Wextra 语法检查零警告。
+【统一验证链发现的缺陷：无新增——链 C（unit 9/9、negative 331/331、
+incremental PASS、generate_test PASS）与链 D（6 分片全套件 657 PASS /
+32 FAIL 全部白名单、ASan/LSan 电池 13 PASS + stdlib_edge_0 白名单
+FAIL）均未见新缺陷；唯一新增缺陷 269-D4/D5/D6 均已在链复跑前修复并
+经链复跑确认无回归，见四的补充行。】
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+- d119797（w269-hashmap）hashmap 函数式初版加固：
+  - viola_libs/viola/util/hashmap.vla：fillArray/zeroArray 改 concat 倍增
+    （构造 O(n²)→O(n)）；新增 dict.get(key, default)、dict.putAll(keys,
+    values)、hashmap.fromPairs::<K,V>、set.addAll/removeAll；文件头补墓碑
+    性能口径与加固说明；import viola.lang.exception。
+  - manual_zh.md hashmap 小节：新 API 示例与口径补记。
+  - viola_libs/viola/os.vla：environ 注释加 0.2 映射对象标注（仅注释）。
+  - 探针 33/33 PASS；构造基准约 14 倍提升。
+- 60bb647（w269-exc）UnicodeError 异常族（268.txt 二.9）：
+  - viola_libs/viola/lang/exception.c：三个虚表（$parent 链
+    ValueError→UnicodeError→两个子类）、三套构造/析构、kindVtables 末尾
+    同序追加。
+  - viola_libs/viola/lang/exception.vla：UnicodeError/UnicodeEncodeError/
+    UnicodeDecodeError 声明。
+  - viola_libs/viola/runtime.h：结构体块、extern 声明、Kind 枚举末尾追加
+    三项（既有取值不变）。
+  - violac/src/backend/symbol.py：三个 _register_exception_subclass 登记 +
+    EXCEPTION_SUBCLASS_TYPE_NAMES。
+  - viola_libs/viola/native_async.c：重生成（310→316 条声明）。
+  - violac/unit_test/src/test_exception_subclasses.py（新增，单测 9/9）；
+    regress269exc 模板族（8/8）。
+  - manual_zh.md：分族表新增三行 + 继承链说明。
+- 合并提交：8a054cd（hashmap）、fea2b8a（exc）。
+- 26049b3（w269-os）os.scandir 与 os.walk（268.txt 二.7）：
+  - viola_libs/viola/os.c：scandirNative 双平台实现（Windows FindFirstFileW
+    + GetFileAttributesW 跟随；POSIX 优先 d_type、DT_LNK 用 stat、
+    DT_UNKNOWN 退回 lstat），返回三个平行数组。
+  - viola_libs/viola/os.vla：DirEntry（name/path 公开、kind 位字段私有：
+    1=目录 2=文件 4=符号链接；三个谓词不做系统调用）与 WalkResult
+    （dirpath/dirnames/filenames）；scandirEntries/walkSplit/walkInto/
+    walkDescend 纯 Viola 尾递归装配；walk 的 topdown=true/followlinks=false
+    默认与 CPython 一致，失败即抛（无 onerror）为有意偏离。
+  - viola_libs/viola/native_async.c：重生成；build_tools/lib_tools/
+    check_platform_conformance.py 同步；manual_zh.md os 章节。
+  - 新模板族 newapi269os（模板 + runner），8/8 PASS。
+- e03582b（w269-io）file.truncate/fileno 与通用换行翻译（268.txt 二.7/二.8）：
+  - viola_libs/viola/io.vla：file 新增 truncate()/truncate(int64)/fileno()
+    声明与文档；read/readline/readlines/close/open 文档更新为通用换行口径。
+  - viola_libs/viola/io/file.c：handleTruncate（截断前 flush 写缓冲、负
+    size 透传 EINVAL、扩展以 \0 填充、只读 UnsupportedOperation、关闭
+    ValueError）与 handleFileno；translateStreamNewlines/
+    appendPushbackBytes；readLineBytes 重写支持 \r 行结束与 peek/pushback；
+    待决 \r 复用既有 pendingBytes 暂存区（未新增 file 字段）。
+  - viola_libs/viola/native_async.c：重生成（313 个 $async）。
+  - manual_zh.md：io 章节补 truncate/fileno 与换行翻译（EOF 交付、seek
+    重置、按字节计偏离、二进制保真）。
+  - 新模板族 newapi269io（模板 + runner），8/8 PASS；CPython 差分 26 例
+    = 23 一致 + 3 已知偏离。
+- w269-codec（49792c6）编码层重构与接受面扩大（268.txt 二.9 答复"考虑使用
+  操作系统库扩大可用的编码名"）：
+  - viola_libs/viola/io/encoding.c/.h：重构为统一编码层（+952/+69 行）——
+    Windows 经 GetCPInfoExW/IsValidCodePage 任意系统代码页（含显示名匹配
+    与 ms<N>/纯数字写法），POSIX 经 iconv（glibc 内置，链接无变化）；
+    fromName 别名解析与 encodeStrict/decodeStrict/encodeStream/decodeStream
+    一次性/流式转换；utf-7 两平台一致按未知编码拒绝（与 CPython 的 utf-7
+    不一致）；hz/iso2022_jp glibc 无表拒绝；windows-936/big-5/cp936 为
+    宽松扩展。
+  - viola_libs/viola/lang/string.c：encode/decode 改用共享编码层（-317 行），
+    与 io.open 同一解析器（268.txt 五·D6 的口径分裂消除）。
+  - viola_libs/viola/io.vla、lang.vla、manual_zh.md：编码名接受面与错误
+    口径文档同步。
+  - 新模板族 newapi269codec（模板 + runner），8/8 PASS。
+- w269-strmath（13387c1）string/math 第三批标准库 API（268.txt 二.7 答复
+  "把前置条件成熟的都补上"）：
+  - viola_libs/viola/lang/string.c/.h、lang.vla：capitalize/title/casefold
+    （ASCII 口径）、center(width[, fillChar])、partition/rpartition；center
+    填充分布对齐 CPython 的 left = marg/2 + (marg & width & 1)（初版误按
+    marg&1，原长为奇数且 marg 为奇数时与 CPython 相反，差分探针发现后修正）。
+  - viola_libs/viola/math.c/math.vla：copysign/fsum/cbrt/expm1/nextafter/ulp。
+  - violac/src/backend/symbol.py：新 API 登记；native_async.c 重生成。
+  - violac/src/utils/file_marks.py：CACHE_VERSION bump 至
+    viola-0.1-alpha2-cache-72。
+  - manual_zh.md：string/math 新 API 与已知偏离记录。
+  - 新模板族 newapi269sm（模板 + runner），8/8 PASS。
+- e97d1eb（w269-frontend）类头错误恢复停止集合扩大（268.txt 二.11）：
+  - violac/src/frontend/global_parser.py：新增 _CLASS_HEADER_STOP_TYPES
+    （frozenset），停止判据扩大为"任何不可能出现在类头与 { 之间的记号"；
+    INTERFACE 刻意例外（static interface 报错路径游标停在它上面且重启
+    集合不含它）。
+  - violac/unit_test/src/test_global_parser.py：9 个新用例，127/127 PASS；
+    全套 unit 8/8。
+  - grammar_zh.md 附录 B28 同步。
+  - 负向套件 331/331 PASS（无期望更新）；验收探针 p1–p6 均单一聚焦报错。
+- 主会话换族（268.txt 二.9 收尾）：编码/解码失败点从 ValueError 换到
+  UnicodeError 族——file.c 五点（read/readline/readlines→
+  UnicodeDecodeError，write/writelines→UnicodeEncodeError）、string.c 两点
+  （encode→UnicodeEncodeError、decode→UnicodeDecodeError）；报文文本不变；
+  未知编码仍 LookupError。注释与手册同步：file.c 四处、string.c 两处、
+  encoding.h 五处、io.vla 两处、lang.vla 两处、manual_zh.md 三处（含
+  "仍按 ValueError 上报"两处注记与 codec 合并条目）。换族探针七点全 1。
+  CACHE_VERSION：本轮缓存已由 strmath 分支 bump 至 cache-72（缓存切换时
+  整体清空，一次 bump 覆盖本轮全部生成面变化），换族与 frontend 恢复面
+  变化不再重复 bump。
+- 测试工具修复：violac/whole_test/generate_test.py 的 template_runner 调用
+  从字面量 "python" 改为 sys.executable（269-D3，WSL 可运行）。
+- 主会话泄漏修复（269-D4，前置缺陷）：violac/src/backend/expression.py 的
+  UpdateExpr._src_temp_release_lines 在物化失败且源转交所有权时补
+  `if (源临时量) { free_text }` 归还字面量源计数（判据与形态与
+  ArrayConvertExpr.front_text 的 elif 分支同款）；docstring 同步记录机理。
+  不改 CACHE_VERSION（生成面变化已由 cache-72 的 bump 覆盖，见上条；本轮
+  缓存以 VIOLA_RT_CACHE_TAG 区分，标签隔离已生效）。
+- 主会话入口检查（269-D5）：violac/src/backend/project.py 的
+  _check_entry_function 补 found_main 分支——入口文件没有 main 时按
+  "The entry point main is not defined" 报编译错误（改前静默放行，C 编译
+  才报 implicit declaration/undefined reference）。
+- 主会话 const 纪律（269-D6）：viola_libs/viola/lang/string.c 的
+  partitionImpl 借用串 retain 改为显式去 const（消除 -Wdiscarded-qualifiers
+  警告，语义不变）。

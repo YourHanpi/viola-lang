@@ -491,7 +491,7 @@ class TestLexerLex(unittest.TestCase):
         self.assertGreaterEqual(len(comment_tokens), 1)
 
     def test_lex_block_comment_star_before_newline(self):
-        """`*`独占一行后直接换行的块注释整块被吞掉（见开发疑问记录266二.15）。
+        """`*`独占一行后直接换行的块注释整块被吞掉（见.ai_changes/0.1/266二.15）。
 
         改前状态3没有`\\n`转移：`/*\\n*`被当作完整注释刷出，下一行的`/`成为
         DIV、`*/`拆成MUL/DIV，注释后半段漏进记号流。这里断言整块只产生一个
@@ -567,7 +567,7 @@ class TestLexerLexWithWriter(unittest.TestCase):
 
     @patch("frontend.lexer.remove_file_lock")
     # 取锁改走utils.cache_io.acquire_file_lock（对"缓存目录刚被并发清空"容错，
-    # 见开发疑问记录211五.16）：补丁点随之改名，测试语义不变
+    # 见.ai_changes/0.1/211五.16）：补丁点随之改名，测试语义不变
     @patch("frontend.lexer.acquire_file_lock")
     @patch("frontend.lexer.Logger")
     @patch("os.path.exists")
@@ -586,7 +586,7 @@ class TestLexerLexWithWriter(unittest.TestCase):
 
     @patch("frontend.lexer.remove_file_lock")
     # 取锁改走utils.cache_io.acquire_file_lock（对"缓存目录刚被并发清空"容错，
-    # 见开发疑问记录211五.16）：补丁点随之改名，测试语义不变
+    # 见.ai_changes/0.1/211五.16）：补丁点随之改名，测试语义不变
     @patch("frontend.lexer.acquire_file_lock")
     @patch("frontend.lexer.Logger")
     @patch("os.path.exists")
@@ -618,7 +618,7 @@ class TestLexerLexWithWriter(unittest.TestCase):
 
 
 class TestLexerBlockComment(unittest.TestCase):
-    """块注释（`/* ... */`）的结束位置（见开发疑问记录207五.6）。
+    """块注释（`/* ... */`）的结束位置（见.ai_changes/0.1/207五.6）。
 
     原先注释状态在读到`*/`后仍让`CHAR`自环，于是`*/`之后、同一行内的内容
     （如`/* 注释 */ int y = 2;`里的`int y = 2;`）会被并入注释记号而整段丢失。
@@ -662,7 +662,7 @@ class TestLexerBlockComment(unittest.TestCase):
 
 
 class TestLexerUpdateArrow(unittest.TestCase):
-    """对象更新运算符`=>`的切分（见开发疑问记录207五.6）。
+    """对象更新运算符`=>`的切分（见.ai_changes/0.1/207五.6）。
 
     更新表达式形如`src => { ... }`，其中`=>`必须切成一个`UPDATE`记号，
     `{`必须是紧随其后的独立记号（不能被并入`=`或`>`所在的状态）。
@@ -730,7 +730,7 @@ class _LexProbeCase(unittest.TestCase):
 class TestLexerIntegerSuffix(_LexProbeCase):
     """整数字面量后缀按手册正则`^[ui](8|16|32|64)?$`校验（见grammar_zh.md B14）。
 
-    68.txt二.7的答复是"除B10的写法应当允许之外，其余写法均应拒绝"：`1u123`、
+    263.txt二.7的答复是"除B10的写法应当允许之外，其余写法均应拒绝"：`1u123`、
     `1sz`、`0b1s`、`1U`、`1I32`等手册正则之外的写法必须在词法阶段报错，而不是
     照单全收。
     """

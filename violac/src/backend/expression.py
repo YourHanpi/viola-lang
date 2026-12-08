@@ -28,36 +28,36 @@ import struct
 CONVERTIBLE_TO_FUNC = "viola$lang$convertibleTo"
 # 动态类型信息（虚函数表）类型：虚方法调用经对象的$$vtable按实际类型分派
 TYPE_INFO_T: str = "viola$dynamic$ClassTypeInfo"
-# 运行时类型标签类型：函数值的形参类型表argTypes的元素（见开发疑问记录197一.3）
+# 运行时类型标签类型：函数值的形参类型表argTypes的元素（见.ai_changes/0.1/197一.3）
 TYPE_INFO_BASE_T: str = "viola$dynamic$TypeInfo"
 # 判断实参类型是否可作为形参类型的实参（实现于runtime.c）
 ARGUMENT_MATCHES_FUNC: str = "viola$lang$type$argumentMatches"
 # 函数值调用的关键字名不在形参表中 / 实参类型与形参类型不符（实现于
-# exception.c，见开发疑问记录197一.3）
+# exception.c，见.ai_changes/0.1/197一.3）
 KEYWORD_NAME_ERROR_FUNC: str = "viola$lang$exception$keywordNameError"
 ARGUMENT_TYPE_ERROR_FUNC: str = "viola$lang$exception$argumentTypeError"
-# 对空对象调用方法（见开发疑问记录214二.5）：接收者的值为NULL时，调用点先
+# 对空对象调用方法（见.ai_changes/0.1/214二.5）：接收者的值为NULL时，调用点先
 # 上报本异常再执行调用（改前按NULL解引用崩溃，实测0xC0000005）。
-# 抛出的异常按开发疑问记录215二.9的答复统一为语言层的
+# 抛出的异常按.ai_changes/0.1/215二.9的答复统一为语言层的
 # viola.lang.exception.RuntimeException：该类由运行库模块viola/lang/exception.vla
 # 定义（其构造函数由编译器生成，见203一.7），故调用点把它的构造函数地址一并传给
 # 运行库（见runtime.h的viola$lang$exception$ExceptionCtor），运行库不直接引用
 # 生成的符号；取不到该类时传NULL，运行库退回Exception基类。
 NULL_RECEIVER_ERROR_FUNC: str = "viola$lang$exception$nullReceiverError"
-# 空值解引用上报助手（见开发疑问记录237五·D2/D3a/D3b/D4）：与nullReceiverError
+# 空值解引用上报助手（见.ai_changes/0.1/237五·D2/D3a/D3b/D4）：与nullReceiverError
 # 同一族（RuntimeException、调用点传入构造函数地址与调用点源位置），但报文由
 # 调用点整句给出——元组成员读取、空对象字段读取、空对象更新式与空函数值调用
 # 的形状各异，共用"报文由编译器拼好"的入口（实现见lang/exception.c的
 # viola$lang$exception$nullValueError）。语句级异常同步按本名字识别（见
 # symbol.non_call_report_sync_text）。
 NULL_VALUE_ERROR_FUNC: str = "viola$lang$exception$nullValueError"
-# 运行库侧的零值上报助手（见开发疑问记录238二.3）的名字只在symbol.py用到
+# 运行库侧的零值上报助手（见.ai_changes/0.1/238二.3）的名字只在symbol.py用到
 # （语句级异常同步的识别，见non_call_report_sync_text）：编译器自己生成的上报
 # 一律走nullValueError（带位置），运行库/生成的数组方法则在被调方体内调用
 # viola$lang$exception$nullValueReport（见lang/exception.c）。
 # 异常构造函数指针类型（runtime.h）
 EXCEPTION_CTOR_T: str = "viola$lang$exception$ExceptionCtor"
-# 整数幂（实现于runtime.c，见开发疑问记录215）：整数 `**` 按平方-乘在整数域求值，
+# 整数幂（实现于runtime.c，见.ai_changes/0.1/215）：整数 `**` 按平方-乘在整数域求值，
 # 原先一律走C的pow()（double），结果超过2^53后不再精确
 INT_POW_FUNC: str = "viola$lang$intPow"
 
@@ -65,7 +65,7 @@ INT_POW_FUNC: str = "viola$lang$intPow"
 def runtime_exception_ctor_text(symbol_table: SymbolTable) -> str:
     """获取"运行期检查失败"异常类（viola.lang.exception.RuntimeException）的构造函数文本。
 
-    见开发疑问记录203一.7与215二.9：该类型由运行库模块viola/lang/exception.vla
+    见.ai_changes/0.1/203一.7与215二.9：该类型由运行库模块viola/lang/exception.vla
     以**普通Viola类**定义（不是编译器内置类型），构造函数与虚表都由编译器生成；
     空接收者检查抛出的异常因此要由生成的调用点给出其构造函数地址（运行库不引用
     生成的符号）。
@@ -82,7 +82,7 @@ def runtime_exception_ctor_text(symbol_table: SymbolTable) -> str:
 def named_exception_ctor_text(symbol_table: SymbolTable, class_names: tuple[str, ...]) -> str:
     """按名取某个异常类的构造函数文本（见runtime_exception_ctor_text）。
 
-    开发疑问记录226二.2的零除异常（viola.lang.exception.ZeroDivisionError）复用本
+    .ai_changes/0.1/226二.2的零除异常（viola.lang.exception.ZeroDivisionError）复用本
     函数：异常类同样以普通Viola类定义、构造函数由编译器生成，呼叫点把它的地址
     交给运行库（取不到时给"NULL"，运行库退回Exception基类）。
     :param symbol_table: 符号表。
@@ -122,10 +122,10 @@ def is_multi_return_call(value: Optional["Expression"]) -> bool:
     剥掉后再判——它只表达"解包"的意图，不改变被调方返回几个值。
 
     本判据供"把多返回值调用的元组值写进单个元组类型目标"识别用
-    （见开发疑问记录226二.1与_backend.statement._is_multi_return_value_assign）：
+    （见.ai_changes/0.1/226二.1与_backend.statement._is_multi_return_value_assign）：
     这种调用出现在值位置时的值是由各返回值构造的元组（见CallOp._ensure_tuple_value）。
     异步调用不在此列：其返回元组按成员逐个写入，单目标的形状另需设计
-    （见开发疑问记录226二.1的答复）。
+    （见.ai_changes/0.1/226二.1的答复）。
     """
     while isinstance(value, UnpackExpr):
         value = getattr(value, "_to_unpack", None)
@@ -134,7 +134,7 @@ def is_multi_return_call(value: Optional["Expression"]) -> bool:
 
 
 def is_void_call_expression(value: Optional["Expression"]) -> bool:
-    """判断表达式是否是"没有返回值"的调用（void调用，见开发疑问记录267二.7）。
+    """判断表达式是否是"没有返回值"的调用（void调用，见.ai_changes/0.1/267二.7）。
 
     `()`自第267轮起是合法的数据变量类型（`() x;`），其类型名自第279轮起是
     `unit`（此前写作void——本函数与相关内部标识符的"void"沿用C的"无返回值"
@@ -162,26 +162,26 @@ def is_void_call_expression(value: Optional["Expression"]) -> bool:
         and value.declared_return_count == 0
 
 
-# 取某类型对某接口的槽位数组的运行库入口（见开发疑问记录170(c)）
+# 取某类型对某接口的槽位数组的运行库入口（见.ai_changes/0.1/170(c)）
 INTERFACE_VFUNC_FUNC: str = "viola$lang$interfaceVfunc"
 FUNC_CALL_T: str = "viola$threads$FuncCall"
 FUNC_ENQUEUE_FUNC: str = "viola$threads$enqueue"
 # "运行期串行化"判定用的两个运行库入口（见CallOp._uses_managed_enqueue与
-# 开发疑问记录245二.9）：前者问一个对象是不是wrapper/unsafe类的实例（读其
+# .ai_changes/0.1/245二.9）：前者问一个对象是不是wrapper/unsafe类的实例（读其
 # 类型信息的$flags），后者在调用方线程上就地执行任务（不经过队列）
 MANAGED_CHECK_FUNC: str = "viola$lang$isUnsafeManagedObject"
 MANAGED_EXEC_FUNC: str = "viola$threads$executeInline"
 # 读**函数值**的$managed标志的运行库入口（见CallOp._managed_function_check_indices
-# 与开发疑问记录245二.9的补充）：函数值是wrapper类方法的绑定值时，调用它可能
+# 与.ai_changes/0.1/245二.9的补充）：函数值是wrapper类方法的绑定值时，调用它可能
 # 触及wrapper对象——形如`async loopF(bv, N)`的调用点看不到wrapper对象，只有
 # 跟随函数值走的这个标志能认出该形状；NULL返回假（见runtime.h的声明）
 MANAGED_FUNCTION_CHECK_FUNC: str = "viola$lang$function$isManaged"
 LISTENER_WAIT_FUNC: str = "viola$threads$waitListener"
-# 丢弃"从未入队"的监听器（注销未被等待表上的登记并释放，见开发疑问记录235五.2）
+# 丢弃"从未入队"的监听器（注销未被等待表上的登记并释放，见.ai_changes/0.1/235五.2）
 DISCARD_LISTENER_FUNC: str = "viola$threads$discardListener"
 # 尾递归函数的"循环回跳清理"标签后缀：尾递归调用先跳到该标签释放本轮声明的
 # 对象，再跳回函数体开头，否则每轮迭代声明的对象都泄漏
-# （见开发疑问记录196第4条c；标签由SqDef按同一规则生成）
+# （见.ai_changes/0.1/196第4条c；标签由SqDef按同一规则生成）
 TAIL_RECURSIVE_CLEANUP_SUFFIX: str = "$$tailRecursiveCleanup"
 
 I_SIZE_MAX: str = "I_SIZE_MAX"
@@ -189,7 +189,7 @@ I_SIZE_MAX: str = "I_SIZE_MAX"
 # declared_temporaries遍历表达式图时跳过的字段：父级引用（沿语句树向上走）
 # 与几个"上下文"引用（源位置、符号表、变量状态表——它们不是表达式子树的一部分）。
 # 这些字段的值都不是表达式，跳过可省下对它们的逐项类型判定
-# （见declared_temporaries与开发疑问记录207五.10）。
+# （见declared_temporaries与.ai_changes/0.1/207五.10）。
 _TEMPORARY_TRAVERSAL_SKIPPED_FIELDS: frozenset[str] = frozenset([
     "_parent_item", "_src_info", "_symbol_table", "_var_states",
 ])
@@ -198,7 +198,7 @@ _TEMPORARY_TRAVERSAL_SKIPPED_FIELDS: frozenset[str] = frozenset([
 # isinstance即可，避免在图遍历里对每个字段值重复走ABC的__instancecheck__
 _EXPRESSION_CLASS_CACHE: dict[type, bool] = {}
 
-# 表达式替换（substitute）的记忆化（见开发疑问记录209）。
+# 表达式替换（substitute）的记忆化（见.ai_changes/0.1/209）。
 #
 # 表达式图是DAG而不是树：同一个子表达式对象常被多个字段引用——最典型的是二元
 # 运算符的魔术方法调用（BinaryMathOp._set_call_op）把左操作数既作为接收者
@@ -208,7 +208,7 @@ _EXPRESSION_CLASS_CACHE: dict[type, bool] = {}
 # （均为2^(n-1)-1，见探针scratch_projects/p209m_graph.py），20项约200万个
 # （内存6~8GB）。此后任何一次表达式图遍历都变成指数级——收集临时量
 # （declared_temporaries）、生成文本（front_text/head_text）等都被语句与块各
-# 调用一次，一条20项链的编译时间因此超过7分钟（见开发疑问记录207五.10、209）。
+# 调用一次，一条20项链的编译时间因此超过7分钟（见.ai_changes/0.1/207五.10、209）。
 #
 # 修法是让替换按**记忆化**进行：同一次顶层替换里，每个源对象只替换一次，结果
 # 按对象id登记，其余引用处复用同一结果——替换后的图与源图同构（同样大小的DAG），
@@ -219,7 +219,7 @@ _EXPRESSION_CLASS_CACHE: dict[type, bool] = {}
 # 调用方（语句的字段）持有，其成员不会被回收，故id不会被新建对象复用。
 def _substitute_enter(memo: Optional[dict[int, "Expression"]],
                       node: "Expression") -> tuple[dict[int, "Expression"], Optional["Expression"]]:
-    """进入一个表达式的替换（见开发疑问记录209）。
+    """进入一个表达式的替换（见.ai_changes/0.1/209）。
 
     :param memo: 记忆表；为None时表示顶层调用，此时新建一张。
     :param node: 待替换的表达式。
@@ -230,7 +230,7 @@ def _substitute_enter(memo: Optional[dict[int, "Expression"]],
     return memo, memo.get(id(node))
 
 # 无后缀整数字面量的提升范围（见IntegerLiteral._type_by_value与前端
-# expression_parser._parse_int，开发疑问记录204五）。两处判据必须一致，
+# expression_parser._parse_int，.ai_changes/0.1/204五）。两处判据必须一致，
 # 否则同一表达式在前端路径（源码里写出的字面量）与后端兜底路径（常量折叠、
 # 枚举取值等合成出的字面量）下会得到不同的类型与取值。
 _INT32_MAX: int = 0x7FFFFFFF
@@ -240,7 +240,7 @@ _UINT64_MAX: int = 0xFFFFFFFFFFFFFFFF
 _INT64_MIN: int = -0x8000000000000000
 
 
-# ===== 常量折叠的按类型求值（见开发疑问记录205） =====
+# ===== 常量折叠的按类型求值（见.ai_changes/0.1/205） =====
 #
 # 折叠路径（optimize）与运行期路径（生成的C代码）必须给出同一个值。此前折叠直接
 # 用Python的运算符求值（//、%、**、<<…），两者语义并不相同：Python的整除向下取整
@@ -264,10 +264,10 @@ _FOLD_INT_INFO: dict[BaseTypeName, tuple[int, bool]] = {
 
 # 整数字面量在生成的C里的类型后缀（见IntegerLiteral._c_literal_text）：字面量的C类型
 # 必须与它的Viola类型一致，否则外层运算在C层按C自己的规则重新定型、按另一种类型求值，
-# 折叠结果与运行期结果不再逐位一致（见开发疑问记录220）。
+# 折叠结果与运行期结果不再逐位一致（见.ai_changes/0.1/220）。
 # 比int窄的类型不加后缀：C的整型提升会把它们提升为int，与折叠侧的_fold_promote同一
 # 口径；字面量的值已在IntegerLiteral.__init__里按它自己的类型回绕（见该处说明与
-# 开发疑问记录221二.5），故不需要在文本上加截断用的强制转换——折叠侧产出的字面量
+# .ai_changes/0.1/221二.5），故不需要在文本上加截断用的强制转换——折叠侧产出的字面量
 # 同样经过那里，两条路径取值一致。
 # size_t与uint64按名称互等（TypeName按名称比较），故不需要单独的键。
 _INT_C_SUFFIX: dict[BaseTypeName, str] = {
@@ -279,14 +279,14 @@ _INT_C_SUFFIX: dict[BaseTypeName, str] = {
 }
 
 # 各整型对应的**同宽无符号**类型：有符号的`+ - *`与一元负号按它运算再转回，
-# 使溢出回绕而非UB（见BinaryMathOp._wrapped_int_text与开发疑问记录221二.6）。
+# 使溢出回绕而非UB（见BinaryMathOp._wrapped_int_text与.ai_changes/0.1/221二.6）。
 # size_t与uint64按名称互等，故不需要单独的键。
 _FOLD_INT_UNSIGNED: dict[BaseTypeName, BaseTypeName] = {
     BOOL: UINT8, INT8: UINT8, INT16: UINT16, INT32: UINT32, INT64: UINT64,
     UINT: UINT, UINT8: UINT8, UINT16: UINT16, UINT32: UINT32, UINT64: UINT64,
 }
 
-# 整数`/`、`%`的运行库助手后缀（按运算类型，见开发疑问记录226二.2）：
+# 整数`/`、`%`的运行库助手后缀（按运算类型，见.ai_changes/0.1/226二.2）：
 # 生成的C是`viola$lang$intDiv<int32>(a, b, ctor, file, line, listener)`与
 # `viola$lang$intMod<int32>`（实现在runtime.h的static inline函数里，零除时抛
 # viola.lang.exception.ZeroDivisionError）。表的键覆盖INT_TYPES的全部整型
@@ -297,11 +297,11 @@ _INT_DIV_FUNC_SUFFIX: dict[BaseTypeName, str] = {
     UINT8: "uint8", UINT16: "uint16", UINT32: "uint32", UINT64: "uint64",
 }
 
-# 零除异常类的候选名（viola.lang.exception.ZeroDivisionError，见开发疑问记录226二.2）
+# 零除异常类的候选名（viola.lang.exception.ZeroDivisionError，见.ai_changes/0.1/226二.2）
 ZERO_DIVISION_ERROR_CLASS_NAMES: tuple[str, ...] = (
     "ZeroDivisionError", "viola.lang.exception.ZeroDivisionError")
 
-# 浮点->整型转换的运行期检查（见开发疑问记录232三）。NaN时抛ValueError、
+# 浮点->整型转换的运行期检查（见.ai_changes/0.1/232三）。NaN时抛ValueError、
 # 无穷/越界时抛OverflowError（均与CPython分族一致），两条文案与CPython逐字相同。
 VALUE_ERROR_CLASS_NAMES: tuple[str, ...] = (
     "ValueError", "viola.lang.exception.ValueError")
@@ -338,7 +338,7 @@ _FLOAT_INT_CONVERT_BOUNDS: dict[BaseTypeName, tuple[float, float]] = {
 
 
 def float_int_convert_target_suffix(source: TypeName, target: TypeName) -> Optional[str]:
-    """判断是否为浮点->整型的转换；是则返回运行库助手的后缀（见开发疑问记录232三）。
+    """判断是否为浮点->整型的转换；是则返回运行库助手的后缀（见.ai_changes/0.1/232三）。
 
     源类型须是基本浮点型（float/float32、double/float64、float128/long_double），
     目标须是8个整型之一。整型之间的转换（回绕）与浮点之间的转换都不在此列。
@@ -354,7 +354,7 @@ def float_int_constant_error(value: float, target: BaseTypeName) -> Optional[str
     """折叠期判定"浮点常量->目标整型"是否失败；失败时给出带值/目标的消息（否则None）。
 
     与运行库助手同一口径（NaN/无穷/越界），供"能判定的按编译错误报出"用
-    （见开发疑问记录232三）：NaN/inf给CPython的对应文案，越界给"值+目标类型"。
+    （见.ai_changes/0.1/232三）：NaN/inf给CPython的对应文案，越界给"值+目标类型"。
     """
     if math.isnan(value):
         return f"{FLOAT_INT_NAN_MESSAGE} (target type {target.self_name})."
@@ -433,7 +433,7 @@ def const_float_value(expr: "Expression") -> Optional[float]:
 def float_int_convert_text(value: "Expression", target: TypeName) -> Optional[str]:
     """获取把浮点值按目标整型转换的C文本（None表示不适用，调用方按原样渲染）。
 
-    见开发疑问记录232三：浮点->整型（含隐式转换）在NaN/无穷/越界时须抛出与
+    见.ai_changes/0.1/232三：浮点->整型（含隐式转换）在NaN/无穷/越界时须抛出与
     CPython一致的ValueError/OverflowError，故生成的C改走运行库助手
         viola$lang$floatToInt32((<值>), <ValueError的构造函数>,
                                 <OverflowError的构造函数>, "<源文件>", 行号, listener)
@@ -465,7 +465,7 @@ def float_int_convert_raw_text(source: TypeName, target: TypeName, value_text: s
                                src_info: SourceInfo, symbol_table: SymbolTable) -> Optional[str]:
     """获取把一段**已在C层存在的**浮点值文本按目标整型转换的文本（不适用时None）。
 
-    与float_int_convert_text同一口径（见开发疑问记录232三），供逐元素/逐成员的结构
+    与float_int_convert_text同一口径（见.ai_changes/0.1/232三），供逐元素/逐成员的结构
     转换（数组对数组、元组对元组）用：那里的值没有对应的Expression（是
     `src->data[i]`、`src->$0`这样的文本），但同样是把浮点值写进整型槽位，NaN/无穷/
     越界时同样须抛出。这类元素值编译期不可判定，故一律走运行期助手。
@@ -499,7 +499,7 @@ def convert_write_guard_names(cache: dict[int, tuple[str, str, str]], index: int
 def guarded_convert_write_lines(target_type: TypeName, target_text: str, converted: str,
                                 extra_lines: list[str],
                                 names: tuple[str, str, str]) -> list[str]:
-    """生成"转换失败不写回退值"的成员写回代码（开发疑问记录250五的探索缺陷）。
+    """生成"转换失败不写回退值"的成员写回代码（.ai_changes/0.1/250五的探索缺陷）。
 
     形状与statement.AssignStmt/CallOp._ret_convert_text的守卫一致：先转换进临时量，
     `$$exc`与listener槽位的双快照都未变才写入。extra_lines（元组成员置0等）只在
@@ -522,13 +522,13 @@ def guarded_convert_write_lines(target_type: TypeName, target_text: str, convert
 
 def restore_convert_guard_text(convert_indices: list[int], index: int,
                                guard_name: str) -> tuple[list[str], list[str]]:
-    """获取异步取回路径上成员转换短路的守卫前后缀（见38.txt二.1的答复"可以"）。
+    """获取异步取回路径上成员转换短路的守卫前后缀（见233.txt二.1的答复"可以"）。
 
     与同步路径（CallOp._ret_convert_text、UnpackExpr.front_text）同一口径：
     被调方声明多个返回值、调用点按目标类型做浮点->整型转换时，第二个及以后的
     **带转换**成员以"转换序列开始时的异常缓存值未变"为守卫——第一条失败之后不再
     尝试后续转换，避免两次报告都发出、第二条按"后抛优先"抢成主异常、主消息不是
-    第一条（见37.txt一.37/一.39：异步等待后的取回原先不短路，与同步不一致）。
+    第一条（见232.txt一.37/一.39：异步等待后的取回原先不短路，与同步不一致）。
 
     守卫文本按成员在序列中的位置给出：
     - 第一个转换成员：只需快照声明（本成员自身不带守卫，转换照常执行）；
@@ -553,7 +553,7 @@ def restore_convert_guard_text(convert_indices: list[int], index: int,
 
 
 # C语义下的**运算结果类型**：_fold_usual_arith给出的(位宽, 有无符号)与浮点等级
-# 各自对应的Viola类型名（见BinaryMathOp._c_arith_type与开发疑问记录221二.4）。
+# 各自对应的Viola类型名（见BinaryMathOp._c_arith_type与.ai_changes/0.1/221二.4）。
 # 取名与折叠侧_fold_int_literal/_fold_float_literal_text产出的字面量类型一致
 # （32位为INT32、64位无符号为UINT64等）；这些名字与C类型一一对应，且按名称查
 # _TO_STRING_HELPERS与别名（uint/int/float32/float64/long_double）落在同一行。
@@ -590,7 +590,7 @@ def _fold_float_rank(t: TypeName) -> Optional[int]:
 
 
 def _fold_promote(info: tuple[int, bool]) -> tuple[int, bool]:
-    """C的整型提升：比int窄的类型一律提升为int（见开发疑问记录205）。
+    """C的整型提升：比int窄的类型一律提升为int（见.ai_changes/0.1/205）。
 
     int能表示全部8/16位类型的值（无论有无符号），故提升目标恒为int32。
     """
@@ -599,7 +599,7 @@ def _fold_promote(info: tuple[int, bool]) -> tuple[int, bool]:
 
 
 def _fold_usual_arith(t1: TypeName, t2: TypeName) -> Optional[tuple]:
-    """C的通常算术转换：给出两个操作数的公共运算类型（见开发疑问记录205）。
+    """C的通常算术转换：给出两个操作数的公共运算类型（见.ai_changes/0.1/205）。
 
     浮点参与时取等级高者；均为整型时先各自提升，同符号取宽者，符号不同时有符号
     者更宽则取有符号（它能表示无符号者的全部值），否则取无符号。
@@ -629,14 +629,14 @@ def _fold_usual_arith(t1: TypeName, t2: TypeName) -> Optional[tuple]:
 
 
 def _fold_operand(value: int | float, common: tuple) -> int | float:
-    """把一个操作数按公共运算类型转换（取整或回绕），见开发疑问记录205。"""
+    """把一个操作数按公共运算类型转换（取整或回绕），见.ai_changes/0.1/205。"""
     if common[0] == "f":
         return _fold_round_float(float(value), common[1])
     return _fold_int_value(int(value), (common[1], common[2]))
 
 
 def _fold_own_value(expr: "Expression") -> Optional[int | float]:
-    """按字面量的**自身类型**取它的值（见开发疑问记录221二.3）。
+    """按字面量的**自身类型**取它的值（见.ai_changes/0.1/221二.3）。
 
     C里每个操作数先按自己的类型取值、再做通常算术转换：`33554433.0f`在C里是
     float32的33554432.0f、`0.1f`是float32的0.10000000149011612。若直接按公共
@@ -667,7 +667,7 @@ def _fold_int_value(value: int, info: tuple[int, bool]) -> int:
     """把整数按目标整型回绕：无符号按2^N取模，有符号取低位后解释为二补码。
 
     操作数、中间结果与最终结果都须经此转换：C的无符号运算按2^N取模、有符号溢出
-    在目标平台上按二补码回绕，而Python的整数是任意精度（见开发疑问记录205）。
+    在目标平台上按二补码回绕，而Python的整数是任意精度（见.ai_changes/0.1/205）。
     """
     bits, signed = info
     masked: int = value & ((1 << bits) - 1)
@@ -677,7 +677,7 @@ def _fold_int_value(value: int, info: tuple[int, bool]) -> int:
 
 
 def _fold_round_float(value: float, rank: int) -> float:
-    """按目标浮点类型舍入（float须按binary32舍入，见开发疑问记录205）。
+    """按目标浮点类型舍入（float须按binary32舍入，见.ai_changes/0.1/205）。
 
     Python只有64位double，float32的运算结果若不显式舍入，折叠出的字面量与运行期
     赋给float变量的值可能不同。
@@ -718,7 +718,7 @@ def _is_simple_div_operand(expr: "Expression") -> bool:
     它们的求值可能上报异常，除数/被除数的承载临时量会停在初值0。
 
     本判据供"本次整数除法是否需要求值前异常快照"使用（见
-    BinaryMathOp._div_needs_exc_guard与开发疑问记录226二.3）：原先的判据是
+    BinaryMathOp._div_needs_exc_guard与.ai_changes/0.1/226二.3）：原先的判据是
     "表达式图里出现了调用"，而属性读取与下标读取的调用节点在表达式里不一定
     可见，故按用户答复放宽为"不是字面量/变量读取就发守卫"。
     """
@@ -744,7 +744,7 @@ def _fold_trunc_mod(a: int, b: int) -> int:
 
 
 def _int_pow_exact(base: int, exponent: int) -> int:
-    """整数幂的精确值（见开发疑问记录215），与运行库的viola$lang$intPow同一口径。
+    """整数幂的精确值（见.ai_changes/0.1/215），与运行库的viola$lang$intPow同一口径。
 
     - 指数非负：Python整数的`**`在整数域精确求值（不经过double），故7**20这类
       结果不再丢失精度；
@@ -763,7 +763,7 @@ def _int_pow_exact(base: int, exponent: int) -> int:
 
 def _fold_int_literal(src_info: SourceInfo, symbol_table: SymbolTable, value: int,
                       info: tuple[int, bool]) -> "IntegerLiteral":
-    """按目标整型构造折叠结果的字面量（见开发疑问记录205）。
+    """按目标整型构造折叠结果的字面量（见.ai_changes/0.1/205）。
 
     字面量须同时带上两个信息：Viola的类型（供后续折叠按同一类型继续求值）与C的
     类型（生成的C里该常量的类型必须与被折叠的表达式一致，否则外层运算在C层会按
@@ -772,7 +772,7 @@ def _fold_int_literal(src_info: SourceInfo, symbol_table: SymbolTable, value: in
     - 32位有符号：无后缀文本（C的int），按值定类型必为int32（值已被回绕到该范围）；
     - 64位有符号：i64后缀，C文本自身超过int32范围即是long long；
     - 32位无符号：u后缀（C的unsigned int），类型记为UINT32。无符号量若与int32
-      的同值文本混用，外层比较会由无符号比较退化为有符号比较（见开发疑问记录205）；
+      的同值文本混用，外层比较会由无符号比较退化为有符号比较（见.ai_changes/0.1/205）；
     - 64位无符号：ull后缀（C的unsigned long long），类型记为uint64。
     """
     bits, signed = info
@@ -798,14 +798,14 @@ def store_retain_text(target_text: str, target_var: VariableName) -> str:
     """生成把值存入槽位（变量、返回值槽位）后对目标对象的一次retain。
 
     目标槽位自此持有一个对象，故计一次数；该槽位释放时递减并归零才析构
-    （见开发疑问记录190）。与statement.store_retain_text同义，但本模块不能
+    （见.ai_changes/0.1/190）。与statement.store_retain_text同义，但本模块不能
     反向引用statement（后者引用本模块），故在此重复定义；两者的判据须一致：
     不持有其值的类型（非对象类型与借用类型，见type_holds_object）不计数，
-    unsafe变量由用户手动管理内存、同样不计数（见开发疑问记录191第4条）。
+    unsafe变量由用户手动管理内存、同样不计数（见.ai_changes/0.1/191第4条）。
     判据与statement.store_retain_text及本模块其它"槽位是否持有其值"的判定
     统一：借用类型（cpart结构体，如SyncPtr）原先按type.is_object被当作持有者，
     元组路径因此生成`refcount_inc(&(x)->$refCount)`而编译不过
-    （见开发疑问记录209一.2f与探针p209cA_t2_tuple）。本函数的赋值值一律是
+    （见.ai_changes/0.1/209一.2f与探针p209cA_t2_tuple）。本函数的赋值值一律是
     容器成员的读取（元组成员），不存在statement侧由值表达式转交所有权的情形，
     故无对应参数。返回含前导换行的文本（无动作时为空）。
     """
@@ -818,7 +818,7 @@ def _is_base_value_type(t: TypeName) -> bool:
     """判断类型是否按基本类型（值类型）处理。
 
     枚举（EnumName）在C层即其基于类型，运算符直接使用C运算符，
-    与基本类型同样处理（见开发疑问记录160）。
+    与基本类型同样处理（见.ai_changes/0.1/160）。
     """
     return isinstance(t, (BaseTypeName, EnumName))
 
@@ -829,9 +829,9 @@ _COMPARISON_OPERATORS: tuple[str, ...] = ("==", "!=", "<", ">", "<=", ">=")
 
 
 def _is_wrapper_or_unsafe_class(t: Optional[TypeName]) -> bool:
-    """类型是否为wrapper类或unsafe类的实例类型（见开发疑问记录244二.1）。
+    """类型是否为wrapper类或unsafe类的实例类型（见.ai_changes/0.1/244二.1）。
 
-    `is_source_wrapper`也在判据里（见开发疑问记录244五·28）：编译器内置类
+    `is_source_wrapper`也在判据里（见.ai_changes/0.1/244五·28）：编译器内置类
     （`string`/`file`/异常族/`Function`）以`is_wrapper=False`构造，
     `wrapper class string {...}`这类声明只把名字绑到内置类上——只查is_wrapper
     会漏掉**全部内建wrapper类型**（手册与答复(b)的例子里`async read(f)`、
@@ -842,7 +842,7 @@ def _is_wrapper_or_unsafe_class(t: Optional[TypeName]) -> bool:
 
 
 def call_touches_wrapper_object(expr: Optional["Expression"]) -> bool:
-    """判断表达式是否为"涉及wrapper/unsafe类对象的调用"（见开发疑问记录244二.1）。
+    """判断表达式是否为"涉及wrapper/unsafe类对象的调用"（见.ai_changes/0.1/244二.1）。
 
     异步语句的表达式是**调用**（含方法调用、构造、函数值调用、下标/运算符的
     重载调用）时，按CallOp.touches_wrapper_object判定；非调用表达式一律为假
@@ -869,7 +869,7 @@ def _check_enum_operands(left: TypeName, right: TypeName, op: str,
                          symbol_table: SymbolTable, src_info: SourceInfo) -> None:
     """操作数里出现**两个不同枚举类型**时给出定向错误。
 
-    见开发疑问记录244二.4的答复"可以"（比较）与245二.5的答复"可以拒绝"
+    见.ai_changes/0.1/244二.4的答复"可以"（比较）与245二.5的答复"可以拒绝"
     （算术/位运算/移位）：枚举在C层即其基于类型，`enum Color{Red=1}`与
     `enum Mood{Happy=1}`的`c == m`、`c + m`原先静默编过（按基于类型比较/相加），
     而"不同枚举不能互相赋值"是既有口径（见EnumName.convertible_to）——同一对
@@ -900,12 +900,12 @@ def implicit_cast_prefix(source: TypeName, target: TypeName) -> str:
 
     Viola允许子类对象赋给父类（含object）类型的变量、形参、返回值、元组成员与
     数组元素，但C层是各自的指针类型，直接赋值会报-Wincompatible-pointer-types
-    （见开发疑问记录159）。子类对象的C结构体以父类的完整布局开头（由编译器按
+    （见.ai_changes/0.1/159）。子类对象的C结构体以父类的完整布局开头（由编译器按
     "先父类属性、后子类属性"生成），故显式转换在C层是安全的；动态类型检查
     （viola$lang$convertibleTo按虚表判断）与虚表的使用都不受转换影响。
 
     数组与元组不在转换之列：元素类型不同的数组不能按指针重解释（由逐元素转换
-    生成新数组处理，见开发疑问记录158），元组的各成员在构造处已按成员类型转换。
+    生成新数组处理，见.ai_changes/0.1/158），元组的各成员在构造处已按成员类型转换。
 
     :param source: 赋值来源的类型。
     :param target: 目标类型。
@@ -926,7 +926,7 @@ def implicit_cast_text(value: "Expression", target: TypeName) -> str:
     """获取表达式赋给目标类型时的C文本。
 
     类类型的向上转型补显式C转换（见上）；浮点->整型改走运行期检查助手
-    （见float_int_convert_text与开发疑问记录232三），其余类型原样。
+    （见float_int_convert_text与.ai_changes/0.1/232三），其余类型原样。
     """
     converted: Optional[str] = float_int_convert_text(value, target)
     if converted is not None:
@@ -937,7 +937,7 @@ def implicit_cast_text(value: "Expression", target: TypeName) -> str:
 def implicit_cast_value_text(value: "Expression", target: TypeName, text: str) -> str:
     """按implicit_cast_text的口径转换一段**已在C层存在的**值文本。
 
-    见开发疑问记录246二.1/二.2：实参的值先在书写位置物化进临时量，随后各写入点
+    见.ai_changes/0.1/246二.1/二.2：实参的值先在书写位置物化进临时量，随后各写入点
     只引用该临时量的**文本**（不再持有原表达式）——`$i = <转换>(临时量)`。
     转换口径与implicit_cast_text逐条一致，只把"值的文本"由调用方给出：
 
@@ -961,7 +961,7 @@ def render_sync_arg_texts(args: list["Expression"], declared_args: list[TypeName
                           materialized: Optional[dict[int, str]] = None) -> tuple[list[str], str]:
     """渲染同步调用的实参文本，并把含"非调用形式上报助手"的实参提升为临时量。
 
-    见开发疑问记录236（40.txt二.1的答复"按异步侧同一口径统一"）：实参里的
+    见.ai_changes/0.1/236（235.txt二.1的答复"按异步侧同一口径统一"）：实参里的
     浮点->整型转换、整数除法/取模助手原先**内联在被守卫的调用表达式内部**求值
     ——`if ($$exc == $$exc_before) { f(floatToInt32(...)); }` 里的助手在守卫
     求值之后才执行，本次上报的异常对守卫不可见，被调方仍带着助手给出的失败值
@@ -992,7 +992,7 @@ def render_sync_arg_texts(args: list["Expression"], declared_args: list[TypeName
     调用方（CallOp.front_text、super构造初始化语句）各自提供临时量工厂：
     临时量名按实参下标取一次、跨多次渲染稳定（见CallOp._arg_hoist_temp）。
 
-    **已物化的实参**（见开发疑问记录245二.4的答复"可以物化到临时量"）：关键字
+    **已物化的实参**（见.ai_changes/0.1/245二.4的答复"可以物化到临时量"）：关键字
     实参的值在调用方按**书写顺序**读进临时量（见CallOp._materialize_kwargs_text），
     其下标经materialized传入（下标 → 临时量名）。这些位置的实参文本取物化后的
     临时量名，不再在此重新渲染，也不再提升——物化赋值本身在守卫之前、其上报
@@ -1039,14 +1039,14 @@ def is_pointer_castable_class(t: TypeName) -> bool:
     """判断类型是否为可按目标类型补一次显式C转换的普通类类型（不含数组与元组）。
 
     普通类类型在C层都是指针，向上转换（子类赋给父类）只需一次指针转换，元素
-    与成员的写入处据此补转换（见implicit_cast_text与开发疑问记录159）；数组与
-    元组的元素类型/成员类型不同时不能按指针重解释（见开发疑问记录158、209）。
+    与成员的写入处据此补转换（见implicit_cast_text与.ai_changes/0.1/159）；数组与
+    元组的元素类型/成员类型不同时不能按指针重解释（见.ai_changes/0.1/158、209）。
     """
     return isinstance(t, ClassName) and not isinstance(t, (ArrayTypeName, TupleTypeName)) and t.is_object
 
 
 def needs_array_conversion(source: TypeName, target: TypeName) -> bool:
-    """判断数组值赋给目标数组类型时是否需要逐元素转换（见开发疑问记录158）。
+    """判断数组值赋给目标数组类型时是否需要逐元素转换（见.ai_changes/0.1/158）。
 
     元素类型相同（含int/int32这类同一类型的不同名字）时不需要；空数组字面量的
     元素类型由调用方推断，也不在此转换。
@@ -1063,13 +1063,13 @@ def needs_array_conversion(source: TypeName, target: TypeName) -> bool:
 
 
 def _is_untyped_empty_array(value: "Expression") -> bool:
-    """判断值是否为"元素类型未知的空数组字面量"（见开发疑问记录264五·D25）。
+    """判断值是否为"元素类型未知的空数组字面量"（见.ai_changes/0.1/264五·D25）。
 
     顶层空字面量`[]`的类型是EmptyArrayTypeName；嵌套空字面量树（`[[]]`、
     `[[], []]`）的类型是元素为空字面量的数组。两者都没有可用来分配数据的
     元素类型，赋给非数组目标（`ptr`/`object`）时无法生成C，须给普通编译错误。
     """
-    # 括号透明（语言各处的括号都只表达结合方式，见开发疑问记录264五·D34）：
+    # 括号透明（语言各处的括号都只表达结合方式，见.ai_changes/0.1/264五·D34）：
     # `([])`、`(([]))`与`[]`同义
     value = _strip_brackets_operand(value)
     if not isinstance(value, ArrayRef):
@@ -1080,14 +1080,14 @@ def _is_untyped_empty_array(value: "Expression") -> bool:
 
 
 def _empty_tree_array_length(value: "Expression") -> Optional[int]:
-    """空字面量树作为数组接收者时的长度（不是该形状时None，见开发疑问记录264五·D27）。
+    """空字面量树作为数组接收者时的长度（不是该形状时None，见.ai_changes/0.1/264五·D27）。
 
     `[]`的长度为0；`[[]]`、`[[], []]`等嵌套空字面量树的外层长度就是元素个数
     （元素本身是空数组，长度与未知的元素类型无关）。第264轮起`[].length()`折叠
     为0，嵌套空树同理折叠为已知长度；改前`[[]].length()`在方法解析处报
     `Element type not specified`。
     """
-    # 括号透明：`([[], []]).length()`与该字面量本身同义（开发疑问记录264五·D34）
+    # 括号透明：`([[], []]).length()`与该字面量本身同义（.ai_changes/0.1/264五·D34）
     value = _strip_brackets_operand(value)
     if not isinstance(value, ArrayRef):
         return None
@@ -1099,7 +1099,7 @@ def _empty_tree_array_length(value: "Expression") -> Optional[int]:
 
 
 def needs_tuple_conversion(source: TypeName, target: TypeName) -> bool:
-    """判断元组值赋给目标元组类型时是否需要逐成员转换（见开发疑问记录210二.3a）。
+    """判断元组值赋给目标元组类型时是否需要逐成员转换（见.ai_changes/0.1/210二.3a）。
 
     成员类型一致（含int/int32这类同一类型的不同名字）时不需要；成员个数不同的
     元组之间不做转换（由调用方的类型检查报出）。
@@ -1116,7 +1116,7 @@ def needs_tuple_conversion(source: TypeName, target: TypeName) -> bool:
 
 
 def convert_array_argument(value: "Expression", target: TypeName, symbol_table: SymbolTable) -> "Expression":
-    """数组元素类型不同时，把值表达式包装为逐元素转换（见开发疑问记录158）。
+    """数组元素类型不同时，把值表达式包装为逐元素转换（见.ai_changes/0.1/158）。
 
     数组在C层是带元素类型的结构体指针（如int32$$array与int64$$array），元素类型
     不同的数组直接赋值/传参只是把同一块内存按目标元素类型重解释（更宽的元素类型
@@ -1130,10 +1130,10 @@ def convert_array_argument(value: "Expression", target: TypeName, symbol_table: 
     元组在C层也是带成员类型的结构体指针，成员类型不同的元组字面量直接赋值/传参
     只是把同一块内存按目标成员类型重解释（如int32成员按int64读取），原先静默
     给出错值。本函数是"按目标类型适配值表达式"的统一入口（变量声明/赋值、实参
-    适配都经此），故元组字面量的改写入口也放在这里（见开发疑问记录209）。
+    适配都经此），故元组字面量的改写入口也放在这里（见.ai_changes/0.1/209）。
 
     **非字面量**的元组值（变量、调用结果等）不能改写（值已存在），成员类型不同时
-    按成员逐个转换出新元组（见TupleConvertExpr与开发疑问记录210二.3a）：原先也是
+    按成员逐个转换出新元组（见TupleConvertExpr与.ai_changes/0.1/210二.3a）：原先也是
     按目标成员类型重解释同一块内存，`(int32, int32) b = a;`（a为(int64, int64)）
     静默得到错值。
 
@@ -1143,11 +1143,11 @@ def convert_array_argument(value: "Expression", target: TypeName, symbol_table: 
     :return: 需要转换时返回转换表达式，否则返回原表达式。
     """
     source: TypeName = value.return_type
-    # 括号透明：`([])`、`(([[1], []]))`与字面量本身同义（开发疑问记录264五·D34）。
+    # 括号透明：`([])`、`(([[1], []]))`与字面量本身同义（.ai_changes/0.1/264五·D34）。
     # 形状判断一律用剥掉括号的节点，推断结果写回同一个字面量对象（括号节点的
     # return_type 委托给内层，故外层文本随之使用新类型）。
     literal: Expression = _strip_brackets_operand(value)
-    # 数组字面量按目标元素类型推断（见开发疑问记录264五·D25）。声明/赋值/实参
+    # 数组字面量按目标元素类型推断（见.ai_changes/0.1/264五·D25）。声明/赋值/实参
     # 各入口原先各自调用infer_array_literal_element_type，但**对象更新项**
     # （`c => { .n = []; }`）只经本函数适配，空字面量因此保持未知元素类型、
     # 渲染成不存在的C类型`viola$lang$empty$$array`（实测C阶段"use of undeclared
@@ -1158,7 +1158,7 @@ def convert_array_argument(value: "Expression", target: TypeName, symbol_table: 
         if isinstance(target, ArrayTypeName):
             literal.set_inferred_element_type(target.element_type)
         elif _is_untyped_empty_array(literal) and not isinstance(target, ArrayTypeName):
-            # 文案补充目标类型与可用写法（见开发疑问记录265二.8/二.10）：
+            # 文案补充目标类型与可用写法（见.ai_changes/0.1/265二.8/二.10）：
             # `pick([])`（pick只有int32形参）、`ptr p; p = [];`原先只报内部口径的
             # "Element type not specified"，看不出是哪个目标拒收了空字面量，
             # 也不知道该写什么。保留原句作前缀（既有负向用例按片段匹配）。
@@ -1168,7 +1168,7 @@ def convert_array_argument(value: "Expression", target: TypeName, symbol_table: 
                 raise CompilerException(symbol_module.EMPTY_ARRAY_NO_ELEMENT_TYPE_MESSAGE,
                                         literal.src_info)
             if isinstance(target, TupleTypeName) and len(target.types) == 0:
-                # 72.txt二.8：`() x = [];`——空元组值没有成员，空数组字面量也
+                # 267.txt二.8：`() x = [];`——空元组值没有成员，空数组字面量也
                 # 没有元素类型；按建议补元素类型并不能修正"零成员元组不是数组"，
                 # 直接给出定向文案（数组写法见例子）。
                 raise CompilerException(
@@ -1182,7 +1182,7 @@ def convert_array_argument(value: "Expression", target: TypeName, symbol_table: 
                 literal.src_info)
     if isinstance(literal, TupleRef) and isinstance(target, TupleTypeName):
         # 成员类型与目标一致时不改写，生成代码与原先逐字节相同；但仍调用一次
-        # 推断，把期望成员类型下推给嵌套的空数组字面量（见开发疑问记录264五·D18）
+        # 推断，把期望成员类型下推给嵌套的空数组字面量（见.ai_changes/0.1/264五·D18）
         if source == target:
             literal.set_inferred_member_types(target.types)
             return value
@@ -1191,7 +1191,7 @@ def convert_array_argument(value: "Expression", target: TypeName, symbol_table: 
         # 改写失败（成员不能按目标成员类型改写，如成员自身是数组而元素类型不同）：
         # 落到下面的逐成员转换，由它给出明确的结果或报错
     if needs_tuple_conversion(source, target):
-        # 成员类型不同的元组值按目标成员类型逐成员转换（见开发疑问记录210二.3a）。
+        # 成员类型不同的元组值按目标成员类型逐成员转换（见.ai_changes/0.1/210二.3a）。
         # 与数组同理：直接赋值/传参只是把同一块内存按目标成员类型重解释
         if not source.convertible_to(target, symbol_table.symbols):
             # 成员类型不可转换：保持原表达式，由调用方的类型检查报出
@@ -1214,7 +1214,7 @@ def _is_direct_value_expression(value: "Expression") -> bool:
     的源会被当作"需要物化的表达式"：源临时量经`set_returns`建立，而括号内的
     变量引用的`set_returns`返回True却不产生任何写入——临时量保持NULL，更新式
     在空源上执行（`null receiver: cannot apply the object update form to a null P`，
-    见开发疑问记录256五·D256-3）。
+    见.ai_changes/0.1/256五·D256-3）。
     """
     current: Expression = value
     while True:
@@ -1257,12 +1257,12 @@ class Expression(CompilingItem, ABC):
         pass
 
     def set_discard_returns(self) -> None:
-        """为丢弃返回值的异步调用建立返回值目标（见开发疑问记录138）。
+        """为丢弃返回值的异步调用建立返回值目标（见.ai_changes/0.1/138）。
 
         仅异步调用（CallOp）需要：其返回值由工作线程写入调用方分配的返回
         元组，没有返回值目标时入队的rets为NULL。其余表达式无此问题。
         丢弃目标所持有的对象无需单独的释放代码：它由返回元组持有，等待之后
-        随返回元组的释放一并销毁（见开发疑问记录192）。
+        随返回元组的释放一并销毁（见.ai_changes/0.1/192）。
         """
         pass
 
@@ -1271,7 +1271,7 @@ class Expression(CompilingItem, ABC):
         """获取异步调用在等待（waitListener）之后释放的编译器临时对象。
 
         仅异步调用（CallOp）有这类对象（实参元组、闭包实参元组与返回元组），
-        其余表达式无此问题（见开发疑问记录192）。
+        其余表达式无此问题（见.ai_changes/0.1/192）。
         """
         return None
 
@@ -1374,12 +1374,12 @@ class Expression(CompilingItem, ABC):
         """获取本表达式（含子表达式）是否在求值内部立即等待了异步任务。
 
         用于复合值（对象更新表达式）的写入守卫：内部任务失败时，整个赋值
-        目标保持旧值（见开发疑问记录251二.3与statement的写入分支）。
+        目标保持旧值（见.ai_changes/0.1/251二.3与statement的写入分支）。
         """
         return False
 
     def async_wait_lines(self, returns: Optional[list[VariableName]] = None) -> list[str]:
-        """生成本表达式"入队后立即等待并取回返回值"的代码（见开发疑问记录142）。
+        """生成本表达式"入队后立即等待并取回返回值"的代码（见.ai_changes/0.1/142）。
 
         表达式的值被立即使用时（如更新表达式的源、数组元素类型转换的源）必须
         等待异步调用完成，不能推迟到所在块的末尾。
@@ -1413,7 +1413,7 @@ class Expression(CompilingItem, ABC):
             lines.extend("\t" + line for line in restores)
             lines.append("}")
         # 实参元组/返回元组等临时对象的释放必须晚于取回，且不受任务成败影响
-        # （见开发疑问记录192、251）：失败路径同样要归还
+        # （见.ai_changes/0.1/192、251）：失败路径同样要归还
         deferred_release: Optional[str] = self.deferred_release_text
         if deferred_release is not None:
             lines.append(deferred_release)
@@ -1430,7 +1430,7 @@ class Expression(CompilingItem, ABC):
 
     @property
     def restore_convert_indices(self) -> list[int]:
-        """获取异步取回里带浮点->整型转换的成员下标（无则空表，见38.txt二.1）。
+        """获取异步取回里带浮点->整型转换的成员下标（无则空表，见233.txt二.1）。
 
         与restore_text按目标变量逐个取回同一顺序：下标按目标声明顺序升序，
         守卫文本（restore_convert_guard_text）据此判定"第几个转换成员"。
@@ -1448,7 +1448,7 @@ class Expression(CompilingItem, ABC):
 
     @property
     def restore_scope_needed(self) -> bool:
-        """取回代码是否需要自带一层花括号（见38.txt二.1与开发疑问记录234）。
+        """取回代码是否需要自带一层花括号（见233.txt二.1与.ai_changes/0.1/234）。
 
         异步等待的取回代码会输出到**多个等待点**（正常路径的等待、退出路径与
         清理路径的等待，见CallOp.restore_text），各点位于函数体的同一C作用域；
@@ -1517,18 +1517,18 @@ class Expression(CompilingItem, ABC):
     # 分开是因为**嵌套**的调用也要各自登记自己实参位置上的临时量：调用图的遍历
     # 在下面按节点取用本属性，故嵌套层的转交临时量（如dirname(join([...]))中
     # join的数组字面量实参）同样被收进所属语句的释放集合，原先只登记顶层调用的
-    # 那一份（见开发疑问记录210二.4）。
+    # 那一份（见.ai_changes/0.1/210二.4）。
     #
     # 按**类属性**给出默认空元组（而非property）：遍历要对表达式图的每个节点取
     # 一次，property会为每个节点多出一次函数调用，与_is_expression的按类缓存
-    # 同一理由（见开发疑问记录207五.10）。
+    # 同一理由（见.ai_changes/0.1/207五.10）。
     _own_arg_temporaries: tuple[VariableName, ...] = ()
 
     @property
     def declared_temporaries(self) -> list[VariableName]:
         """获取该表达式及其子表达式经head_text声明的临时变量。
 
-        供函数级统一释放使用（见开发疑问记录191）：这些变量若在声明之后再未
+        供函数级统一释放使用（见.ai_changes/0.1/191）：这些变量若在声明之后再未
         被使用，不会出现在任何语句的used_variables中，也就不会进入"最后一次
         使用"的释放点，只分配不释放。
 
@@ -1537,7 +1537,7 @@ class Expression(CompilingItem, ABC):
         CallOp）：这些临时量不在used_variables中（见transfers_ownership），
         须由所属语句的临时变量释放归还，且**每一层调用**都要归还自己实参位置上
         的那一份——只在顶层调用归还时，嵌套调用（如dirname(join([...]))）的数组
-        字面量实参每轮泄漏一份（见开发疑问记录210二.4）。
+        字面量实参每轮泄漏一份（见.ai_changes/0.1/210二.4）。
 
         遍历跳过_parent_item（父级引用会使遍历沿语句树向上走）与几个"上下文"
         字段（源位置、符号表、变量状态表：它们不是表达式子树的一部分，其中的
@@ -1546,7 +1546,7 @@ class Expression(CompilingItem, ABC):
         判类型走**按类缓存**的快速路径（见_is_expression）：Expression是ABC，
         直接对它做isinstance每次都要走__instancecheck__（约1微秒），而本方法
         要对整个表达式图的每个字段逐个判定，实测占了编译时间的大头——长表达式链
-        （如20余项的字符串拼接）会把编译拖到分钟级（见开发疑问记录207五.10）。
+        （如20余项的字符串拼接）会把编译拖到分钟级（见.ai_changes/0.1/207五.10）。
         """
         is_expression = Expression._is_expression
         result: list[VariableName] = []
@@ -1599,7 +1599,7 @@ class Expression(CompilingItem, ABC):
         这类表达式自身的临时变量不出现在used_variables中（语句块据此决定在
         最后一次使用处释放的变量集合），故其临时变量不会被释放；接收它的槽位
         即成为唯一持有者。赋值处因此不再retain，否则只增不减而泄漏
-        （见开发疑问记录190）。
+        （见.ai_changes/0.1/190）。
         """
         return False
 
@@ -1610,7 +1610,7 @@ class Expression(CompilingItem, ABC):
         转交所有权的值不出现在used_variables中，其临时变量因而不会经"最后一次
         使用"被释放。本属性供**原生被调方的实参位置**把该临时变量登记进语句的
         临时变量释放（见CallOp.declared_temporaries）：原生被调方只借用实参、
-        不接管所有权，调用方必须释放，否则每次调用泄漏一份（见开发疑问记录208）。
+        不接管所有权，调用方必须释放，否则每次调用泄漏一份（见.ai_changes/0.1/208）。
         """
         return None
 
@@ -1630,7 +1630,7 @@ class Expression(CompilingItem, ABC):
                    memo: Optional[dict[int, "Expression"]] = None) -> "Expression":
         """用给定的表达式替换子表达式中的变量引用。
 
-        替换按记忆化进行（见_substitute_enter与开发疑问记录209）：同一源对象
+        替换按记忆化进行（见_substitute_enter与.ai_changes/0.1/209）：同一源对象
         只替换一次，替换后的图与源图同为DAG，不会因同一个子表达式被多处引用
         而被展开成指数大的树。
 
@@ -1777,7 +1777,7 @@ def explicit_unpack_required_error(to_unpack: Optional["Expression"],
     一节）。**多目标赋值**（`a, b = t;`）里值若是其它来源的元组值（变量/成员/
     下标/条件表达式等），手册同样要求补`*`：调用方把该值的元组类型经
     tuple_typed_value 传入即可（单目标 `int x = t;` 的既有隐式口径不受影响，
-    见开发疑问记录210二.3c）。
+    见.ai_changes/0.1/210二.3c）。
 
     多目标的情形由UnpackExpr.set_returns在设置解包目标时报出；**单目标**原先不
     经过解包表达式，成员被直接当作目标的值（`int x = (5,);`、`int x; x = (5,);`），
@@ -1787,7 +1787,7 @@ def explicit_unpack_required_error(to_unpack: Optional["Expression"],
     :param symbol_table: 符号表（取类型名用于报错文本）。
     :param src_info: 源代码信息。
     :param tuple_typed_value: 多目标赋值时值的元组类型（变量等来源）；给定时即使
-        to_unpack 不是字面量/单值元组调用也报错（见开发疑问记录247五·D5）。
+        to_unpack 不是字面量/单值元组调用也报错（见.ai_changes/0.1/247五·D5）。
     :return: 编译异常；值不是"元组值"时返回None。
     """
     if isinstance(to_unpack, TupleRef):
@@ -1815,7 +1815,7 @@ def auto_tuple_literal_error(tuple_value: "Expression", symbol_table: "SymbolTab
     `auto tup = (1, "a");`推断不出用户要的是整个元组还是解包，改前落到
     explicit_unpack_required_error，建议改写为`= *<元组值>`——按建议改写成
     `auto tup = *(1, "a");`后，单目标准对着两个成员，报"尾部解包暂不支持"，
-    建议与实际能力不符（见开发疑问记录240二.2）。现在直接把可用写法（显式
+    建议与实际能力不符（见.ai_changes/0.1/240二.2）。现在直接把可用写法（显式
     写出元组类型，如`(int32, string) tup = (1, "a");`）作为文案给出，例中
     的类型名按值的实际类型生成。
     注：返回单个元组值的调用（`auto t = box();`）与多返回值调用一样属于
@@ -1832,7 +1832,7 @@ def auto_tuple_literal_error(tuple_value: "Expression", symbol_table: "SymbolTab
         type_name = "tuple"
     # 空元组字面量`()`：按"写出的类型 + `()`初值"给例子。原先固定写
     # `(1, "a")`，而`auto x = ();`的类型是`()`——按建议改写成
-    # `() tup = (1, "a");`仍然编不过（见开发疑问记录267五·H4）。
+    # `() tup = (1, "a");`仍然编不过（见.ai_changes/0.1/267五·H4）。
     if isinstance(tuple_value.return_type, TupleTypeName) \
             and len(tuple_value.return_type.types) == 0:
         example: str = "`() tup = ();`"
@@ -1849,7 +1849,7 @@ def auto_empty_array_literal_error(src_info: SourceInfo) -> CompilerException:
 
     `auto a = [];`、`auto b = [[1], []];`（内层`[]`没有目标类型可下推）原先在
     渲染阶段报内部的`Element type not specified`，既没说是auto的问题，也没给
-    可用写法（见开发疑问记录264一·T11与265二.10的答复"可以"）。文案与
+    可用写法（见.ai_changes/0.1/264一·T11与265二.10的答复"可以"）。文案与
     auto_tuple_literal_error同一形状：给出显式类型的写法（见manual_zh.md
     "数组字面量"一节的空字面量推断规则）。
     :param src_info: 源代码信息。
@@ -1871,7 +1871,7 @@ def too_few_unpack_targets_error(returns_count: int, targets_count: int,
     """构造尾部解包（目标数少于返回值数）暂不支持的编译异常。
 
     尾部解包需要显式标记（如double x, *(double, double) yz = ...;中的`*`），
-    0.1版本暂不实现（见开发疑问记录147、150，以及第193条末尾"暂时禁用尾部解包，
+    0.1版本暂不实现（见.ai_changes/0.1/147、150，以及第193条末尾"暂时禁用尾部解包，
     未来版本再支持"的答复）：同步调用的调用约定按返回值逐个传指针，无法物化出
     可供切片的整元组。错误信息给出该计划形式，便于了解将来的写法。
     声明语句与赋值语句的类型检查、以及UnpackExpr的兜底检查共用本函数，
@@ -1907,7 +1907,7 @@ class UnpackExpr(Expression):
         # ValueRef.set_returns）传入了被解包表达式，不是显式标记。
         # 手册要求把**一个**元组值的成员解包到多个目标时写`*`（见manual_zh.md
         # "函数的声明与定义"与"丢弃变量（_）"两节），无标记的这类写法是编译错误
-        # （见_require_explicit_unpack与开发疑问记录210二.3c）
+        # （见_require_explicit_unpack与.ai_changes/0.1/210二.3c）
         self._explicit_unpack: bool = to_unpack is None
         self._var: Optional[LocalVariableName] = None
         self._returns: list[VariableName] = []
@@ -1919,13 +1919,13 @@ class UnpackExpr(Expression):
         self._delegate_call: bool = False
         # 被解包表达式按"一个元组类型的返回值"返回整个元组（如`*f()`，f声明
         # `-> ((int, int) t)`）：调用只有一个返回值槽（元组指针），解包须先把
-        # 元组取回到_var再逐个读取成员（见set_returns与开发疑问记录202二.6(e)）
+        # 元组取回到_var再逐个读取成员（见set_returns与.ai_changes/0.1/202二.6(e)）
         self._whole_tuple_source: bool = False
         # 目标变量是否只借用成员而不持有：异步包装体中解包的形参/返回值局部变量
-        # 由元组（或调用方）持有，包装体自身不释放它们，故不计数（见开发疑问记录192）
+        # 由元组（或调用方）持有，包装体自身不释放它们，故不计数（见.ai_changes/0.1/192）
         self._borrow_members: bool = False
         # 成员转换序列的短路守卫：存放"转换序列开始前的异常缓存值"的局部变量名
-        # （见front_text与37.txt二.4）；按需建立，故初值为None
+        # （见front_text与232.txt二.4）；按需建立，故初值为None
         self._conv_exc_name: Optional[str] = None
         # "转换成功才写回"守卫的局部量名（成员下标 -> 三只名字，见
         # guarded_convert_write_lines）：同步front_text与异步restore_text共用；
@@ -1936,7 +1936,7 @@ class UnpackExpr(Expression):
         # 解包（definition.py的_get_async_body已标只借用）会被
         # DeclStmt.set_vars_with_known_type按多目标声明**再套一层**（statement.py），
         # 不继承则标记丢失：包装体为每个成员retain却从不释放，接收者与实参每次
-        # 调用各泄漏一份（h22 caseF，见开发疑问记录221新缺陷）。
+        # 调用各泄漏一份（h22 caseF，见.ai_changes/0.1/221新缺陷）。
         if isinstance(to_unpack, UnpackExpr) and to_unpack.borrow_members:
             self._borrow_members = True
 
@@ -1948,13 +1948,13 @@ class UnpackExpr(Expression):
         把元组成员复制到目标变量的解包代码必须在等待之后执行：既不能在
         front_text中生成（那时任务尚未完成），也不能由调用自身生成
         （UnpackExpr.front_text会取被解包表达式的front_text，二者互相引用，
-        见开发疑问记录140），故由restore_text在等待语句之后生成。
+        见.ai_changes/0.1/140），故由restore_text在等待语句之后生成。
         """
         return self._to_unpack.listener_name is not None
 
     def as_async(self) -> "Expression":
         # 异步转换须传给被解包表达式（内层调用）：否则"async"的多返回值
-        # 声明会按同步调用生成（见开发疑问记录140）
+        # 声明会按同步调用生成（见.ai_changes/0.1/140）
         new_expr: UnpackExpr = copy(self)
         new_expr._to_unpack = self._to_unpack.as_async()
         return new_expr
@@ -1992,7 +1992,7 @@ class UnpackExpr(Expression):
         result: str = to_unpack_front_text + ("" if self._whole_tuple_source else
                                               f"{self._var.name} = {self._to_unpack.text};")
         # 返回数与元素数相同：逐一提取成员。
-        # 元组持有其成员（见开发疑问记录192），故取到槽位后该槽位计一次数。
+        # 元组持有其成员（见.ai_changes/0.1/192），故取到槽位后该槽位计一次数。
         # 先把每个成员的（提取行，是否带浮点->整型转换）算好，再决定短路守卫的写法。
         prepared: list[tuple[list[str], bool]] = []
         for i, ret in enumerate(self._returns):
@@ -2000,7 +2000,7 @@ class UnpackExpr(Expression):
             member_text: str = f"{self._var.name}->${i}"
             converted: Optional[str] = self._member_convert_text(i, ret, member_text)
             if converted is not None:
-                # 转换失败不写回退值（开发疑问记录250二.5推广到全部目标；
+                # 转换失败不写回退值（.ai_changes/0.1/250二.5推广到全部目标；
                 # 探针agExpl250B/p08/p09：原先第一个转换成员直接写、后续成员
                 # 也只按短路守卫包住转换，失败时仍把回退值写进目标）。
                 retain: str = self._member_retain_text(deref + ret.name, ret).lstrip("\n")
@@ -2015,13 +2015,13 @@ class UnpackExpr(Expression):
                     self._member_retain_text(deref + ret.name, ret).lstrip("\n")
                 ], False))
         member_lines: list[str] = []
-        # 成员之间短路（见37.txt二.4的答复）：本语句末尾才有一次`$$exc`跳转，
+        # 成员之间短路（见232.txt二.4的答复）：本语句末尾才有一次`$$exc`跳转，
         # 前面的成员转换若已上报，后面的转换仍会照常执行——第二次失败按"后抛
         # 优先"抢成主异常、第一条退到suppressed链上（两条都报、主消息不是第一条，
-        # 见37.txt一.37）。故第二个及以后的**带转换**成员以"转换序列开始时的异常
+        # 见232.txt一.37）。故第二个及以后的**带转换**成员以"转换序列开始时的异常
         # 缓存值未变"为守卫：快照取在第一个转换之前，每次转换后补一次同步
         # （float_int_sync_exc_text——本段的唯一上报点就是这些助手，带开关版本在
-        # 关闭浮点->整型检查时整个消失，见37.txt二.4）。
+        # 关闭浮点->整型检查时整个消失，见232.txt二.4）。
         # 用快照比较而不是"$$exc为空"：finally体在异常传播路径上执行时缓存本就
         # 非空，那种情况下本次解包的转换仍照常执行（与调用点的保护式守卫、
         # CallOp._ret_convert_text同一口径）。不带转换的成员不会上报，无需守卫。
@@ -2048,7 +2048,7 @@ class UnpackExpr(Expression):
             # 元组（NULL）按"空元组"处理，逐个成员读取是空指针解引用（进程
             # panic，退出码3）。与下标的既有口径一致：读空元组的成员按下标越界
             # 报可捕获的IndexError（`n[0]`已如此），随后按标准同步把listener里
-            # 的异常取回$$exc，语句末尾的跳转据此分发（见开发疑问记录256五·
+            # 的异常取回$$exc，语句末尾的跳转据此分发（见.ai_changes/0.1/256五·
             # AG256-D4）。
             raise_text: str = "viola$lang$exception$indexErrorSigned(0, 0, listener);"
             sync_text: str = symbol_module.sync_exc_text()
@@ -2066,13 +2066,13 @@ class UnpackExpr(Expression):
             # 各自持有一份（见_member_retain_text），元组自身那一份由本处递减；
             # 原先只取不还，每个这样的解包每轮泄漏一个元组、其成员的计数永不归零
             # （`int x = *one();`与`int a, int b = *two(1, 2);`1元/2元都命中，
-            # 见开发疑问记录220二.3）。归还用free_text（"归零才析构"的release
+            # 见.ai_changes/0.1/220二.3）。归还用free_text（"归零才析构"的release
             # 口径），与异步路径restore_text对解包临时变量的处理同形。
             member_lines.append(self._var.free_text)
             # 上面整段以解包临时变量为守卫：被调方可能在写入返回槽**之前**抛出
             # （throw语句或上报点），此时返回槽仍是NULL，不守卫会在`_var->$i`处
             # 空指针解引用（实测进程panic、退出码3）。异步路径的restore_text同样
-            # 以返回元组指针为守卫（见开发疑问记录194）。
+            # 以返回元组指针为守卫（见.ai_changes/0.1/194）。
             return "\n".join([result, f"if ({self._var.name}) {{"] +
                              ["\t" + line for line in member_lines] + ["}"])
         result += "\n" + "\n".join(member_lines)
@@ -2107,7 +2107,7 @@ class UnpackExpr(Expression):
         """按来源成员类型给解包写回生成带浮点->整型检查的赋值右侧（不适用时None）。
 
         解包写回原先按C隐式转换直接赋值（`目标 = 元组->$i;`）：被调方返回
-        float64、目标是int时NaN/越界是UB（见开发疑问记录232三）。浮点->整型的
+        float64、目标是int时NaN/越界是UB（见.ai_changes/0.1/232三）。浮点->整型的
         成员一律改走运行库助手，见float_int_convert_raw_text。异步路径的这段
         文本随等待语句一起渲染，语句末尾的异常同步（见statement._exc_sync_text
         按助手名前缀匹配）据此接住助手上报的异常。
@@ -2169,7 +2169,7 @@ class UnpackExpr(Expression):
 
     @property
     def restore_convert_indices(self) -> list[int]:
-        """获取异步取回里带浮点->整型转换的成员下标（见38.txt二.1）。
+        """获取异步取回里带浮点->整型转换的成员下标（见233.txt二.1）。
 
         判据与restore_text里的转换判定同一句（_member_source_type给出成员来源
         类型，目标取解包目标变量）。整元组来源（_whole_tuple_source）的成员
@@ -2185,15 +2185,15 @@ class UnpackExpr(Expression):
         """生成等待之后把返回元组的成员取到目标变量的代码。
 
         同步解包（front_text）在本表达式内完成全部复制，无此步骤；异步调用的
-        返回值经调用方分配的返回元组传递，等待完成后才可取回（见开发疑问记录140）。
+        返回值经调用方分配的返回元组传递，等待完成后才可取回（见.ai_changes/0.1/140）。
 
         与CallOp.restore_text同为"取走"语义（把成员置0，目标槽位接手元组持有的
         那次引用），使本段文本不依赖目标变量的类型：泛型函数体内的这段文本在
-        实例化之前生成，彼时目标类型还是泛型参数（见开发疑问记录194）。
+        实例化之前生成，彼时目标类型还是泛型参数（见.ai_changes/0.1/194）。
 
         取回代码以返回元组指针为守卫：同一段代码会随等待语句输出到多处（正常
         路径的等待、退出路径与清理路径的等待），其中退出路径与清理路径可能先后
-        在同一次执行中到达（见开发疑问记录194）。返回元组在取回之后由
+        在同一次执行中到达（见.ai_changes/0.1/194）。返回元组在取回之后由
         deferred_release_text释放并置空，第二次取回会解引用已置空的指针。
 
         被调方返回**一个元组值**（`-> ((int, int) r)`，见_whole_tuple_source）时，
@@ -2229,7 +2229,7 @@ class UnpackExpr(Expression):
             suffix: list[str] = []
             converted: Optional[str] = self._member_convert_text(index, var, member_text)
             if converted is not None:
-                # 成员之间短路（见38.txt二.1）：与同步front_text同一口径
+                # 成员之间短路（见233.txt二.1）：与同步front_text同一口径
                 prefix, suffix = self._restore_convert_guard(index)
                 # 转换失败不写回退值（250二.5；成员仍由解包临时变量持有，其析构
                 # 在最后一个目标处执行时归还——故置0也只在成功写回时做）
@@ -2256,7 +2256,7 @@ class UnpackExpr(Expression):
         suffix = []
         converted = self._member_convert_text(index, var, member_text)
         if converted is not None:
-            # 成员之间短路（见38.txt二.1）：与同步front_text同一口径
+            # 成员之间短路（见233.txt二.1）：与同步front_text同一口径
             prefix, suffix = self._restore_convert_guard(index)
             # 转换失败不写回退值（250二.5）：成员置0也只在成功写回时做，
             # 失败时成员仍由返回元组持有、随其析构归还。
@@ -2343,7 +2343,7 @@ class UnpackExpr(Expression):
         只读：statement.py的DeclStmt.set_vars_with_known_type在多目标声明处会**再包一层**
         UnpackExpr，若不把该标记搬过去，异步包装体（definition.py的_get_async_body）
         为形参标好的"只借用"就丢了——包装体会为每个形参retain而退出时不释放，
-        每次调用泄漏（见开发疑问记录221新缺陷，h22 caseF）。
+        每次调用泄漏（见.ai_changes/0.1/221新缺陷，h22 caseF）。
         """
         return self._borrow_members
 
@@ -2353,7 +2353,7 @@ class UnpackExpr(Expression):
         判据与报错文本见explicit_unpack_required_error（声明语句与赋值语句的类型
         检查共用同一份，故契约写在那个函数上）。无标记的写法此前是**静默错值**或
         C编译错误：赋值语句`p, q = (5, 6);`构造出元组却没有任何成员写入目标
-        （实测p=q=0，见开发疑问记录210二.3c），赋值语句`u, v = makePair(9, 10);`
+        （实测p=q=0，见.ai_changes/0.1/210二.3c），赋值语句`u, v = makePair(9, 10);`
         （makePair返回单个元组）则生成读未声明临时变量的C代码。
         """
         error: Optional[CompilerException] = explicit_unpack_required_error(
@@ -2375,12 +2375,12 @@ class UnpackExpr(Expression):
         if self._is_whole_tuple_target(returns, expr_type):
             # 单目标、且目标类型就是这个元组类型（`(T,) t = *f();`）：
             # 整体赋值，不逐成员解包。同步路径由DeclStmt.optimize退化为整体赋值
-            # （见statement.py的optimize与开发疑问记录202二.6(e)），异步路径的
+            # （见statement.py的optimize与.ai_changes/0.1/202二.6(e)），异步路径的
             # set_returns由restore_listeners在**任何**退化之前调用，原先落到下面的
             # 成员检查而报`Type mismatch: int32 can not convert to (int32).`
-            # （同一写法同步通过、异步报错，见开发疑问记录220二.13）。
+            # （同一写法同步通过、异步报错，见.ai_changes/0.1/220二.13）。
             # 下标/切片读取作来源（`(T,) t = *arr[i];`）原先落到同一处成员检查，
-            # 报`Type mismatch: T can not convert to (T).`（见开发疑问记录221二.7）
+            # 报`Type mismatch: T can not convert to (T).`（见.ai_changes/0.1/221二.7）
             # 此处两边统一：整个元组的目标交给被调方——目标变量即返回元组的成员
             # （与不写`*`的`async (T,) t = f();`同一形状），等待之后由restore_text
             # 取回。`*`在这个形状上是冗余标记（手册的`*`用于"一个元组值解包到
@@ -2397,14 +2397,14 @@ class UnpackExpr(Expression):
         if len(returns) < len(expr_type.types):
             # 目标数少于返回值数（最后一个目标接收剩余元素）的尾部解包不受支持：
             # 声明语句与赋值语句的类型检查会先行报出同样的错误（见statement.py），
-            # 此处为兜底（见开发疑问记录147；消息见too_few_unpack_targets_error）
+            # 此处为兜底（见.ai_changes/0.1/147；消息见too_few_unpack_targets_error）
             raise too_few_unpack_targets_error(
                 len(expr_type.types), len(returns), self._src_info)
         for ret, expected_type in zip(returns[:-1], expr_type.types[:len(returns) - 1]):
             # 方向与语句级的同名检查一致（见statement.py的解包检查）：
             # "元组成员 -> 目标变量"可转换才允许。原先写成"目标 -> 成员"，
             # 把合法的向上转型（元组成员是子类、目标是父类）当成类型不符拒绝
-            # （见开发疑问记录211五）
+            # （见.ai_changes/0.1/211五）
             if not expected_type.convertible_to(ret.type, self._symbol_table.symbols):
                 raise CompilerException(
                     f"Type mismatch: "
@@ -2425,7 +2425,7 @@ class UnpackExpr(Expression):
         self._returns = returns
         if isinstance(self._to_unpack, CallOp) and self._to_unpack.is_single_tuple_result:
             # 被调方按"一个元组类型的返回值"返回整个元组：它只有一个返回值槽
-            # （元组指针），把各目标变量的地址传进去会多传实参（见开发疑问记录
+            # （元组指针），把各目标变量的地址传进去会多传实参（见.ai_changes/0.1/
             # 202二.6(e)）。故先取回整个元组到解包临时变量，再逐个读取成员。
             #
             # 异步调用同理（见219后续缺陷1）：返回元组只能按**声明返回类型**（一个
@@ -2451,7 +2451,7 @@ class UnpackExpr(Expression):
             # 异步调用：调用方分配的返回元组即解包源，各目标变量就是它的成员
             # （被调函数的$async包装把返回值写回->$i），因此调用自身不物化解包
             # 临时元组（unpack=False），解包在等待之后由restore_text生成
-            # （见开发疑问记录140）
+            # （见.ai_changes/0.1/140）
             self._to_unpack.set_returns(returns, unpack=False)
             return True
         self._var = LocalVariableName(
@@ -2467,7 +2467,7 @@ class UnpackExpr(Expression):
         目标恰好一个、其声明类型是元组类型、被解包值的类型可转换到它时，写不写`*`
         都是把整个元组写入该目标（手册的"元组值可以写入元组类型的目标"）。
         来源为调用、异步调用与下标/切片读取（含元组成员的读取）都一样：这些形式
-        的值都是一个元组，`*`在它们身上都是冗余标记（见开发疑问记录221二.7）。
+        的值都是一个元组，`*`在它们身上都是冗余标记（见.ai_changes/0.1/221二.7）。
         """
         if len(returns) != 1 or not isinstance(returns[0].type, TupleTypeName):
             return False
@@ -2475,13 +2475,13 @@ class UnpackExpr(Expression):
             # 只有调用有"返回值目标"可交出（见CallOp.set_returns）。下标/切片
             # 读取（ItemOp）也是调用——类容器的`__getitem__`调用，或元组成员的
             # 直接读取（见ItemOp.set_returns）——值同样是"一个元组"，故一并接受
-            # （见开发疑问记录221二.7：`(T,) t = *arr[i];`原先落到逐成员检查而报
+            # （见.ai_changes/0.1/221二.7：`(T,) t = *arr[i];`原先落到逐成员检查而报
             # `Type mismatch: T can not convert to (T).`）
             return False
         if self._to_unpack.declared_return_count > 1:
             # 被调方按多个返回值返回（`(int, int) t = pair2();`）：目标是"接收多个
             # 返回值的元组"，与同步一致按"目标个数少于返回值个数"报出
-            # （见statement._is_multi_value_call与开发疑问记录216），不作整体赋值
+            # （见statement._is_multi_value_call与.ai_changes/0.1/216），不作整体赋值
             return False
         return expr_type.convertible_to(returns[0].type, self._symbol_table.symbols)
 
@@ -2597,7 +2597,7 @@ class VariableRef(ValueRef):
             if symbol_table.is_module_init_read:
                 # 模块初始化期（模块级语句自身的表达式、类静态属性的初值表达式）
                 # 读取的模块级变量：登记给"先用后声明"检查（见SymbolTable.
-                # check_module_global_order与开发疑问记录219二.1）。函数体/闭包体
+                # check_module_global_order与.ai_changes/0.1/219二.1）。函数体/闭包体
                 # 等处的读取的该标志为假，不登记。
                 symbol_table.note_module_global_read(var, src_info)
 
@@ -2634,7 +2634,7 @@ class VariableRef(ValueRef):
 
         块级作用域内的同名变量会被重命名成`名字$序号`（见BlockStmt.add_var_name），
         但那是C名（`name`），raw_name保留用户书写的写法——报错文本要的是后者
-        （见开发疑问记录229二.1：函数值调用的TypeError文本用它充当被调名字）。
+        （见.ai_changes/0.1/229二.1：函数值调用的TypeError文本用它充当被调名字）。
         """
         return self._var.raw_name
 
@@ -2659,7 +2659,7 @@ class VariableRef(ValueRef):
         Raises:
             CompilerException: 找不到函数或找到多个重载时抛出。
         """
-        # 只认源码可见的候选（见symbol.SymbolTable.is_source_visible与开发疑问记录230二.3）
+        # 只认源码可见的候选（见symbol.SymbolTable.is_source_visible与.ai_changes/0.1/230二.3）
         func = symbol_table.find_functions(name, arg_types, kwarg_types, visible_only=True)
         if len(func) == 0:
             raise CompilerException(f"Function {name} not found.", src_info)
@@ -2693,12 +2693,12 @@ class VariableRef(ValueRef):
         wrap: str = self._ensure_function_wrap()
         arg_names: list[str] = self._var.arg_names
         # 分配一律走运行库的viola$malloc/viola$mallocArray：分配失败时报错后崩溃，
-        # 不再是不判NULL的空指针写（见开发疑问记录206）
+        # 不再是不判NULL的空指针写（见.ai_changes/0.1/206）
         lines: list[str] = [
             f"{wrap} = ({FUNCTION_T} *)viola$malloc(sizeof({FUNCTION_T}));",
             f"{wrap}->$refCount = 1;",
             f"{wrap}->$parent = NULL;",
-            # 所有对象类型的$$vtable都在同一位移（见开发疑问记录216二.9）：函数值指向
+            # 所有对象类型的$$vtable都在同一位移（见.ai_changes/0.1/216二.9）：函数值指向
             # 本函数类型的FunctionTypeInfo，使"(as 某函数类型)某函数值"能在运行期判出
             f"{wrap}->$$vtable = (viola$lang$ptr)"
             f"{runtime_type_tag_expression(self._var.type, self._symbol_table)};",
@@ -2720,10 +2720,10 @@ class VariableRef(ValueRef):
         ]
         for i, n in enumerate(arg_names):
             # 与definition.py填充argNames表处同一理由：表与调用点的关键字名都写
-            # 源码名（见开发疑问记录243五·6）
+            # 源码名（见.ai_changes/0.1/243五·6）
             lines.append(f"{wrap}->argNames->data[{i}] = "
                          f"viola$lang$string$fromCharString(\"{symbol_module.demangle_c_keyword(n)}\");")
-        # 形参类型表：供函数值调用点对关键字实参做动态类型检查（见开发疑问记录
+        # 形参类型表：供函数值调用点对关键字实参做动态类型检查（见.ai_changes/0.1/
         # 197一.3；形参名与类型都只在运行期可知）
         lines.extend(function_arg_types_setting_text(
             wrap, self._var.type.args, self._symbol_table))
@@ -2820,7 +2820,7 @@ class VariableRef(ValueRef):
         须由所在语句的临时变量释放归还——原先不登记，其对象只增不减：每次把
         具名函数当值用（如`(int)->(int) f = doubler;`、`applyIt(doubler, 3)`、
         `map(a, doubler, false)`）泄漏一个Function结构体及其argNames数组
-        （实测约280字节/次，见开发疑问记录208）。
+        （实测约280字节/次，见.ai_changes/0.1/208）。
 
         类型取函数类型（FunctionTypeName）：其释放走运行库的固定入口
         viola$lang$function$__del__（见destructor_name），与函数值变量的释放同一
@@ -2845,7 +2845,7 @@ class VariableRef(ValueRef):
             return None
         if not type_holds_object(self.return_type):
             # 不持有其值的类型（借用类型与其它的非对象类型）从未被本路径retain，
-            # 释放会递减不属于它的计数（见开发疑问记录209一.2f）
+            # 释放会递减不属于它的计数（见.ai_changes/0.1/209一.2f）
             return None
         return refcount_release_text(
             self._var.name, f"free({self._var.name});\n{self._var.name} = NULL;")
@@ -2883,7 +2883,7 @@ class VariableRef(ValueRef):
         return self._var
 
 
-# 变量当前持有"某方法的可调用值"的登记表（见开发疑问记录46二.9的答复"可以"）：
+# 变量当前持有"某方法的可调用值"的登记表（见.ai_changes/0.1/46二.9的答复"可以"）：
 # 键为id(VariableName)，值为(变量对象, 方法, 是否已绑定接收者)。登记使编译期
 # 能识别`s(c = c, x = 5)`里`s`是未绑定方法值（接收者没有源码名、只能位置传），
 # 从而在编译期报出定向文案而不是留到运行期。登记对象随下一次赋值被改写：
@@ -2930,7 +2930,7 @@ def _null_legal_receiver_type(t: Optional[TypeName]) -> bool:
     if t.is_c_part:
         return True
     if t.is_wrapper or t.is_unsafe:
-        # wrapper/unsafe**不**算"空是合法值"（见开发疑问记录244五·30）：方法值
+        # wrapper/unsafe**不**算"空是合法值"（见.ai_changes/0.1/244五·30）：方法值
         # 的包装入口原先对它们不守卫，NULL接收者的绑定静默成功、调用时按
         # `_this->成员`解引用崩溃（实测0xC0000005，探针agExpl244C/p33）。
         # 这里只影响**方法值**这条路径：直接调用的豁免在CallOp._null_receiver_type
@@ -2956,7 +2956,7 @@ def _c_zero_value(t: TypeName) -> str:
 
 
 class BoundMethodValue(Expression):
-    """实例接收者上的方法取值（`c.sm`，见开发疑问记录46二.2(a)）。
+    """实例接收者上的方法取值（`c.sm`，见.ai_changes/0.1/46二.2(a)）。
 
     同一表达式按接收者的写法分两种（`is_bound`）：
 
@@ -2970,7 +2970,7 @@ class BoundMethodValue(Expression):
     两种形态都按接收者的**实际类型**动态分派（见下），这是它区别于"静态解析
     到具体实现"的地方。
 
-    语义（见开发疑问记录46二.2(a)的口径）：
+    语义（见.ai_changes/0.1/46二.2(a)的口径）：
 
     - **动态分派**：调用按**接收者的实际类型**分派——虚方法取运行期虚表槽位、
       接口取接口条目槽位，`Base b = Derived(); auto f = b.m;` 的`f`调用到
@@ -3075,7 +3075,7 @@ class BoundMethodValue(Expression):
         # cpart类里**声明了__del__**的按引用计数对象处理（type_holds_object为真，
         # 与变量释放/成员持有同判据）：绑定方法值持有接收者的一份引用，否则
         # 接收者在绑定之后最后一次使用处就被释放，方法值还活着时再调用就是
-        # UAF（见开发疑问记录256五·D256-2）。没有__del__的cpart类按借用处理，
+        # UAF（见.ai_changes/0.1/256五·D256-2）。没有__del__的cpart类按借用处理，
         # type_holds_object已为假。unsafe类仍不参与引用计数。
         if isinstance(t, ClassName) and t.is_unsafe:
             return False
@@ -3126,7 +3126,7 @@ class BoundMethodValue(Expression):
     def _virtual_slot_text(self, slot: int, member: str, recv_text: str = "$$recv") -> str:
         """获取按虚槽位分派的槽位文本（接口取接口条目、类取虚表条目）。
 
-        与CallOp._callee_text同一写法（见开发疑问记录161、170(c)）：接收者的
+        与CallOp._callee_text同一写法（见.ai_changes/0.1/161、170(c)）：接收者的
         静态类型是接口时经interfaceVfunc取其接口条目中的槽位数组，是类时取
         对象的虚表条目。槽位下标取自接收者的**静态类型**，沿继承链通用。
         接收者表达式文本由调用方给出：绑定形态是捕获环境解出的`$$recv`，
@@ -3179,12 +3179,12 @@ class BoundMethodValue(Expression):
         静态方法都按方法自身的形参表（前者接收者是第一个形参）。
 
         未绑定形态的**接收者那一格改写成源码写不出的名字**（`$this`，词法层
-        拒绝`$`）：接收者没有源码形参名、只能按位置传（见开发疑问记录46二.9的
+        拒绝`$`）：接收者没有源码形参名、只能按位置传（见.ai_changes/0.1/46二.9的
         答复）。直接写在调用点上的`g(_this = k, x = 1)`已由编译期检查拒绝
         （见CallOp._check_method_value_kwarg_names），但别名、函数类型形参等
         间接路径到不了那个检查——运行期的关键字匹配以本表为准，改写后所有
         路径一视同仁：按关键字传接收者一律被"unexpected keyword argument"
-        拒绝（见开发疑问记录242五·D2）。
+        拒绝（见.ai_changes/0.1/242五·D2）。
         """
         if not self._is_bound or self._method.is_static:
             names: list[str] = list(self._method.arg_names)
@@ -3251,7 +3251,7 @@ class BoundMethodValue(Expression):
 
     @property
     def _managed_flag_text(self) -> str:
-        """获取本函数值$managed标志的初始值文本（见开发疑问记录245二.9的补充）。
+        """获取本函数值$managed标志的初始值文本（见.ai_changes/0.1/245二.9的补充）。
 
         调用这个方法值会不会触及wrapper/unsafe类对象，由**绑定处的接收者**决定：
 
@@ -3302,7 +3302,7 @@ class BoundMethodValue(Expression):
         ]
         for i, n in enumerate(arg_names):
             # 与definition.py填充argNames表处同一理由：表与调用点的关键字名都写
-            # 源码名（见开发疑问记录243五·6）。
+            # 源码名（见.ai_changes/0.1/243五·6）。
             # 未绑定形态的接收者那格是`$this`（源码写不出的占位名，见_bound_arg_names），
             # demangle_c_keyword对它原样返回
             result.append(f"{wrap}->argNames->data[{i}] = "
@@ -3367,7 +3367,7 @@ class BoundMethodValue(Expression):
             # 调用被跳过，与直接调用`c.sm(1)`时空接收者的处置一致。返回槽位
             # 先写各自的零值：跳过调用时它们不会被被调方写入，而调用方可能
             # 已按"读到一份值"继续（同一条语句里的异常要到语句末尾才分发）。
-            # **每次调用都上报**（见开发疑问记录47二.6的答复"应当每次都上报"）：
+            # **每次调用都上报**（见.ai_changes/0.1/47二.6的答复"应当每次都上报"）：
             # 绑定处那次上报可以被用户catch住，此后本值的每次调用原先都静默
             # 返回零值——用户拿到的是"值还在、调用无声无息地给零"；现在与
             # 未绑定形态的守卫同一处置（同一文案、同一位置口径：位置取方法
@@ -3412,7 +3412,7 @@ class BoundMethodValue(Expression):
             for i in range(len(args)):
                 # 接收者（第0项）按方法声明的接收者类型转换：参数元组里那一格的类型
                 # 是接收者的**静态**类型，派生接口上取到基接口声明的方法时两者不同
-                # （与同步包装体的_receiver_call_text同一理由，见开发疑问记录243五·2）
+                # （与同步包装体的_receiver_call_text同一理由，见.ai_changes/0.1/243五·2）
                 value_text: str = self._receiver_call_text(f"params->${i}") if i == 0 \
                     else f"params->${i}"
                 build.append(f"\t__args.${i} = {value_text};")
@@ -3442,7 +3442,7 @@ class BoundMethodValue(Expression):
         `J *`，签名要求的却是`I *`。不转换时gcc按`-Wincompatible-pointer-types`
         直接报错（clang/zig cc只给警告，故Windows上此前看不出来，WSL的gcc 15
         实测`incompatible pointer type`），异步包装体写`__args.$0`时早已做同一
-        转换（见_async_wrap_text的build），同步包装体此前漏了（见开发疑问记录
+        转换（见_async_wrap_text的build），同步包装体此前漏了（见.ai_changes/0.1/
         243五·2）。类继承不会踩到：类的继承方法在派生类上取到的是接收者类型已
         随派生类替换的那份MethodName（见symbol的成员表刷新），转换恒为恒等。
         """
@@ -3470,7 +3470,7 @@ class BoundMethodValue(Expression):
         ——绑定包装体里没有这个形参，C阶段报`use of undeclared identifier
         '__arg0'`（实测：绑定的`string.lower`与`int32[].length`方法值都编不过）；
         未绑定形态虽能编过，但把NULL串报成了`null receiver`异常，与直接调用不一致
-        （见开发疑问记录243五·1）。
+        （见.ai_changes/0.1/243五·1）。
         """
         if not self._is_bound and unbound_var is None:
             return None
@@ -3621,7 +3621,7 @@ class BoundMethodValue(Expression):
 
 
 class DeferredOverloadRef(Expression):
-    """实参位置上"重载名待定"的函数引用（见开发疑问记录45二.10）。
+    """实参位置上"重载名待定"的函数引用（见.ai_changes/0.1/45二.10）。
 
     `call(ov, 41)`的`ov`是重载名：它的解析不能按**外层调用已有的实参类型**
     进行——外层调用与`ov`无关，`ov`只是它的一项实参——而应按被调方`call`在该
@@ -3636,7 +3636,7 @@ class DeferredOverloadRef(Expression):
 
     未被解出时（形参不是函数类型、或各重载给出的形参类型互相矛盾、或选不出
     唯一相符者），任何取用都报出定向文案"重载名不能直接当值用"，与
-    `auto f = ov;`同一形状（见开发疑问记录240二.3）。
+    `auto f = ov;`同一形状（见.ai_changes/0.1/240二.3）。
     """
 
     def __init__(self, src_info: SourceInfo, symbol_table: SymbolTable,
@@ -3679,7 +3679,7 @@ class DeferredOverloadRef(Expression):
         self._resolved = VariableRef(self._src_info, self._symbol_table, func)
 
     def report_non_function_target(self, target: TypeName) -> None:
-        """目标是具体类型却不是函数类型时报出定向文案（见开发疑问记录45二.11的探索发现）。
+        """目标是具体类型却不是函数类型时报出定向文案（见.ai_changes/0.1/45二.11的探索发现）。
 
         `int32 x = ov;`这类写法里目标与函数无关、占位永远解不出，`_value()`的
         "写出显式函数类型"建议不可能满足（把x改成函数类型是另一件事，函数值
@@ -3699,7 +3699,7 @@ class DeferredOverloadRef(Expression):
             self._src_info)
 
     def report_unmatched_function_target(self, target: TypeName) -> None:
-        """目标是具体函数类型、但没有任何重载与之相符时报出定向文案（见开发疑问记录45二.11的探索发现）。
+        """目标是具体函数类型、但没有任何重载与之相符时报出定向文案（见.ai_changes/0.1/45二.11的探索发现）。
 
         `(int64) -> (int32) f = ov;`（重载只有(int32)/(uint32)）里用户已经写出
         显式函数类型，_value()的"写出显式函数类型"建议无从满足——差的是类型
@@ -3839,7 +3839,7 @@ class DeferredOverloadRef(Expression):
         """校验解出的引用；尚未解出时不报错（等待后续解析点）。
 
         赋值位置的占位在**值先于目标**入栈的命令流里创建（`f = ov;`的`ov`，
-        见开发疑问记录45二.11）：值的命令之后才随ADD_VAR_NAME到达目标的声明
+        见.ai_changes/0.1/45二.11）：值的命令之后才随ADD_VAR_NAME到达目标的声明
         类型，而SET_VAR_VALUE的处理（statement.AssignStmt.set_var_value）会先
         做一次validate——此刻必然还没解出，不能在这里报错。未解出的占位无论
         如何都会在下一次"取用"时报出定向文案（任何取用都经_value，如finish
@@ -3892,7 +3892,7 @@ def _resolve_deferred_placeholder(placeholder: DeferredOverloadRef,
 
 
 def _resolve_deferred_method_value(arg: "AttrOp", hint_types: list[TypeName]) -> None:
-    """按一组候选形参类型尝试解析一个方法取值（见开发疑问记录46二.2(b)）。
+    """按一组候选形参类型尝试解析一个方法取值（见.ai_changes/0.1/46二.2(b)）。
 
     规则与_resolve_deferred_placeholder同款（去重后逐个尝试、恰好解出同一个
     候选才算成功），选定依据换作方法取值按声明类型的判据（见
@@ -3904,7 +3904,7 @@ def _resolve_deferred_method_value(arg: "AttrOp", hint_types: list[TypeName]) ->
 
 def resolve_deferred_arg_overloads(arg_list: list[Expression], kwarg_dict: dict[str, Expression],
                                    hint_types: Callable[[int, Optional[str]], list[TypeName]]) -> None:
-    """按被调方声明形参的类型解析实参位置上的重载名占位（见开发疑问记录45二.10）。
+    """按被调方声明形参的类型解析实参位置上的重载名占位（见.ai_changes/0.1/45二.10）。
 
     `hint_types(i, kwarg_name)`：被调方各个同名重载在第i个位置实参（kwarg_name
     为None）或该关键字实参（kwarg_name给出，已按C名改名）处**声明的形参类型**；
@@ -3916,7 +3916,7 @@ def resolve_deferred_arg_overloads(arg_list: list[Expression], kwarg_dict: dict[
     解不出（形参不是函数类型、各重载给出的类型互相矛盾、或选不出唯一相符者）
     就保持未解状态——取用时报出定向文案（见DeferredOverloadRef._value）。
 
-    实参位置上的**方法取值**（`call(C.pick, c, 41)`，见开发疑问记录46二.2(b)）
+    实参位置上的**方法取值**（`call(C.pick, c, 41)`，见.ai_changes/0.1/46二.2(b)）
     用同一套规则按形参类型选定重载（见AttrOp.resolve_method_value_by_arg_types）。
     """
     for i, arg in enumerate(arg_list):
@@ -3974,7 +3974,7 @@ class Literal(ValueRef, ABC):
 
     @property
     def overload_argument_type(self) -> TypeName:
-        """获取本字面量在重载解析里用的类型对象（见开发疑问记录44二.5）。
+        """获取本字面量在重载解析里用的类型对象（见.ai_changes/0.1/44二.5）。
 
         单实参调用时"形参类型恰好等于实参的字面量类型"即选中该重载；判定在
         symbol.SymbolTable里做（见_prefer_literal_single_argument），而字面量与
@@ -4022,7 +4022,7 @@ class StringLiteral(Literal):
     """
     # 转义表：键为反斜杠之后的字符，值为该转义对应的实际字符。
     # 手册283~294行只举了`\n`与`\\`两例、未列完整转义表，此处的字符集沿用
-    # 本类原有实现（见开发疑问记录204五）
+    # 本类原有实现（见.ai_changes/0.1/204五）
     _ESCAPES: dict[str, str] = {
         "\\": "\\",
         "\"": "\"",
@@ -4055,12 +4055,12 @@ class StringLiteral(Literal):
         unicode_data: list[int] = self._as_utf16_units()
         length: int = len(unicode_data)
         if length == 0:
-            # 空字符串没有数据：不声明静态数组，data为NULL（见开发疑问记录205）
+            # 空字符串没有数据：不声明静态数组，data为NULL（见.ai_changes/0.1/205）
             return f"{self._var_name} = {STRING_T}$fromStaticData(NULL, 0);"
         # 码元数据放静态区：数组声明为块作用域的static常量数组（内容编译期确定），
         # 每次求值只分配结构体本身，不再malloc/memcpy一份数据。原先把码元写成
         # memcpy(..., (uint16_t[]){...})的复合字面量，每次求值两次分配+一次拷贝，
-        # 长字面量还会在函数体里内联展开整个复合字面量（见开发疑问记录205）。
+        # 长字面量还会在函数体里内联展开整个复合字面量（见.ai_changes/0.1/205）。
         # 数组名由_var_name派生，与变量一样随内联/实例化获得唯一名字。
         # 用非const数组：运行库的data字段非const，const数组会触发
         # -Wdiscarded-qualifiers。
@@ -4070,7 +4070,7 @@ class StringLiteral(Literal):
         # （见CallOp的异步路径）。原先重复求值只是再malloc一遍，而static数组在
         # 同一作用域重复声明就是C层的重定义（regression_0里表现为
         # error: redefinition of '$$_1730$data'），花括号把声明关进独立作用域，
-        # 重复生成互不冲突（见开发疑问记录205）。
+        # 重复生成互不冲突（见.ai_changes/0.1/205）。
         data_name: str = f"{self._var_name}$data"
         units_text: str = ", ".join(map(lambda unit: str(unit), unicode_data))
         return "\n".join([
@@ -4094,7 +4094,7 @@ class StringLiteral(Literal):
         TailRecursiveCall.front_text）之后，循环回跳路径根本走不到它，于是
         内联对象实参每轮泄漏一份（实测`r = loopObj(s + "a", n - 1);`循环10万轮
         净增4000000字节，pre-var形状因临时量是本地声明的局部变量而不泄漏，
-        见开发疑问记录210第二条）。登记之后它进入declared_temporaries，
+        见.ai_changes/0.1/210第二条）。登记之后它进入declared_temporaries，
         与调用结果临时量（CallOp._own_declared_temporaries）走同一条既有路径：
         被SqDef._cleanup_variables收进cleanup_vars，进而进入尾递归函数的
         "循环回跳清理"变量表loop_cleanup_vars（见SqDef._source），回跳前
@@ -4110,7 +4110,7 @@ class StringLiteral(Literal):
     @property
     def release_text(self) -> Optional[str]:
         # 调用string的析构函数而非直接free：字符串对象另有data缓冲区，
-        # 直接free结构体会漏掉缓冲区（见开发疑问记录190）
+        # 直接free结构体会漏掉缓冲区（见.ai_changes/0.1/190）
         return refcount_release_text(
             self._var_name,
             f"{STRING_T}$__del__$_0({self._var_name}, listener);\n{self._var_name} = NULL;")
@@ -4146,7 +4146,7 @@ class StringLiteral(Literal):
         排在最前，其后的`\n`/`\b`/`\a`等规则又把刚生成的那个反斜杠连同后一个
         字符吃了一遍——"a\\b"于是得到 a、退格符(8)、b，Windows路径字面量
         "dir\\file"同样必坏，而手册283~294行说`\\`表示一个反斜杠
-        （见开发疑问记录204五）。
+        （见.ai_changes/0.1/204五）。
         未识别的转义（含结尾孤立的反斜杠）原样保留：手册未列转义表，无从判定
         "未识别转义应报错"，保留原样与原有实现的取值最接近。
 
@@ -4174,12 +4174,12 @@ class StringLiteral(Literal):
         码元展开（非BMP码点占两个码元）。
         此前按码点（ord）逐一写入uint16_t，非BMP码点被静默截断：
         "😀"（U+1F600）写成(uint16_t[]){128512}，运行期得到0xF600；
-        同时length按码点数计，与运行库的码元口径不一致（见开发疑问记录204五）。
+        同时length按码点数计，与运行库的码元口径不一致（见.ai_changes/0.1/204五）。
         还原结果不回写self._value：front_text可能被多次取用，回写后再次还原
         会把"\\n"这类"反斜杠+字符"的结果又转义一遍。
         原先还要按 _STRING_CHUNK_SIZE 分块（适配C编译器的数组初始化限制），
         数据移入静态数组后一次写出整个初始化式即可，分块逻辑随之删除
-        （见开发疑问记录205）。
+        （见.ai_changes/0.1/205）。
 
         Returns:
             UTF-16码元列表，长度为编译期常量。
@@ -4269,7 +4269,7 @@ class IntegerLiteral(Literal):
                 raise CompilerException(f"Invalid lexing type: {lexing_type}", src_info)
         value = IntegerLiteral._normalize(value)
         # 后缀只表达C中的类型：写出的值超出该类型范围时按**字面量自身的类型**回绕
-        # （`200i8`就是-56，见开发疑问记录221二.5）。C里按该类型的常量转换即此
+        # （`200i8`就是-56，见.ai_changes/0.1/221二.5）。C里按该类型的常量转换即此
         # （值超出目标范围时按2^N取模，zig cc/clang如此）；原先不截断，同一字面量
         # 在`int64 x = 200i8;`里是200、在`int8 y = 200i8;`里是-56（按使用位置定值），
         # 且折叠侧以200参与运算、运行期以-56参与运算，两侧不再一致。
@@ -4283,7 +4283,7 @@ class IntegerLiteral(Literal):
 
     @staticmethod
     def _truncate_text(value: str, info: tuple[int, bool]) -> str:
-        """把字面量文本的值按它自己的类型回绕（见开发疑问记录221二.5）。
+        """把字面量文本的值按它自己的类型回绕（见.ai_changes/0.1/221二.5）。
 
         值本就在该类型范围内时文本原样保留（十六进制/八进制写法不被改成十进制）。
         非数值文本（切片默认值用的I_SIZE_MAX等宏名）原样返回。
@@ -4297,7 +4297,7 @@ class IntegerLiteral(Literal):
 
     @staticmethod
     def _type_by_value(value: str, src_info: SourceInfo) -> TypeName:
-        """按值决定无后缀整数字面量（词法类型INT32）的类型（见开发疑问记录204五）。
+        """按值决定无后缀整数字面量（词法类型INT32）的类型（见.ai_changes/0.1/204五）。
 
         与前端expression_parser._parse_int的“能容纳则提升”规则完全一致：
         值在int32范围内为INT32，超出但可容纳于int64为INT64，再超出到uint64为
@@ -4312,7 +4312,7 @@ class IntegerLiteral(Literal):
 
         注意：本处定的是**字面量自身**的类型，使用位置看到的类型可能更早确定
         ——方法解析（如`.toString()`）在optimize之前完成，接收者若为常量表达式，
-        解析到的仍是折叠前的类型（见开发疑问记录204五；探针u5_int_backend2
+        解析到的仍是折叠前的类型（见.ai_changes/0.1/204五；探针u5_int_backend2
         记录了该现象）。
 
         常量折叠可能产生负值（一元负号，见NegOp），其C字面量形式与正值同样
@@ -4339,7 +4339,7 @@ class IntegerLiteral(Literal):
         - 类型体现在C的类型后缀上（见_INT_C_SUFFIX）：int64→LL、uint64/size_t→ULL、
           uint32/uint→u；比int窄的类型不加后缀（C的整型提升为int，与折叠同一口径）；
         - 该类型的最小值不能写成"负号+绝对值"：内层字面量的绝对值超出该类型，C会把它
-          提升成更宽的类型——`-2147483648`在C里的类型是long long（见开发疑问记录220），
+          提升成更宽的类型——`-2147483648`在C里的类型是long long（见.ai_changes/0.1/220），
           而`-9223372036854775808`的内层字面量直接越界、落在unsigned long long上。
           故两个下界改写成等价的常量表达式；
         - 非数值文本（切片默认值用的I_SIZE_MAX等宏名）原样输出。
@@ -4371,7 +4371,7 @@ class IntegerLiteral(Literal):
         进制前缀的大小写同义：手册允许`0o`/`0O`、`0b`/`0B`、`0x`/`0X`，词法器
         对这些前缀字符同样大小写皆收（CHAR_O等由_get_char_token按char.upper()
         生成）。此前只认小写前缀，`0O123`这类写法原样进入C代码，由C编译器报
-        "invalid octal constant"之类的错误（见开发疑问记录204五）。
+        "invalid octal constant"之类的错误（见.ai_changes/0.1/204五）。
         `0X`前缀本就是合法的C写法（_parse_int亦按十六进制解析），无需改写。
         """
         if value[:2].lower() == "0o":
@@ -4392,7 +4392,7 @@ class IntegerLiteral(Literal):
         """按进制前缀将规范化的整数字面量解析为 Python int（用于常量折叠）。
 
         常量折叠合成出的字面量带有C的类型后缀（如 `705032704u`、`5ull`、`5i64`，
-        见开发疑问记录205）：后缀只表达C中的类型、不参与取值。十六进制数字与
+        见.ai_changes/0.1/205）：后缀只表达C中的类型、不参与取值。十六进制数字与
         八进制数字都不含u/U/l/L，故先去掉结尾的这几个字符是安全的。
         """
         value = value.rstrip("uUlL")
@@ -4416,7 +4416,7 @@ class FloatLiteral(Literal):
         suffix: str = ""
         # 后缀大小写同义（词法器对F/L两种都作同一种状态转移）；原先只剥小写，
         # `1.5F`/`1e3L`的文本带着后缀进float()/C输出（大写F在常量折叠处报
-        # `could not convert string to float`，见开发疑问记录254五·255.12）
+        # `could not convert string to float`，见.ai_changes/0.1/254五·255.12）
         lower_value: str = value.lower()
         if lower_value.endswith("f"):
             t = FLOAT
@@ -4431,7 +4431,7 @@ class FloatLiteral(Literal):
         super().__init__(src_info, symbol_table, value, t)
         # 生成的C里的文本：字面量的C类型必须与它的Viola类型一致，否则外层运算在C层
         # 按C自己的规则重新定型（`0.1f + 0.2f`按double求值），折叠结果与运行期结果
-        # 不再逐位一致（见开发疑问记录221二.3）。`_value`保持"去后缀"的Viola文本，
+        # 不再逐位一致（见.ai_changes/0.1/221二.3）。`_value`保持"去后缀"的Viola文本，
         # 只有输出的C文本带类型后缀——与_fold_float_literal_text同一形态。
         self._c_text: str = f"{value}{suffix}"
 
@@ -4457,8 +4457,8 @@ class SliceRef(ValueRef):
     下界/上界"是否被写出"另有两个标记（_has_start/_has_end）：它们的默认值
     与显式写出的某个值在运行期可能完全同值，仅凭字段无法区分——end的默认值
     I_SIZE_MAX与显式写-1不可区分（s[:-1]去掉最后一个元素、s[2:]到末尾，
-    见开发疑问记录205），start的默认值0与显式写0不可区分（a[::-1]整个容器
-    逆序、a[0::-1]只取下标0，见开发疑问记录206一.5）。故把两个标记分别写入
+    见.ai_changes/0.1/205），start的默认值0与显式写0不可区分（a[::-1]整个容器
+    逆序、a[0::-1]只取下标0，见.ai_changes/0.1/206一.5）。故把两个标记分别写入
     切片对象的hasStart/hasEnd字段，由运行期按字段判定（见viola_libs/viola/
     runtime.h的struct viola$lang$slice）。
     """
@@ -4471,9 +4471,9 @@ class SliceRef(ValueRef):
         self._step: Expression = IntegerLiteral(src_info, symbol_table, "1")
         # 上界是否被写出：默认为否（[:a]、[::c]等省略形式不调用set_end），
         # 只有set_end被调用才置位。前端的_parse_slice对"写了上界"的形式
-        # 一律发出CALL SET_END（见开发疑问记录205）
+        # 一律发出CALL SET_END（见.ai_changes/0.1/205）
         self._has_end: bool = False
-        # 下界是否被写出（见开发疑问记录206一.5与208）：同样只有set_start被
+        # 下界是否被写出（见.ai_changes/0.1/206一.5与208）：同样只有set_start被
         # 调用才置位。前端的_parse_slice对"写了下界"的形式一律发出CALL
         # SET_START，故两者一致
         self._has_start: bool = False
@@ -4492,10 +4492,10 @@ class SliceRef(ValueRef):
             f"{self._temp_var.name} = ({SliceTypeName.c_calling_name})viola$malloc(sizeof({SliceTypeName.c_alloc_name}));",
             # $refCount/$parent必须显式初始化：析构函数按其取值决定是否释放
             # （见release_text）。未初始化时析构会读到垃圾值，$refCount恰为0
-            # 且$parent非空时会对野指针写入而崩溃（见开发疑问记录119）
+            # 且$parent非空时会对野指针写入而崩溃（见.ai_changes/0.1/119）
             f"{self._temp_var.name}->$refCount = 1;",
             f"{self._temp_var.name}->$parent = NULL;",
-            # 运行期类型信息（偏移16，见开发疑问记录216）：切片的实际类型即
+            # 运行期类型信息（偏移16，见.ai_changes/0.1/216）：切片的实际类型即
             # viola.lang.slice，供(as X)与object值的运行期判别
             f"{self._temp_var.name}->$$vtable = (viola$lang$ptr)&viola$lang$type$slice$$tag;",
             f"{self._temp_var.name}->start = {self._start.text};",
@@ -4503,8 +4503,8 @@ class SliceRef(ValueRef):
             f"{self._temp_var.name}->step = {self._step.text};",
             # hasEnd/hasStart必须显式写出：malloc出的切片对象内容未初始化，
             # "上界是否写出"若读到垃圾值，s[2:]会按显式上界（I_SIZE_MAX的二补码-1）
-            # 处理而返回空切片（见开发疑问记录205）；"下界是否写出"若读到垃圾值，
-            # a[::-1]会被当成a[0::-1]（只取一个元素，见开发疑问记录208）
+            # 处理而返回空切片（见.ai_changes/0.1/205）；"下界是否写出"若读到垃圾值，
+            # a[::-1]会被当成a[0::-1]（只取一个元素，见.ai_changes/0.1/208）
             f"{self._temp_var.name}->hasEnd = {1 if self._has_end else 0};",
             f"{self._temp_var.name}->hasStart = {1 if self._has_start else 0};"
         ]
@@ -4531,7 +4531,7 @@ class SliceRef(ValueRef):
             # 用declaration_text而非type_name_pair_calling：后者不含结尾分号，
             # 也不给对象类型加初值——切片临时量是引用计数对象，异常清理路径以
             # `if (var)`判断是否持有对象，声明缺初值时栈上垃圾值会被误判为有效
-            # 对象而被释放（段错误/挂起，见开发疑问记录84与203二.6）
+            # 对象而被释放（段错误/挂起，见.ai_changes/0.1/84与203二.6）
             self._temp_var.declaration_text]
         return "\n".join(filter(lambda x: x is not None, results))
 
@@ -4541,11 +4541,11 @@ class SliceRef(ValueRef):
         原先此处直接返回self：切片的三段表达式保留模板的语句对象，泛型函数体内
         的切片（如`accumulated[accumulated.length() - inputs.length():]`）因而
         输出占位类型的C名（如T$$array$length$_0），生成的C无法编译
-        （见开发疑问记录200）。
+        （见.ai_changes/0.1/200）。
 
         "上界/下界是否写出"（_has_end/_has_start）是普通标志字段，copy(self)会
         一并复制；substitute()与as_inline()同样经copy(self)，故各路径都保留
-        这两个标记（见开发疑问记录205、208）。
+        这两个标记（见.ai_changes/0.1/205、208）。
         """
         new_expr: SliceRef = copy(self)
         new_expr._start = self._start.instantiation(type_args)
@@ -4577,7 +4577,7 @@ class SliceRef(ValueRef):
 
         调用本方法即表示用户写出了上界（置_has_end），运行期据此把end按有符号
         数解释（负值从末尾计数）；未调用时end保持默认的I_SIZE_MAX且hasEnd为0，
-        运行期按容器长度处理（见开发疑问记录205）。
+        运行期按容器长度处理（见.ai_changes/0.1/205）。
 
         Args:
             end: 结束索引表达式（必须为整数类型）。
@@ -4592,7 +4592,7 @@ class SliceRef(ValueRef):
         调用本方法即表示用户写出了下界（置_has_start），运行期据此把"下界是否
         写出"作为独立于取值的判定量：省略下界时按步长决定取值（负步长从末尾
         开始，即a[::-1]是整个容器逆序），这与显式写0（a[0::-1]只取下标0）在
-        CPython里结果不同（见开发疑问记录206一.5与208）。
+        CPython里结果不同（见.ai_changes/0.1/206一.5与208）。
 
         Args:
             start: 起始索引表达式（必须为整数类型）。
@@ -4637,7 +4637,7 @@ class SliceRef(ValueRef):
     @staticmethod
     def _check_bound_is_int(expr: Expression, what: str,
                             symbol_table: SymbolTable, src_info: SourceInfo) -> None:
-        """校验切片的下界/上界/步长是整型（见开发疑问记录224五.12）。
+        """校验切片的下界/上界/步长是整型（见.ai_changes/0.1/224五.12）。
 
         切片下标的类型原先只在validate里按INT_TYPES断言，不满足时抛
         InternalCompilerException——浮点/字符串下界（`a[0.5:2.0]`）因此以
@@ -4671,7 +4671,7 @@ class SliceRef(ValueRef):
 
 
 def merged_array_element_type(left: TypeName, right: TypeName, src_info: SourceInfo) -> TypeName:
-    """求两个"数组字面量元素类型"的公共类型（见ArrayRef.add_value与开发疑问记录216）。
+    """求两个"数组字面量元素类型"的公共类型（见ArrayRef.add_value与.ai_changes/0.1/216）。
 
     递归处理嵌套数组：两侧相同取它本身；两侧都是数组时下探一层再统一（结果仍是
     该层的数组类型）；两侧都是类时取`shared_parent`；其余情形（含统一不出来）
@@ -4686,7 +4686,7 @@ def merged_array_element_type(left: TypeName, right: TypeName, src_info: SourceI
     # 空数组字面量的类型（EmptyArrayTypeName）没有元素类型：与任何数组求公共
     # 类型都应得到另一个（`[[1], []]`的外层元素类型是int32[]，`[[], []]`
     # 仍是空数组类型）。原先两个空字面量走到下面的递归分支，读element_type
-    # 直接报"Element type not specified"（见开发疑问记录264二.3）。
+    # 直接报"Element type not specified"（见.ai_changes/0.1/264二.3）。
     if isinstance(left, EmptyArrayTypeName) and isinstance(right, EmptyArrayTypeName):
         return left
     if isinstance(left, EmptyArrayTypeName):
@@ -4753,7 +4753,7 @@ class ArrayRef(ValueRef):
                     # "[Cat(1), Dog(2)]"统一为object同一口径。原先只按
                     # shared_parent统一，而数组类型的$parent是None，于是内层元素
                     # 类型不同的嵌套字面量被报"have no common parent class"
-                    # （见开发疑问记录216）
+                    # （见.ai_changes/0.1/216）
                     self._element_type = merged_array_element_type(
                         self._element_type, value.return_type, self._src_info)
                 else:
@@ -4772,7 +4772,7 @@ class ArrayRef(ValueRef):
                 # 基本类型与类/字符串/元组等元素的混合字面量（如`int[] a = [1, "x"];`）：
                 # 与上面类类型分支同一口径，报用户级错误并给出两个元素类型名。
                 # 原先抛InternalCompilerException（"请上报"），用户源码触发的错误
-                # 报成内部错误（见开发疑问记录231五：`["x", 1]`顺序反过来的同一写法
+                # 报成内部错误（见.ai_changes/0.1/231五：`["x", 1]`顺序反过来的同一写法
                 # 走的是类类型分支、报的就是本消息，两条路径必须一致）
                 raise CompilerException(
                     f"Array literal elements of types "
@@ -4786,7 +4786,7 @@ class ArrayRef(ValueRef):
             # 走上面的类类型分支）：原先没有分支，后续元素的类型从不与首元素
             # 比较，签名不符的函数值被静默收下——数组类型按首元素推断，
             # 读出元素后按该签名强转调用，运行期以错误的实参形状崩溃
-            # （`(int32,int32) -> (int32)[] fs = [hh, g];`，见开发疑问记录45
+            # （`(int32,int32) -> (int32)[] fs = [hh, g];`，见.ai_changes/0.1/45
             # 二.9的探索发现m3d；方法取值让这一洞口极易触发，m3b）。
             # 判据与赋值处一致（值→元素类型的可转换性，见_check_assignable_type），
             # 文案取同一句"cannot be assigned to"，位置指向出错的那个元素。
@@ -4842,7 +4842,7 @@ class ArrayRef(ValueRef):
         return is_pointer_castable_class(t)
 
     def is_empty_literal_tree(self) -> bool:
-        """判断本数组字面量是否是"空字面量树"（没有任何元素值，见开发疑问记录264二.3）。
+        """判断本数组字面量是否是"空字面量树"（没有任何元素值，见.ai_changes/0.1/264二.3）。
 
         `[]`、`[[], []]`、`[[[]]]`都是：任何一层都没有非空字面量提供元素类型。
         这样的字面量没有元素需要分配，元素类型完全可以由上下文（声明/赋值/
@@ -4861,9 +4861,9 @@ class ArrayRef(ValueRef):
         与is_empty_literal_tree不同，本方法对"部分元素为空"的字面量也为真：
         `[[1], []]`的外层元素类型能从`[1]`推成int32[]，但内层`[]`在**没有
         目标类型**时仍停在EmptyArrayTypeName上（有目标时由set_inferred_element_
-        type下推，见开发疑问记录264二.3）。`auto a = [[1], []];`因此没有可用的
+        type下推，见.ai_changes/0.1/264二.3）。`auto a = [[1], []];`因此没有可用的
         类型，原先渲染阶段才报内部的`Element type not specified`；声明语句据此
-        给出"写显式类型"的定向文案（见开发疑问记录265二.10）。
+        给出"写显式类型"的定向文案（见.ai_changes/0.1/265二.10）。
         """
         if isinstance(self._type, EmptyArrayTypeName):
             return True
@@ -4878,7 +4878,7 @@ class ArrayRef(ValueRef):
 
         判据即set_inferred_element_type的判据，供调用方在**改动任何状态之前**判定：
         TupleRef._can_rewrite_member_types据此决定成员是数组字面量的元组能否整体改写
-        （见开发疑问记录210二.3b）。若只在改写时调用set_inferred_element_type并看其
+        （见.ai_changes/0.1/210二.3b）。若只在改写时调用set_inferred_element_type并看其
         返回值，判定与改动会混在一起：改写已部分生效又返回False时无法回退。
 
         :param element_type: 期望的元素类型。
@@ -4894,7 +4894,7 @@ class ArrayRef(ValueRef):
             # 嵌套的空字面量树（[[], []]等）：它的元素都还是空数组，没有任何值
             # 需要按宽度分配。目标元素类型是数组时可整体改写；不是数组时（如
             # `object[] a = [[]];`）保持原判据，由调用方的类型检查报告
-            # （见开发疑问记录264二.3）。
+            # （见.ai_changes/0.1/264二.3）。
             return isinstance(element_type, ArrayTypeName), False
         if not isinstance(self._type, EmptyArrayTypeName):
             if self._element_type == element_type:
@@ -4903,7 +4903,7 @@ class ArrayRef(ValueRef):
             # 是元组字面量（期望元素类型也是元组）时才按期望类型改写。数组等
             # 复合类型不能按元素类型改写（元素写入处只做指针转换，改写会使元素
             # 按错误的类型解释，见convert_array_argument）；类类型元素在C层都是
-            # 指针，改写后元素的写入补显式C转换（见front_text与开发疑问记录159）
+            # 指针，改写后元素的写入补显式C转换（见front_text与.ai_changes/0.1/159）
             source_elem: TypeName = self._element_type
             if isinstance(source_elem, BaseTypeName) and isinstance(element_type, BaseTypeName):
                 pass
@@ -4931,7 +4931,7 @@ class ArrayRef(ValueRef):
         return self._can_infer_element_type(element_type)[0]
 
     def _push_current_element_type_into_nested_literals(self) -> None:
-        """把**当前**元素类型下推给嵌套的数组字面量（见开发疑问记录264五·D26）。
+        """把**当前**元素类型下推给嵌套的数组字面量（见.ai_changes/0.1/264五·D26）。
 
         与set_inferred_element_type里的"期望类型下推"不同，这里用于期望类型
         改写不了、外层将要走逐元素转换的情形：字面量自身必须先能渲染，嵌套的
@@ -4957,9 +4957,9 @@ class ArrayRef(ValueRef):
           改用：元素的写入由C语言按目标类型隐式转换完成（如int32字面量写入
           uint8数组）。原先不改用，赋值给元素类型不同的数组时只是把同一块
           内存按错误的元素宽度重解释（int32[]的数据按int64[]读取会越界读取
-          堆内存，见开发疑问记录155）。
+          堆内存，见.ai_changes/0.1/155）。
         - 元素类型是元组类型时，各元素若是元组字面量则按其成员类型一并改写
-          （如`(int64, int64)[] a = [(1, 2), (3, 4)];`，见开发疑问记录209）。
+          （如`(int64, int64)[] a = [(1, 2), (3, 4)];`，见.ai_changes/0.1/209）。
 
         :param element_type: 期望的元素类型。
         :return: 是否改变了元素类型。
@@ -4975,7 +4975,7 @@ class ArrayRef(ValueRef):
             # 外层由调用方按逐元素转换复制（convert_array_argument）。但字面量
             # 自身仍要能渲染——先把**当前**元素类型下推给嵌套的空字面量，
             # 使`int64[][] b = [[1], []];`里的`[]`成为int32[]（源侧可渲染），
-            # 再逐元素转换到int64[]（见开发疑问记录264五·D26）。
+            # 再逐元素转换到int64[]（见.ai_changes/0.1/264五·D26）。
             self._push_current_element_type_into_nested_literals()
             return False
         changed: bool = False
@@ -4990,7 +4990,7 @@ class ArrayRef(ValueRef):
                     if isinstance(inner_value, TupleRef):
                         inner_value.set_inferred_member_types(element_type.types)
             changed = True
-        # 把期望的元素类型继续下推给嵌套的数组字面量（见开发疑问记录264二.3）：
+        # 把期望的元素类型继续下推给嵌套的数组字面量（见.ai_changes/0.1/264二.3）：
         # `int32[][] a = [[1], []];`的外层按元素类型int32[]确定后，内层`[]`
         # 仍停在EmptyArrayTypeName；`[[], []]`之类整棵空树同理。只下推到字面量
         # 元素——非字面量的数组表达式没有可改写的类型。下推是幂等的，且对
@@ -5012,7 +5012,7 @@ class ArrayRef(ValueRef):
         lines.append(f"{self._temp_var.name} = ({self._type.c_calling_name})viola$malloc(sizeof({self._type.c_alloc_name}));")
         lines.append(f"{self._temp_var.name}->$parent = NULL;")
         lines.append(f"{self._temp_var.name}->$refCount = 1;")
-        # 运行期类型信息（偏移16，见开发疑问记录216）：数组类型的ArrayTypeInfo
+        # 运行期类型信息（偏移16，见.ai_changes/0.1/216）：数组类型的ArrayTypeInfo
         # 常量（元素类型也由其给出），供(as X)、数组协变检查与运行期判别
         lines.append(f"{self._temp_var.name}->$$vtable = "
                      f"(viola$lang$ptr){runtime_type_tag_expression(self._type, self._symbol_table)};")
@@ -5021,19 +5021,19 @@ class ArrayRef(ValueRef):
             lines.append(f"{self._temp_var.name}->size = 0;")
             return "\n".join(lines)
         # 元素数据区按"元素个数 × 元素大小"分配：走viola$mallocArray，由它判乘积
-        # 溢出并在分配失败时报错后崩溃（见开发疑问记录206）
+        # 溢出并在分配失败时报错后崩溃（见.ai_changes/0.1/206）
         lines.append(
             f"{self._temp_var.name}->data = ({self._type.element_type.c_assigning_name})viola$mallocArray({len(self._values)}, sizeof({self._type.element_type.c_calling_name}));"
         )
         lines.append(f"{self._temp_var.name}->size = {len(self._values)};")
         for i, value in enumerate(self._values):
             # 元素写入按元素类型转换：类类型元素为子类时补显式C转换
-            # （见开发疑问记录159）
+            # （见.ai_changes/0.1/159）
             element: str = f"{self._temp_var.name}->data[{i}]"
             lines.append(f"{element} = {implicit_cast_text(value, self._type.element_type)};")
             # 数组持有其元素：元素表达式自身的临时变量随后会被释放，故此处计一次数
-            # （见开发疑问记录190）。借用类型的元素不持有（判据见type_holds_object
-            # 与开发疑问记录209一.2f）
+            # （见.ai_changes/0.1/190）。借用类型的元素不持有（判据见type_holds_object
+            # 与.ai_changes/0.1/209一.2f）
             if type_holds_object(self._type.element_type):
                 lines.append(retain_text(element))
                 # 元素表达式自身是构造者（元组/数组字面量）时，它移交所有权
@@ -5042,7 +5042,7 @@ class ArrayRef(ValueRef):
                 # 一个元素对象——元素是元组字面量（`(P,)[] a = [(p,), (p,)];`，一元组
                 # 是本轮新增写法）或嵌套数组字面量（`int32[][] a = [[1, 2], [3]];`）
                 # 时实测元素计数为2、元素对象从不回收（见_constructed_member_release_text
-                # 与开发疑问记录219）
+                # 与.ai_changes/0.1/219）
                 member_release: Optional[str] = _constructed_member_release_text(value)
                 if member_release is not None:
                     lines.append(member_release)
@@ -5202,14 +5202,14 @@ class _RawValueRef(ValueRef):
 class ArrayConvertExpr(ValueRef):
     """数组元素类型转换表达式：把源数组按元素逐个转换为目标元素类型的新数组。
 
-    用于元素类型不同的数组赋值/实参传递（见开发疑问记录158）。数组在C层是
+    用于元素类型不同的数组赋值/实参传递（见.ai_changes/0.1/158）。数组在C层是
     带元素类型的结构体指针（如int32$$array与int64$$array），直接赋值只是把同一
     块内存按目标元素类型重解释：更宽的元素类型会读到缓冲之外，更窄的会读到相邻
     元素拼成的值。数据不可变，故此处按目标元素类型分配新缓冲并逐元素写入，
     数值转换与类类型的向上转型分别由C的隐式转换与显式转换完成。
 
     源表达式的值不落在临时变量中时（如函数调用）先物化到源临时变量（与更新
-    表达式对源的物化同理，见开发疑问记录137）；物化产生的源临时变量在转换后
+    表达式对源的物化同理，见.ai_changes/0.1/137）；物化产生的源临时变量在转换后
     释放。目标数组与源数组各自持有复制过来的对象元素，故复制时逐个计数
     （见front_text）。
     """
@@ -5243,7 +5243,7 @@ class ArrayConvertExpr(ValueRef):
     def _ensure_element_converter(self) -> Optional[Expression]:
         """元素是复合类型（数组/元组）且类型不同时，建立递归的逐元素转换器。
 
-        见233轮缺陷修复（开发疑问记录233）：元素写入原先只做"基本类型隐式转换/
+        见233轮缺陷修复（.ai_changes/0.1/233）：元素写入原先只做"基本类型隐式转换/
         浮点→整型助手/类类型指针转换"，复合元素（嵌套数组、元组）两边类型不同时
         落到裸的指针赋值——目标元素槽按目标元素宽度解释源元素内存（`int32[][]`
         按`int64[][]`读会读到缓冲之外），本应逐元素转换。此处把元素读取文本
@@ -5319,7 +5319,7 @@ class ArrayConvertExpr(ValueRef):
 
     def as_async(self) -> "Expression":
         # 异步转换须传给源表达式：值为异步调用的源须在转换前等待
-        # （见开发疑问记录142、158）
+        # （见.ai_changes/0.1/142、158）
         new_expr: ArrayConvertExpr = copy(self)
         new_expr._value = self._value.as_async()
         return new_expr
@@ -5338,7 +5338,7 @@ class ArrayConvertExpr(ValueRef):
         loop_var: str = f"$$_i${self._temp_name}"
         # 元素写入的转换：类类型元素由子类转为父类时补显式C转换；浮点元素写进
         # 整型槽位时走运行期检查助手（NaN/无穷/越界抛出，见float_int_convert_raw_text
-        # 与开发疑问记录232三）；其余基本类型元素由C的隐式转换完成（见开发疑问记录159）
+        # 与.ai_changes/0.1/232三）；其余基本类型元素由C的隐式转换完成（见.ai_changes/0.1/159）
         converted: Optional[str] = float_int_convert_raw_text(
             source_type.element_type, elem, f"{src_text}->data[{loop_var}]",
             self._src_info, self._symbol_table)
@@ -5347,7 +5347,7 @@ class ArrayConvertExpr(ValueRef):
             f"{implicit_cast_prefix(source_type.element_type, elem)}{src_text}->data[{loop_var}]"
         lines: list[str] = list(filter(lambda x: x is not None, [self._value.front_text]))
         # 源表达式为异步调用时，其值在此立即使用，故在转换之前等待并取回
-        # （等待不能推迟到所在块的末尾，见开发疑问记录142）
+        # （等待不能推迟到所在块的末尾，见.ai_changes/0.1/142）
         lines += self._value.async_wait_lines(self._src_returns)
         conversion_start: int = len(lines)
         lines.append(
@@ -5355,19 +5355,19 @@ class ArrayConvertExpr(ValueRef):
             f"viola$malloc(sizeof({self._target_type.c_alloc_name}));")
         lines.append(f"{self._temp_name}->$parent = NULL;")
         lines.append(f"{self._temp_name}->$refCount = 1;")
-        # 运行期类型信息（偏移16，见开发疑问记录216）：目标数组类型的
+        # 运行期类型信息（偏移16，见.ai_changes/0.1/216）：目标数组类型的
         # ArrayTypeInfo常量（元素类型是转换后的目标元素类型）
         lines.append(f"{self._temp_name}->$$vtable = "
                      f"(viola$lang$ptr){runtime_type_tag_expression(self._target_type, self._symbol_table)};")
         lines.append(f"{self._temp_name}->size = {src_text}->size;")
         # 数据区的元素个数取自源数组的size（运行期值）：保持"0个元素不分配"的
         # 既有写法（data为NULL），非0时走viola$mallocArray判乘积溢出并在分配失败时
-        # 报错后崩溃（见开发疑问记录206）
+        # 报错后崩溃（见.ai_changes/0.1/206）
         lines.append(
             f"{self._temp_name}->data = {self._temp_name}->size == 0 ? NULL : "
             f"({elem.c_assigning_name})viola$mallocArray({self._temp_name}->size, sizeof({elem.c_calling_name}));")
         converter: Optional[Expression] = self._ensure_element_converter()
-        # 元素转换失败即停止（见开发疑问记录/39.txt与234轮的缺陷修复）：本循环的
+        # 元素转换失败即停止（见.ai_changes/0.1/234.txt与234轮的缺陷修复）：本循环的
         # 唯一上报点是浮点->整型助手（直接转换，或藏在复合元素的递归转换器里）。
         # 第一次失败之后不再转换剩余元素——否则n个元素全部失败时逐元素上报、
         # 逐条挂到同一条被抑制链上（报文约154字节/元素，且挂链要遍历已有的链，
@@ -5390,7 +5390,7 @@ class ArrayConvertExpr(ValueRef):
                 f"{{ {loop_body} }}")
         else:
             # 复合元素（嵌套数组/元组）：逐元素递归转换（见_ensure_element_converter
-            # 与开发疑问记录233）。子转换器在循环体内为每个元素分配一个新对象
+            # 与.ai_changes/0.1/233）。子转换器在循环体内为每个元素分配一个新对象
             # （引用计数1、所有权随写入交给元素槽位），故此处不再逐个retain——
             # 与下面"复制既有对象的指针"不同，元素是**新建**的，本处即其第一持有者。
             converter_front: Optional[str] = converter.front_text
@@ -5418,9 +5418,9 @@ class ArrayConvertExpr(ValueRef):
         if converter is None and type_holds_object(elem):
             # 目标数组同样持有其对象元素：逐个计一次数。原先只复制指针而不计数，
             # 源数组（或物化出的源临时变量）释放时会把这些元素一并释放，目标数组
-            # 留下悬空指针，随后被重复释放（实测堆损坏，见开发疑问记录197二.4(a)）。
+            # 留下悬空指针，随后被重复释放（实测堆损坏，见.ai_changes/0.1/197二.4(a)）。
             # 用VIOLA_ELEM_RETAIN（而非->$refCount）：元素类型在本编译单元可能只有
-            # 前置声明，按成员名访问会报incomplete type（见开发疑问记录190）
+            # 前置声明，按成员名访问会报incomplete type（见.ai_changes/0.1/190）
             lines.append(
                 f"for (viola$lang$uint64 {loop_var} = 0; {loop_var} < {self._temp_name}->size; "
                 f"{loop_var}++) {{ VIOLA_ELEM_RETAIN({self._temp_name}->data[{loop_var}]); }}")
@@ -5531,7 +5531,7 @@ class ArrayConvertExpr(ValueRef):
         的说明），故实参那一份计数须由所属语句的临时变量释放归还。原先没有本
         属性：元素类型不同的数组实参**每调用一次泄漏一个数组**——LSan实测
         `takeWide(narrow)`（int32[]实参、int64[]形参）退出码99、`takeNested([[1,2]])`
-        同样（见开发疑问记录233）。
+        同样（见.ai_changes/0.1/233）。
         """
         return LocalVariableName(self._src_info, self._temp_name, self._target_type)
 
@@ -5546,28 +5546,28 @@ class ArrayConvertExpr(ValueRef):
 class TupleConvertExpr(ValueRef):
     """元组成员类型转换表达式：把源元组按成员逐个转换为目标成员类型的新元组。
 
-    用于成员类型不同的**非字面量**元组值的赋值/实参传递（见开发疑问记录210二.3a）。
+    用于成员类型不同的**非字面量**元组值的赋值/实参传递（见.ai_changes/0.1/210二.3a）。
     元组在C层是带成员类型的结构体指针（如...$int32$int32与...$int64$int64），成员
     类型不同的元组直接赋值/传参只是把同一块内存按目标成员类型重解释：更宽的成员
     类型会读到相邻成员拼成的值（如int64成员按int32成员所在的4字节位置起读8字节），
     更窄的会读到成员的高位。值与数组同样不可变，故此处按目标成员类型分配新元组并
     逐成员写入，语义上等同于把每个成员单独赋给目标元组对应成员的类型：数值的转换
     与类类型的向上转型分别由C的隐式转换与显式转换完成（与元组字面量的成员写入
-    一致，见开发疑问记录159）。
+    一致，见.ai_changes/0.1/159）。
 
     成员类型一致（含int/int32这类同一类型的不同名字）时不构造本表达式，生成代码与
     原先逐字节相同（见convert_array_argument与needs_tuple_conversion）。
 
     源表达式的值不落在临时变量中时（如函数调用）先物化到源临时变量（与更新表达式、
-    ArrayConvertExpr同理，见开发疑问记录137）；物化产生的源临时变量在转换后释放。
+    ArrayConvertExpr同理，见.ai_changes/0.1/137）；物化产生的源临时变量在转换后释放。
     目标元组与源元组各自持有复制过来的对象成员，故成员写入后逐个计数（与元组字面量
-    的成员写入同理，见开发疑问记录190、192）。
+    的成员写入同理，见.ai_changes/0.1/190、192）。
 
     成员自身是元组且成员类型不同时递归转换（子元组先分配并逐成员写入，再写入外层
     成员并按外层类型计数、释放子元组临时变量）。成员的重解释不能用上述两种转换
     完成时（如成员的数组元素类型不同——按目标元素宽度读写需要逐元素复制，见
     convert_array_argument的说明）显式报出：这类写法在没有逐成员转换位置的情况下
-    静默按错误类型读写，比报错更糟（见开发疑问记录210二.3a的第四处同类缺陷）。
+    静默按错误类型读写，比报错更糟（见.ai_changes/0.1/210二.3a的第四处同类缺陷）。
     """
 
     def __init__(self, src_info: SourceInfo, symbol_table: SymbolTable, value: Expression,
@@ -5602,7 +5602,7 @@ class TupleConvertExpr(ValueRef):
 
         类型里还有泛型占位符时**不生成、也不报错**：计划推迟到实例化副本
         （TupleConvertExpr.instantiation按具体类型重建）。模板渲染时若仍无计划，
-        head_text/front_text只输出源表达式的部分（模板C不输出，见开发疑问记录
+        head_text/front_text只输出源表达式的部分（模板C不输出，见.ai_changes/0.1/
         256五·AG256-D2）。
         """
         if self._plan_built:
@@ -5692,12 +5692,12 @@ class TupleConvertExpr(ValueRef):
         lines.append(f"{name} = ({type_name.c_calling_name}){alloc};")
         lines.append(f"{name}->$refCount = 1;")
         lines.append(f"{name}->$parent = NULL;")
-        # 运行期类型信息（偏移16，见开发疑问记录216）：本元组类型的
+        # 运行期类型信息（偏移16，见.ai_changes/0.1/216）：本元组类型的
         # TupleTypeInfo常量（含成员类型表），供(as X)与运行期判别
         lines.append(f"{name}->$$vtable = (viola$lang$ptr)"
                      f"{runtime_type_tag_expression(type_name, self._symbol_table)};")
         lines.append(f"{name}->size = {len(type_name.types)};")
-        # 析构函数按成员类型单态化，由分配处写入$del（见开发疑问记录192）
+        # 析构函数按成员类型单态化，由分配处写入$del（见.ai_changes/0.1/192）
         lines.append(tuple_del_assign_text(name, type_name))
 
     @staticmethod
@@ -5716,8 +5716,8 @@ class TupleConvertExpr(ValueRef):
                    guard: list[Optional[str]]) -> None:
         """按转换计划输出成员写入（子元组先分配、再写其成员、最后写入外层成员）。
 
-        成员转换之间短路（与调用点、同步/异步解包的既有口径同一判据，见38.txt
-        二.1与开发疑问记录234）：计划里第一个带浮点->整型转换的成员取listener
+        成员转换之间短路（与调用点、同步/异步解包的既有口径同一判据，见233.txt
+        二.1与.ai_changes/0.1/234）：计划里第一个带浮点->整型转换的成员取listener
         异常快照，第二个及以后的转换以"快照未变"为守卫——第一条失败之后不再尝试
         后续转换（改前逐成员上报、第二条按"后抛优先"抢成主异常，主消息不是第一条）。
         判据取listener上的值而不是`$$exc`：本段文本里的唯一上报点是转换助手，
@@ -5735,7 +5735,7 @@ class TupleConvertExpr(ValueRef):
                 _, target_text, source_path, index, source_type, target_type = op
                 source_text: str = self._source_member_text(src_text, source_path, index)
                 # 浮点成员写进整型槽位时走运行期检查助手（NaN/无穷/越界抛出，
-                # 见float_int_convert_raw_text与开发疑问记录232三）
+                # 见float_int_convert_raw_text与.ai_changes/0.1/232三）
                 converted: Optional[str] = float_int_convert_raw_text(
                     source_type, target_type, source_text, self._src_info, self._symbol_table)
                 if converted is None:
@@ -5772,7 +5772,7 @@ class TupleConvertExpr(ValueRef):
 
     def as_async(self) -> "Expression":
         # 异步转换须传给源表达式：值为异步调用的源须在转换前等待
-        # （见开发疑问记录142、158）
+        # （见.ai_changes/0.1/142、158）
         new_expr: TupleConvertExpr = copy(self)
         new_expr._value = self._value.as_async()
         return new_expr
@@ -5794,7 +5794,7 @@ class TupleConvertExpr(ValueRef):
         src_text: str = self._src_value_text()
         lines: list[str] = list(filter(lambda x: x is not None, [self._value.front_text]))
         # 源表达式为异步调用时，其值在此立即使用，故在转换之前等待并取回
-        # （等待不能推迟到所在块的末尾，见开发疑问记录142）
+        # （等待不能推迟到所在块的末尾，见.ai_changes/0.1/142）
         lines += self._value.async_wait_lines(self._src_returns)
         conversion_start: int = len(lines)
         self._emit_alloc(lines, self._temp_name, self._target_type)
@@ -5813,7 +5813,7 @@ class TupleConvertExpr(ValueRef):
                 ["\t" + line.replace("\n", "\n\t") for line in body] + ["}"]
             if self._value.listener_name is not None:
                 # 调用没执行（未入队）时转换跳过；执行了则照常转换
-                # （任务失败也转换部分返回值，见开发疑问记录253二.2）
+                # （任务失败也转换部分返回值，见.ai_changes/0.1/253二.2）
                 executed_name: str = f"{self._value.listener_name}$$_executed"
                 guarded = [f"if ({executed_name}) {{"] + \
                     ["\t" + line.replace("\n", "\n\t") for line in guarded] + ["}"]
@@ -5901,7 +5901,7 @@ class TupleConvertExpr(ValueRef):
         """承载转换结果的临时变量（见transfers_ownership）。
 
         原生被调方只借用实参、不接管所有权，故实参位置须由语句的临时变量释放
-        回收它（见CallOp._own_arg_temporaries与开发疑问记录208、210二.4）。
+        回收它（见CallOp._own_arg_temporaries与.ai_changes/0.1/208、210二.4）。
         """
         return LocalVariableName(self._src_info, self._temp_name, self._target_type)
 
@@ -5988,7 +5988,7 @@ def _constructed_member_release_text(value: Expression) -> Optional[str]:
     语句块因而不释放它，所有权归接收它的槽位。接收槽位是另一个字面量的成员时，
     成员写入处会retain一份（元组持有其对象成员），构造者的那一份此后无人释放，
     每构造一次泄漏一个成员对象——成员是嵌套元组字面量或数组字面量时实测各泄漏
-    48字节/次（见开发疑问记录210二.3的第四处同类缺陷的检查）。
+    48字节/次（见.ai_changes/0.1/210二.3的第四处同类缺陷的检查）。
 
     归还用变量自身的free_text（递减计数、归零则调用该类型的析构函数并把变量
     置空），与语句级释放同一形态；非对象（如unsafe指针）返回的文本为空串，
@@ -5998,7 +5998,7 @@ def _constructed_member_release_text(value: Expression) -> Optional[str]:
     :return: 归还计数与释放的C文本；不需要归还时为None。
     """
     # 括号透明：`(([]), 1)` 的数组字面量成员包在括号里时同样要归还构造者的
-    # 那一份计数（见开发疑问记录264五·D37）
+    # 那一份计数（见.ai_changes/0.1/264五·D37）
     value = _strip_brackets_operand(value)
     if not isinstance(value, (ArrayRef, TupleRef)):
         return None
@@ -6015,7 +6015,7 @@ class TupleRef(ValueRef):
     支持索引和切片访问、左侧追加元素等操作。
 
     元组持有其对象成员（与数组持有其元素一致）：成员存入时计一次数，
-    元组析构时逐个释放（见开发疑问记录190、192）。异步调用的实参/返回元组
+    元组析构时逐个释放（见.ai_changes/0.1/190、192）。异步调用的实参/返回元组
     也由本表达式构造：前者使对象实参在任务期间保持有效，后者接收被调函数
     交出的返回值。
     """
@@ -6050,7 +6050,7 @@ class TupleRef(ValueRef):
         # 成员顺序输出。
         self._eval_order: Optional[list[int]] = None
         # 需**物化**的成员下标（关键字实参的值按书写顺序读进临时量，见
-        # set_materialize_members与开发疑问记录245二.4）：值原先在填充时（成员
+        # set_materialize_members与.ai_changes/0.1/245二.4）：值原先在填充时（成员
         # 顺序）读取，被后面实参的前代码改变时读到新值；置入本表后，该成员的
         # 填充改为读其前代码之后、**书写位置**上赋值好的临时量
         self._materialize_members: set[int] = set()
@@ -6078,7 +6078,7 @@ class TupleRef(ValueRef):
         """设置各成员前代码的输出顺序（按成员下标的排列，见_eval_order）。
 
         只在"需要按成员顺序之外的前代码顺序求值"时由调用点给出（当前唯一的
-        调用点是异步调用的实参元组：关键字实参按书写顺序求值，见开发疑问记录
+        调用点是异步调用的实参元组：关键字实参按书写顺序求值，见.ai_changes/0.1/
         244二.2）。给出前校验是同一组成员下标的一个排列，二次给出直接报内部
         错误（同一元组的求值顺序只会被设置一次）。
         """
@@ -6103,7 +6103,7 @@ class TupleRef(ValueRef):
         self._eval_order = list(order)
 
     def set_materialize_members(self, indices: list[int]) -> None:
-        """设置需物化的成员下标（关键字实参的值按书写顺序读取，见开发疑问记录245二.4）。
+        """设置需物化的成员下标（关键字实参的值按书写顺序读取，见.ai_changes/0.1/245二.4）。
 
         由异步调用点在as_async时按_arg_list的实参下标给出（见CallOp.
         _materialized_kwarg_positions）；实例化副本上按当前实参表重设一次
@@ -6162,7 +6162,7 @@ class TupleRef(ValueRef):
 
         :param types: 元组各成员的类型（与元素一一对应）。缺省时取各元素表达式的
             类型；异步调用的实参/返回元组传入被调函数声明的形参/返回类型，使元组
-            布局与被调函数的$async包装一致（见开发疑问记录145/146）——两侧按各自
+            布局与被调函数的$async包装一致（见.ai_changes/0.1/145/146）——两侧按各自
             类型读写元组成员，类型不一致时按错误类型读写（如把int实参当double读）。
 
         Raises:
@@ -6199,14 +6199,14 @@ class TupleRef(ValueRef):
 
         判据与ArrayRef.set_inferred_element_type一致：成员类型已与期望相同、同为
         基本数据类型、或同为普通类类型（对象）时可改写——成员的写入处会按成员
-        类型补隐式转换或一次显式C转换（见front_text与开发疑问记录159）；成员是
+        类型补隐式转换或一次显式C转换（见front_text与.ai_changes/0.1/159）；成员是
         元组字面量、期望类型也是元组时递归判断（嵌套元组字面量整体改写，否则
         外层成员写入处只是指针赋值，两侧指针类型不同会静默按错误布局读写）；
         成员是数组字面量、期望类型也是数组时按"元素类型能否改写"判断（改写后
         成员的写入即按目标元素类型转换，如`(int64[], int64) r = ([1, 2], 3);`，
-        见开发疑问记录210二.3b）。
+        见.ai_changes/0.1/210二.3b）。
         其余成员类型（非字面量的数组、非字面量的元组值等）不改写：写入处没有
-        逐成员的转换位置（与convert_array_argument同一理由，见开发疑问记录158）。
+        逐成员的转换位置（与convert_array_argument同一理由，见.ai_changes/0.1/158）。
         非字面量的元组值由convert_array_argument包装为逐成员转换（见
         TupleConvertExpr）；非字面量的数组成员没有对应的转换（按目标元素宽度
         读写需要逐元素复制），这类写法在TupleConvertExpr中显式报出。
@@ -6230,13 +6230,13 @@ class TupleRef(ValueRef):
             if isinstance(inner_value, ArrayRef) and isinstance(target, ArrayTypeName) and \
                     inner_value.can_infer_element_type(target.element_type):
                 # 成员是数组字面量、期望类型也是数组：按期望的元素类型一并改写
-                # （见set_inferred_member_types与开发疑问记录210二.3b）
+                # （见set_inferred_member_types与.ai_changes/0.1/210二.3b）
                 continue
             return False
         return True
 
     def _push_down_member_types(self, member_types: list[TypeName]) -> None:
-        """把期望的成员类型下推给成员里的字面量（见开发疑问记录264五·D18）。
+        """把期望的成员类型下推给成员里的字面量（见.ai_changes/0.1/264五·D18）。
 
         成员类型已与期望一致时整体不需要改写，但成员里的**嵌套空数组字面量**
         可能仍在等待推断：`(int32[][], int32[][]) t = ([[1], []], [[], [2]]);`
@@ -6254,7 +6254,7 @@ class TupleRef(ValueRef):
                 inner_value.set_inferred_member_types(target.types)
 
     def set_inferred_member_types(self, member_types: list[TypeName]) -> bool:
-        """按调用方给出的期望成员类型改写元组字面量的成员类型（见开发疑问记录209）。
+        """按调用方给出的期望成员类型改写元组字面量的成员类型（见.ai_changes/0.1/209）。
 
         调用方（变量声明/赋值、函数调用等）已知目标元组类型时据此改写：
         非空元组字面量的成员类型由各成员表达式降级得到（如(1, 2)为(int32, int32)），
@@ -6277,7 +6277,7 @@ class TupleRef(ValueRef):
         if list(self._type.types) == list(member_types):
             # 成员类型一致：不改写（避免无谓改动，生成代码保持不变）；但嵌套的
             # 空数组字面量成员仍要按目标推断（见_push_down_member_types与
-            # 开发疑问记录264五·D18）
+            # .ai_changes/0.1/264五·D18）
             self._push_down_member_types(member_types)
             return False
         if not self._can_rewrite_member_types(member_types):
@@ -6291,12 +6291,12 @@ class TupleRef(ValueRef):
             elif isinstance(inner_value, ArrayRef) and isinstance(target, ArrayTypeName):
                 # 成员是数组字面量：按期望的成员类型（数组类型）改写其元素类型
                 # （元素类型不同时按目标元素宽度重新解释同一块内存会读到相邻成员
-                # 拼成的值，见开发疑问记录210二.3b；括号透明）
+                # 拼成的值，见.ai_changes/0.1/210二.3b；括号透明）
                 inner_value.set_inferred_element_type(target.element_type)
         return True
 
     def check_member_assignability(self, member_types: list[TypeName]) -> None:
-        """按目标元组类型的成员类型逐个检查成员值的可赋值性（见开发疑问记录46二.7(e)）。
+        """按目标元组类型的成员类型逐个检查成员值的可赋值性（见.ai_changes/0.1/46二.7(e)）。
 
         元组字面量赋给元组类型目标的"整体赋值"路径（声明/赋值语句）在目标类型的
         成员个数与字面量一致时调用：成员签名不符的字面量（如`(C.smul, 3)`的
@@ -6331,7 +6331,7 @@ class TupleRef(ValueRef):
         if not self._is_finished:
             raise CompilerException("TupleRef is not finished", self._src_info)
         # 成员前代码的输出顺序：缺省按成员顺序；调用点给出_eval_order时按它输出
-        # （关键字实参按书写顺序求值，见_eval_order与开发疑问记录244二.2）
+        # （关键字实参按书写顺序求值，见_eval_order与.ai_changes/0.1/244二.2）
         eval_indices: list[int] = self._eval_order if self._eval_order is not None \
             else list(range(len(self._values)))
         lines: list[str] = []
@@ -6341,7 +6341,7 @@ class TupleRef(ValueRef):
             if pre is not None and pre != "":
                 lines.append(pre)
             if i in self._materialize_members:
-                # 物化成员（关键字实参，见set_materialize_members与开发疑问记录
+                # 物化成员（关键字实参，见set_materialize_members与.ai_changes/0.1/
                 # 245二.4）：值在其前代码之后、**书写位置**上读进临时量，
                 # 填充时只读该临时量（见下）。按成员类型转换，故写进临时量的
                 # 已是目标类型的值；转换助手在调用点守卫之前求值、由调用点的
@@ -6354,16 +6354,16 @@ class TupleRef(ValueRef):
         lines.append(f"{self._temp_var.name} = ({self._type.c_calling_name})viola$malloc(sizeof({self._type.c_alloc_name}));")
         lines.append(f"{self._temp_var.name}->$refCount = 1;")
         lines.append(f"{self._temp_var.name}->$parent = NULL;")
-        # 运行期类型信息（偏移16，见开发疑问记录216）：本元组类型的TupleTypeInfo
+        # 运行期类型信息（偏移16，见.ai_changes/0.1/216）：本元组类型的TupleTypeInfo
         lines.append(f"{self._temp_var.name}->$$vtable = (viola$lang$ptr)"
                      f"{runtime_type_tag_expression(self._type, self._symbol_table)};")
         lines.append(f"{self._temp_var.name}->size = {len(self._values)};")
-        # 析构函数按元素类型单态化，由分配处写入$del（见开发疑问记录192）
+        # 析构函数按元素类型单态化，由分配处写入$del（见.ai_changes/0.1/192）
         lines.append(tuple_del_assign_text(self._temp_var.name, self._type))
         member_types: list[TypeName] = list(self._type.types)
         for i, value in enumerate(self._values):
             # 成员写入按成员类型转换：子类实参赋给父类形参的元组成员时补显式C转换
-            # （见开发疑问记录159）
+            # （见.ai_changes/0.1/159）
             target: TypeName = member_types[i] if i < len(member_types) else value.return_type
             element: str = f"{self._temp_var.name}->${i}"
             if i in self._materialize_members:
@@ -6374,7 +6374,7 @@ class TupleRef(ValueRef):
             if type_holds_object(target):
                 # 元组持有其对象成员：成员表达式自身的槽位随后可能被释放（异步调用的
                 # 对象实参还要在任务期间保持有效），故此处计一次数，元组析构时递减
-                # （见开发疑问记录190、191、192）
+                # （见.ai_changes/0.1/190、191、192）
                 lines.append(retain_text(element))
                 # 成员表达式自身是构造者（元组/数组字面量）时，它移交所有权
                 # （transfers_ownership，其临时变量不被语句块释放）：上面retain的是
@@ -6426,7 +6426,7 @@ class TupleRef(ValueRef):
     def release_text(self) -> Optional[str]:
         """释放本元组（递减计数、归零则调用该元组类型的析构函数）。
 
-        元组按其元素类型单态化（见开发疑问记录192）：析构函数逐个释放元组持有的
+        元组按其元素类型单态化（见.ai_changes/0.1/192）：析构函数逐个释放元组持有的
         对象成员后回收结构体，故此处只需按变量释放（与数组类型的变量一致）。
         """
         if not self._is_finished:
@@ -6474,7 +6474,7 @@ class TupleRef(ValueRef):
         原先元组字面量没有本属性（登记点只有Expression基类、ArrayRef与
         TupleConvertExpr三处），尾递归回跳路径上承载临时量因而从不被释放：
         每轮泄漏一个元组（其对象成员随元组一起泄漏，成员是string时二次增长，
-        见开发疑问记录211二/五.16的实证）。
+        见.ai_changes/0.1/211二/五.16的实证）。
         """
         if not self._is_finished:
             return None
@@ -6506,7 +6506,7 @@ class TupleRef(ValueRef):
 
 def type_ref_as_value_error(expr: "TypeRef", symbol_table: SymbolTable,
                             src_info: SourceInfo) -> CompilerException:
-    """构造"类型名被当作值使用"的用户级报错（见开发疑问记录35五.A）。
+    """构造"类型名被当作值使用"的用户级报错（见.ai_changes/0.1/35五.A）。
 
     类名/枚举名出现在值位置时（`Box b = Box;`、`take(Box)`、`r = Color;`等），
     生成器把类型名当表达式写进C（`b = main$Box;`、`if (main$Box){`），C编译器
@@ -6553,7 +6553,7 @@ class TypeRef(ValueRef):
             type_name: 类型名称字符串。
             symbol_table: 符号表。
             empty_subscript: 名称是否来自"值后面跟空下标再接成员"的写法
-                （`arr[].m`，前端发EMPTY_SUBSCRIPT_TYPE_REF，见开发疑问记录
+                （`arr[].m`，前端发EMPTY_SUBSCRIPT_TYPE_REF，见.ai_changes/0.1/
                 245二.6）。这种写法里的空下标只能用在**类型名**上，名称不是
                 类型时给出定向报文，而不是笼统的`TypeRef is not a type`。
 
@@ -6617,7 +6617,7 @@ class TypeRef(ValueRef):
         return set()
 
     def validate(self) -> None:
-        """类型引用作为值校验时，枚举名给出用户级报错（见开发疑问记录35五.A）。
+        """类型引用作为值校验时，枚举名给出用户级报错（见.ai_changes/0.1/35五.A）。
 
         本类只在两种场合被建立：类型位置的各TYPE_REF命令（由声明/形参/类型实参
         等消费，从不作为值校验），以及名字解析处按EnumName建立的枚举名引用
@@ -6646,7 +6646,7 @@ class ClassRef(TypeRef):
         super().__init__(src_info, symbol_table, cls)
 
     def validate(self) -> None:
-        """类引用作为值校验时给出用户级报错（见开发疑问记录35五.A）。
+        """类引用作为值校验时给出用户级报错（见.ai_changes/0.1/35五.A）。
 
         类名在值位置出现（`Box b = Box;`、`take(Box)`、`return Box;`等）时，
         生成的C把类名（C层的typedef名）当表达式写（`b = main$Box;`），C阶段报
@@ -6764,7 +6764,7 @@ class Operator(Expression, ABC):
 
     @property
     def head_text(self) -> Optional[str]:
-        # 逐项收集不写map/filter的C层回调（见开发疑问记录214五）：回调会让每层表达式
+        # 逐项收集不写map/filter的C层回调（见.ai_changes/0.1/214五）：回调会让每层表达式
         # 一直占着C栈帧，深表达式（如几百项的四则运算链）在写产物阶段就会以
         # "RecursionError: Stack overflow"崩在编译过程里；换成字节码循环后按
         # Python栈计数（上限见frontend/utils.py的required_recursion_limit）
@@ -6827,7 +6827,7 @@ class Operator(Expression, ABC):
     def used_variables(self) -> set[VariableName]:
         if not self.is_finished:
             raise InternalCompilerException("Operator is not finished", self._src_info)
-        # 与head_text同理：不用map/filter的C层回调（见开发疑问记录214五）
+        # 与head_text同理：不用map/filter的C层回调（见.ai_changes/0.1/214五）
         result: set[VariableName] = set()
         for expr in self._expr_list:
             result |= expr.used_variables
@@ -6842,7 +6842,7 @@ class Operator(Expression, ABC):
                 expr.validate()
             except CompilerException as e:
                 # 只带出内层异常的**消息体**与**位置**，不再把它整条拼成文本
-                # （见开发疑问记录222任务D）：str(e)里已经含渲染好的源码行/插入符块
+                # （见.ai_changes/0.1/222任务D）：str(e)里已经含渲染好的源码行/插入符块
                 # （SourceInfo.traceback）与"CompilerException: "这一行，每层操作数
                 # 的validate再包一次就按嵌套深度重复打印——`(~1.5).toString()`打印
                 # 3块、左深链`(~1.5)+1+...+1`打印8块以上，而同一处错误本只该报一块。
@@ -6913,7 +6913,7 @@ def _dedup_overridden_methods(methods: list[MethodName]) -> list[MethodName]:
     按实参类型精确匹配自然选中子类的那条，而"类名上的方法取值"（`Over.sm`，
     见AttrOp._method_value）没有实参可比，此前把同一条方法的两个副本报成
     "multiple overloads"——候选表里同一个签名出现两次，用户无从选择
-    （见开发疑问记录45二.9的探索发现m10）。判据与继承复制时的去重逐条相同：
+    （见.ai_changes/0.1/45二.9的探索发现m10）。判据与继承复制时的去重逐条相同：
     名字相同（进入本函数前已同名）且**非接收者形参表相同**的两个候选是同一条
     虚方法，保留接收者最派生的那条；接收者互不派生（真重载、接口方法）时
     都保留，仍按候选多于一个报出歧义。静态方法没有接收者，同名同形参表的
@@ -6949,7 +6949,7 @@ def _first_unexpanded_shell(t: TypeName) -> Optional[ClassName]:
     Box::<Box::<Box::<Box::<Box::<T>>>>>[] deeps = [];`）：上限之内的层正常
     展开、C定义随之生成；超过上限的更深层只是壳（见MAX_SELF_NESTING_DEPTH），
     数组类型与静态存储都不会生成。此时读取该静态成员会生成对不存在符号的引用、
-    在C阶段报一串use of undeclared identifier（见开发疑问记录242五）。此处按壳
+    在C阶段报一串use of undeclared identifier（见.ai_changes/0.1/242五）。此处按壳
     报出与"成员查找落在壳上"同一口径的定向错误（见
     symbol.UninstantiatedGenericInstanceException）：源码里显式写出该类型
     （例如声明一个它的变量）即可展开，读取随之可用（实测如此）。
@@ -6982,7 +6982,7 @@ def _first_unexpanded_shell(t: TypeName) -> Optional[ClassName]:
 
 
 def _strip_brackets_operand(operand: Optional["Expression"]) -> Optional["Expression"]:
-    """剥掉操作数外层的括号节点（括号透明，见开发疑问记录263五·D16）。"""
+    """剥掉操作数外层的括号节点（括号透明，见.ai_changes/0.1/263五·D16）。"""
     brackets_type = globals().get("BracketsOp")
     while brackets_type is not None and operand is not None and isinstance(operand, brackets_type):
         operand = operand.inner_expression
@@ -6996,7 +6996,7 @@ def _empty_literal_tree_shape(operand: Optional["Expression"]) -> Optional[tuple
     `[[], []]`为`((), ())`，`[[[]]]`为`(((),),)`。用于两侧都是空字面量树时
     的值相等折叠：不同形状（长度/嵌套结构不同）的数组必然不相等，同形状必然
     相等（与CPython的`[] == [[], []]`为False、`[[], []] == [[], []]`为True
-    一致）。括号节点透明（见开发疑问记录264五·D19）。
+    一致）。括号节点透明（见.ai_changes/0.1/264五·D19）。
     """
     expr = _strip_brackets_operand(operand)
     if not isinstance(expr, ArrayRef):
@@ -7018,7 +7018,7 @@ def _both_empty_literal_trees(operands: list[Optional["Expression"]]) -> bool:
         and _empty_literal_tree_shape(operands[1]) is not None
 
 
-# 空数组字面量上"结果/形参依赖元素类型"的数组方法（见开发疑问记录264二.4）：
+# 空数组字面量上"结果/形参依赖元素类型"的数组方法（见.ai_changes/0.1/264二.4）：
 # length/toString/值相等之外的方法仍要求上下文给出元素类型，调用点保持既有
 # 的"Element type not specified"报错。长度与toString另行折叠（见CallOp.optimize），
 # 值相等由BinaryMathOp.optimize按两侧字面量折叠。
@@ -7043,19 +7043,19 @@ class AttrOp(Expression):
         self._kwarg_types: Optional[dict[str, str]] = None
         self._arg_type_objs: Optional[list[TypeName]] = None
         # 关键字实参的类型对象：与_kwarg_types（类型名）对应，供方法查找与报错
-        # 文本使用源码形式（见开发疑问记录203二.5）
+        # 文本使用源码形式（见.ai_changes/0.1/203二.5）
         self._kwarg_type_objs: Optional[dict[str, TypeName]] = None
         self._inline_mapping: dict[str, str] = {}
         # 泛型方法调用中尚未确定的类型实参：为(裸方法名, 类型实参)时，
         # 本表达式的目标方法要等实例化后按具体类型重新解析
-        # （见SymbolTable.get_generic_method_instance与开发疑问记录210二.12）
+        # （见SymbolTable.get_generic_method_instance与.ai_changes/0.1/210二.12）
         self._generic_method_info: Optional[tuple[str, tuple[TypeName, ...]]] = None
-        # 方法取值（`C.sm`未绑定、`c.sm`绑定，见开发疑问记录45二.9与46二.2(a)）：
+        # 方法取值（`C.sm`未绑定、`c.sm`绑定，见.ai_changes/0.1/45二.9与46二.2(a)）：
         # 解析出的函数值封装（两种接收者都是BoundMethodValue）与"已解析"标记
         # （解析结果含None，故标记与值分开记）
         self._method_value_expr: Optional[Expression] = None
         self._method_value_resolved: bool = False
-        # 重载方法取值待按声明类型选定时的候选缓存（见开发疑问记录46二.2(b)）：
+        # 重载方法取值待按声明类型选定时的候选缓存（见.ai_changes/0.1/46二.2(b)）：
         # 为(接收者类型, 覆写去重后的候选表)，未处于待选定状态时为None
         self._method_value_deferred_to: Optional[tuple[ClassName, list[MethodName]]] = None
 
@@ -7075,7 +7075,7 @@ class AttrOp(Expression):
         """获取本属性访问在源码里的名字（未解析时为None）。
 
         `_attr`按内部约定区分属性与方法（属性名前缀`$`、方法名不带），报错文本
-        要的是用户书写的写法，故去掉该前缀（见开发疑问记录229二.1）。
+        要的是用户书写的写法，故去掉该前缀（见.ai_changes/0.1/229二.1）。
         """
         if self._attr is None:
             return None
@@ -7151,7 +7151,7 @@ class AttrOp(Expression):
         return self._method_value_deferred_to is not None and not self._method_value_resolved
 
     def _method_value(self) -> Optional[Expression]:
-        """解析方法取值（`C.sm`未绑定、`c.sm`绑定，见开发疑问记录45二.9、46二.2(a)）。
+        """解析方法取值（`C.sm`未绑定、`c.sm`绑定，见.ai_changes/0.1/45二.9、46二.2(a)）。
 
         成员名在接收者类上是**方法**、且本表达式不是某次调用的被调方时，值即该
         方法的函数值（BoundMethodValue：按Function结构体封装，与具名函数当值用
@@ -7193,7 +7193,7 @@ class AttrOp(Expression):
         return self._method_value_expr
 
     def _method_value_or_error(self) -> Optional[Expression]:
-        """取方法值；重载未选定时报出候选（见开发疑问记录46二.2(b)）。
+        """取方法值；重载未选定时报出候选（见.ai_changes/0.1/46二.2(b)）。
 
         值的取用点（text/front_text/return_type…）用本方法而不是_method_value：
         声明与赋值位置由语句在目标类型已知时选定（见statement.
@@ -7228,7 +7228,7 @@ class AttrOp(Expression):
         return not method.is_static and not isinstance(self._caller, TypeRef)
 
     def _method_value_type(self, method: MethodName) -> TypeName:
-        """获取候选方法作值时的类型（绑定值去掉接收者，见开发疑问记录46二.2(a)）。"""
+        """获取候选方法作值时的类型（绑定值去掉接收者，见.ai_changes/0.1/46二.2(a)）。"""
         if not self._is_bound_method(method):
             return method.type
         t: FunctionTypeName = method.type
@@ -7258,7 +7258,7 @@ class AttrOp(Expression):
             # 抽象方法（接口的抽象方法、抽象类里声明为abstract的方法）本身没有
             # 实现，但取值处按**接收者的实际类型**分派时取的是虚表/接口槽位里的
             # 实现——`i.m`（绑定）与`I.m`（未绑定）都走这条动态路径，实例必然是
-            # 某个实现了它的具体类（见开发疑问记录47二.5的答复"尽可能支持"）。
+            # 某个实现了它的具体类（见.ai_changes/0.1/47二.5的答复"尽可能支持"）。
             # 只有拿不到槽位时才真是"没有实现可取"（该类继承链上不存在该槽位，
             # 如接口方法在未实现它的静态类型上）：维持原拒绝。
             raise CompilerException(
@@ -7307,7 +7307,7 @@ class AttrOp(Expression):
         self._method_value_resolved = True
 
     def resolve_method_value_by_declared_type(self, declared: Optional[TypeName]) -> bool:
-        """按声明类型选定重载方法取值（见开发疑问记录46二.2(b)）。
+        """按声明类型选定重载方法取值（见.ai_changes/0.1/46二.2(b)）。
 
         声明/赋值位置的解析入口（见statement._resolve_deferred_value_overloads）：
         目标声明的类型即选择依据。返回是否已经有了值（单候选的方法取值本就已
@@ -7333,7 +7333,7 @@ class AttrOp(Expression):
         return False
 
     def resolve_method_value_by_arg_types(self, hint_types: list[TypeName]) -> None:
-        """按候选形参类型选定重载方法取值（实参位置，见开发疑问记录46二.2(b)）。
+        """按候选形参类型选定重载方法取值（实参位置，见.ai_changes/0.1/46二.2(b)）。
 
         与声明/赋值位置（见resolve_method_value_by_declared_type）同一判据，
         只是选择依据由**一个**目标类型换成被调方在第i个实参处声明的**一组**
@@ -7369,7 +7369,7 @@ class AttrOp(Expression):
         """获取已解析的方法值与绑定形态（不是方法取值时None）。
 
         供语句在解析后登记"该变量当前持有方法值"（见record_method_value_vars
-        与开发疑问记录46二.9的关键字实参检查）。
+        与.ai_changes/0.1/46二.9的关键字实参检查）。
         """
         value: Optional[Expression] = self._method_value_expr
         if not isinstance(value, BoundMethodValue):
@@ -7404,14 +7404,14 @@ class AttrOp(Expression):
             raise CompilerException("Variable to get attribute is not a class type", self._src_info)
         name = self._attr
         # 空数组字面量上依赖元素类型的方法：保持既有的定向报错（见
-        # _EMPTY_ARRAY_ELEMENT_DEPENDENT_METHODS与开发疑问记录264二.4）。
+        # _EMPTY_ARRAY_ELEMENT_DEPENDENT_METHODS与.ai_changes/0.1/264二.4）。
         # 放在方法查找之前：接收者转换已放行空数组（EmptyArrayTypeName.
         # convertible_to），这些方法的实参类型（元素类型占位"empty"）与任何
         # 实际实参都对不上，落到后面只会报出含内部名`_$$array`的"Method not
         # found"，看不出真正原因是元素类型未知。
         if isinstance(self._caller.return_type, EmptyArrayTypeName) \
                 and name in _EMPTY_ARRAY_ELEMENT_DEPENDENT_METHODS:
-            # 统一文案（见EMPTY_ARRAY_NO_ELEMENT_TYPE_MESSAGE与开发疑问记录266
+            # 统一文案（见EMPTY_ARRAY_NO_ELEMENT_TYPE_MESSAGE与.ai_changes/0.1/266
             # 二.4）：位置取空字面量自身（接收者），不再是裸的内部口径。
             raise CompilerException(symbol_module.EMPTY_ARRAY_NO_ELEMENT_TYPE_MESSAGE,
                                     self._caller.return_type.src_info)
@@ -7462,16 +7462,16 @@ class AttrOp(Expression):
                     self._check_modifier(own[0].modifier, caller_type)
                     return own[0]
                 # 重载方法优先按总参数个数精确匹配（调用者自身占一个形参位置；
-                # 静态方法的形参表不含调用者，故按静态实参表比较个数，见开发疑问记录204五）
+                # 静态方法的形参表不含调用者，故按静态实参表比较个数，见.ai_changes/0.1/204五）
                 exact = list(filter(
                     lambda m: len(m.type.args) == (len(static_arg_types) if m.is_static
                                                    else len(dynamic_arg_types)), concrete))
                 if len(exact) == 1:
                     self._check_modifier(exact[0].modifier, caller_type)
                     return exact[0]
-                # 再按形参类型精确匹配（见开发疑问记录204五）。请求**含接收者**
+                # 再按形参类型精确匹配（见.ai_changes/0.1/204五）。请求**含接收者**
                 # （dynamic_arg_types的首元素是调用者自身），故显式has_receiver=True
-                # （见_exact_args_match与开发疑问记录238五）
+                # （见_exact_args_match与.ai_changes/0.1/238五）
                 typed = SymbolTable._prefer_exact_types(exact, tuple(dynamic_arg_types),
                                                         has_receiver=True)
                 if len(typed) == 1:
@@ -7483,7 +7483,7 @@ class AttrOp(Expression):
                         tuple(static_arg_types), typed,
                         # 符号表必须传：不传则类型名退回限定名（`viola.lang.int32`、
                         # `main.P`），与同一条消息里的类名（短名）不一致
-                        # （见开发疑问记录229五.3）
+                        # （见.ai_changes/0.1/229五.3）
                         symbol_table=self._symbol_table),
                     self._src_info
                 )
@@ -7494,7 +7494,7 @@ class AttrOp(Expression):
         cls_lookup_name: str = SymbolTable._type_lookup_name(caller_type)
         # 实参的类型对象随类型名一并交给符号表：类型名是内部的写法（元组、数组的
         # 类型名按名查表会失败或报出含内部名称的错），而调用点本可以给出源码形式
-        # （见开发疑问记录203二.5）
+        # （见.ai_changes/0.1/203二.5）
         static_arg_type_objs: Optional[list[TypeName]] = self._arg_type_objs \
             if (self._arg_type_objs is not None and len(self._arg_type_objs) == len(args)) else None
         dynamic_arg_type_objs: Optional[list[TypeName]] = \
@@ -7515,11 +7515,11 @@ class AttrOp(Expression):
             return static_methods[0]
         if len(dynamic_methods) > 1 or len(static_methods) > 1:
             # 类型名按用户视角的源码写法给出（见symbol.display_type_name与
-            # 开发疑问记录217二.9）：原先取source_name，内置类型因此显示成
+            # .ai_changes/0.1/217二.9）：原先取source_name，内置类型因此显示成
             # viola.lang.int32、本模块的类显示成main.Holder，用户看不出这就是
             # 自己写的int32/Holder。本文件其余用户可见的类型名同样如此处理。
             # 候选表与同文件另一条歧义报错（_ambiguous_method_message）同款：
-            # 只说"歧义"而不列候选，用户无从改写（见开发疑问记录243五·5，
+            # 只说"歧义"而不列候选，用户无从改写（见.ai_changes/0.1/243五·5，
             # 探针agExpl243B/x06a）
             ambiguous: list[MethodName] = dynamic_methods if len(dynamic_methods) > 1 \
                 else static_methods
@@ -7534,15 +7534,15 @@ class AttrOp(Expression):
         # 同名泛型方法存在却未给出类型实参：无法确定要实例化到哪个具体类型上，
         # 故按形参表的查找必然落空（泛型方法的模板不参与该匹配，见
         # SymbolTable.find_methods）。此处给出与泛型函数一致的提示
-        # （见开发疑问记录210二.12）：文本按手册"泛型函数与泛型方法"一节
+        # （见.ai_changes/0.1/210二.12）：文本按手册"泛型函数与泛型方法"一节
         # 统一为"is generic: explicit type arguments are required"一句
-        # （见开发疑问记录204五）
+        # （见.ai_changes/0.1/204五）
         for template in caller_type.generic_methods:
             if template.bare_name == self._attr:
                 raise CompilerException(
                     f"Method {self._attr} is generic: explicit type arguments are required "
                     f"(write {self._attr}::<T>(...)).", self._src_info)
-        # 缺构造函数的专门文案（见开发疑问记录237二.3）：有实例成员、又没写
+        # 缺构造函数的专门文案（见.ai_changes/0.1/237二.3）：有实例成员、又没写
         # `__new__`的类不补默认构造函数（见手册"类"一节与symbol.class_has_
         # instance_members_without_constructor），构造调用原先只报
         # `Method not found: E.__new__()`——既没提"缺构造方法"、也没给可用写法。
@@ -7554,7 +7554,7 @@ class AttrOp(Expression):
             raise CompilerException(
                 f"Class {class_text} has instance members but no constructor: "
                 f"add 'public sq __new__() -> (this) {{...}}'", self._src_info)
-        # 关键字名在任何同名重载的形参表里都不存在时给出定向文案（见开发疑问记录
+        # 关键字名在任何同名重载的形参表里都不存在时给出定向文案（见.ai_changes/0.1/
         # 238五）：关键字名的检查原先只在**函数**调用点做（见_check_kwarg_names），
         # 方法调用写错关键字名会让所有候选被关键字过滤剔除、落到下面那句
         # `Method not found: C.scale(int32)`——报文里既没有那个关键字名，也看不出
@@ -7570,7 +7570,7 @@ class AttrOp(Expression):
                         f"Method {symbol_module.display_type_name(caller_type, self._symbol_table)}."
                         f"{self._attr} has no argument named {kwarg_name}.",
                         self._src_info)
-        # 关键字实参**类型**不符的定向文案（见开发疑问记录239/43.txt二.10的答复
+        # 关键字实参**类型**不符的定向文案（见.ai_changes/0.1/239/238.txt二.10的答复
         # "可以这么做"）：函数路径在解析成功后由validate逐参检查，给出
         # `Argument 2 (v) of scale: string cannot be converted to int32.`；方法侧
         # 的关键字类型过滤发生在**解析阶段**（find_methods把类型不符的候选整条
@@ -7594,7 +7594,7 @@ class AttrOp(Expression):
                         continue
                     if not kwarg_type.convertible_to(target, self._symbol_table.symbols):
                         where: str = f"Argument {param_names.index(kwarg_name) + 1} ({kwarg_name})"
-                        # 构造函数按用户书写的形式给出（`P(...)`，见开发疑问记录
+                        # 构造函数按用户书写的形式给出（`P(...)`，见.ai_changes/0.1/
                         # 237二.3的"缺构造函数"文案同一口径）：报内部名
                         # `P.__new__`会让用户对不上自己写的构造调用
                         callee_text: str = (
@@ -7607,7 +7607,7 @@ class AttrOp(Expression):
                             f"cannot be converted to "
                             f"{symbol_module.display_type_name(target, self._symbol_table)}.",
                             self._src_info)
-        # 方法位置实参是**没有元素类型的空数组字面量**（开发疑问记录266二.5）：
+        # 方法位置实参是**没有元素类型的空数组字面量**（.ai_changes/0.1/266二.5）：
         # 方法本身存在、只是该实参的类型不符，但find_methods在实参转换处就把
         # 候选整条剔除了，调用点只剩`Method not found: P.take([])`——看不出
         # "空字面量需要一个元素类型"。自由函数同形给的是一句定向文案
@@ -7656,7 +7656,7 @@ class AttrOp(Expression):
                     if duplicate_kwarg:
                         continue
                     # 未覆盖的尾部形参必须都有默认值（带默认形参的方法同样能按
-                    # 这个实参个数调用；见开发疑问记录266二.5与探针
+                    # 这个实参个数调用；见.ai_changes/0.1/266二.5与探针
                     # agAdv266/n_m_default）
                     if any(name not in candidate.default_params
                            for index, name in enumerate(source_names)
@@ -7691,7 +7691,7 @@ class AttrOp(Expression):
         )
 
     def _arg_display_names(self, arg_type_list: list[str]) -> list[str]:
-        """获取实参类型在报错文本中的写法（源码形式，见开发疑问记录203二.5）。
+        """获取实参类型在报错文本中的写法（源码形式，见.ai_changes/0.1/203二.5）。
 
         实参类型既可能是类型对象（调用方给出，见_arg_type_objs），也可能只有
         类型名字符串（来自前端命令，形如viola$lang$int32$$array）：前者按
@@ -7703,7 +7703,7 @@ class AttrOp(Expression):
         if self._arg_type_objs is not None and len(self._arg_type_objs) == len(arg_type_list):
             # 实参类型按用户视角的源码写法给出（见display_type_name）：元组成员原先
             # 按source_name给出，内置类型因此显示成viola.lang.int32
-            # （见开发疑问记录217二.9）
+            # （见.ai_changes/0.1/217二.9）
             return [symbol_module.display_type_name(t, self._symbol_table)
                     for t in self._arg_type_objs]
         result: list[str] = []
@@ -7721,7 +7721,7 @@ class AttrOp(Expression):
         return result
 
     def _kwarg_display_names(self, kwarg_type_dict: dict[str, str]) -> list[str]:
-        """获取关键字实参在报错文本中的写法（`nope = string`，见开发疑问记录44二.6）。
+        """获取关键字实参在报错文本中的写法（`nope = string`，见.ai_changes/0.1/44二.6）。
 
         调用带关键字实参、而方法名不存在时，原先的`Method not found: C.nosuch(int32)`
         只列位置实参，用户看不出"这次调用其实还写了关键字实参"；现在把关键字部分
@@ -7763,7 +7763,7 @@ class AttrOp(Expression):
             return
         if modifier == Modifier.PRIVATE:
             # 报错文本用源码形式：泛型实例的raw_name是编译器生成的C名（如Pair__0），
-            # 用户无法据其认出是哪个类（见开发疑问记录203二.5、217二.9）
+            # 用户无法据其认出是哪个类（见.ai_changes/0.1/203二.5、217二.9）
             raise CompilerException(
                 f"Can not access private member {self._attr} of "
                 f"{symbol_module.display_type_name(caller_type, self._symbol_table)}.", self._src_info)
@@ -7818,7 +7818,7 @@ class AttrOp(Expression):
         return self._inline_mapping
 
     def _recheck_deferred_member(self) -> None:
-        """按实例化后的具体接收者类型复查成员名（见开发疑问记录223二.1）。
+        """按实例化后的具体接收者类型复查成员名（见.ai_changes/0.1/223二.1）。
 
         模板上接收者类型待定时AttrOp.validate跳过（见其说明），这里补上：
         属性名不在具体类型的属性表里、也不是它的方法时，报与模板路径相同的
@@ -7836,7 +7836,7 @@ class AttrOp(Expression):
             and get_to_string_method(caller_type) is not None
         if isinstance(caller_type, EnumName):
             # 枚举项之外，`toString()`是合法的成员（解析到基于类型的转换，
-            # 见开发疑问记录166/256五·D4）：泛型函数体里`T.toString()`以枚举
+            # 见.ai_changes/0.1/166/256五·D4）：泛型函数体里`T.toString()`以枚举
             # 实例化时原先在这里报"Unknown enum item"，而直接的
             # `Mode.Fast.toString()`可以编译
             if self._attr not in caller_type.properties and not is_to_string:
@@ -7844,7 +7844,7 @@ class AttrOp(Expression):
             return
         if not isinstance(caller_type, ClassName):
             # 基本类型上的成员访问：只有`toString()`（解析到string类的静态转换
-            # 函数，见开发疑问记录166）是合法的
+            # 函数，见.ai_changes/0.1/166）是合法的
             if is_to_string:
                 return
             raise CompilerException("Variable to get attribute is not a class type", self._src_info)
@@ -7859,7 +7859,7 @@ class AttrOp(Expression):
         deferred_template: bool = isinstance(self._caller.return_type, (DeferredTypeName, GenericArgument))
         new_expr._caller = self._caller.instantiation(type_args)
         if deferred_template:
-            # 模板上接收者类型待定（见开发疑问记录223二.1）：实例化后按具体类型
+            # 模板上接收者类型待定（见.ai_changes/0.1/223二.1）：实例化后按具体类型
             # 复查成员名（方法调用的接收者由CallOp重做分派时检查，这里只看
             # 属性名是否存在——见_recheck_deferred_member）
             new_expr._recheck_deferred_member()
@@ -7943,12 +7943,12 @@ class AttrOp(Expression):
         caller_type: Optional[TypeName] = self._caller.return_type
         if isinstance(caller_type, (DeferredTypeName, GenericArgument)):
             # 接收者的类型待定（泛型体内的`x.field`、链式调用的`x.bump(1).field`，
-            # 见开发疑问记录223二.1）：本成员访问的类型同样待定，实例化副本按
+            # 见.ai_changes/0.1/223二.1）：本成员访问的类型同样待定，实例化副本按
             # 具体类型重取（本对象的类型此时不参与任何检查——见validate的跳过）
             return DeferredTypeName(self._src_info)
         if not isinstance(caller_type, (ClassName, EnumName)):
             # 调用者不是类/枚举类型（基本类型等）：没有属性表，类型未知。
-            # x.toString()这类按类型解析的调用由CallOp自行解析（见开发疑问记录166）
+            # x.toString()这类按类型解析的调用由CallOp自行解析（见.ai_changes/0.1/166）
             return None
         if self._attr not in caller_type.properties:
             return None
@@ -8018,7 +8018,7 @@ class AttrOp(Expression):
                 # 泛型**模板**名上的静态属性：模板本身没有C定义，静态存储按模板名
                 # 只在有实例被实例化时输出（定义处还会用模板名），直接写GS.COUNT
                 # 会把 `main$GS$COUNT` 漏到C阶段（use of undeclared identifier）。
-                # 这里给出定向错误，要求写显式类型实参（见开发疑问记录247五·D11）。
+                # 这里给出定向错误，要求写显式类型实参（见.ai_changes/0.1/247五·D11）。
                 class_text: str = symbol_module.display_type_name(
                     caller_type, self._symbol_table)
                 raise CompilerException(
@@ -8030,30 +8030,30 @@ class AttrOp(Expression):
             # 的接收者C名是实例名G__0，而静态属性按"全局唯一"的口径只有一份存储
             # （手册"static"一节），定义处输出的名字属于**模板**（main$G$s）——
             # 拼出来的G__0$s没有任何定义，C阶段报use of undeclared identifier
-            # （见开发疑问记录219五）。非泛型类两者同形，行为不变。
+            # （见.ai_changes/0.1/219五）。非泛型类两者同形，行为不变。
             static_prop: VariableName = caller_type.properties[self._attr]
             # 类型的更深层是未展开的壳时（见_first_unexpanded_shell），该静态的C存储
             # 与数组类型都没生成：按壳报出定向错误，而不是把引用写到C里等C阶段报
-            # use of undeclared identifier（见开发疑问记录242五）
+            # use of undeclared identifier（见.ai_changes/0.1/242五）
             shell: Optional[ClassName] = _first_unexpanded_shell(static_prop.type)
             if shell is not None:
                 raise symbol_module.UninstantiatedGenericInstanceException(
                     shell.source_name, self._src_info)
             return static_prop.name
         if isinstance(caller_type, EnumName) and self._attr in caller_type.properties:
-            # 枚举成员：通过枚举名直接引用（C标识符为枚举名$成员名，见开发疑问记录160）
+            # 枚举成员：通过枚举名直接引用（C标识符为枚举名$成员名，见.ai_changes/0.1/160）
             return f"{self._caller.text}${self._attr}"
         # 实例成员访问：C字段名按成员名的改名形式书写（成员名与C关键字同名时
-        # 加后缀，见开发疑问记录209）；结构体字段的定义处（definition.py）与
+        # 加后缀，见.ai_changes/0.1/209）；结构体字段的定义处（definition.py）与
         # 成员赋值的目标处（statement.py）必须用同一写法，否则声明与访问不匹配
         if isinstance(caller_type, ClassName) and self._attr in caller_type.properties:
             field_text: str = f"{self._caller.text}->{caller_type.properties[self._attr].c_self_name}"
-            # 空对象字段读取改为可捕获的异常（见开发疑问记录237五·D3a）
+            # 空对象字段读取改为可捕获的异常（见.ai_changes/0.1/237五·D3a）
             return self._null_checked_field_text(field_text)
         return f"{self._caller.text}->{self._attr}"
 
     def _null_checked_field_text(self, field_text: str) -> str:
-        """把实例字段读取包进"接收者非空"的运行期检查（见开发疑问记录237五·D3a）。
+        """把实例字段读取包进"接收者非空"的运行期检查（见.ai_changes/0.1/237五·D3a）。
 
         类实例的空值是NULL（不是合法值），改前`b.x`在b为NULL时直接按NULL解引用
         崩溃（Windows实测0xC0000005/UBSan的"member access within null pointer"，
@@ -8067,7 +8067,7 @@ class AttrOp(Expression):
         末段给出类名是245二.8的答复"可以按前者统一"——与file族的
         "on a null file"（246二.5的答复"把file族统一为类名"，改前是
         "on a null file handle"）同为"点名什么为空"的写法，改前是泛指的
-        "on a null object"；用"cannot get"而非"cannot read"是42.txt二.1的答复），
+        "on a null object"；用"cannot get"而非"cannot read"是237.txt二.1的答复），
         按RuntimeException上报到listener，再由语句末尾的异常同步（见
         symbol.non_call_report_sync_text对本助手名的识别）送给catch或清理路径；
         读取结果给出确定零值（对象为NULL、基本类型为0），表达式求值在异常
@@ -8087,8 +8087,8 @@ class AttrOp(Expression):
                 or caller_type is StringTypeName:
             return field_text
         if caller_type is SliceTypeName:
-            # 零值slice的字段读**上报可捕获异常、不进行求值**（见开发疑问记录
-            # 238二.3的答复"应当抛异常"与239/43.txt二.2的答复"如果切片是NULL，
+            # 零值slice的字段读**上报可捕获异常、不进行求值**（见.ai_changes/0.1/
+            # 238二.3的答复"应当抛异常"与239/238.txt二.2的答复"如果切片是NULL，
             # 则不应进行求值，而是直接报错"）：切片的null不是合法空值，故与类
             # 实例的字段读同一处置——改前`s.start`生成`s->start`直接解引用NULL
             # 崩溃（p17实测UBSan的"member access within null pointer of type
@@ -8107,7 +8107,7 @@ class AttrOp(Expression):
                     f"0))")
         if caller_type.is_c_part:
             # cpart类的字段读取不检查：结构体由C侧定义、没有统一的空值口径。
-            # **原生绑定类不再豁免**（见开发疑问记录245五·51）：字段读取在生成的C
+            # **原生绑定类不再豁免**（见.ai_changes/0.1/245五·51）：字段读取在生成的C
             # 里就是`x->字段`，没有任何"原生实现"可据以判空——244五·30已按此把
             # `Stat`/`StatVFS`（`.vla`里声明、方法原生但类不是内置类）的豁免去掉，
             # 本轮补掉**编译器内置类**（异常族：`wrapper class Exception`绑定内置类、
@@ -8125,7 +8125,7 @@ class AttrOp(Expression):
             # "void *"（NULL展开为((void*)0)），随后的`->成员`（函数值字段的
             # `->syncPtr`、链式读取`b.in.v`、经虚表的调用）在clang下报
             # "member reference base type 'void' is not a structure or union"
-            # （见开发疑问记录237五·D3a）
+            # （见.ai_changes/0.1/237五·D3a）
             zero: str = f"({field_type.c_calling_name})NULL"
         elif type_is_fully_concrete(field_type) and not type_is_borrowed(field_type):
             zero = "0"
@@ -8146,7 +8146,7 @@ class AttrOp(Expression):
     def enum_item_reference(self) -> Optional[tuple[EnumName, str]]:
         """本表达式是枚举成员读取时返回(枚举类型, 成员名)，否则返回None。
 
-        供枚举成员的静态初始化解析使用（见definition.EnumDef与开发疑问记录
+        供枚举成员的静态初始化解析使用（见definition.EnumDef与.ai_changes/0.1/
         254五·255.6）：`enum A { X = Mood.SAD }`里X的初值表达式是读取另一个
         枚举成员的AttrOp，若目标成员本身是字面量，可把它写成C静态初始化器。
         """
@@ -8170,7 +8170,7 @@ class AttrOp(Expression):
         # 接收者（_caller）自身的校验：super().validate()是空实现（Expression.
         # validate为抽象空方法），接收者原先从未被校验——make("bad").x这类"调用
         # 结果取属性"中内层调用的实参无人检查，类型不符的实参一路生成到C
-        # （见开发疑问记录207五.2）。方法调用的接收者由调用方CallOp校验（见其
+        # （见.ai_changes/0.1/207五.2）。方法调用的接收者由调用方CallOp校验（见其
         # validate），此处只覆盖属性读取
         #
         # 类型引用作接收者（`Box.staticProp`静态成员读取、`Color.RED`枚举成员）
@@ -8184,7 +8184,7 @@ class AttrOp(Expression):
             if static_prop.is_static:
                 # 泛型**模板**名上读静态属性（`GS.COUNT`）：模板没有C定义，静态
                 # 存储只在有实例时按模板名输出；直接写会把 `main$GS$COUNT` 漏到
-                # C阶段（见开发疑问记录247五·D11）。文本生成里也有同一检查
+                # C阶段（见.ai_changes/0.1/247五·D11）。文本生成里也有同一检查
                 # （覆盖被真正渲染的读取），这里覆盖值被丢弃、不渲染的形状。
                 caller_cls = self._caller.return_type
                 if caller_cls.is_generic and not caller_cls.is_generic_pseudo_instance:
@@ -8198,7 +8198,7 @@ class AttrOp(Expression):
             else:
                 # 通过类名读实例成员（`Box.v`，v无static）时类名被当成了对象值：
                 # 文本生成按实例成员访问拼出`main$Box->v`，C阶段报"unexpected type
-                # name"（见开发疑问记录35五.7）。静态成员与枚举成员的读取不受影响
+                # name"（见.ai_changes/0.1/35五.7）。静态成员与枚举成员的读取不受影响
                 raise type_ref_as_value_error(self._caller, self._symbol_table, self._src_info)
         super().validate()
         method_value: Optional[Expression] = self._method_value()
@@ -8208,20 +8208,20 @@ class AttrOp(Expression):
             method_value.validate()
             return
         if self.method_value_is_deferred:
-            # 重载待按声明类型选定（见开发疑问记录46二.2(b)）：取值本身合法，
+            # 重载待按声明类型选定（见.ai_changes/0.1/46二.2(b)）：取值本身合法，
             # 是否选定得了由取用点决定（本方法在SET_VAR_VALUE时调用，此时目标的
             # 声明类型还没入栈——见DeclStmt.set_var_value与ADD_VAR的先后）
             return
         caller_expr_type: Optional[TypeName] = self._caller.return_type
         if isinstance(caller_expr_type, (DeferredTypeName, GenericArgument)):
-            # 接收者的类型待定（见开发疑问记录223二.1）：属性是否存在要等实例化
+            # 接收者的类型待定（见.ai_changes/0.1/223二.1）：属性是否存在要等实例化
             # 副本按具体类型复查（见_recheck_deferred_member）——模板上报
             # "Variable to get attribute is not a class type"会让泛型体里的
             # `x.field` 一律编不过
             return
         if isinstance(caller_expr_type, EnumName):
             # 枚举成员访问（如Color.RED）。`toString()`按基于类型的转换解析，
-            # 与_deferred_recheck同一口径（见开发疑问记录256五·D4）
+            # 与_deferred_recheck同一口径（见.ai_changes/0.1/256五·D4）
             if self._attr not in caller_expr_type.properties and not (
                     self._attr == "toString"
                     and get_to_string_method(caller_expr_type) is not None):
@@ -8239,14 +8239,14 @@ class AttrOp(Expression):
                     # find_methods迭代None而报TypeError——原先只有"未知属性"会走到
                     # 这里（已知属性在前面就被properties命中、短路掉了），于是
                     # 打错属性名（如h.vlaue）的用户拿到的是Python回溯而不是
-                    # "Unknown attribute"（见开发疑问记录216）
+                    # "Unknown attribute"（见.ai_changes/0.1/216）
                     self._arg_types if self._arg_types is not None else [],
                     self._kwarg_types if self._kwarg_types is not None else {},
                     self._arg_type_objs, self._kwarg_type_objs)):
             # 方法只能以调用形式出现（a.length()）。属性式调用（a.length）暂不
             # 支持：0.1的调用约定按返回值传指针槽位，方法引用没有可取的函数值
             # （原先在这里返回None，由调用方在未知类型上继续运算而报出内部错误，
-            # 见开发疑问记录196第2条）
+            # 见.ai_changes/0.1/196第2条）
             raise CompilerException(
                 f"Method {symbol_module.display_type_name(caller_type, self._symbol_table)}."
                 f"{self._attr} can not be used as an attribute: "
@@ -8264,7 +8264,7 @@ class AttrOp(Expression):
         仅当本AttrOp确为父CallOp的被调表达式时，才从该调用的实际参数类型中
         提取arg_types与kwarg_types用于方法查找：作为调用实参出现的属性访问
         同样以CallOp为父节点，若一并绑定会把外层调用的实参类型写到实参
-        AttrOp上，使方法查找按错误的参数类型进行（见开发疑问记录116）。
+        AttrOp上，使方法查找按错误的参数类型进行（见.ai_changes/0.1/116）。
         """
         if isinstance(self._parent_item, CallOp) and self._parent_item.is_callee(self):
             # 父调用本身的实参类型可能**含None**（外层调用已经无法确定类型，
@@ -8272,7 +8272,7 @@ class AttrOp(Expression):
             # 只为内层方法查找服务，无法推断时就保持"未绑定"（下游按空参数表
             # 处理，见_known_methods的说明）；原先对None取`.name`会抛Python
             # AttributeError，用户拿到的是内部回溯而不是"Unknown attribute"
-            # （见开发疑问记录259五·F2）。
+            # （见.ai_changes/0.1/259五·F2）。
             parent_arg_types: list = list(self._parent_item.arg_types)
             parent_kwarg_types: dict = dict(self._parent_item.kwarg_types)
             kw_nodes: list = [
@@ -8287,7 +8287,7 @@ class AttrOp(Expression):
             self._kwarg_types = {k: v.name for k, v in parent_kwarg_types.items()}
             # 关键字实参的类型对象：CallOp.kwarg_types给出TypeName，而其它父节点
             # 的kwarg_types可能给出类型表达式（取其return_type），两者都要接受
-            # （见开发疑问记录203二.5）
+            # （见.ai_changes/0.1/203二.5）
             self._kwarg_type_objs = dict(zip(parent_kwarg_types.keys(), kw_nodes))
 
 
@@ -8312,7 +8312,7 @@ class CallOp(Expression):
         self._func_expr: Optional[Expression] = None
         self._func: Optional[FunctionName] = None
         # 解析到的方法声明：虚方法调用需要其身份以定位虚函数表槽位
-        # （见开发疑问记录161）
+        # （见.ai_changes/0.1/161）
         self._method: Optional[MethodName] = None
         self._resolved_name: Optional[str] = None
         self._resolved_async_name: Optional[str] = None
@@ -8320,13 +8320,13 @@ class CallOp(Expression):
         self._is_internal: bool = False
         self._arg_list: list[Optional[Expression]] = []
         self._kwarg_dict: dict[str, Optional[Expression]] = {}
-        # 关键字实参的**书写顺序**（键序列，见开发疑问记录244二.2）：
+        # 关键字实参的**书写顺序**（键序列，见.ai_changes/0.1/244二.2）：
         # _kwarg_dict是普通字典，直接遍历是书写顺序，但set_func折入_arg_list时
         # 按**形参声明顺序**取用，两条顺序自此分道。实参前代码（副作用所在）
         # 按本表渲染，C实参表仍按声明顺序（见front_text）。
         self._kwarg_order: list[str] = []
         # 关键字实参在_arg_list里的下标（键 → 实参下标，见set_func折入处与
-        # 开发疑问记录245二.4）：关键字实参的值须在**书写位置**读进临时量
+        # .ai_changes/0.1/245二.4）：关键字实参的值须在**书写位置**读进临时量
         # （物化），C实参表仍按声明顺序排列，靠本表把两条顺序对上
         # （见_materialized_kwarg_positions与_materialize_kwargs_text）。
         # 未折入_arg_list的关键字实参（函数值调用等）不在此表中，由各自的
@@ -8336,7 +8336,7 @@ class CallOp(Expression):
         # _arg_hoist_temps同一手法，名字按实参下标取一次
         self._kwarg_temps: dict[int, LocalVariableName] = {}
         # 结构体调用实参物化用的临时量（表达式身份 → (表达式, 变量)，见
-        # _struct_arg_temp与开发疑问记录246二.2）：存表达式自身使id在表存活
+        # _struct_arg_temp与.ai_changes/0.1/246二.2）：存表达式自身使id在表存活
         # 期间不会被回收复用；本表随copy(self)与各副本共享（与_kwarg_temps
         # 同一惯例），名字按id取一次故各副本引用的临时量一致
         self._struct_arg_temps: dict[int, tuple[Expression, LocalVariableName]] = {}
@@ -8349,35 +8349,35 @@ class CallOp(Expression):
         self._closure_args: Optional[ClosureCallArgs] = None
         self._inline_mapping: dict[str, str] = {}
         # 语句形式的异步调用（async f();）的丢弃用返回值目标的声明
-        # （见set_discard_returns与开发疑问记录138）
+        # （见set_discard_returns与.ai_changes/0.1/138）
         self._discard_ret_decls: list[str] = []
-        # 丢弃用返回值目标自身（释放代码需要变量名与类型，见开发疑问记录141）
+        # 丢弃用返回值目标自身（释放代码需要变量名与类型，见.ai_changes/0.1/141）
         self._discard_returns: list[LocalVariableName] = []
         # 返回值目标与被调函数返回类型不一致时的中转临时变量
         # （同步调用按目标变量地址接收返回值，目标类型窄于返回类型时越界写入，
-        # 见开发疑问记录145）：与_returns_list一一对应，无需中转的为None
+        # 见.ai_changes/0.1/145）：与_returns_list一一对应，无需中转的为None
         self._ret_temps: list[Optional[LocalVariableName]] = []
         self._ret_temp_decls: list[str] = []
         # 调用无返回值目标时按需建立的临时变量（见_ensure_lazy_ret）：
-        # 其对象只被该临时变量持有，需纳入函数级统一释放（见开发疑问记录191）
+        # 其对象只被该临时变量持有，需纳入函数级统一释放（见.ai_changes/0.1/191）
         self._lazy_ret_temp: Optional[LocalVariableName] = None
         # 多返回值调用出现在**值位置**时按声明的返回类型建立的返回槽位
-        # （见_ensure_tuple_value与开发疑问记录225二.7）：调用的值即由这些槽位
+        # （见_ensure_tuple_value与.ai_changes/0.1/225二.7）：调用的值即由这些槽位
         # 构造出的元组
         self._value_ret_slots: list[LocalVariableName] = []
         # 上述槽位的声明文本（由head_text输出，与丢弃槽位同一手法）
         self._value_ret_slot_decls: list[str] = []
         # 异步多返回值调用的**单目标整元组**目标（`async auto t = two();`，
-        # 见开发疑问记录241二.8）与按声明返回类型建立的返回槽位
+        # 见.ai_changes/0.1/241二.8）与按声明返回类型建立的返回槽位
         self._async_tuple_target: Optional[VariableName] = None
         self._async_tuple_slots: Optional[list[LocalVariableName]] = None
         # 单目标整元组形状里"目标值的来源"是否是返回元组的**唯一成员**
         # （被调方只返回一个值、且该值本身是元组，`f() -> ((T, U) p)`；
-        # 见开发疑问记录256二.2(a)）：此时目标值取 `返回元组->$0`，
+        # 见.ai_changes/0.1/256二.2(a)）：此时目标值取 `返回元组->$0`，
         # 多返回值调用取整个返回元组
         self._async_tuple_source_is_member: bool = False
         # 等待点"逐成员转换"表达式的缓存（见_async_tuple_target_restore_text
-        # 与开发疑问记录256二.2）：目标类型可能与被调方声明的返回类型不同
+        # 与.ai_changes/0.1/256二.2）：目标类型可能与被调方声明的返回类型不同
         # （`async (int32, int32) d = pairFirst(...)`，pairFirst返回double）。
         # 转换推迟到等待点，故按需建立并缓存（名字在多个等待点必须一致）。
         # 键为目标类型的C名；实例化/内联会换掉类型，副本重置为空
@@ -8389,10 +8389,10 @@ class CallOp(Expression):
         self._ret_temps_source: Optional[list[VariableName]] = None
         # 被调方的类型是泛型占位符（泛型函数体里的`g(x)`，g的类型是F）：
         # 模板上取不到returns，可调用性、实参校验与返回值处理都要等实例化之后
-        # 重新判定（见_check_callable与_resolve_deferred_callee，开发疑问记录218二.1）
+        # 重新判定（见_check_callable与_resolve_deferred_callee，.ai_changes/0.1/218二.1）
         self._deferred_generic_callee: bool = False
         # **接收者本身是类型参数**的成员调用（泛型体内的`x.toString()`、
-        # `this.v.toString()`、`a[0].toString()`，见开发疑问记录223二.1）：
+        # `this.v.toString()`、`a[0].toString()`，见.ai_changes/0.1/223二.1）：
         # 方法查找与绑定同样要等实例化（_deferred_generic_callee是"被调方类型
         # 待定"，本条是"接收者类型待定"；两条路径都汇入_resolve_deferred_callee）
         self._deferred_generic_receiver: bool = False
@@ -8404,16 +8404,16 @@ class CallOp(Expression):
         # （与__make_variable_ref查表用的名字一致）；未推迟时为None
         self._deferred_overload_name: Optional[str] = None
         # 调用语句的异常保护：存放"实参求值前的异常缓存值"的局部变量名
-        # （见front_text与开发疑问记录200二.5）；按需建立，故初值为None
+        # （见front_text与.ai_changes/0.1/200二.5）；按需建立，故初值为None
         self._exc_before_name: Optional[str] = None
         # 实参求值前的**槽位**快照（与$$exc快照配套，见exc_before_text）：
         # 跨实参短路要区分"本语句先前的实参上报了异常"与"进入本语句时就有
         # 正在传播的异常"（清理路径上的生成析构/释放调用属于后者，必须照常执行）
         self._lexc_before_name: Optional[str] = None
         # 返回值转换序列的短路守卫：存放"转换序列开始前的异常缓存值"的局部变量名
-        # （见_ret_convert_text与37.txt二.4）；按需建立，故初值为None
+        # （见_ret_convert_text与232.txt二.4）；按需建立，故初值为None
         self._conv_exc_name: Optional[str] = None
-        # **成员目标**的浮点->整型转换守卫（见开发疑问记录249二.4与
+        # **成员目标**的浮点->整型转换守卫（见.ai_changes/0.1/249二.4与
         # _ret_convert_text）：返回值下标 → ($$exc快照名, 槽位快照名, 转换临时量名)。
         # 与_ret_temps同一生命周期：front_text可能被求值多次，名字须复用，
         # 否则同一段C里出现两份转换与写回（_ensure_ret_temps重建中转量时清空）
@@ -8424,11 +8424,11 @@ class CallOp(Expression):
         # 而restore_text的输出到多个等待点，名字必须稳定。
         self._restore_conv_guard_names: dict[int, tuple[str, str, str]] = {}
         # 同步调用实参里含"非调用形式上报助手"（浮点->整型转换、整数除法/取模）时
-        # 提升出来的临时量（实参下标 → 变量，见_sync_arg_texts与开发疑问记录236）：
+        # 提升出来的临时量（实参下标 → 变量，见_sync_arg_texts与.ai_changes/0.1/236）：
         # 助手在守卫**之前**求值并同步异常，守卫据此跳过被调方
         self._arg_hoist_temps: dict[int, LocalVariableName] = {}
         # 异步结构体调用（闭包/函数值）在**调用点**为在飞任务多记一次持有的
-        # Function指针临时变量名（见_fn_hold_name与开发疑问记录224二.2）；按需建立
+        # Function指针临时变量名（见_fn_hold_name与.ai_changes/0.1/224二.2）；按需建立
         self._fn_hold_name: Optional[str] = None
 
     def add_arg(self, expr: Expression, arg_name: Optional[str]) -> None:
@@ -8447,7 +8447,7 @@ class CallOp(Expression):
         if arg_name is not None:
             self._had_set_args_num = None
             # 关键字实参的键与被调方形参表同名：形参名与C关键字同名时，形参表
-            # 已按改名形式登记（见FunctionName与开发疑问记录209），故这里也要
+            # 已按改名形式登记（见FunctionName与.ai_changes/0.1/209），故这里也要
             # 过同一套改名，否则按名匹配（含运行期Function.argNames）会找不到
             key: str = mangle_bare_c_name(arg_name)
             if key in self._kwarg_dict:
@@ -8468,7 +8468,7 @@ class CallOp(Expression):
     def resolve_arg_overloads(self, callee_name: str, symbol_table: SymbolTable) -> None:
         """按被调方（自由函数）声明的形参类型解析实参里的重载名占位。
 
-        见DeferredOverloadRef与开发疑问记录45二.10：命令流里实参先于被调方
+        见DeferredOverloadRef与.ai_changes/0.1/45二.10：命令流里实参先于被调方
         入栈，实参位置的重载名（`call(ov, 41)`的`ov`）在被调方解析出来之前
         无法按形参类型解析。本方法在被调方引用入栈时调用（被调方**重载**时
         必须在此之前解出：被调方自身还要按实参类型走一次重载解析，见
@@ -8528,7 +8528,7 @@ class CallOp(Expression):
         resolve_deferred_arg_overloads(self._arg_list, self._kwarg_dict, hint_types)
 
     def _resolve_deferred_arg_overloads(self, callee_expr: Expression) -> None:
-        """按已知的被调方形状解析实参里的重载名占位（见开发疑问记录45二.10）。
+        """按已知的被调方形状解析实参里的重载名占位（见.ai_changes/0.1/45二.10）。
 
         覆盖两类被调方：**非重载的自由函数**（`call(ov, 41)`里`call`只有一个
         声明时被调方不走compiler_vm的重载分支，形参表在set_func里才够得着）
@@ -8554,8 +8554,8 @@ class CallOp(Expression):
         """获取位置参数的类型列表。
 
         字面量实参给出**带标记的类型对象**（见Literal.overload_argument_type
-        与开发疑问记录44二.5）：方法调用的重载解析经AttrOp._set_expected_type
-        取用本表（见开发疑问记录116），单实参字面量判定据此识别实参是字面量
+        与.ai_changes/0.1/44二.5）：方法调用的重载解析经AttrOp._set_expected_type
+        取用本表（见.ai_changes/0.1/116），单实参字面量判定据此识别实参是字面量
         还是同类型的变量。标记只在类型对象的副本上、且只被重载解析的单实参
         判定读取；本表的其它取用方（如函数的按名解析，见compiler_vm）只读
         `.name`，不受影响。
@@ -8564,7 +8564,7 @@ class CallOp(Expression):
                 for arg in self._arg_list]
 
     def _check_kwarg_names(self) -> None:
-        """校验关键字实参的形参名（见开发疑问记录197一.6）。
+        """校验关键字实参的形参名（见.ai_changes/0.1/197一.6）。
 
         关键字实参在set_func中按形参名折入位置实参（见set_func），形参名不匹配
         者既不折入也不报错，原先被静默丢弃——如add(1, 2, bogus=3)中bogus从未被
@@ -8573,16 +8573,16 @@ class CallOp(Expression):
         - 该形参不得已由位置实参给出（否则同一形参被赋值两次，实参个数校验会
           得出令人误解的"缺少实参"）。
         形参名取不到的调用（闭包/函数值）不做静态检查：其形参名只在运行期由
-        Function结构体的argNames给出（见ClosureCallArgs与开发疑问记录197一.6）。
+        Function结构体的argNames给出（见ClosureCallArgs与.ai_changes/0.1/197一.6）。
         """
         if len(self._kwarg_dict) == 0 or not isinstance(self._func, FunctionName):
             return
         declared: list[str] = list(self._func.arg_names)
         positional_count: int = len(self._arg_list) - (1 if self._call_dynamic else 0)
         for name in self._kwarg_dict:
-            # 报文里的名字按源码写法给出（见开发疑问记录221二.8）：形参名与
+            # 报文里的名字按源码写法给出（见.ai_changes/0.1/221二.8）：形参名与
             # 关键字名在内部都按C名登记（见mangle_bare_c_name），直接打印会
-            # 露出`pow$c`（见开发疑问记录243五·6）
+            # 露出`pow$c`（见.ai_changes/0.1/243五·6）
             shown: str = symbol_module.demangle_c_keyword(name)
             if name not in declared:
                 raise CompilerException(
@@ -8596,7 +8596,7 @@ class CallOp(Expression):
                     f"(as a positional and as a keyword argument).", self._src_info)
 
     def _check_method_value_kwarg_names(self) -> None:
-        """方法值调用的关键字实参检查：接收者只能位置传（见开发疑问记录46二.9）。
+        """方法值调用的关键字实参检查：接收者只能位置传（见.ai_changes/0.1/46二.9）。
 
         `auto s = C.sm; s(c = c, x = 5)`原先落到运行期（Function.argNames里没有
         `c`，调用被`unexpected keyword argument`拒绝）；改前即无接收者的源码名
@@ -8671,7 +8671,7 @@ class CallOp(Expression):
             # （见_convert_struct_args）。原先这类调用的实参**完全不校验**：
             # 类型不符的实参一路生成到C——C编译器报"incompatible pointer to integer
             # conversion"之类的错误，或者（实参是局部变量等不触发C诊断的形状）按
-            # 错误类型读实参而崩溃（见开发疑问记录217五）
+            # 错误类型读实参而崩溃（见.ai_changes/0.1/217五）
             struct_args: Optional[list[TypeName]] = self._convert_struct_args
             if struct_args is not None and len(struct_args) == len(self._arg_list):
                 # 只在与实参个数一致时采用（形参多于实参的调用由运行期按
@@ -8685,7 +8685,7 @@ class CallOp(Expression):
 
         实参元组原先按各实参表达式的类型构造，被调函数的$async包装按其形参
         类型解包：两侧类型不一致时（如以整型字面量调用double形参）按错误类型
-        读取成员（见开发疑问记录145）。故按声明类型构造元组，实参在填充时由
+        读取成员（见.ai_changes/0.1/145）。故按声明类型构造元组，实参在填充时由
         C隐式转换（与同步调用按形参类型传参一致）。
         """
         declared: list[TypeName] = self._callee_arg_types
@@ -8697,7 +8697,7 @@ class CallOp(Expression):
         返回元组原先按各返回值目标的类型构造，被调函数的$async包装按其返回
         类型写入（如以int目标接收size_t返回值时按8字节写入4字节的成员，
         越界覆盖相邻成员）：故按声明类型构造元组，取回时由restore_text按C隐式
-        转换赋给目标（见开发疑问记录145）。
+        转换赋给目标（见.ai_changes/0.1/145）。
         """
         declared: list[TypeName] = self._callee_return_types
         if 0 < len(declared) == len(self._returns_list):
@@ -8709,7 +8709,7 @@ class CallOp(Expression):
         # 不建立异步实参元组/监听器。异步路径会把接收者`[]`物化为元组成员并
         # 生成其析构调用，而空数组字面量的元素类型未知、取不到析构名
         # （实测"Element type not specified"）；折叠后该表达式就是字面量0，
-        # 与`async uint64 n = 0;`同形（见开发疑问记录264五·D20）。
+        # 与`async uint64 n = 0;`同形（见.ai_changes/0.1/264五·D20）。
         if self._call_dynamic and self._method is not None \
                 and self._method.bare_name == "length" \
                 and len(self._arg_list) == 1 \
@@ -8723,7 +8723,7 @@ class CallOp(Expression):
         for arg in self._arg_list:
             result._args_tuple.add_value(arg)
         result._args_tuple.finish(self._async_arg_types())
-        # 关键字实参按**书写顺序**求值（见开发疑问记录244二.2）：元组成员的位置
+        # 关键字实参按**书写顺序**求值（见.ai_changes/0.1/244二.2）：元组成员的位置
         # 必须按声明顺序（被调方的$async包装按$0/$1/...读），故只把各实参前代码的
         # 输出顺序调成书写顺序——位置实参写在关键字实参之前，保持原下标；关键字
         # 实参按_kwarg_order取（折入_arg_list的是**声明顺序**，不能照它渲染）。
@@ -8731,7 +8731,7 @@ class CallOp(Expression):
         # 一律按声明顺序求值，只有函数值调用的运行期按名匹配那条路径是书写顺序
         # （见探针agExpl244B/k3_async、k6_async2、k8_async_shapes）。
         result._args_tuple.set_eval_order(result._async_arg_eval_order())
-        # 实参的值**物化**到临时量（见开发疑问记录245二.4、246二.1）：值的读取
+        # 实参的值**物化**到临时量（见.ai_changes/0.1/245二.4、246二.1）：值的读取
         # 从元组填充时（成员/声明顺序）提前到该成员前代码之后的**书写位置**——
         # 成员位置不变，故$async包装仍按$0/$1/...读；与同步路径同一口径
         # （见_materialize_args_text与TupleRef.set_materialize_members）。
@@ -8768,7 +8768,7 @@ class CallOp(Expression):
         return order
 
     def set_discard_returns(self) -> None:
-        """为语句形式的调用建立丢弃用的返回值目标（见开发疑问记录138、224二.3）。
+        """为语句形式的调用建立丢弃用的返回值目标（见.ai_changes/0.1/138、224二.3）。
 
         async f();作为语句时不产生赋值目标：调用方原先以rets=NULL入队，而
         被调函数的$async包装会把返回值写入returns->$i（工作线程中解引用
@@ -8776,7 +8776,7 @@ class CallOp(Expression):
         作为返回值目标——结果照常经返回元组取回后丢弃，与同步的表达式语句
         （f();）一致。
 
-        **同步**的语句形式调用同样需要（见开发疑问记录224二.3）：返回多个值的
+        **同步**的语句形式调用同样需要（见.ai_changes/0.1/224二.3）：返回多个值的
         函数作语句时（`two(1);`）原先落到_ensure_lazy_ret：为它造**一个**元组
         类型的临时变量、按一个返回槽位渲染，生成的C报`too few arguments to
         function call`。单返回值的同步调用仍走_ensure_lazy_ret（产物与原先
@@ -8784,14 +8784,14 @@ class CallOp(Expression):
 
         丢弃变量不登记符号表（与赋值目标为_的丢弃变量一致），其声明由
         head_text输出；返回值对象由返回元组持有，等待之后随返回元组的释放
-        一并销毁（见开发疑问记录141、192）。
+        一并销毁（见.ai_changes/0.1/141、192）。
         """
         if len(self._returns_list) > 0:
             # 已有返回值目标（赋值形式）：无需处理
             return
         ret_types: list[TypeName] = self._callee_return_types
         if len(ret_types) == 0:
-            # 无返回值的函数：rets保持NULL（见开发疑问记录121）
+            # 无返回值的函数：rets保持NULL（见.ai_changes/0.1/121）
             return
         if len(ret_types) == 1:
             # 同步单返回值：沿用_ensure_lazy_ret的惰性临时变量（产物与原先相同）；
@@ -8830,14 +8830,14 @@ class CallOp(Expression):
 
         与returns_list（本次调用的返回值目标，由赋值语句按目标个数设置）不同：
         本属性是函数签名里写出的返回值个数。整数元组解包的判定要看前者
-        （见statement._is_whole_tuple_assign与开发疑问记录216）。
+        （见statement._is_whole_tuple_assign与.ai_changes/0.1/216）。
         间接调用（函数值）取不到类型时给0，判定按"不是多返回值调用"处理。
         """
         return len(self._callee_return_types)
 
     @property
     def _own_arg_temporaries(self) -> tuple[VariableName, ...]:
-        """获取本调用**实参位置**上"转交所有权"的临时变量（见开发疑问记录208）。
+        """获取本调用**实参位置**上"转交所有权"的临时变量（见.ai_changes/0.1/208）。
 
         **原生的**被调方要并入"转交所有权的实参"的承载临时变量：转交所有权的
         实参（数组字面量等）不出现在used_variables中，其临时变量不会被块机制
@@ -8845,7 +8845,7 @@ class CallOp(Expression):
         不接管所有权，实参那一次计数因而只增不减（实测`a.concat([7, 8])`每轮
         泄漏40字节、`a => { [2:0:-1] = [7, 8]; }`同样）。
 
-        非原生被调方（Viola源码定义的函数）**同样**要登记（见开发疑问记录212二.4
+        非原生被调方（Viola源码定义的函数）**同样**要登记（见.ai_changes/0.1/212二.4
         的专项验证结论）：被调方只是**借用**形参（形参的C声明不转移所有权，
         函数级统一释放只覆盖本函数体声明的变量与返回值槽位，形参不在其中），
         尾递归被调方的入口retain与出口release针对的是**槽位自持的那一份**、两者
@@ -8853,10 +8853,10 @@ class CallOp(Expression):
         登记，实测（p212M_tup_percall：`calls(k, acc + tup((1,2), 1))`）**每次调用
         泄漏一个字面量**：200次净增13332字节、2000次净增96024字节（≈48字节/次，
         与调用次数成正比）；同样形状换成原生被调方（`a.concat([7,8])`）早已修复
-        （见开发疑问记录208），尾递归回跳那条路径也已修复（见开发疑问记录211二.5），
+        （见.ai_changes/0.1/208），尾递归回跳那条路径也已修复（见.ai_changes/0.1/211二.5），
         本次补上的是"非原生被调方的普通调用"这条剩下的路径。
 
-        **函数值调用**（经Function结构体）同样要登记（见开发疑问记录213二.2的
+        **函数值调用**（经Function结构体）同样要登记（见.ai_changes/0.1/213二.2的
         专项验证结论）：被调方在编译期不可知，但"形参不转移所有权"这一点与
         非原生被调方完全一致——闭包体与被调函数的形参槽位约定相同（形参只是
         借用，函数级统一释放只覆盖本函数体声明的变量与返回值槽位），故实参
@@ -8864,7 +8864,7 @@ class CallOp(Expression):
         改前净增约48字节/次（元组）、约56字节/次（数组字面量）——与开发疑问
         记录212三.2修掉的普通调用同一形状；改后净增0字节，返回值仍正确。
 
-        **异步**调用同样登记（第243轮修正，见开发疑问记录243五·12）：实参被打包进
+        **异步**调用同样登记（第243轮修正，见.ai_changes/0.1/243五·12）：实参被打包进
         本次调用自己分配的实参元组（见as_async），元组**另持**一份对象计数
         （ClosureCallArgs.front_text对每个对象成员retain），故元组自身的释放不会
         归还承载临时量的那一份——改前此处以"由元组释放"为由整条跳过登记，字面量
@@ -8880,7 +8880,7 @@ class CallOp(Expression):
         基类的表达式图遍历到不了，故按本属性在**每一层调用**上各自登记（基类
         遍历对每个节点取用本属性，见declared_temporaries）：原先只在顶层调用
         登记一份，嵌套调用的实参临时量因此从不被释放——`dirname(join([...]))`
-        的内层join的数组字面量实参每轮泄漏224字节（见开发疑问记录210二.4）。
+        的内层join的数组字面量实参每轮泄漏224字节（见.ai_changes/0.1/210二.4）。
 
         :return: 本调用实参位置上待由所属语句释放的临时变量。
         """
@@ -8914,7 +8914,7 @@ class CallOp(Expression):
         无人读取（不出现在任何语句的used_variables里），只能在函数级统一释放
         这一路径上归还（与_lazy_ret_temp同一条路径）。异步的丢弃槽位**不**登记：
         其对象由本次调用的返回元组持有，等待之后随返回元组的释放一并销毁，
-        再释放一次会把仍在元组里的对象析构掉（见开发疑问记录138、141、192）。
+        再释放一次会把仍在元组里的对象析构掉（见.ai_changes/0.1/138、141、192）。
         """
         result: list[VariableName] = []
         if self._lazy_ret_temp is not None:
@@ -8943,7 +8943,7 @@ class CallOp(Expression):
         return []
 
     def _ensure_ret_temps(self) -> None:
-        """按需为返回值目标建立与被调函数返回类型一致的中转临时变量（见开发疑问记录145）。
+        """按需为返回值目标建立与被调函数返回类型一致的中转临时变量（见.ai_changes/0.1/145）。
 
         同步调用按"目标变量的地址"逐个传递返回值指针，被调函数按自身声明的返回
         类型写入：目标变量窄于返回类型时（如以int接收size_t）越界覆盖相邻变量，
@@ -8992,14 +8992,14 @@ class CallOp(Expression):
     def _ret_convert_text(self) -> str:
         """获取把中转变量按隐式转换赋给返回值目标的代码（无中转时为空）。
 
-        成员之间短路（见37.txt二.4的答复）：第二个及以后的**浮点->整型**转换以
+        成员之间短路（见232.txt二.4的答复）：第二个及以后的**浮点->整型**转换以
         "转换序列开始以来的异常缓存值未变"为守卫。同一次调用的多个成员同时转换
         失败时（`int8 m, int32 n = two(0.0/0.0, 3.0e9);`），两次助手调用都排在
         本段里、语句末尾的跳转之前——第二个失败按"后抛优先"抢成主异常、第一条
-        退到suppressed链上（见37.txt一.37）。守卫使第一条失败之后不再尝试后续
+        退到suppressed链上（见232.txt一.37）。守卫使第一条失败之后不再尝试后续
         转换：异常缓存与快照不同即说明本次序列里已有转换上报，本成员的助手调用
         与写回一并跳过（同步用带开关的float_int_sync_exc_text——本段的唯一上报点
-        就是这些助手，见37.txt二.4"关闭开关即零开销"）。
+        就是这些助手，见232.txt二.4"关闭开关即零开销"）。
 
         用快照比较而不是`$$exc == NULL`：finally体在异常传播路径上执行时$$exc
         本就非空，那种情况下本次调用的转换仍须照常执行（与调用自身的保护式守卫
@@ -9015,8 +9015,8 @@ class CallOp(Expression):
                 continue
             # 返回值槽位在C层为指针形参，赋值需解引用（is_return）。
             # 中转变量为被调函数的返回类型：赋给父类类型的目标时补显式C转换
-            # （见开发疑问记录159），浮点->整型时走运行期检查助手
-            # （见float_int_convert_text与开发疑问记录232三；被调方返回float64、
+            # （见.ai_changes/0.1/159），浮点->整型时走运行期检查助手
+            # （见float_int_convert_text与.ai_changes/0.1/232三；被调方返回float64、
             # 调用方以int接收的转换原先在此静默截断/UB）
             deref: str = "*" if target.is_return else ""
             converted: Optional[str] = float_int_convert_text(
@@ -9025,11 +9025,11 @@ class CallOp(Expression):
             if converted is None:
                 converted = implicit_cast_prefix(temp.type, target.type) + temp.name
             if is_convert:
-                # 失败赋值不得写入转换回退值（开发疑问记录249二.4，250二.5/二.6）：
+                # 失败赋值不得写入转换回退值（.ai_changes/0.1/249二.4，250二.5/二.6）：
                 # 返回值目标的转换写回发生在本段（AssignStmt的单目标分支看不到
                 # CallOp右值，见statement._inner_text），原先`this.n = makeNan();`
                 # （被调方返回float64、成员为int32）在助手上报ValueError之后照常
-                # 写入回退值0、旧值丢失。250起按54.txt二.5的答复推广到全部目标：
+                # 写入回退值0、旧值丢失。250起按249.txt二.5的答复推广到全部目标：
                 # 局部量/形参/返回值槽位/成员的转换失败都不写回退值。
                 # 与statement.py同一写法：先转换进临时量，本段求值未新增异常
                 # 才写入目标。快照比较而不是判空：清理路径进入本调用时$$exc与
@@ -9101,7 +9101,7 @@ class CallOp(Expression):
             new_expr._kwarg_dict[k] = arg.as_inline(new_expr._inline_mapping)
             new_expr._inline_mapping.update(new_expr._kwarg_dict[k].inline_mapping)
         # 整元组目标的延迟转换缓存引用了返回元组文本，内联后不能沿用
-        # （见开发疑问记录256二.2）
+        # （见.ai_changes/0.1/256二.2）
         new_expr._async_tuple_convert = None
         new_expr._async_tuple_conv_guard = None
         if new_expr._func_expr is not self._func_expr:
@@ -9111,10 +9111,10 @@ class CallOp(Expression):
         return new_expr
 
     def check_tail_recursive(self, func_name: str) -> "CallOp":
-        """把满足尾递归条件的自调用改写为跳回本函数开头的循环（见开发疑问记录209、211）。
+        """把满足尾递归条件的自调用改写为跳回本函数开头的循环（见.ai_changes/0.1/209、211）。
 
         被调方由不带接收者表达式的 VariableRef 直接引用时（普通函数自递归），只要名字
-        与本函数相同即可转换——**多返回值同样支持**（见开发疑问记录240）：循环回跳后
+        与本函数相同即可转换——**多返回值同样支持**（见.ai_changes/0.1/240）：循环回跳后
         本函数的返回槽位指针就是被调方写返回值的槽位指针（自调用按身份把本函数的返回
         槽位逐个传下去），末轮迭代写槽位与递归版本的逐层写同一批槽位等价；转换本身
         不需要在回跳前搬运返回值。多返回值的安全前提是"赋值目标恰为本函数的返回槽位、
@@ -9125,10 +9125,10 @@ class CallOp(Expression):
         分派**（见_call_dynamic，接收者作为_arg_list[0]、经虚表调用），子类可以重写该
         方法；若把自调用改写成"跳回本函数开头"，就会绕过虚表分派、在子类实例上执行基类
         实现——语义错误。故方法自递归还要额外满足"运行时必然调用到本函数自身"的判据
-        （见_method_self_call_targets_this_function，开发疑问记录211三：**方法所在类
+        （见_method_self_call_targets_this_function，.ai_changes/0.1/211三：**方法所在类
         非泛型、且没有子类重写该方法**时才允许优化，判据取保守方向、无法判定即不优化），
         不满足时保持"普通递归调用"原样返回（深递归仍会栈溢出，属既有行为，
-        见开发疑问记录210二.8）。判据取_func_expr而非_func，正是为了区分两类自调用；
+        见.ai_changes/0.1/210二.8）。判据取_func_expr而非_func，正是为了区分两类自调用；
         TailRecursiveCall.from_call_op中的内部不变量检查保留，作为真正的内部防线。
         """
         if isinstance(self._func, FunctionName) and func_name == self._func.name:
@@ -9140,7 +9140,7 @@ class CallOp(Expression):
                 method: Optional[MethodName] = self._method
                 if method is not None and method.cls is not None:
                     # 记下"本趟为这个类的这个虚方法身份下发过优化"：之后才登记进来的
-                    # 重写事实据此把相关模块标记为重编（见开发疑问记录212二.1；
+                    # 重写事实据此把相关模块标记为重编（见.ai_changes/0.1/212二.1；
                     # 身份取virtual_identity，见213二.9）
                     symbol_module.note_method_tail_recursive_applied(
                         method.cls.name, method.virtual_identity)
@@ -9148,7 +9148,7 @@ class CallOp(Expression):
         return self
 
     def _is_static_self_call(self) -> bool:
-        """判断本调用是否为"静态方法对自身的静态调用"（见开发疑问记录212二.20）。
+        """判断本调用是否为"静态方法对自身的静态调用"（见.ai_changes/0.1/212二.20）。
 
         静态方法（含`fn`方法与泛型静态方法的实例）不参与虚分派：调用点在编译期按
         静态类型（类名或对象变量的静态类型）解析到**唯一**的实现，子类重写不会改变
@@ -9167,11 +9167,11 @@ class CallOp(Expression):
         return method.bare_name != "__new__" and method.bare_name != "__del__"
 
     def _method_self_call_targets_this_function(self) -> bool:
-        """判断本调用是否为"运行时必然调用到本函数自身"的方法自递归（见开发疑问记录211三）。
+        """判断本调用是否为"运行时必然调用到本函数自身"的方法自递归（见.ai_changes/0.1/211三）。
 
-        背景：方法自递归原先一律不优化（见开发疑问记录210二.8），因为实例方法经接收者
+        背景：方法自递归原先一律不优化（见.ai_changes/0.1/210二.8），因为实例方法经接收者
         的虚函数表分派，子类重写时"跳回本函数开头"会在子类实例上执行基类实现。本轮
-        按开发疑问记录211三的答复放开：**只有在方法所在类非泛型、且没有子类重写该方法
+        按.ai_changes/0.1/211三的答复放开：**只有在方法所在类非泛型、且没有子类重写该方法
         时才允许优化**；"没有重写"由编译器判定，判据先取保守方向——任何一项无法判定即
         返回False（不优化），宁可保留普通递归调用（其深层会栈溢出、属既有行为），也不
         改变语义。
@@ -9189,8 +9189,8 @@ class CallOp(Expression):
            实例与伪实例）——这些方法的C名在调用点静态解析、不占虚槽位，其"唯一实现"
            另有保证（见MethodName.is_virtual的说明），本判据不覆盖；
         ③ 所在类是非泛型的普通类（泛型类模板与泛型实例的方法名由实例化产生，见
-           开发疑问记录102）、不是接口（接口无实现体）、且实例结构体含$$vtable（编译器
-           内置的string等类型与运行库共用C结构体、不经$$vtable分派，见开发疑问记录170(a)）；
+           .ai_changes/0.1/102）、不是接口（接口无实现体）、且实例结构体含$$vtable（编译器
+           内置的string等类型与运行库共用C结构体、不经$$vtable分派，见.ai_changes/0.1/170(a)）；
         ④ 接收者是本方法体的this形参：与形参表首名比对（_func.arg_names[0]，即_this——
            前端把this关键字解析为_this，且用户变量不允许叫_this，探针p211A_tco_shadow
            实测"Variable _this is already declared."），且其静态类型必须就是方法所在的
@@ -9200,13 +9200,13 @@ class CallOp(Expression):
         ⑥ 本编译单元符号表内所有后代类（沿parent链判定）在该身份上都解析到本函数
            （即没有任何子类重写该方法；子类若不重写，继承副本的C名与基类一致——
            实测main$B的方法表里继承副本名为main$A$acc$_0$_0，见p211A_diag3.py）；
-        ⑦ **别的模块**里的后代类也不重写它（见开发疑问记录212二.1）：重写者可能
+        ⑦ **别的模块**里的后代类也不重写它（见.ai_changes/0.1/212二.1）：重写者可能
            定义在另一个模块（乙导入甲，故编译甲时乙的类还不在符号表里），故按
            symbol的跨模块类登记表查询（那个表由各模块编译/跳过时登记，见
            symbol.class_method_overridden_elsewhere）。
 
         注：原判据还要求"本实现不是祖先类中同一身份的另一个实现"（自身是重写者时
-        保守不优化，见p211A_report.md的残余问题）。该条已按开发疑问记录212二.2的
+        保守不优化，见p211A_report.md的残余问题）。该条已按.ai_changes/0.1/212二.2的
         答复放宽：接收者就是本方法体的this，进入本实现本身就说明运行时分派在此
         对象上落到本实现，自调用点上的再次分派会落到同一个槽位内容，故自身是
         重写者时优化同样安全。
@@ -9243,19 +9243,19 @@ class CallOp(Expression):
         # ⑥ 本编译单元内的后代类都不重写它
         if self._method_identity_implemented_elsewhere(cls, method) is not None:
             return False
-        # ⑦ 别的模块里的后代类也不重写它（跨模块判据，见开发疑问记录212二.1）。
+        # ⑦ 别的模块里的后代类也不重写它（跨模块判据，见.ai_changes/0.1/212二.1）。
         # 登记表里没有本类（本模块本次编译尚未登记）时同样返回None：那时"本类没有
         # 后代"这个结论本就没依据——但本模块的这次编译若真的下发了优化，结算
         # （symbol.finish_class_facts_pass）会因"本趟出现了新事实"而要求重跑一趟，
-        # 那时判据看到的事实集才是完整的（见开发疑问记录212二.1）。
+        # 那时判据看到的事实集才是完整的（见.ai_changes/0.1/212二.1）。
         # 身份按virtual_identity比对（裸名＋形参类型名元组）：同名不同形参的重载
-        # 是两个身份，不会让彼此失去优化（见开发疑问记录213二.9）
+        # 是两个身份，不会让彼此失去优化（见.ai_changes/0.1/213二.9）
         return symbol_module.class_method_overridden_elsewhere(
             cls.name, method.virtual_identity) is None
 
     def _method_identity_implemented_elsewhere(self, cls: ClassName,
                                                method: MethodName) -> Optional[str]:
-        """在本编译单元的后代类中查找同一虚方法身份的其它实现（见开发疑问记录211三）。
+        """在本编译单元的后代类中查找同一虚方法身份的其它实现（见.ai_changes/0.1/211三）。
 
         返回找到的第一个"不是本函数"的实现的C名（放弃优化的判据），全部指向本函数时
         返回None。身份的判据与虚槽位一致（见MethodName.virtual_identity），C名与
@@ -9264,7 +9264,7 @@ class CallOp(Expression):
 
         本单元符号表里的类（含本文件后面声明的类、以及从导入模块带进来的类）：
         泛型实例化还会在编译过程中新增类，故**不缓存**枚举结果。
-        祖先链方向不再查：本实现自身是重写者时也允许优化（见开发疑问记录212二.2，
+        祖先链方向不再查：本实现自身是重写者时也允许优化（见.ai_changes/0.1/212二.2，
         理由见_method_self_call_targets_this_function）；**别的模块**里的后代由
         跨模块判据负责（见同处判据⑦）。
         """
@@ -9300,7 +9300,7 @@ class CallOp(Expression):
         return None
 
     def _classes_in_unit(self) -> list[ClassName]:
-        """列出本编译单元符号表中登记的全部类（见开发疑问记录211三的判据⑥）。
+        """列出本编译单元符号表中登记的全部类（见.ai_changes/0.1/211三的判据⑥）。
 
         每一次判定都重新枚举：泛型实例化会在编译过程中新增类，缓存会漏看它们。
         """
@@ -9312,7 +9312,7 @@ class CallOp(Expression):
 
     @property
     def touches_wrapper_object(self) -> bool:
-        """本次调用是否涉及wrapper/unsafe类的对象（见开发疑问记录244二.1）。
+        """本次调用是否涉及wrapper/unsafe类的对象（见.ai_changes/0.1/244二.1）。
 
         涉及=以下任一成立：
         - 被调**方法的声明类**是wrapper/unsafe类（`c.bump(1)`、静态方法与构造
@@ -9330,7 +9330,7 @@ class CallOp(Expression):
         if self._method is not None and _is_wrapper_or_unsafe_class(self._method.cls):
             return True
         # 变量里存着的**方法值**（`auto mv = w.probe; async int r = mv(5);`，
-        # 见开发疑问记录244五·32）：调用经函数结构体走，_method为空、接收者
+        # 见.ai_changes/0.1/244五·32）：调用经函数结构体走，_method为空、接收者
         # 也不在实参表里（绑定形态的接收者被值捕获），单看这次调用的类型认不出
         # 它落在wrapper类的方法上——实测该形状仍上工作线程、并发写unsafe成员
         # 丢失更新（探针agExpl244A/p03_lostupdate：4任务×2000得7033/6118）。
@@ -9370,7 +9370,7 @@ class CallOp(Expression):
         _calls_unsafe_class_method）；编译器内置类（string/file/异常族）的静态
         类型已被is_source_wrapper命中，也不在此列。
 
-        **具体类**的实参同样在列（本轮探索发现并补齐，见开发疑问记录245五）：
+        **具体类**的实参同样在列（本轮探索发现并补齐，见.ai_changes/0.1/245五）：
         静态类型是普通类、动态类型是wrapper派生类的形状（`class Base{...}` +
         `wrapper class WDerived extends Base{...}` + `Base b = w; async f(b);`）
         静态判据与"只查接口实参"的旧判据都看不到——实测4个任务各2000次递增得
@@ -9410,7 +9410,7 @@ class CallOp(Expression):
     def _statically_unmanaged_class(cls: ClassName) -> bool:
         """判断一个具体类的实例是否**恒不**按wrapper/unsafe类对象参与串行化。
 
-        见开发疑问记录246二.7的答复"如果实现起来不难，可以现在做"：静态类型是
+        见.ai_changes/0.1/246二.7的答复"如果实现起来不难，可以现在做"：静态类型是
         **final**类时，运行期动态类型就是该类自身（编译器在类声明处拒绝继承它：
         `Class X is final and can not be inherited.`，见symbol读取父类的分支），
         而该类自身的祖先链上没有任何wrapper/unsafe类时其类型信息的$flags恒为0
@@ -9420,14 +9420,14 @@ class CallOp(Expression):
         多一次判定）。
 
         非final的具体类可被wrapper/unsafe类继承（`class Base` + `wrapper class
-        WDerived extends Base`，见开发疑问记录245五·33/F7的实测形状），动态类型
+        WDerived extends Base`，见.ai_changes/0.1/245五·33/F7的实测形状），动态类型
         要到运行期才知道，必须保留判定。**接口**同理（实现者可能是任意wrapper
         类），一律保留。
 
         更宽的"编译期常量折叠"（"整个项目里没有该类的wrapper/unsafe后代"）需要
         全项目的后代事实表——现有跨模块类登记表（_CLASS_PARENT）不记wrapper/
         unsafe标记，且渲染发生在各模块编译途中、后编译模块的类还不可见，做对
-        需要扩展登记记录并接入"新事实到期即重编"的第二趟判据（见开发疑问记录
+        需要扩展登记记录并接入"新事实到期即重编"的第二趟判据（见.ai_changes/0.1/
         246二.7的答复留待0.2）。本判据只认**编译期无条件成立**的形状。
         """
         if cls.is_interface:
@@ -9522,7 +9522,7 @@ class CallOp(Expression):
 
     @property
     def _uses_managed_enqueue(self) -> bool:
-        """本次异步调用是否改用"运行期判定的串行化"入队（见开发疑问记录245二.9）。
+        """本次异步调用是否改用"运行期判定的串行化"入队（见.ai_changes/0.1/245二.9）。
 
         判据：静态判据（touches_wrapper_object）未命中，但实参（含接收者）
         里有"运行期才知道会不会碰到wrapper/unsafe类对象"的候选——其动态类型
@@ -9591,7 +9591,7 @@ class CallOp(Expression):
 
     @property
     def _kwargs_in_write_order(self) -> list[Expression]:
-        """关键字实参按**书写顺序**排列的表达式列表（见开发疑问记录244二.2）。
+        """关键字实参按**书写顺序**排列的表达式列表（见.ai_changes/0.1/244二.2）。
 
         顺序取自_kwarg_order（add_arg按书写顺序追加）；字典本身在插入序下也是
         书写顺序，本表只是把它显式化（并防御"字典有而顺序表无"的重建路径——
@@ -9611,7 +9611,7 @@ class CallOp(Expression):
 
     @property
     def resolved_method(self) -> Optional[MethodName]:
-        """解析到的方法声明（见开发疑问记录244二.1）。
+        """解析到的方法声明（见.ai_changes/0.1/244二.1）。
 
         调用按方法分派（含静态方法与构造的`__new__`）时是`set_func`里落定的那条
         `MethodName`；自由函数调用、函数值/闭包调用与"接收者类型待定"的调用为None。
@@ -9622,7 +9622,7 @@ class CallOp(Expression):
 
     @property
     def wait_text(self) -> Optional[str]:
-        """生成"入队后立即等待"的代码（见开发疑问记录142）。
+        """生成"入队后立即等待"的代码（见.ai_changes/0.1/142）。
 
         普通异步语句把等待推迟到变量的首次使用或块末尾，而对象更新表达式的
         各更新项相互依赖（后一项以前一项返回的新对象为接收者），必须在本调用
@@ -9630,7 +9630,7 @@ class CallOp(Expression):
         """
         if not self._is_async or self._listener_name is None:
             return None
-        # 与块的等待路径同一守卫（见开发疑问记录235二.3）：实参求值失败时任务
+        # 与块的等待路径同一守卫（见.ai_changes/0.1/235二.3）：实参求值失败时任务
         # 未入队、调用结构体保持NULL，监听器已在前文就地释放——此处不再等待
         # （waitListener在listener->done为假时会死等）
         return "\n".join([
@@ -9649,7 +9649,7 @@ class CallOp(Expression):
         """获取"记下实参求值前的异常缓存值"的局部变量声明（见front_text）。
 
         同步与异步调用都用：同步调用点据此跳过"实参求值已上报"的调用；异步
-        调用点据此**跳过入队**（见开发疑问记录235二.3与front_text的异步分支）。
+        调用点据此**跳过入队**（见.ai_changes/0.1/235二.3与front_text的异步分支）。
         写作"求值前快照"而不是"$$exc为空"：finally体在异常传播路径上执行时
         （其内调用是清理动作，必须照常执行）$$exc本就非空，以"为空"为条件会把
         清理调用一并跳过。
@@ -9659,7 +9659,7 @@ class CallOp(Expression):
             # 与其它按需建立的临时变量一致（见_ensure_ret_temps）
             self._exc_before_name = "$$exc_before$" + str(self._symbol_table.get_counter())
             self._lexc_before_name = "$$lexc_before$" + str(self._symbol_table.get_counter())
-        # 槽位快照与$$exc快照成对（开发疑问记录248二.12）：转换助手等"非调用
+        # 槽位快照与$$exc快照成对（.ai_changes/0.1/248二.12）：转换助手等"非调用
         # 形式上报点"只写listener->exception、不改$$exc；跨实参短路必须看到它。
         # 用**快照比较**而不是判空——清理路径上本语句进入时槽位本就持有正在
         # 传播的异常（编译器生成的析构/释放调用在那条路径上照常执行）。
@@ -9688,7 +9688,7 @@ class CallOp(Expression):
         可能被渲染到不同的C作用域，名字一次取定、声明文本随各次渲染输出，
         各作用域里各有一份）。**类型**与当前形参类型不一致时重建：泛型实例化
         副本上的形参已换成具体类型，模板上取的临时量类型是占位名，不能沿用
-        （见开发疑问记录194、221的同类缺陷）。
+        （见.ai_changes/0.1/194、221的同类缺陷）。
         """
         temp: Optional[LocalVariableName] = self._kwarg_temps.get(index)
         if temp is None or temp.type != target:
@@ -9698,11 +9698,11 @@ class CallOp(Expression):
         return temp
 
     def _materialize_arg_positions(self) -> list[int]:
-        """获取需要"值物化"的实参下标，按**书写顺序**排列（见开发疑问记录246二.1）。
+        """获取需要"值物化"的实参下标，按**书写顺序**排列（见.ai_changes/0.1/246二.1）。
 
         物化=把实参的值读进临时量，读取时点即该实参的**书写位置**（前代码之后、
         调用守卫之前，见_materialize_args_text）。245轮只对**关键字**实参这样做
-        （见_materialized_kwarg_positions）；本轮按50.txt二.1的答复"可以"推广到
+        （见_materialized_kwarg_positions）；本轮按245.txt二.1的答复"可以"推广到
         **全部实参**：C语言的实参求值顺序本就未定义，位置实参（无前代码的纯读）
         原先在C调用点按求值顺序读、落在其它实参前代码之后——`orderPair(c.n,
         b = c.bump())`得211，CPython按书写顺序先读c.n、得201（探针agKw245/p1）。
@@ -9740,7 +9740,7 @@ class CallOp(Expression):
     def _struct_materialize_args(self) -> list[Expression]:
         """获取结构体调用（函数值/闭包）里需要物化的实参，按**书写顺序**排列。
 
-        见开发疑问记录246二.2与_materialize_struct_args_text：位置实参在前
+        见.ai_changes/0.1/246二.2与_materialize_struct_args_text：位置实参在前
         （_arg_list顺序，即书写顺序）、关键字实参按_kwarg_order。不物化的同
         _materialized_arg（常量与类型引用）。
         """
@@ -9768,12 +9768,12 @@ class CallOp(Expression):
         return temp
 
     def _materialize_struct_args_text(self, args: list[Expression]) -> tuple[str, dict[int, str]]:
-        """把结构体调用的实参按书写顺序物化到临时量（见开发疑问记录246二.2）。
+        """把结构体调用的实参按书写顺序物化到临时量（见.ai_changes/0.1/246二.2）。
 
         函数值/闭包调用的实参原先由ClosureCallArgs在打包时读取：位置实参照槽位
         顺序读、关键字实参按打包循环的顺序读（两者的读取点都在**全部**实参前代码
         之后）。`fv(b = c.n, a = c.bump())`因此读到新值（CPython按书写顺序先读
-        c.n）；50.txt二.2的答复"可以"——与同步直接调用同一口径：每个实参的值在
+        c.n）；245.txt二.2的答复"可以"——与同步直接调用同一口径：每个实参的值在
         其前代码之后读进临时量，打包只引用临时量。
 
         复刻_materialize_args_text的形状，但临时量按值的**自身类型**声明（按名
@@ -9786,7 +9786,7 @@ class CallOp(Expression):
         """
         if len(args) == 0:
             return "", {}
-        # 编译器生成的清理/释放调用（CallOp._is_internal，见开发疑问记录249二.3）：
+        # 编译器生成的清理/释放调用（CallOp._is_internal，见.ai_changes/0.1/249二.3）：
         # **关闭**跨实参短路，每个实参的前代码与取值都无条件执行。清理路径上
         # 同一个调用里的生成析构/释放实参彼此独立——前一个析构抛出不得阻止后一个
         # 实参求值、不得让后面的对象漏掉析构。用户调用（_is_internal为假）保持
@@ -9796,7 +9796,7 @@ class CallOp(Expression):
         listener_snapshot: str = ""
         lines: list[str] = []
         if not internal:
-            # 跨实参短路（开发疑问记录248二.12）：与同步直接调用、异步打包同一口径。
+            # 跨实参短路（.ai_changes/0.1/248二.12）：与同步直接调用、异步打包同一口径。
             # 函数值调用的关键字实参在书写位置逐个求值，早先实参的求值/转换失败
             # （含转换助手、嵌套调用）必须阻止后续实参的前代码与取值。守卫比较
             # **进入本段时**的$$exc与槽位快照（不是判空）：清理路径上槽位本就持有
@@ -9819,7 +9819,7 @@ class CallOp(Expression):
             # 段被跳过时读到的是空值而不是未初始化的指针
             lines.append(f"{temp.type.c_calling_name}{temp.name} = 0;")
             if internal:
-                # 开发疑问记录249二.3：生成调用的实参不设守卫，无条件求值
+                # .ai_changes/0.1/249二.3：生成调用的实参不设守卫，无条件求值
                 lines.extend(segment)
             else:
                 lines.append(
@@ -9832,7 +9832,7 @@ class CallOp(Expression):
     def _materialized_kwarg_positions(self) -> list[int]:
         """获取待物化的关键字实参在_arg_list里的下标，按**书写顺序**排列。
 
-        顺序取自_kwarg_order（add_arg按书写顺序追加，见开发疑问记录244二.2）；
+        顺序取自_kwarg_order（add_arg按书写顺序追加，见.ai_changes/0.1/244二.2）；
         下标来自set_func折入时的登记（_kwarg_index）。只含已折入_arg_list的
         关键字实参——函数值调用的关键字实参不在_arg_list里（由ClosureCallArgs
         按名打包），其前代码与值读取路径见该类。
@@ -9850,11 +9850,11 @@ class CallOp(Expression):
 
     def _materialize_args_text(self, declared_args: list[TypeName],
                                positions: list[int]) -> tuple[str, dict[int, str]]:
-        """按书写顺序把实参的值物化到临时量（见开发疑问记录245二.4、246二.1）。
+        """按书写顺序把实参的值物化到临时量（见.ai_changes/0.1/245二.4、246二.1）。
 
         245轮答复"可以物化到临时量"、246轮答复"可以"（推广到全部实参）：各实参
         的值读进临时量，读取时点即**书写位置**——前代码（副作用所在）按书写顺序
-        渲染（见开发疑问记录244二.2），无前代码的值（成员读、变量读）原先落在C
+        渲染（见.ai_changes/0.1/244二.2），无前代码的值（成员读、变量读）原先落在C
         调用点按求值顺序/声明顺序读取，被后面实参的前代码改变时读到新值：
         `f(b = obj.count, a = obj.bump())`读到1（CPython按书写顺序先读count，读到0）、
         `orderPair(obj.count, b = obj.bump())`得211（CPython得201）。
@@ -9877,7 +9877,7 @@ class CallOp(Expression):
         """
         if len(positions) == 0:
             return "", {}
-        # 编译器生成的清理/释放调用（CallOp._is_internal，见开发疑问记录249二.3）：
+        # 编译器生成的清理/释放调用（CallOp._is_internal，见.ai_changes/0.1/249二.3）：
         # **关闭**跨实参短路，每个实参的前代码与取值都无条件执行。清理路径上
         # 同一个调用里的生成析构/释放实参彼此独立——前一个析构抛出不得阻止后一个
         # 实参求值、不得让后面的对象漏掉析构。用户调用（_is_internal为假）保持
@@ -9887,7 +9887,7 @@ class CallOp(Expression):
         listener_snapshot: str = ""
         lines: list[str] = []
         if not internal:
-            # 跨实参短路（开发疑问记录248二.12的答复"应当做"）：早先实参的求值
+            # 跨实参短路（.ai_changes/0.1/248二.12的答复"应当做"）：早先实参的求值
             # 失败（含转换助手/嵌套调用上报的异常）必须阻止后续实参的前代码与取值
             # ——CPython在arg1求值抛异常时arg2不求值，而原先各实参的"前代码+赋值"
             # 无条件顺序执行：`orderPair((as int32)nan, c.bump())`抛ValueError，
@@ -9922,7 +9922,7 @@ class CallOp(Expression):
             lines.append(f"{temp.type.c_calling_name}{temp.name} = 0;")
             segment.append(f"{temp.name} = {implicit_cast_text(value, target)};")
             if internal:
-                # 开发疑问记录249二.3：生成调用的实参不设守卫，无条件求值
+                # .ai_changes/0.1/249二.3：生成调用的实参不设守卫，无条件求值
                 lines.extend(segment)
             else:
                 lines.append(
@@ -9934,7 +9934,7 @@ class CallOp(Expression):
 
     def materialize_super_call_args(self, declared_args: list[TypeName],
                                     ) -> tuple[str, list[str], str]:
-        """为`super = 父类名(实参...)`生成实参求值文本（见开发疑问记录247五·D7）。
+        """为`super = 父类名(实参...)`生成实参求值文本（见.ai_changes/0.1/247五·D7）。
 
         super 构造初始化语句丢弃 CallOp 自身的调用（它只在本对象上执行父类构造
         体），因此不能直接取 front_text；但实参的求值口径必须与普通调用一致：
@@ -9982,7 +9982,7 @@ class CallOp(Expression):
     def _sync_arg_texts(self, declared_args: list[TypeName],
                         extra_report_text: str = "",
                         materialized: Optional[dict[int, str]] = None) -> tuple[list[str], str]:
-        """获取同步调用的实参文本（见render_sync_arg_texts与开发疑问记录236）。
+        """获取同步调用的实参文本（见render_sync_arg_texts与.ai_changes/0.1/236）。
 
         临时量工厂是本对象的_arg_hoist_temp：名字按实参下标取一次，同一调用的
         front_text渲染到不同C作用域时各自声明一份、互不冲突。extra_report_text
@@ -9995,7 +9995,7 @@ class CallOp(Expression):
 
     @property
     def _receiver_in_arg_list(self) -> bool:
-        """获取接收者是否已作为第一个实参列入_arg_list（见开发疑问记录209一.4(b)）。
+        """获取接收者是否已作为第一个实参列入_arg_list（见.ai_changes/0.1/209一.4(b)）。
 
         动态方法调用（见set_func）把接收者既作为_func_expr的caller、又作为
         _arg_list[0]引用同一对象（`a + b`这类魔术方法调用即如此）：_func_expr是
@@ -10015,7 +10015,7 @@ class CallOp(Expression):
             and isinstance(self._func_expr, AttrOp) and self._arg_list[0] is self._func_expr.caller
 
     def _check_abstract_instantiation(self) -> None:
-        """构造调用的目标不得是抽象类（见开发疑问记录247五·D2）。
+        """构造调用的目标不得是抽象类（见.ai_changes/0.1/247五·D2）。
 
         `super = 抽象父类(...)` 的父类构造初始化是合法的：那条语句只取实参的
         前置代码、从不渲染 CallOp 自身的调用文本（见statement.py的super分支），
@@ -10038,7 +10038,7 @@ class CallOp(Expression):
         self._check_function_value_arity()
         # 异步调用的实参由参数元组（_args_tuple）承载：元组的front_text会逐个输出
         # 实参的前代码，故这里不再重复收集_arg_list的前代码——否则同一实参在同一
-        # 作用域被求值两次、其临时量被声明两次（开发疑问记录209一.2(a)）；
+        # 作用域被求值两次、其临时量被声明两次（.ai_changes/0.1/209一.2(a)）；
         # 替换记忆化后两次收集共用同一批表达式对象、临时量名字相同，第二次声明
         # 直接让生成的C报redefinition（原先只是多求值一次）。
         args_carried_by_tuple: bool = self._is_async and not self._call_struct \
@@ -10062,7 +10062,7 @@ class CallOp(Expression):
         struct_materialized_args: list[Expression] = self._struct_materialize_args() \
             if struct_packs_args else []
         struct_materialized_ids: set[int] = {id(v) for v in struct_materialized_args}
-        # 实参前代码的输出顺序=**书写顺序**（见开发疑问记录244二.2）：位置实参
+        # 实参前代码的输出顺序=**书写顺序**（见.ai_changes/0.1/244二.2）：位置实参
         # 本就写在关键字实参之前（见add_arg），故保持_arg_list里的原顺序；关键字
         # 实参按_kwarg_order（书写顺序）取——_arg_list末尾折入的那几个是**声明
         # 顺序**，照_arg_list渲染会让`f(b = second(), a = first())`先求值first()
@@ -10079,7 +10079,7 @@ class CallOp(Expression):
             # 同时又保留在_kwarg_dict里（同一个表达式对象），同步调用原先两处都
             # 收集一遍——实参的前代码（含临时量声明与`$$exc_before`快照声明）在
             # 同一个C作用域输出两次，生成的C报redefinition（`f(x = anan(0.0))`、
-            # `f(x = intcall())`等形状C编译不过，见开发疑问记录234五的缺陷；
+            # `f(x = intcall())`等形状C编译不过，见.ai_changes/0.1/234五的缺陷；
             # 异步分支一直有无条件过滤，同步分支漏掉了条件之外的那一半）
             #
             # 物化的实参（见sync_materialize_positions与_materialize_args_text，
@@ -10102,7 +10102,7 @@ class CallOp(Expression):
                 filter(lambda x: x is not None,
                        map(lambda x: x.front_text, ordered_values)))
         # _receiver_in_arg_list时_func_expr的文本与_arg_list[0]完全相同，且后者
-        # 已在上方求过值，不再重复渲染（见该属性与开发疑问记录209一.4(b)）
+        # 已在上方求过值，不再重复渲染（见该属性与.ai_changes/0.1/209一.4(b)）
         if not self._receiver_in_arg_list and self._func_expr.front_text is not None \
                 and not isinstance(self._func, FunctionName):
             # 已解析到具体函数的直接调用不将函数引用作为值求值
@@ -10125,7 +10125,7 @@ class CallOp(Expression):
                 # 打包只引用物化后的临时量（见_materialize_struct_args_text）
                 self._closure_args.set_arg_texts(struct_arg_texts)
             closure_front: str = self._closure_args.front_text
-            # 函数值为空时不得执行打包（见开发疑问记录237五·D4）：打包读被调
+            # 函数值为空时不得执行打包（见.ai_changes/0.1/237五·D4）：打包读被调
             # 表达式的$capture（异步）与argNames（关键字实参），空值会在此处
             # 解引用崩溃。整段放进"函数值非空"守卫；同步关键字调用点的收尾
             # 守卫（`if ($$exc == NULL)`）与异步调用点的入队守卫（`$$exc ==
@@ -10140,7 +10140,7 @@ class CallOp(Expression):
         ]
         result: list[str] = []
         if self._is_async and self._listener_name is not None:
-            # 每次执行本语句都把"调用已执行"标志清零（见开发疑问记录253
+            # 每次执行本语句都把"调用已执行"标志清零（见.ai_changes/0.1/253
             # 二.2）：同一语句位于循环中时不能沿用上一轮的判定。等待文本在
             # 调用已执行时置1，返回值的复制以它为条件。
             # `(void)`读一次：没有返回值复制的异步调用（`async f();`）没有任何
@@ -10159,7 +10159,7 @@ class CallOp(Expression):
             if self._call_struct:
                 # 结构体调用（闭包/函数值）：实参元组末尾附加捕获环境
                 arg_text = self._ensure_closure_args(True).text
-                # 为在飞任务多记一次对函数值的持有（见开发疑问记录224二.2）：
+                # 为在飞任务多记一次对函数值的持有（见.ai_changes/0.1/224二.2）：
                 # 等待点再释放（见deferred_release_text），函数值连同其捕获环境
                 # 因此活到任务完成
                 fn_hold_retain: Optional[str] = self._fn_hold_retain_text
@@ -10180,17 +10180,17 @@ class CallOp(Expression):
                 result.append(self._returns_tuple.front_text)
                 ret_text = self._returns_tuple.text
             # 虚方法的异步调用同样按对象的实际类型分派：接收者表达式即
-            # 实参元组的首个成员（见开发疑问记录161）
+            # 实参元组的首个成员（见.ai_changes/0.1/161）
             async_receiver_text: Optional[str] = None
             if not self._call_struct and self._call_dynamic and len(self._arg_list) > 0:
                 async_receiver_text = self._arg_list[0].text
             # 实参求值（转换失败、实参表达式自身throw）上报异常时不得入队
-            # （见开发疑问记录235二.3，39.txt的答复"请修复此问题"）：改前入队无
+            # （见.ai_changes/0.1/235二.3，234.txt的答复"请修复此问题"）：改前入队无
             # 条件执行，实参转换失败（NaN->int32）时任务仍带着未完成的实参运行
             # （实测任务体打印"x=0"），取回路径上的失败顶成主异常、实参的失败被
             # 降为suppressed。守卫与同步调用点同一写法（`$$exc == 求值前快照`）：
             # finally体的清理调用在异常传播路径上照常执行（快照未变即照常入队）。
-            # 入队前的异常同步（见开发疑问记录235二.3）：实参求值里的"非调用形式
+            # 入队前的异常同步（见.ai_changes/0.1/235二.3）：实参求值里的"非调用形式
             # 上报点"（浮点->整型的转换助手、整数除法/取模助手）只把异常写进
             # listener，$$exc仍是旧值——不同步的话下面的守卫看不到它、任务照样
             # 带着未完成的实参入队（实测NaN->int32的实参转换失败时任务打印"x=0"）。
@@ -10230,7 +10230,7 @@ class CallOp(Expression):
                 ])
             else:
                 enqueue_body += "\n\t" + f"{FUNC_ENQUEUE_FUNC}({self._call_name});"
-            # 跨实参短路（开发疑问记录248二.12，异步打包路径）：前一个实参的
+            # 跨实参短路（.ai_changes/0.1/248二.12，异步打包路径）：前一个实参的
             # 调用抛出后sync_exc_text把异常留在listener槽位上（$$exc也可能已
             # 改指），后一个实参的调用守卫若只比较"调用前快照"，快照是在前一个
             # 实参之后才取的，比较恒真——`async V = pair(mayThrow(), bump());`
@@ -10243,7 +10243,7 @@ class CallOp(Expression):
                 f"}} else {{ {DISCARD_LISTENER_FUNC}({self._listener_name});"
                 f" {self._listener_name} = NULL; }}",
             ])
-            # 下标非空的运行期检查（见开发疑问记录239/43.txt二.3）：异步的实参
+            # 下标非空的运行期检查（见.ai_changes/0.1/239/238.txt二.3）：异步的实参
             # 由参数元组承载（成员下标与_arg_list一致），检查读元组成员——
             # 与虚方法分派取接收者是同一份值，不额外求值
             async_null_check: str = guarded_enqueue
@@ -10252,9 +10252,9 @@ class CallOp(Expression):
                     self._null_index_args(),
                     lambda i: f"{arg_text}->${i}",
                     async_null_check)
-            # 接收者非空的运行期检查（见开发疑问记录214二.5）：异步调用的虚方法
+            # 接收者非空的运行期检查（见.ai_changes/0.1/214二.5）：异步调用的虚方法
             # 分派在**入队语句**里取接收者的虚表，故检查也要在入队之前。
-            # 排在**下标检查外层**（见开发疑问记录240/44.txt二.7的答复"可以统一
+            # 排在**下标检查外层**（见.ai_changes/0.1/240/239.txt二.7的答复"可以统一
             # 为后者"）：接收者与下标同时为零值时统一报接收者那条，与更新式的源
             # 守卫（在更新链之前）口径一致；下标单独为零值时内层检查照常上报
             async_null_check = self._wrap_null_receiver_check(
@@ -10263,7 +10263,7 @@ class CallOp(Expression):
                 async_null_check,
                 # 未入队（实参失败或接收者为空）：调用结构体保持NULL，监听器
                 # 无人等待——就地释放并置空（等待点都以调用结构体非NULL为守卫，
-                # 被等待过的监听器由waitListener释放，见开发疑问记录235二.3）
+                # 被等待过的监听器由waitListener释放，见.ai_changes/0.1/235二.3）
                 f"if ({self._call_name} == NULL) {{ "
                 f"{DISCARD_LISTENER_FUNC}({self._listener_name});"
                 f" {self._listener_name} = NULL; }}",
@@ -10274,7 +10274,7 @@ class CallOp(Expression):
             ])
         else:
             receiver_text: Optional[str] = None
-            # 实参提升文本（见_sync_arg_texts与开发疑问记录236）；不打字面量分派
+            # 实参提升文本（见_sync_arg_texts与.ai_changes/0.1/236）；不打字面量分派
             # 的那条子分支（结构体调用带关键字实参）走ClosureCallArgs的打包，
             # 其异常同步已由该分支自己的sync_exc_text覆盖，故保持空串
             arg_hoists: str = ""
@@ -10286,10 +10286,10 @@ class CallOp(Expression):
                 args_str += ", " if args_str != "" else ""
             else:
                 # 实参按被调函数声明的形参类型转换：子类实参赋给父类形参时补显式C转换
-                # （见开发疑问记录159）。形参类型不可得时（实参个数与声明不符）
+                # （见.ai_changes/0.1/159）。形参类型不可得时（实参个数与声明不符）
                 # 保持原文本，由后续检查报出
                 declared_args: list[TypeName] = self._callee_arg_types
-                # 实参的物化段（见开发疑问记录245二.4、246二.1与_materialize_args_text）：
+                # 实参的物化段（见.ai_changes/0.1/245二.4、246二.1与_materialize_args_text）：
                 # 每个待物化实参的"前代码 + 读入临时量"按书写顺序排在这里，插在
                 # 其余实参前代码之后、调用守卫之前（与实参提升同一位置）。
                 # 物化文本并入extra_report_text：其中的转换助手/空接收者检查在
@@ -10305,7 +10305,7 @@ class CallOp(Expression):
                     declared_args,
                     children_front_text + ("\n" + materialize_text if materialize_text != "" else ""),
                     materialized)
-                # 空数组的toString（见开发疑问记录237五·D8）：数组的null按空数组
+                # 空数组的toString（见.ai_changes/0.1/237五·D8）：数组的null按空数组
                 # 口径，而toString的默认转换（string的_objectToString）在实参为
                 # NULL时打印"(object@0000000000000000)"（objectTypeName按NULL给出
                 # "object"）——调用点把接收者归一为该类型的空数组单例，于是打印
@@ -10336,20 +10336,20 @@ class CallOp(Expression):
                 self._returns_list) > 0 else ""
             capture_arg: str = f", {self._func_expr.text}->$capture" if self._call_struct else ""
             call = self._callee_text(False, receiver_text) + f"({args_str}{rets_str}listener{capture_arg});"
-            # 下标非空的运行期检查（见开发疑问记录239/43.txt二.3）：与接收者检查
+            # 下标非空的运行期检查（见.ai_changes/0.1/239/238.txt二.3）：与接收者检查
             # 同一位次、同受外层守卫保护（调用被跳过时本检查也不执行）
             call = self._wrap_null_index_check(
                 self._null_index_args(),
                 lambda i: arg_texts[i] if i < len(arg_texts) else None,
                 call)
-            # 接收者非空的运行期检查（见开发疑问记录214二.5）：放在同一个守卫块内、
+            # 接收者非空的运行期检查（见.ai_changes/0.1/214二.5）：放在同一个守卫块内、
             # 取虚表/传_this之前——调用被"异常缓存与调用前相同"的守卫跳过时，
             # 本检查也不再执行（此时接收者为空是既有异常的结果，不该再报一条）。
-            # 排在**下标检查外层**（见开发疑问记录240/44.txt二.7的答复"可以统一为
+            # 排在**下标检查外层**（见.ai_changes/0.1/240/239.txt二.7的答复"可以统一为
             # 后者"）：接收者与下标同时为零值时统一报接收者那条，与更新式的源
             # 守卫（在更新链之前）口径一致；下标单独为零值时内层检查照常上报
             call = self._wrap_null_receiver_check(receiver_text, call)
-            # 函数值为空的运行期检查（见开发疑问记录237五·D4）：同步结构体调用的
+            # 函数值为空的运行期检查（见.ai_changes/0.1/237五·D4）：同步结构体调用的
             # 调用文本读`f->syncPtr`与`f->$capture`，空值在此处解引用崩溃。放在
             # 接收者检查的同一位次：同受外层守卫保护，跳过时不误报
             fn_text = self._null_function_value_text()
@@ -10359,12 +10359,12 @@ class CallOp(Expression):
                 # 关键字实参的运行期检查（关键字名不存在、实参类型与形参不符）在
                 # 上方的打包代码中上报（见ClosureCallArgs._inner_text）：上报之后
                 # 不能再执行调用——形参是函数值时按非函数指针调用会崩溃，形参是
-                # 对象/数组时被调方会解引用空槽位（见开发疑问记录199二.8）。
+                # 对象/数组时被调方会解引用空槽位（见.ai_changes/0.1/199二.8）。
                 # 先取回上报的异常到$$exc（按"后抛优先 + 上下文链"合并，见
                 # sync_exc_text），再以其为条件跳过调用；语句末尾的
                 # `if ($$exc) goto <清理标签>;` 随后把异常交给catch或清理路径。
                 #
-                # 同步调用的实参元组与关键字名临时变量在此释放（见开发疑问记录
+                # 同步调用的实参元组与关键字名临时变量在此释放（见.ai_changes/0.1/
                 # 229五.16）：异步调用由等待点的deferred_release_text释放，同步的
                 # 原先没有对应路径——每次调用泄漏一个元组与每个关键字名一个堆字符
                 # 串（WSL+LSan实测162B/次）。释放**不可**放进上面的守卫块内：元组与
@@ -10380,7 +10380,7 @@ class CallOp(Expression):
                     release,
                 ])))
             else:
-                # 其余调用语句同样受保护（见开发疑问记录200二.5）：实参求值中的
+                # 其余调用语句同样受保护（见.ai_changes/0.1/200二.5）：实参求值中的
                 # 调用或运行期检查上报异常后，本次调用若照常执行，会带着未完成的
                 # 实参进入被调方（解引用空对象/空槽位、按非函数指针调用都会崩溃）。
                 # 条件写作"异常缓存与实参求值前相同"而不是"为空"：finally体在异常
@@ -10389,7 +10389,7 @@ class CallOp(Expression):
                 # 为条件会把清理调用一并跳过。语句末尾的`if ($$exc) goto <清理标签>;`
                 # 随后把新异常交给catch或清理路径，未引入新异常时该行不动作。
                 call = "\n".join([
-                    # 槽位快照参与比较：跨实参短路（开发疑问记录248二.12）。
+                    # 槽位快照参与比较：跨实参短路（.ai_changes/0.1/248二.12）。
                     # 前一个实参的调用抛出后，其sync_exc_text把异常留在槽位上而
                     # 本调用的快照是在那之后取的，只比较$$exc会让后一个实参的
                     # 调用照常执行（`pair(mayThrow(), bump())`的bump被执行）。
@@ -10406,13 +10406,13 @@ class CallOp(Expression):
             if ret_convert != "":
                 call += "\n" + ret_convert
             # 同步调用后刷新本函数的异常缓存：被调函数抛出且未捕获的异常
-            # 记录在其listener中，调用方需要通过$$exc感知（见开发疑问记录）。
+            # 记录在其listener中，调用方需要通过$$exc感知（见.ai_changes/0.1/）。
             # 缓存为空时采纳槽位上的那条（清理路径中$$exc可能已持有异常，
             # 如异步调用经waitListener取回的异常，无条件赋值会将其丢弃）；
             # 槽位在本次调用期间被换成另一条时按"后抛优先 + 上下文链"合并
-            # （见sync_exc_text与开发疑问记录216二.10）
+            # （见sync_exc_text与.ai_changes/0.1/216二.10）
             call += "\n" + symbol_module.sync_exc_text()
-            # 实参提升（见_sync_arg_texts与开发疑问记录236）：含转换/除零助手的实参
+            # 实参提升（见_sync_arg_texts与.ai_changes/0.1/236）：含转换/除零助手的实参
             # 在守卫**之前**求值到临时量并同步异常，守卫据此跳过被调方。放在
             # result.append(call)之前——调用自身的守卫文本在call里，提升必须外置。
             if arg_hoists != "":
@@ -10420,14 +10420,14 @@ class CallOp(Expression):
         result.append(call)
         if len(self._value_ret_slots) > 0:
             # 多返回值调用在值位置：返回槽位已由调用填好，在此构造承载它们的
-            # 元组（见_ensure_tuple_value与开发疑问记录225二.7）。调用因异常被
+            # 元组（见_ensure_tuple_value与.ai_changes/0.1/225二.7）。调用因异常被
             # 跳过时槽位仍是建立时的零值，元组构造与释放照常安全（retain按
             # NULL跳过、元组析构释放空成员）
             tuple_front: Optional[str] = self._returns_tuple.front_text
             if tuple_front is not None:
                 result.append(tuple_front)
         # 多返回值的异步调用不在此处解包：解包代码必须在等待之后生成
-        # （见CallOp.restore_text与开发疑问记录140）
+        # （见CallOp.restore_text与.ai_changes/0.1/140）
         return "\n".join(result)
 
     def _check_function_value_arity(self) -> None:
@@ -10435,11 +10435,11 @@ class CallOp(Expression):
 
         改前这里不校验：实参过多/过少的调用会生成参数个数不符的C调用，C编译器
         报`too many/too few arguments to function call`——用户拿到的是C层错误、
-        没有源位置（实测`adder(1, 2, 3)`与`adder(1)`，见开发疑问记录228五.2）。
+        没有源位置（实测`adder(1, 2, 3)`与`adder(1)`，见.ai_changes/0.1/228五.2）。
         函数值的类型标注（如`(int, int) -> (int)`）给出形参个数，而Function结构体
         只携带argNames/argTypes、**不携带默认形参表**，故"少传"没有可用的默认值：
         两种方向都只能是错误（带关键字实参的调用另有ClosureCallArgs的打包路径，
-        "多传"在那里已由_ensure_closure_args拒绝；"少传"的语义见开发疑问记录228）。
+        "多传"在那里已由_ensure_closure_args拒绝；"少传"的语义见.ai_changes/0.1/228）。
 
         只对**函数值**调用检查（`_func`为None）：已解析到的具名函数/方法调用有
         默认形参表，"少传"由调用点补默认值（见_function_defaults），不是错误。
@@ -10464,8 +10464,8 @@ class CallOp(Expression):
 
         实参元组按函数值的形参类型构造，故实参个数必须与形参个数一致：原先不校验，
         过多的位置实参会越界写入元组结构体（带上捕获环境时还会覆盖捕获槽位），
-        破坏内存（见开发疑问记录197一.6）；过少则空槽位保持零值、调用静默按0执行
-        （见开发疑问记录228五.2的O1）。函数值不携带默认形参表（Function结构体只有
+        破坏内存（见.ai_changes/0.1/197一.6）；过少则空槽位保持零值、调用静默按0执行
+        （见.ai_changes/0.1/228五.2的O1）。函数值不携带默认形参表（Function结构体只有
         argNames/argTypes），"少传"没有可用的默认值，故两个方向都按编译错误报出
         （与_check_function_value_arity对无关键字实参的调用同一口径）。
         形参类型不可得（类型未推断出来）时不校验，由后续检查报出。
@@ -10493,7 +10493,7 @@ class CallOp(Expression):
             # "由调用方作唯一的收集处"一致）
             self._closure_args.set_args(
                 list(self._arg_list), list(self._kwarg_dict.items()))
-            # 被调表达式同样要同步（见开发疑问记录222新缺陷）：元组里保存的
+            # 被调表达式同样要同步（见.ai_changes/0.1/222新缺陷）：元组里保存的
             # _func_expr 也是"建立时的那一份"，而它同样会被后续的
             # optimize/常量替换换掉（BlockStmt.optimize → stmt.substitute →
             # CallOp.substitute：`fns[0](b)`的`fns[0]`被降级为
@@ -10510,7 +10510,7 @@ class CallOp(Expression):
 
     @property
     def restore_convert_indices(self) -> list[int]:
-        """获取异步取回里带浮点->整型转换的成员下标（见38.txt二.1）。
+        """获取异步取回里带浮点->整型转换的成员下标（见233.txt二.1）。
 
         判据与restore_text里的转换判定同一句：来源类型取被调方声明的返回类型表
         （返回元组按它构造，见_async_ret_types），目标取本次调用的返回值目标。
@@ -10539,13 +10539,13 @@ class CallOp(Expression):
         泛型参数实例化为对象类型时（如map::<int, string>的异步路径）取回不计数，
         而返回元组的析构会递减其成员——对象在取回之后即被释放，随后的读取与
         存储（数组append的retain）作用在已释放的内存上，实测为堆破坏
-        （0xC0000409/0xC0000374，见开发疑问记录194）。改为取走后，这一段文本
+        （0xC0000409/0xC0000374，见.ai_changes/0.1/194）。改为取走后，这一段文本
         不再依赖变量的类型，泛型实例化为对象或基本类型都成立。
 
         取回代码还以返回元组指针为守卫：同一段代码会随等待语句输出到多处（正常
         路径的等待、退出路径与清理路径的等待），其中退出路径与清理路径可能先后
         在同一次执行中到达——throw先执行退出路径的等待与取回，再跳到块的清理
-        标签执行清理路径的等待与取回（见开发疑问记录194）。返回元组在取回之后
+        标签执行清理路径的等待与取回（见.ai_changes/0.1/194）。返回元组在取回之后
         由deferred_release_text释放并置空，第二次取回因此会解引用已置空的指针
         （实测为0xC0000005）。守卫使第二次取回为空操作。
         """
@@ -10562,7 +10562,7 @@ class CallOp(Expression):
         index: int = self._returns_list.index(var)
         returns_text: str = self._returns_tuple.text
         # 被调方声明为float64、目标是整型的成员：写回原先按C隐式转换直接赋值
-        # （NaN/越界是UB，见开发疑问记录232三），改走运行期检查助手。返回元组
+        # （NaN/越界是UB，见.ai_changes/0.1/232三），改走运行期检查助手。返回元组
         # 按被调方声明的返回类型构造（见_async_ret_types），故来源类型取声明表
         # 的同下标项。
         member_text: str = f"{returns_text}->${index}"
@@ -10574,11 +10574,11 @@ class CallOp(Expression):
             converted: Optional[str] = float_int_convert_raw_text(
                 callee_types[index], var.type, member_text, self._src_info, self._symbol_table)
             if converted is not None:
-                # 成员之间短路（见38.txt二.1的答复"可以"）：与同步路径同一口径，
+                # 成员之间短路（见233.txt二.1的答复"可以"）：与同步路径同一口径，
                 # 第一个转换成员取快照、第二个及以后加守卫（守卫文本自带所需的作用域，
                 # 见Expression.restore_scope_needed）
                 prefix, suffix = self._restore_convert_guard(index)
-                # 转换失败不写回退值（开发疑问记录250二.5推广到全部目标；
+                # 转换失败不写回退值（.ai_changes/0.1/250二.5推广到全部目标；
                 # 探针agExpl250B/p11/p10/p21/p26：异步等待后的取回原先无条件
                 # 把助手回退值赋给目标）。成员置0也只在成功写回时做，失败时
                 # 成员仍由返回元组持有、随其析构归还。
@@ -10608,7 +10608,7 @@ class CallOp(Expression):
             drop_prefill = refcount_release_text(
                 target_text,
                 f"{destructor_name(var.type)}({target_text}, listener);").split("\n")
-        # 对象成员与目标**当前**值相同时的一份引用去重（开发疑问记录253二.2）：
+        # 对象成员与目标**当前**值相同时的一份引用去重（.ai_changes/0.1/253二.2）：
         # 返回元组按目标初值预填并对对象成员retain一次（见_returns_tuple的
         # VariableRef成员）。任务失败且被调方没写该成员时，取回把同一指针写回
         # 目标，目标自己的那一份引用仍在——预填的retain成了无主的第二份，
@@ -10656,7 +10656,7 @@ class CallOp(Expression):
 
         接收者的静态类型（即方法解析所用的类型）必须确有该槽位：这样对象的
         虚函数表一定包含该槽位，而槽位中存放的可能是子类的重写实现
-        （见开发疑问记录161）。静态类型不是类类型（如数组、字符串等内置类型
+        （见.ai_changes/0.1/161）。静态类型不是类类型（如数组、字符串等内置类型
         的方法）或方法不参与分派时返回None，调用仍按静态类型直接进行。
         """
         if self._method is None or not self._method.is_virtual or len(self._arg_list) == 0:
@@ -10669,7 +10669,7 @@ class CallOp(Expression):
     def _null_receiver_type(self) -> Optional[ClassName]:
         """获取本次调用的"接收者非空"检查所针对的接收者类型（不检查时None）。
 
-        见开发疑问记录214二.5：对空对象调用方法改前是NULL解引用、直接崩溃
+        见.ai_changes/0.1/214二.5：对空对象调用方法改前是NULL解引用、直接崩溃
         （Windows实测0xC0000005），而不是可捕获的异常。检查加在**带接收者的
         方法调用**上（_call_dynamic为真时接收者已作为_arg_list[0]），报出的
         异常可由catch接住。
@@ -10677,8 +10677,8 @@ class CallOp(Expression):
         只检查"接收者在C层是指针、且NULL不是它的合法值"的类型：
         - 类与接口的实例：C层是指针，取虚表（或把接收者作为_this传给被调方）
           都对NULL解引用；
-        - slice：42.txt二.3的答复"应当抛异常"、43.txt二.9的答复"应当抛异常"
-          （零值slice的**方法调用**统一为可捕获异常，见开发疑问记录239）——
+        - slice：237.txt二.3的答复"应当抛异常"、238.txt二.9的答复"应当抛异常"
+          （零值slice的**方法调用**统一为可捕获异常，见.ai_changes/0.1/239）——
           与238二.3给字段读/下标定下的口径一致。改前slice在下面的排除名单里，
           `z.toString()`（z为NULL）因此按"NULL即合法空值"一族走
           `_objectToString(NULL)`打印`(object@0)`；
@@ -10706,7 +10706,7 @@ class CallOp(Expression):
             # `viola.io.file`的read/write在244轮起报"null receiver: cannot call
             # 'file.read' on a null file"，见io/file.c；末段自246二.5起为类名）。
             # wrapper/unsafe
-            # **不豁免**（见开发疑问记录244五·30）：源码里声明的wrapper类
+            # **不豁免**（见.ai_changes/0.1/244五·30）：源码里声明的wrapper类
             # （`Stat`/`StatVFS`/用户自己写的`wrapper class`）其方法体是生成的C，
             # NULL接收者直接`_this->成员`崩溃（实测0xC0000005，探针
             # agExpl244C/p22、p38）；`Stat.toString()`这类经默认转换（string上
@@ -10714,7 +10714,7 @@ class CallOp(Expression):
             # 豁免只按"类是内置类"给，不看方法本身的is_native——默认转换解析出的
             # 是string上的原生方法，接收者却是Stat。
             #
-            # **例外：异常族的默认toString**（见开发疑问记录246二.8的答复"可以
+            # **例外：异常族的默认toString**（见.ai_changes/0.1/246二.8的答复"可以
             # 按照你的建议定口径"）：异常族的`what()`是原生实现、NULL的自判返回
             # 空串（口径照旧），但`toString()`解析到的是string上的默认转换
             # `_objectToString`——它按NULL打印`(object@0000000000000000)`，既不
@@ -10744,7 +10744,7 @@ class CallOp(Expression):
     def _null_subscript_index_text(self, index_type: Optional[TypeName]) -> Optional[str]:
         """获取下标实参需要"下标非空"检查时、报文里的类型写法（不检查时None）。
 
-        见开发疑问记录239（43.txt二.3的答复"需要统一口径"）：下标的零值检查
+        见.ai_changes/0.1/239（238.txt二.3的答复"需要统一口径"）：下标的零值检查
         原先只有slice一族在**被调方体内**上报（数组/字符串的运行库入口），
         用户自定义的`__getitem__(T)`收到零值T时"由用户方法自己处置"——
         口径不一致。现在统一为：**作为下标使用的实参，其零值若该类型的NULL
@@ -10781,7 +10781,7 @@ class CallOp(Expression):
         只对下标/切片下标操作进行（方法名`__getitem__`/`__setitem__`，含以内置
         数组/字符串/泛型Array包装为接收者的调用）：`__getitem__`的全部实参都是
         下标，`__setitem__`的**第一个**实参是下标、其余是值（值上的零值不是
-        本检查的范围，见_null_subscript_index_text与开发疑问记录239）。
+        本检查的范围，见_null_subscript_index_text与.ai_changes/0.1/239）。
         """
         if self._method is None:
             return []
@@ -10804,7 +10804,7 @@ class CallOp(Expression):
                                call_text: str) -> str:
         """把调用文本包进"下标非空"的运行期检查（不需要检查时原样返回）。
 
-        见_null_index_args与开发疑问记录239。文本形如
+        见_null_index_args与.ai_changes/0.1/239。文本形如
 
             if (下标 != NULL) {
                     <调用>
@@ -10824,7 +10824,7 @@ class CallOp(Expression):
 
         调用点在**接收者检查内层**调用本方法（先包调用、再包接收者，见CallOp的
         同步/异步两处）：接收者与下标同时为零值时由接收者检查先上报（见开发
-        疑问记录240/44.txt二.7的答复"可以统一为后者"），本检查此时不执行；
+        疑问记录240/239.txt二.7的答复"可以统一为后者"），本检查此时不执行；
         下标单独为零值（接收者正常）时本检查照常上报，239口径不变。
 
         :param index_args: _null_index_args的结果。
@@ -10852,7 +10852,7 @@ class CallOp(Expression):
                                   refresh_exc: bool = False) -> str:
         """把调用文本包进"接收者非空"的运行期检查（不需要检查时原样返回）。
 
-        见开发疑问记录214二.5与_null_receiver_type。文本形如
+        见.ai_changes/0.1/214二.5与_null_receiver_type。文本形如
 
             if (接收者 == NULL) {
                     viola$lang$exception$nullReceiverError(
@@ -10862,11 +10862,11 @@ class CallOp(Expression):
                     <调用>
             }
 
-        抛出的异常类型按开发疑问记录215二.9的答复统一为语言层的
+        抛出的异常类型按.ai_changes/0.1/215二.9的答复统一为语言层的
         viola.lang.exception.RuntimeException（与转换失败同族，见
         runtime_exception_ctor_text），故构造函数地址作为首个实参交给运行库；
         取不到该类时该实参为NULL，运行库退回Exception基类。
-        末两个实参前是调用点的**源位置**（见开发疑问记录216二.6）：文件名的C字符串
+        末两个实参前是调用点的**源位置**（见.ai_changes/0.1/216二.6）：文件名的C字符串
         字面量与行号都是编译期常量，运行库把它们写进构造出的异常，空接收者检查
         抛出的异常因此与`throw`一样在what()末尾带"\n\tat <文件> line <行>"
         （改前这一族异常不带位置）。
@@ -10882,7 +10882,7 @@ class CallOp(Expression):
             调用点由外层代码在调用之后统一刷新，故此处不必；**异步**调用点没有那
             一行（异步调用的异常由运行库在等待时取回），不刷新的话本检查上报的异常
             对语句末尾的"有异常则跳转"不可见——实测try块里下一条语句会照常执行，
-            异常直到该块末尾的等待点才被取回（见开发疑问记录214五）。
+            异常直到该块末尾的等待点才被取回（见.ai_changes/0.1/214五）。
         """
         receiver_type: Optional[ClassName] = self._null_receiver_type()
         if receiver_type is None or receiver_text is None:
@@ -10892,7 +10892,7 @@ class CallOp(Expression):
             f"\t{NULL_RECEIVER_ERROR_FUNC}({runtime_exception_ctor_text(self._symbol_table)}, "
             f"{c_string_literal(symbol_module.display_type_name(receiver_type, self._symbol_table))}, "
             f"{c_string_literal(self._null_receiver_method_name)}, "
-            # 调用点的源位置（见开发疑问记录216二.6）：文件名取本表达式的src_info
+            # 调用点的源位置（见.ai_changes/0.1/216二.6）：文件名取本表达式的src_info
             # （与既有上报点同源，即"用户写下这次调用的地方"），行号同理；
             # $file是静态C字符串字面量，运行库只存指针、不分配内存
             f"{source_file_literal(self._src_info)}, {self._src_info.lineno}, listener);",
@@ -10910,7 +10910,7 @@ class CallOp(Expression):
     def _null_function_value_text(self) -> Optional[str]:
         """获取本次调用需要"函数值非空"检查的文本（不需要检查时None）。
 
-        见开发疑问记录237五·D4：函数值（闭包/函数类型变量与函数类型的成员）的
+        见.ai_changes/0.1/237五·D4：函数值（闭包/函数类型变量与函数类型的成员）的
         空值是NULL。改前同步调用按`((类型转换)f->syncPtr)(...)`、异步调用在实参
         打包处按`元组->$n = f->$capture`（关键字实参另读`f->argNames`）直接解
         引用，空值调用一律崩溃（实测0xC0000005；异步形状崩溃在工作线程读捕获
@@ -10931,7 +10931,7 @@ class CallOp(Expression):
     def _null_function_value_check(self, func_text: str, call_text: str) -> str:
         """把调用（或异步实参打包）文本包进"函数值非空"的运行期检查。
 
-        见开发疑问记录237五·D4：文本形如
+        见.ai_changes/0.1/237五·D4：文本形如
 
             if (f != NULL) {
                     <调用>
@@ -10945,7 +10945,7 @@ class CallOp(Expression):
         末尾的异常同步送往catch；异步调用点在实参打包处的上报经入队前的异常
         同步（见non_call_report_sync_text识别nullValueError）写入$$exc，入队
         守卫`$$exc == 求值前快照`据以跳过入队——空被调方不会带着未填充的实参
-        进入任务，监听器由既有清理路径释放（见开发疑问记录235二.3同一手法）。
+        进入任务，监听器由既有清理路径释放（见.ai_changes/0.1/235二.3同一手法）。
         调用放在else分支里而不是检查之后紧接着写：上报后调用照常执行仍会按
         NULL解引用崩溃（与_wrap_null_receiver_check同一理由）。
 
@@ -10969,7 +10969,7 @@ class CallOp(Expression):
     def _interface_slot_text(self, receiver_text: str, slot: int) -> str:
         """获取接口类型的接收者上的虚方法槽位文本。
 
-        接口不在类的继承链上，其槽位数组按"接口名"另行登记（见开发疑问记录
+        接口不在类的继承链上，其槽位数组按"接口名"另行登记（见.ai_changes/0.1/
         170(c)），故经viola$lang$interfaceVfunc按接口的TypeInfo取出该类对应该
         接口的槽位数组，下标为接口自身方法表中的位置（同一个接口在所有实现类中
         下标一致）。
@@ -11027,7 +11027,7 @@ class CallOp(Expression):
 
     def _ensure_tuple_value(self, ret_types: list[TypeName]) -> None:
         """多返回值调用出现在**值位置**时，按声明的返回类型建立一组返回槽位，
-        再以这些槽位为成员构造一个元组作为本次调用的值（见开发疑问记录225二.7）。
+        再以这些槽位为成员构造一个元组作为本次调用的值（见.ai_changes/0.1/225二.7）。
 
         调用约定要求N个返回槽位（见_ensure_lazy_ret），故调用的"值"在这里是
         一个由N个返回值构成的元组：`two(1).toString()`、`f(two(1))` 这类写法
@@ -11115,14 +11115,14 @@ class CallOp(Expression):
         results.extend(filter(lambda x: x is not None, map(lambda x: x.head_text, self._arg_list)))
         # 具名实参若已被set_func并入_arg_list（同一个表达式对象）就只收集一次：
         # 两处都收集会把同一实参的头声明（临时量声明）在同一C作用域输出两次，
-        # 生成的C报redefinition（见front_text同一处过滤与开发疑问记录234五）
+        # 生成的C报redefinition（见front_text同一处过滤与.ai_changes/0.1/234五）
         results.extend(filter(lambda x: x is not None, map(lambda x: x.head_text, [
             value for value in self._kwarg_dict.values()
             if not any(value is arg for arg in self._arg_list)])))
         # 判断顺序见front_text：直接调用的_func_expr.head_text一律丢弃，
-        # 先求值会让接收者子树被渲染2的n次方次（见开发疑问记录209一.4(b)）
+        # 先求值会让接收者子树被渲染2的n次方次（见.ai_changes/0.1/209一.4(b)）
         # 接收者已在实参表内时不重复渲染（见_receiver_in_arg_list与
-        # 开发疑问记录209一.4(b)）
+        # .ai_changes/0.1/209一.4(b)）
         if not self._receiver_in_arg_list and self._func_expr.head_text is not None \
                 and not isinstance(self._func, FunctionName):
             results.append(self._func_expr.head_text)
@@ -11137,7 +11137,7 @@ class CallOp(Expression):
         if self._is_async and self._call_struct:
             results.append(self._ensure_closure_args(True).head_decl)
             # 为在飞任务持有的函数值临时变量（见_fn_hold_decl_text与
-            # 开发疑问记录224二.2）：声明必须在这里输出，front_text的retain
+            # .ai_changes/0.1/224二.2）：声明必须在这里输出，front_text的retain
             # 才能引用到它
             fn_hold_decl: Optional[str] = self._fn_hold_decl_text
             if fn_hold_decl is not None:
@@ -11150,13 +11150,13 @@ class CallOp(Expression):
             # 置空初始化：块的清理路径上会连同$$_call判断"是否已入队、是否已被
             # 等待"，clang按CFG分析认为该判断可能为真（无法证明$$_call的初值
             # 未被改写），此时读未初始化的监听器指针是C层的未定义行为
-            # （与该判断的另一半$$_call一致，见开发疑问记录133与206二.9(c)）
+            # （与该判断的另一半$$_call一致，见.ai_changes/0.1/133与206二.9(c)）
             results.append(f"{LISTENER_T} *{self._listener_name} = NULL;")
             # 置空初始化：块的异常清理路径上需要判断"本次调用是否已入队、是否
             # 已被等待"，而未初始化时该判断读到的是栈上的垃圾值
-            # （见开发疑问记录133）
+            # （见.ai_changes/0.1/133）
             results.append(f"{FUNC_CALL_T} *{self._call_name} = NULL;")
-            # "调用已执行"标志（见开发疑问记录253二.2）：等待文本在调用
+            # "调用已执行"标志（见.ai_changes/0.1/253二.2）：等待文本在调用
             # 已执行时置1（与任务成败无关）；返回值的复制以它为条件。
             # front_text每次执行时清零（同一语句可能位于循环中），声明须与
             # 监听器同处一个C作用域，清理路径/退出路径上的等待才能引用。
@@ -11180,7 +11180,7 @@ class CallOp(Expression):
             new_expr._returns_tuple = new_expr._returns_tuple.instantiation(type_args)
         # 实参元组同样要实例化：其类型按实参类型构造，泛型函数体内的异步调用
         # 会在实例化之前建立它（as_async时），不实例化则元组的C类型名残留占位
-        # 类型（如Tuple$T$$array$viola$lang$uint64，见开发疑问记录194）
+        # 类型（如Tuple$T$$array$viola$lang$uint64，见.ai_changes/0.1/194）
         if new_expr._args_tuple is not None:
             new_expr._args_tuple = new_expr._args_tuple.instantiation(type_args)
         if new_expr._closure_args is not None:
@@ -11211,13 +11211,13 @@ class CallOp(Expression):
                     # _resolve_deferred_callee）：成员里存的是函数值而非方法，
                     # 此处不能走_bind_method（会报"Method not found"），
                     # 分派与绑定统一由下面重做。
-                    # "接收者本身是类型参数"的调用（见开发疑问记录223二.1）同理：
+                    # "接收者本身是类型参数"的调用（见.ai_changes/0.1/223二.1）同理：
                     # 此刻实参表里还有模板上按动态调用入列的接收者，_bind_method
                     # 会按错误的方法签名查找（实测`x.toString()`实例化成string后
                     # 报`Method not found: string.toString(string)`）
                     pass
                 elif new_expr._call_struct:
-                    # 函数值**成员**的调用（`h.op(5)`，见开发疑问记录261五·D3）：
+                    # 函数值**成员**的调用（`h.op(5)`，见.ai_changes/0.1/261五·D3）：
                     # 被调方是成员里存着的函数值，不是方法，泛型实例化后不能走
                     # _bind_method（那里按方法名查找，报
                     # `Method not found: Holder.op(int32)`）。成员的表达式已随上面
@@ -11244,7 +11244,7 @@ class CallOp(Expression):
         # 类型，真正的类型错必须在此报出——如泛型函数体内的`inner::<T>("s")`，在
         # `outer::<int>`实例化后应报`string cannot be converted to int32.`。
         # 语句树只在模板上校验一次（实例只是它的副本），这里是唯一的时机
-        # （见开发疑问记录222二.1）
+        # （见.ai_changes/0.1/222二.1）
         new_expr._check_arg_types()
         # 整元组单目标形状的目标与返回槽位按实例化后的类型重建（见开发疑问
         # 记录256五·N）：模板渲染时建立的槽位类型可能是泛型占位符，实例的
@@ -11261,13 +11261,13 @@ class CallOp(Expression):
                     f"{'NULL' if slot.is_object else '0'};"
                     for slot in new_expr._async_tuple_slots]
         # 整元组目标的延迟转换缓存按类型/文本建立：实例化换掉了类型与返回元组
-        # 名，副本上的旧缓存不能沿用（见开发疑问记录256二.2）
+        # 名，副本上的旧缓存不能沿用（见.ai_changes/0.1/256二.2）
         new_expr._async_tuple_convert = None
         new_expr._async_tuple_conv_guard = None
         return new_expr
 
     def _resolve_deferred_callee(self) -> None:
-        """按实例化后的类型重新判定模板上被推迟的可调用性（见开发疑问记录218二.1）。
+        """按实例化后的类型重新判定模板上被推迟的可调用性（见.ai_changes/0.1/218二.1）。
 
         泛型函数体里的`g(x)`（g的形参类型是泛型占位符F）在编译模板时无从判定：
         占位符取不到returns。实例化把F换成具体类型后（本对象是模板调用经
@@ -11279,7 +11279,7 @@ class CallOp(Expression):
         占位符得出、实例化后按实例名/实例类型重做一次。
 
         本条同时服务"接收者本身是类型参数"的成员调用（_deferred_generic_receiver，
-        见开发疑问记录223二.1）：那类调用在模板上连方法都没查，_func_expr是
+        见.ai_changes/0.1/223二.1）：那类调用在模板上连方法都没查，_func_expr是
         尚未解析的AttrOp（其实参表首部还留着模板上按动态调用入列的接收者），
         于是同样落到下面的set_func分支、按实例化后的具体接收者类型重做分派。
         """
@@ -11332,7 +11332,7 @@ class CallOp(Expression):
 
         见return_type的推迟分支：hashOf这类"按键类型重载、返回类型统一"的
         派发函数，结果类型与最终选中哪一条重载无关，模板上可直接给出，
-        auto返回槽/auto变量因此能照常推断（第279轮审计补，见开发疑问记录84）。
+        auto返回槽/auto变量因此能照常推断（第279轮审计补，见.ai_changes/0.1/84）。
         返回表按**类型名**比较（`same_arithmetic_type`同一口径的精确比较）；
         任一候选的返回表不同（个数或类型）即返回None，由调用方给待定占位。
         """
@@ -11363,7 +11363,7 @@ class CallOp(Expression):
         _resolve_deferred_callee"模板上推迟、实例上重判"机制在重载分派上的对应物。
 
         解析失败按调用点既有文案报出（与compiler_vm.__make_variable_ref的重载
-        分支逐字同形，见开发疑问记录229五.2/230一.33）：多个候选都能接受这组
+        分支逐字同形，见.ai_changes/0.1/229五.2/230一.33）：多个候选都能接受这组
         实参报Ambiguous call并列出命中的候选；一个都没有报No matching overload
         并列出全部同名重载（名字必然存在——模板上能记下它就说明查到过）。
         """
@@ -11413,9 +11413,9 @@ class CallOp(Expression):
         表达式的类型由return_type给出（原先写的是type_name，而Expression没有
         该属性）：带关键字实参的**方法**调用因而必然以
         `AttributeError: '...' object has no attribute 'type_name'` 失败
-        （函数与函数值的调用不走这里，故此前未暴露，见开发疑问记录200）。
+        （函数与函数值的调用不走这里，故此前未暴露，见.ai_changes/0.1/200）。
 
-        字面量实参的标记与arg_types同一口径（见开发疑问记录44二.5）。
+        字面量实参的标记与arg_types同一口径（见.ai_changes/0.1/44二.5）。
         """
         return {k: (v.overload_argument_type if isinstance(v, Literal) else v.return_type)
                 for k, v in self._kwarg_dict.items()}
@@ -11449,7 +11449,7 @@ class CallOp(Expression):
             self._func_expr = self._func_expr.optimize()
         self._returns_tuple = self._returns_tuple.optimize() if self._returns_tuple is not None else None
         self._args_tuple = self._args_tuple.optimize() if self._args_tuple is not None else None
-        # `[].toString()`折叠为字符串字面量`"[]"`（67.txt二.10的答复，开发疑问
+        # `[].toString()`折叠为字符串字面量`"[]"`（262.txt二.10的答复，开发疑问
         # 记录263）：空数组字面量推不出元素类型，走_objectToString的默认转换会
         # 生成对未定义C类型`empty$$array`的引用（改前报"Element type not
         # specified"）。空数组的toString结果为`[]`是确定的，直接折叠。
@@ -11462,18 +11462,18 @@ class CallOp(Expression):
             receiver_type: Optional[TypeName] = self._arg_list[0].return_type
             if isinstance(receiver_type, EmptyArrayTypeName):
                 return StringLiteral(self._src_info, self._symbol_table, "[]")
-        # `[].length()`折叠为uint64字面量0（68.txt二.4的答复"[].length()应当
+        # `[].length()`折叠为uint64字面量0（263.txt二.4的答复"[].length()应当
         # 折叠为0。其他类似"）：空数组的长度与元素类型无关，恒为0。其余数组方法
         # （append/insert/concat/__getitem__/__setitem__等）的形参或返回类型
-        # 依赖元素类型，仍需上下文给出元素类型（见开发疑问记录264二.4）。
+        # 依赖元素类型，仍需上下文给出元素类型（见.ai_changes/0.1/264二.4）。
         # 异步调用本不应走到这里（as_async对同一形状按同步返回，见其说明）；
         # 若某条未预料的路径仍把它标成异步，保留原样而不是折叠——异步等待/
         # 取回文本已按调用建立，换成字面量会生成对不存在监听器的引用
-        # （见开发疑问记录264五·D20）。
+        # （见.ai_changes/0.1/264五·D20）。
         if not self._is_async and self._method is not None and self._call_dynamic \
                 and len(self._arg_list) == 1 and self._method.bare_name == "length":
             # 空字面量树的长度与元素类型无关：`[]`为0，`[[]]`/`[[], []]`为
-            # 元素个数（见_empty_tree_array_length与开发疑问记录264五·D27）
+            # 元素个数（见_empty_tree_array_length与.ai_changes/0.1/264五·D27）
             empty_length: Optional[int] = _empty_tree_array_length(self._arg_list[0])
             if empty_length is not None:
                 return IntegerLiteral(self._src_info, self._symbol_table,
@@ -11483,7 +11483,7 @@ class CallOp(Expression):
     @property
     def outer_text(self) -> Optional[str]:
         # 接收者已在实参表内时其outer_text已由下方_arg_list求值（结果与副作用
-        # 都已完成），不必再渲染一遍（见_receiver_in_arg_list与开发疑问记录209
+        # 都已完成），不必再渲染一遍（见_receiver_in_arg_list与.ai_changes/0.1/209
         # 一.4(b)）。其余情形（函数值调用、函数名引用调用等）的求值仍不可省：
         # 被调表达式的outer_text可能带副作用（如VariableRef为函数名时生成同步/
         # 异步包装体、进而登记其参数元组类型），其结果虽可能被下方判断丢弃，
@@ -11498,7 +11498,7 @@ class CallOp(Expression):
         # 表达式对象，见front_text里的同一说明）：两处都收集会把它的outer_text输出
         # 两遍——函数值实参的outer_text是同步/异步包装入口的**定义**，生成C因
         # `redefinition of '$$_N$$syncWrap'`编不过（实测`ft.map::<int32, int32>(
-        # iterable = a, mapper = doubleIt, useAsync = false);`，见开发疑问记录239五的
+        # iterable = a, mapper = doubleIt, useAsync = false);`，见.ai_changes/0.1/239五的
         # r3_dupwrap_kw；位置实参的同一调用正常）。已在_arg_list里的不再收集；
         # 尚未填充的关键字实参（值为None）同时过滤掉（原先对None取outer_text会
         # 以AttributeError崩掉）。
@@ -11525,7 +11525,7 @@ class CallOp(Expression):
         result: list[Optional[str]] = [
             # 实参元组仅在真正分配时释放：无实参的异步调用以args=NULL入队，
             # 其元组从未分配，对NULL解引用会崩溃（语句形式的表达式语句会输出
-            # 本释放代码，见开发疑问记录138的附带发现）
+            # 本释放代码，见.ai_changes/0.1/138的附带发现）
             self._args_tuple.release_text
             if self._args_tuple is not None and self._has_args_tuple and not self._is_async else None,
             self._closure_args.release_text
@@ -11541,12 +11541,12 @@ class CallOp(Expression):
 
         实参元组（含其中的对象实参）、闭包实参元组与返回元组都由工作线程使用，
         其释放必须晚于等待：实参元组在任务期间保持对象实参有效，返回元组接收
-        被调函数交出的返回值（见开发疑问记录191、192）。这些代码随等待语句输出
+        被调函数交出的返回值（见.ai_changes/0.1/191、192）。这些代码随等待语句输出
         （BlockStmt.add_stmt/finish的restores），而与取回代码同处一段时
         （async_wait_lines）必须排在取回之后——restore_text会读取返回元组的成员。
 
         结构体调用（闭包/函数值）还要在此释放调用点对函数值多记的那次持有
-        （见_fn_hold_release_text与开发疑问记录224二.2）：捕获结构体由函数值
+        （见_fn_hold_release_text与.ai_changes/0.1/224二.2）：捕获结构体由函数值
         析构释放，函数值活到等待点即保证工作线程读到的是有效内存。
         """
         if not self._is_async:
@@ -11559,7 +11559,7 @@ class CallOp(Expression):
             closure_args.release_text if closure_args is not None else None,
             # 返回元组仅由异步调用分配
             self._returns_tuple.release_text if self._has_return_values else None,
-            # 为在飞任务持有的函数值（见_fn_hold_release_text与开发疑问记录224二.2）：
+            # 为在飞任务持有的函数值（见_fn_hold_release_text与.ai_changes/0.1/224二.2）：
             # 等待之后任务不再读捕获结构体，此处释放调用点多记的那次持有。放在
             # 元组释放之后：捕获结构体由函数值析构释放，与元组的释放互不依赖，
             # 但排在最后使"元组仍持有$capture裸指针"这一事实不早于函数值消失
@@ -11576,7 +11576,7 @@ class CallOp(Expression):
         （BlockStmt.add_stmt→DeclStmt.restore_listeners→本属性）：那时元组尚未
         创建，元组的释放文本为空——元组只分配、从不释放，其中已retain的对象
         实参永不析构，异步的map/filter每调用一次泄漏一个实参元组（WSL+LSan下
-        每次调用泄漏56B+32B，见开发疑问记录221新缺陷）。故此处提前建立。
+        每次调用泄漏56B+32B，见.ai_changes/0.1/221新缺陷）。故此处提前建立。
         建立时实参尚未经优化与常量替换，正文渲染时由_ensure_closure_args同步为
         当时的实参（见ClosureCallArgs.set_args）。
         函数值类型尚不可得（类型未推断出来，如错误路径）或非结构体调用时不
@@ -11592,7 +11592,7 @@ class CallOp(Expression):
 
     @property
     def _needs_fn_hold(self) -> bool:
-        """获取本次调用是否要为在飞任务多记一次对闭包值的持有（见开发疑问记录224二.2）。
+        """获取本次调用是否要为在飞任务多记一次对闭包值的持有（见.ai_changes/0.1/224二.2）。
 
         只有"异步 + 结构体调用（闭包/函数值经Function结构体）"才有这份持有：
         工作线程执行闭包体时要经实参元组末尾的$capture读捕获结构体（见
@@ -11602,7 +11602,7 @@ class CallOp(Expression):
         闭包变量按"最后一次使用"在**本条入队语句之后**就被释放（见
         BlockStmt._release_variable），而等待点在其后的语句里——入队与等待之间
         的那段窗口里工作线程读到已释放的捕获结构体（ASan报heap-use-after-free，
-        小规模下表现为偶发的静默错值，见开发疑问记录223五H1/224二.2）。
+        小规模下表现为偶发的静默错值，见.ai_changes/0.1/223五H1/224二.2）。
 
         同步的结构体调用不需要（不存在在飞任务）；非结构体调用不涉及函数值。
         """
@@ -11641,7 +11641,7 @@ class CallOp(Expression):
         计数归零、其$captureDel随之释放捕获结构体，而等待点还在后面的语句里，
         工作线程于是读到已释放的捕获结构体。**现在**：先把被调表达式的值存进
         临时变量并对它retain一次，等待点再release一次，函数值（连同捕获结构体）
-        因而活到等待点（见开发疑问记录224二.2，用户答复"按(a)执行"）。
+        因而活到等待点（见.ai_changes/0.1/224二.2，用户答复"按(a)执行"）。
 
         存进临时变量是必需的：被调表达式为普通过程时不能直接对表达式文本计数
         （同一文本会被读多次），等待点也要有稳定的名字可释放。
@@ -11658,7 +11658,7 @@ class CallOp(Expression):
 
     @property
     def _fn_hold_release_text(self) -> Optional[str]:
-        """获取等待点释放"为在飞任务持有的函数值"的C文本（见开发疑问记录224二.2）。
+        """获取等待点释放"为在飞任务持有的函数值"的C文本（见.ai_changes/0.1/224二.2）。
 
         与_fn_hold_retain_text成对：等待（waitListener返回）之后任务已不再读写
         捕获结构体，此时递减计数、归零则调用函数值析构（其中释放捕获结构体与
@@ -11678,7 +11678,7 @@ class CallOp(Expression):
         无实参的调用以args=NULL入队（元组不分配）；结构体调用（闭包/函数值）
         的实参由ClosureCallArgs打包（其余临时变量），不使用_args_tuple。
         两种情形下_args_tuple的声明与释放都不能生成（前者元组未分配，
-        后者其临时变量从未声明，见开发疑问记录138的附带发现）。
+        后者其临时变量从未声明，见.ai_changes/0.1/138的附带发现）。
         """
         return not self._call_struct and len(self._arg_list) + len(self._kwarg_dict) > 0
 
@@ -11707,7 +11707,7 @@ class CallOp(Expression):
                 return common
             return DeferredTypeName(self._src_info)
         if self._deferred_generic_receiver:
-            # 接收者本身是类型参数（见开发疑问记录223二.1）：方法尚未查找，
+            # 接收者本身是类型参数（见.ai_changes/0.1/223二.1）：方法尚未查找，
             # 结果类型要等实例化后才确定。模板上给"待定类型"占位——下游的
             # 赋值/实参检查按它一律放行（见DeferredTypeName），实例化副本
             # 已由_resolve_deferred_callee重做分派，不会再走到这里
@@ -11727,7 +11727,7 @@ class CallOp(Expression):
                 # 副本已由_resolve_deferred_callee重判，不会再走到这里
                 return func_type
             # 兜底：被调方不是函数值的调用本该在set_func里报错（见_check_callable），
-            # 此处不再给出内部AttributeError（见开发疑问记录204五）
+            # 此处不再给出内部AttributeError（见.ai_changes/0.1/204五）
             raise CompilerException(
                 f"The value of type "
                 f"{symbol_module.display_type_name(func_type, self._symbol_table)} is not callable.",
@@ -11759,7 +11759,7 @@ class CallOp(Expression):
 
         此时返回值槽是一个元组指针，解包必须先把元组取回再逐个读取成员，不能
         由调用直接写入多个目标变量（见UnpackExpr.set_returns的delegate分支与
-        开发疑问记录202二.6(e)）。
+        .ai_changes/0.1/202二.6(e)）。
         """
         returns: Optional[list[TypeName]] = self.declared_return_types
         return returns is not None and len(returns) == 1 and isinstance(returns[0], TupleTypeName)
@@ -11769,7 +11769,7 @@ class CallOp(Expression):
 
         被调表达式可能在实参之后才由set_func设置，故调用方需先登记
         _func_expr再调用AttrOp.bind_parent，使AttrOp能识别自身身份
-        （见开发疑问记录116）。
+        （见.ai_changes/0.1/116）。
         """
         return self._func_expr is expr
 
@@ -11779,20 +11779,20 @@ class CallOp(Expression):
         # 自行补上接收者（见AttrOp.find_method的动态分支），故此处必须扣除，
         # 否则接收者被计入两次而报"Method not found"。set_func中的首次绑定在
         # 接收者入列之前进行，扣除是空操作；泛型方法实例化后的重新绑定
-        # （见CallOp.instantiation）则必须扣除（见开发疑问记录210二.12）
+        # （见CallOp.instantiation）则必须扣除（见.ai_changes/0.1/210二.12）
         receiver_count: int = 1 if self._call_dynamic and len(self._arg_list) > 0 else 0
         arg_list: list[Expression] = self._arg_list[receiver_count:]
         # 实参表达式自己可能没有解析出类型（如把一个不存在的属性/方法当函数值
         # 传参：`h(o.bump2)`）。原先后续对None取`.name`/`.convertible_to`会抛
         # Python AttributeError，用户拿到内部回溯；现在在**该实参的位置**上给出
         # 编译器诊断（根因通常由该表达式自己的检查给出，这里至少指出是哪个实参
-        # 无法确定类型，见开发疑问记录259五·F2）。
+        # 无法确定类型，见.ai_changes/0.1/259五·F2）。
         for arg_expr in arg_list:
             if arg_expr.return_type is None:
                 raise CompilerException(
                     "Cannot determine the type of this argument.", arg_expr._src_info)
         # 使用实际的类型对象（泛型实例化后的数组等方法查找需要具体类型）。
-        # 字面量实参用带标记的类型对象（见开发疑问记录44二.5与Literal.
+        # 字面量实参用带标记的类型对象（见.ai_changes/0.1/44二.5与Literal.
         # overload_argument_type）：单实参重载解析据此把形参类型恰等于字面量类型的
         # 候选优先于其余候选（见find_methods）；变量/表达式实参不带标记，行为不变。
         attr_op._arg_type_objs = list(map(
@@ -11804,7 +11804,7 @@ class CallOp(Expression):
                        if isinstance(x[1], Literal) else x[1].return_type),
             filter(lambda x: x[1] is not None, self._kwarg_dict.items())))
         # x.toString()在set_func中解析到string类上的静态转换函数（基本类型等
-        # 没有方法表的类型，见开发疑问记录166）。泛型实例化后的重新绑定必须走
+        # 没有方法表的类型，见.ai_changes/0.1/166）。泛型实例化后的重新绑定必须走
         # 同一条路径：否则按常规方法查找会报"Variable to get attribute is not
         # a class type"（实测泛型函数体内的局部变量调用toString，见开发疑问
         # 记录195）
@@ -11816,7 +11816,7 @@ class CallOp(Expression):
             # 的方法当函数值传参：`h(o.bump2)`）——此时不能对None取`.name`，
             # 否则用户拿到Python AttributeError而不是编译器诊断。空名不会匹配
             # 任何形参类型，方法查找会给出正常的"找不到方法/属性"报错；真正
-            # 的根因由该实参表达式自己的诊断给出（见开发疑问记录259五·F2）。
+            # 的根因由该实参表达式自己的诊断给出（见.ai_changes/0.1/259五·F2）。
             method = attr_op.find_method(
                 [(x.return_type.name if x.return_type is not None else "")
                  for x in arg_list],
@@ -11830,7 +11830,7 @@ class CallOp(Expression):
         self._resolved_async_name = method.as_async().name
 
     def _check_ctor_class(self, cls: ClassName) -> None:
-        """检查构造调用绑定到的`__new__`是否由被构造的类自己声明（见开发疑问记录218追加）。
+        """检查构造调用绑定到的`__new__`是否由被构造的类自己声明（见.ai_changes/0.1/218追加）。
 
         类没有自己的`__new__`时（wrapper/unsafe类、含动态属性的类与抽象类不补默认
         构造函数，见global_parser的__needs_default_constructor），方法查找会沿继承链
@@ -11851,14 +11851,14 @@ class CallOp(Expression):
             f"constructor, so {class_text} must define its own __new__.", self._src_info)
 
     def _find_to_string_method(self, attr_op: "AttrOp") -> Optional[MethodName]:
-        """解析x.toString()到string类上的静态转换函数（见开发疑问记录166）。
+        """解析x.toString()到string类上的静态转换函数（见.ai_changes/0.1/166）。
 
         仅当无实参且调用者的类型有对应转换函数时生效（string自身也在映射表中）；
         自定义类由其自身的方法表解析，不在映射表中，因而返回None，
         由常规方法查找给出错误。
 
         动态调用（_call_dynamic）的第一个实参是接收者自身，不属于形参，
-        故判断"无实参"时须扣除（见开发疑问记录195）。
+        故判断"无实参"时须扣除（见.ai_changes/0.1/195）。
         """
         receiver_count: int = 1 if self._call_dynamic else 0
         if attr_op.attr != "toString" or len(self._arg_list) > receiver_count or len(self._kwarg_dict) > 0:
@@ -11869,7 +11869,7 @@ class CallOp(Expression):
         return get_to_string_method(caller_type)
 
     def _check_array_slice_call(self, attr_op: "AttrOp") -> None:
-        """把内置数组的slice(start, end)调用改写为等效的切片下标（见开发疑问记录204五）。
+        """把内置数组的slice(start, end)调用改写为等效的切片下标（见.ai_changes/0.1/204五）。
 
         手册"数组的访问与操作"记有`T[] slice4 = var.slice(startIndex, endIndex);`
         并注明"相当于slice0"（即`var[startIndex:endIndex]`），但内置数组类型的方法
@@ -11909,21 +11909,21 @@ class CallOp(Expression):
         原先仍按闭包调用继续，直到求返回类型时在元素类型上取returns属性，
         报出编译器内部的AttributeError（'BaseTypeName' object has no
         attribute 'returns'），用户既看不懂也拿不到出错位置
-        （见开发疑问记录204五）。
+        （见.ai_changes/0.1/204五）。
 
         类类型（含数组、元组）在此之前已由__call__路径处理，故此处只须
         判定函数类型。
 
         泛型占位符（`fn applyG::<F>(F g, int x) { r = g(x); }`）放行：模板上
         取不到F的returns，可调用性要等实例化、占位符换成具体类型之后才能判定
-        （见_callable_deferred与CallOp.instantiation，开发疑问记录218二.1）。
+        （见_callable_deferred与CallOp.instantiation，.ai_changes/0.1/218二.1）。
         """
         actual: Optional[TypeName] = expr.return_type
         if actual is None:
             # 取不到返回类型（方法引用及其加括号形式，见AttrOp.return_type）：
             # 先校验被调表达式本身，由它给出更贴切的报错（"方法不能作值"等）。
             # 原先无条件取source_name，报出内部AttributeError（`(a.m)(1)`，
-            # 见开发疑问记录207五.2）
+            # 见.ai_changes/0.1/207五.2）
             expr.validate()
         if isinstance(actual, FunctionTypeName):
             return
@@ -11935,7 +11935,7 @@ class CallOp(Expression):
                 isinstance(actual.types[0], FunctionTypeName):
             # 函数类型外面多套了一层括号（`((int) -> (int)) g;`）：它被解析成
             # "只有一项的元组类型"，于是调用时报"不可调用"。这里给出可行写法
-            # （见开发疑问记录217二.5/五）
+            # （见.ai_changes/0.1/217二.5/五）
             raise CompilerException(
                 f"The value of type {symbol_module.display_type_name(actual, self._symbol_table)} "
                 f"is not callable: the outer parentheses make it a one-element tuple type. "
@@ -12053,7 +12053,7 @@ class CallOp(Expression):
             # 选择（类构造/可调用对象/元组类型/普通函数/AttrOp）会先行读取
             # expr.return_type，而静态方法与构造的方法调用其被调方同样是AttrOp
             # （`string.fromInt(v)`、`Array::<T>.__new__(...)`）。未登记时AttrOp
-            # 会按"方法当值用"判定（见_method_value与开发疑问记录45二.9），正常
+            # 会按"方法当值用"判定（见_method_value与.ai_changes/0.1/45二.9），正常
             # 的方法调用因此被误报成"方法不能当值用"——分派的重做在AttrOp分支里，
             # 本处只登记身份。set_func的入参按定义就是被调方（见
             # compiler_vm.__call_set_func），登记不改变后续任何判定；AttrOp分支里
@@ -12063,7 +12063,7 @@ class CallOp(Expression):
         # 此刻被调方表达式已入栈，按它的声明形参类型把能解的先解出来——必须
         # 在下面任何一次`arg_types`取用（bind_parent经_set_expected_type取实参
         # 类型、方法查找按实参类型选重载）之前完成，未解的占位取用会直接报
-        # 定向文案（见开发疑问记录45二.10）
+        # 定向文案（见.ai_changes/0.1/45二.10）
         self._resolve_deferred_arg_overloads(expr)
         if isinstance(expr, (ClassRef, TypeRef)) and isinstance(expr.return_type, ClassName):
             if expr.return_type.is_interface:
@@ -12074,7 +12074,7 @@ class CallOp(Expression):
             if expr.return_type.is_abstract and \
                     not any(m_name == "__new__" and getattr(m, "cls", None) is expr.return_type
                             for (m_name, _), m in expr.return_type.methods.items()):
-                # 抽象类不可实例化（见开发疑问记录247五·D2）：没有可用的 __new__
+                # 抽象类不可实例化（见.ai_changes/0.1/247五·D2）：没有可用的 __new__
                 # 时在这里就报定向错误，不再落到误导性的
                 # `Method not found: A.__new__()`。有自定义构造的抽象类不能在此
                 # 直接报错——`super = 抽象父类(...)` 是合法的父类构造初始化，
@@ -12105,7 +12105,7 @@ class CallOp(Expression):
             if expr.return_type.is_abstract and \
                     not any(m_name == "__new__" and getattr(m, "cls", None) is expr.return_type
                             for (m_name, _), m in expr.return_type.methods.items()):
-                # 抽象类不可实例化（同上一分支的说明与开发疑问记录247五·D2）
+                # 抽象类不可实例化（同上一分支的说明与.ai_changes/0.1/247五·D2）
                 raise CompilerException(
                     f"Abstract class {symbol_module.display_type_name(expr.return_type, self._symbol_table)} "
                     f"can not be instantiated.", self._src_info)
@@ -12122,7 +12122,7 @@ class CallOp(Expression):
             # 函数类型外面多套了一层括号（`((int) -> (int)) g; g(1)`）：它按"只有
             # 一项的元组类型"解析，调用时本来会走到下面的`__call__`查找、报
             # `Method not found: ((int32) -> (int32)).__call__(int32)`——既看不出
-            # 原因也看不出怎么办。这里直接给出可行写法（见开发疑问记录217二.5）
+            # 原因也看不出怎么办。这里直接给出可行写法（见.ai_changes/0.1/217二.5）
             raise CompilerException(
                 f"The value of type {symbol_module.display_type_name(expr.return_type, self._symbol_table)} "
                 f"is not callable: the outer parentheses make it a one-element tuple type. "
@@ -12145,9 +12145,9 @@ class CallOp(Expression):
                     # 泛型函数未给出类型实参：调用点解析到的是泛型模板本身，
                     # 模板的函数体无法按具体类型生成C代码（其返回类型可能是
                     # 泛型参数构成的数组、函数值等）。0.1不实现按实参类型推断
-                    # 泛型实参，此处报出明确错误（见开发疑问记录196，原条目为
+                    # 泛型实参，此处报出明确错误（见.ai_changes/0.1/196，原条目为
                     # 第195条新增疑问2）。文本按手册"泛型函数与泛型方法"一节
-                    # 统一（见开发疑问记录204五；另一处同文本的报错在
+                    # 统一（见.ai_changes/0.1/204五；另一处同文本的报错在
                     # compiler_vm._make_variable_ref的泛型回退分支）
                     func_name: str = symbol_module.display_function_name(
                         expr.var, self._symbol_table)
@@ -12167,7 +12167,7 @@ class CallOp(Expression):
                 self._check_method_value_kwarg_names()
         elif isinstance(expr, AttrOp):
             # 先登记被调表达式再绑定父节点：AttrOp只在“确为被调表达式”时
-            # 才从本调用取实参类型（见开发疑问记录116）
+            # 才从本调用取实参类型（见.ai_changes/0.1/116）
             self._func_expr = expr
             # 内置数组的slice(start, end)按手册的等效写法改写为切片下标：须在
             # bind_parent之前做，AttrOp的实参类型正是在bind_parent中从本调用
@@ -12176,7 +12176,7 @@ class CallOp(Expression):
             if not type_is_fully_concrete(expr.caller.return_type) \
                     and (isinstance(expr.caller.return_type, (GenericArgument, DeferredTypeName))
                          or isinstance(expr.caller.return_type, TupleTypeName)):
-                # **接收者类型含泛型参数**（见开发疑问记录223二.1与226二.4）：
+                # **接收者类型含泛型参数**（见.ai_changes/0.1/223二.1与226二.4）：
                 # 泛型函数/方法体内的`x.toString()`（x的类型是T）、
                 # `this.v.toString()`（成员v的类型是T）、`a[0].toString()`
                 # （a的类型是T[]，下标的类型是T）、`x.bump(1).fmt()`（链式调用，
@@ -12213,11 +12213,11 @@ class CallOp(Expression):
                 self._arg_list = [expr.caller] + self._arg_list
                 return
             expr.bind_parent(self)
-            # 值到字符串的转换（见开发疑问记录166）：x.toString()在x不是类类型时
+            # 值到字符串的转换（见.ai_changes/0.1/166）：x.toString()在x不是类类型时
             # 解析到string类上的静态转换函数，接收者作为其唯一实参
             to_string_method: Optional[MethodName] = self._find_to_string_method(expr)
             if to_string_method is None and isinstance(expr.return_type, FunctionTypeName):
-                # 成员里存放的函数值（如属性`(int) -> (int) f;`，见开发疑问记录
+                # 成员里存放的函数值（如属性`(int) -> (int) f;`，见.ai_changes/0.1/
                 # 207五.7）：与函数值局部变量等价，按Function结构体的syncPtr/
                 # asyncPtr调用。原先一律去方法表里找同名方法，这类调用报
                 # "Method not found"——而同一函数值赋给局部变量后调用、或写成
@@ -12240,7 +12240,7 @@ class CallOp(Expression):
                         list(map(lambda x: x.return_type.name, self._arg_list)),
                         dict(map(lambda x: (x[0], x[1].return_type.name), self._kwarg_dict.items()))
                     )
-                # 泛型**模板**名上直接调静态方法（`GS.sm(1)`，见开发疑问记录
+                # 泛型**模板**名上直接调静态方法（`GS.sm(1)`，见.ai_changes/0.1/
                 # 247五·D11的同类形状）：模板没有C定义，生成的调用会指向
                 # `main$GS$sm$_0$_0`这种未声明符号，C阶段才报错；这里要求写
                 # 显式类型实参。`GS::<T>.sm(...)`（伪实例）不受影响。
@@ -12261,7 +12261,7 @@ class CallOp(Expression):
                 self._call_dynamic = not method.is_static or to_string_method is not None
                 if self._call_dynamic and isinstance(expr.caller, TypeRef):
                     # **类型名上的方法值被直接调用**（`int32[].length(a)`、
-                    # `Ints.ljust`这类别名写法同理，见开发疑问记录245二.10的
+                    # `Ints.ljust`这类别名写法同理，见.ai_changes/0.1/245二.10的
                     # 答复"应当支持"）：接收者位置上的"值"是类型名本身，不是
                     # 可求值的接收者——方法值在这里是**未绑定**形态，接收者由
                     # 调用方按位置传（与`auto f = int32[].length; f(a);`同一语义，
@@ -12269,7 +12269,7 @@ class CallOp(Expression):
                     # 故不把类型名并进实参表
                     # （改前并进去后生成的C把类型名当实参：
                     # `viola$lang$int32$$array$length$_0(viola$lang$int32$$array, a, ...)`，
-                    # C阶段报`unexpected type name`，见开发疑问记录244五·29）。
+                    # C阶段报`unexpected type name`，见.ai_changes/0.1/244五·29）。
                     # 接收者确实要有一个：实参表为空时下面的实参个数检查抓不到
                     # （它只查"过多"），故在此定向报出
                     if len(self._arg_list) == 0:
@@ -12291,11 +12291,11 @@ class CallOp(Expression):
             self._func_expr = expr
             self._call_struct = True
             self._deferred_generic_callee = isinstance(expr.return_type, GenericArgument)
-            # 方法值调用的关键字检查（见开发疑问记录46二.9）：关键字只能是方法
+            # 方法值调用的关键字检查（见.ai_changes/0.1/46二.9）：关键字只能是方法
             # 自身（除接收者外）的形参名，接收者写不出名字、只能位置传
             self._check_method_value_kwarg_names()
         if self._func is not None and isinstance(self._func, FunctionName):
-            # 实参过多校验（见开发疑问记录99）：动态调用的第一个实参是接收者
+            # 实参过多校验（见.ai_changes/0.1/99）：动态调用的第一个实参是接收者
             # （调用方对象），不属于形参列表，比较时需要排除
             receiver_count: int = 1 if self._call_dynamic else 0
             declared_count: int = len(self._func.arg_names) + receiver_count
@@ -12318,14 +12318,14 @@ class CallOp(Expression):
                         self._arg_list.append(VariableRef(self._src_info, self._symbol_table, self._func.default_params[n]))
                     else:
                         # 既未提供实参又没有默认值：若继续下去会生成实参个数
-                        # 不足的C调用，只能由gcc报错（见开发疑问记录99）
+                        # 不足的C调用，只能由gcc报错（见.ai_changes/0.1/99）
                         raise CompilerException(
                             f"Missing argument {n} for function "
                             f"{symbol_module.display_function_name(self._func, self._symbol_table)}, "
                             f"and it has no default value.", self._src_info)
             # 数组字面量的元素类型按形参类型推断（空字面量的元素类型未知；
             # 非空字面量的元素类型与形参不同时按形参改写，避免按错误的元素
-            # 宽度重解释同一块内存，见开发疑问记录155。元素类型不同又无法
+            # 宽度重解释同一块内存，见.ai_changes/0.1/155。元素类型不同又无法
             # 转换时set_inferred_element_type不改写，由后续类型检查报出）
             for i, arg in enumerate(self._arg_list):
                 if i >= len(self._func.type.args):
@@ -12333,7 +12333,7 @@ class CallOp(Expression):
                 expected: TypeName = self._func.type.args[i]
                 # 形参类型本身是空数组字面量（只有方法注册在EmptyArrayTypeName
                 # 上时才会出现，如`[].length()`的接收者形参）：元素类型未知，
-                # 不能按它推断实参，也不能做逐元素转换（见开发疑问记录264二.4）
+                # 不能按它推断实参，也不能做逐元素转换（见.ai_changes/0.1/264二.4）
                 if isinstance(expected, ArrayTypeName) and \
                         (isinstance(expected, EmptyArrayTypeName)
                          or isinstance(expected.raw_element_type, EmptyArrayTypeName)):
@@ -12341,7 +12341,7 @@ class CallOp(Expression):
                 # `[].toString()`的接收者：默认对象toString的形参是ptr，空字面量
                 # 没有元素类型、本不该转换；该调用随后由CallOp.optimize折叠为
                 # "[]"，接收者不会进入生成的C。这里跳过转换，既不报"Element
-                # type not specified"，也不生成空数组类型（见开发疑问记录264
+                # type not specified"，也不生成空数组类型（见.ai_changes/0.1/264
                 # 五·D25的补充）。
                 arg_literal: Expression = _strip_brackets_operand(arg)
                 if i == 0 and self._call_dynamic and self._method is not None \
@@ -12357,7 +12357,7 @@ class CallOp(Expression):
                     # 目标元素宽度重解释，见233轮缺陷修复）
                     if not needs_array_conversion(arg_literal.return_type, expected):
                         continue
-                # 元素类型不同的数组实参按形参的元素类型逐个转换（见开发疑问记录158）。
+                # 元素类型不同的数组实参按形参的元素类型逐个转换（见.ai_changes/0.1/158）。
                 # 动态调用的首个实参是接收者，与形参列表的首个元素（接收者）对齐
                 self._arg_list[i] = convert_array_argument(arg, expected, self._symbol_table)
         elif self._call_struct and self._convert_struct_args is not None:
@@ -12367,7 +12367,7 @@ class CallOp(Expression):
             # 原先这一步只对"已解析到FunctionName"的直接调用做，函数值调用的字面量
             # 实参保留自身推断出的类型（如`ft((5, 6))`的实参推成(int32,int32)），
             # 而被调方按形参类型(int64,int64)读取成员——实测得到垃圾值
-            # （`ft((5, 6))`打印-9223358813860428140而非11，见开发疑问记录213五.2）。
+            # （`ft((5, 6))`打印-9223358813860428140而非11，见.ai_changes/0.1/213五.2）。
             # 因形参按**位置**填入（关键字实参另有按名匹配的运行期路径），此处按
             # 下标逐个对齐即可（见_convert_struct_args的说明）。
             for i, arg in enumerate(self._arg_list):
@@ -12388,7 +12388,7 @@ class CallOp(Expression):
                 self._arg_list[i] = convert_array_argument(arg, expected, self._symbol_table)
         # 已收尾的元组不再收尾（TupleRef.finish二次调用是内部错误）：异步调用在
         # 模板上就已通过set_returns建好返回元组，而"接收者类型待定"的调用
-        # （见开发疑问记录223二.1）在实例化副本上会再跑一遍set_func
+        # （见.ai_changes/0.1/223二.1）在实例化副本上会再跑一遍set_func
         if self._args_tuple is not None and not self._args_tuple._is_finished:
             self._args_tuple.finish()
         if self._returns_tuple is not None and not self._returns_tuple._is_finished:
@@ -12400,14 +12400,14 @@ class CallOp(Expression):
         unpack=False用于不需要解包的返回值目标：丢弃用返回值目标
         （见set_discard_returns）的其值无人读取；异步调用的多返回值目标
         （见UnpackExpr.set_returns）由调用方的返回元组直接承载，解包在
-        等待之后由restore_text完成（见开发疑问记录140）。
+        等待之后由restore_text完成（见.ai_changes/0.1/140）。
         """
         if returns is not None and len(returns) == 1 \
                 and isinstance(returns[0].type, TupleTypeName) and self._is_async \
                 and (len(self._callee_return_types) > 1 or self._is_single_tuple_return_to_convert(returns[0])):
             # 异步多返回值调用的**单目标**形状（`async auto t = two(1);`与显式写出的
             # `async (int32, int32) t = two(1);`）：按整元组目标处理（见
-            # _ensure_async_tuple_target与开发疑问记录241二.8）。原先这个形状报
+            # _ensure_async_tuple_target与.ai_changes/0.1/241二.8）。原先这个形状报
             # "Too few targets for unpacking"：它在finish阶段由解包分支报出，而
             # 异步语句的`as_async`在FINISH**之后**执行（前端命令顺序为
             # [..., CALL FINISH, CALL AS_ASYNC]，见frontend/global_parser.py的
@@ -12422,12 +12422,12 @@ class CallOp(Expression):
         for ret in self._returns_list:
             self._returns_tuple.add_value(VariableRef(self._src_info, self._symbol_table, ret))
         # 异步调用的返回元组按被调函数声明的返回类型构造，与被调函数的$async
-        # 包装一致（见_async_ret_types与开发疑问记录145）
+        # 包装一致（见_async_ret_types与.ai_changes/0.1/145）
         self._returns_tuple.finish(self._async_ret_types() if self._is_async else None)
         if len(returns) > 1 and unpack and not self._is_async:
             # 异步调用的解包经由返回元组在等待之后完成，不在此处创建解包表达式
             # （UnpackExpr.front_text会取本调用的front_text，二者互相引用，
-            # 见开发疑问记录140）
+            # 见.ai_changes/0.1/140）
             self._unpack_expr = UnpackExpr(self._src_info, self._symbol_table, self)
             self._unpack_expr.set_returns(returns)
         return True
@@ -12435,7 +12435,7 @@ class CallOp(Expression):
     def _is_single_tuple_return_to_convert(self, target: VariableName) -> bool:
         """判断单目标整元组形状是否走"单返回值本身是元组、需逐成员转换"的路径。
 
-        见开发疑问记录256二.2(a)：`f() -> ((double, double) p)`这类**只返回一个
+        见.ai_changes/0.1/256二.2(a)：`f() -> ((double, double) p)`这类**只返回一个
         值、该值是元组**的调用，以更窄/更宽的元组目标接收时（
         `async (int32, int32) d = f();`）同样需要把转换推迟到等待点。目标类型
         与被调方声明类型一致时不走本路径（既有单返回值取回路径产物不变）。
@@ -12447,12 +12447,12 @@ class CallOp(Expression):
             and needs_tuple_conversion(declared, target.type)
 
     def _ensure_async_tuple_target(self, target: VariableName) -> bool:
-        """为异步调用"单目标整元组"形状建立返回元组（见开发疑问记录241二.8）。
+        """为异步调用"单目标整元组"形状建立返回元组（见.ai_changes/0.1/241二.8）。
 
         `async auto t = two();`（two返回两个值）、显式写出的
         `async (int32, string) t = two();`，以及只返回一个元组值的
         `f() -> ((double, double) p)` 配 `async (int32, int32) d = f();`
-        （见开发疑问记录256二.2(a)）：目标是一个**元组变量**。同步版本已支持
+        （见.ai_changes/0.1/256二.2(a)）：目标是一个**元组变量**。同步版本已支持
         （见statement._is_multi_return_value_assign：调用按值构造元组、由调用点
         整体赋值给目标），异步侧沿用同一语义——异步调用的返回元组本就由调用方
         分配、被调方的$async包装按成员逐个写入，故这里把返回元组的成员改为
@@ -12462,11 +12462,11 @@ class CallOp(Expression):
 
         目标类型可能与声明返回类型不同（`async (int32, int32) d =
         pairFirst(...)`，pairFirst返回double）：逐成员转换同样推迟到等待点，
-        由restore_text完成（见_async_tuple_target_restore_text与开发疑问记录
+        由restore_text完成（见_async_tuple_target_restore_text与.ai_changes/0.1/
         256二.2(a)）——改前转换表达式包着异步调用，转换在声明处立即等待，
         任务异常逃出了包围首次使用的try。
 
-        改前该形状报"Too few targets for unpacking"（见开发疑问记录226二.1的
+        改前该形状报"Too few targets for unpacking"（见.ai_changes/0.1/226二.1的
         答复"异步多返回值调用的单目标形状另行设计"）。
 
         :param target: 唯一的目标变量（其类型是元组类型）。
@@ -12477,7 +12477,7 @@ class CallOp(Expression):
             # 幂等：head_text与restore_listeners可能各调用一次set_returns。
             # 按C名比较而不是身份：泛型实例化副本上的目标变量与模板那份是不同
             # 对象（名字相同），身份比较会让实例重建返回元组、临时量名与模板
-            # 渲染出的取回文本对不上（见开发疑问记录256五·N）
+            # 渲染出的取回文本对不上（见.ai_changes/0.1/256五·N）
             return True
         slots: list[LocalVariableName] = []
         for ret_type in self._callee_return_types:
@@ -12490,7 +12490,7 @@ class CallOp(Expression):
             # 类型尚未实例化（泛型函数体里的`async (T, T) t = ...`）时跳过：
             # c_calling_name对泛型占位符报"Generic argument is not instantiated"，
             # 而模板渲染只用于收集类型；实例化副本会重建槽位与声明
-            # （见CallOp.instantiation与开发疑问记录256五·N）
+            # （见CallOp.instantiation与.ai_changes/0.1/256五·N）
             if type_is_fully_concrete(ret_type):
                 zero: str = "NULL" if slot.is_object else "0"
                 self._value_ret_slot_decls.append(
@@ -12508,7 +12508,7 @@ class CallOp(Expression):
 
     def _make_tuple_convert(self, source_text: str, source_type: TypeName,
                             target_type: TupleTypeName) -> TupleConvertExpr:
-        """建立一个按目标元组成员类型转换的表达式（见开发疑问记录256二.2）。
+        """建立一个按目标元组成员类型转换的表达式（见.ai_changes/0.1/256二.2）。
 
         源值以文本（返回元组本身或它的成员）给出：构造一个指向该文本的
         全局变量引用作为转换源，TupleConvertExpr的转换计划与分配代码与同步
@@ -12546,7 +12546,7 @@ class CallOp(Expression):
         if not type_is_fully_concrete(source_type) or not type_is_fully_concrete(target.type):
             # 泛型函数体模板上渲染时类型还是占位符：转换表达式的构造会因
             # 成员类型不可转换而报错；转换在实例化副本上重建（见
-            # CallOp.instantiation与开发疑问记录256五·N）
+            # CallOp.instantiation与.ai_changes/0.1/256五·N）
             return None
         key: str = target.type.c_calling_name
         cached = self._async_tuple_convert
@@ -12563,11 +12563,11 @@ class CallOp(Expression):
         与成员逐个取回同一写法：以返回元组指针为守卫（多个等待点共用同一段
         文本，前一个点已把它置空，见CallOp.restore_text的说明），取给目标时
         计一次数、由deferred_release_text归还返回元组那一份（净额与同步路径
-        的整体赋值一致）；目标槽位的旧值同时归还（同开发疑问记录235五.5）。
+        的整体赋值一致）；目标槽位的旧值同时归还（同.ai_changes/0.1/235五.5）。
 
         目标类型与声明返回类型不同时（`async (int32, int32) d =
         pairFirst(...)`，pairFirst返回double），逐成员转换在这里、即**等待点**
-        执行（见开发疑问记录256二.2(a)）：改前转换表达式包着异步调用，转换
+        执行（见.ai_changes/0.1/256二.2(a)）：改前转换表达式包着异步调用，转换
         在声明处立即等待，任务异常逃出了包围首次使用的try。转换失败（浮点->
         整型检查助手上报）时不写回目标、转换临时元组就地归还；任务失败但转换
         没新增异常时照常取回部分返回值（与多目标/auto形状一致，见256二.2(b)）。
@@ -12584,7 +12584,7 @@ class CallOp(Expression):
         if convert is None:
             # 目标旧值**不在这里归还**：赋值语句的success_listeners在等待点
             # 之后按"槽位已不再指向旧值"统一归还（见AssignStmt._old_slot_texts
-            # 与开发疑问记录253；声明语句的目标是刚声明的零值，没有旧值）。
+            # 与.ai_changes/0.1/253；声明语句的目标是刚声明的零值，没有旧值）。
             # 原先此处也归还一次，两次归还使旧元组在第一次递减后即析构、
             # 第二次在已释放内存上再读引用计数（探针scratch_M256/probes/
             # tuple_refcount：预填整元组目标被异步整元组赋值替换时的UAF读取）
@@ -12649,14 +12649,14 @@ class CallOp(Expression):
         result._args_tuple = result._args_tuple.substitute(expr, memo) if result._args_tuple is not None else None
         result._returns_tuple = result._returns_tuple.substitute(expr, memo) if result._returns_tuple is not None else None
         # 整元组目标的延迟转换缓存引用了返回元组文本，替换后不能沿用
-        # （见开发疑问记录256二.2）
+        # （见.ai_changes/0.1/256二.2）
         result._async_tuple_convert = None
         result._async_tuple_conv_guard = None
         if result._func_expr is not self._func_expr:
             # 被调方被替换为副本：副本沿用的_parent_item仍是**替换前的**调用，
             # "本调用 ↔ 本调用的被调方"的互指因此断裂——AttrOp按它判定被调方
             # 身份（见is_callee与_method_value），断裂后正常的方法调用会被误判
-            # 成"方法当值用"，实参类型也不再从本调用取（见开发疑问记录116）。
+            # 成"方法当值用"，实参类型也不再从本调用取（见.ai_changes/0.1/116）。
             # 把副本重新绑到本副本调用上，恢复互指
             result._func_expr.bind_parent(result)
         return result
@@ -12674,7 +12674,7 @@ class CallOp(Expression):
                 return "NULL"
             return self._returns_list[0].name
         if len(return_types.types) == 0:
-            # 空元组返回类型有两种来源（见第267轮与开发疑问记录267五·H1）：
+            # 空元组返回类型有两种来源（见第267轮与.ai_changes/0.1/267五·H1）：
             #   ① 被调方声明了**零个**返回值（void调用）——没有值可读，给NULL；
             #   ② 被调方声明了**一个**返回值、其类型是`()`（如
             #      `fn make::<T>() -> (T r)`实例化成`make::<()>()`）——这是一个
@@ -12696,7 +12696,7 @@ class CallOp(Expression):
             # 为元组）原先返回返回元组的临时变量名，而该临时变量在同步调用下
             # 从不声明、也从不填充——调用作为子表达式时（如作实参
             # `pairSum32(makePair32())`）生成的C里出现未声明的`$$_N`
-            # （见开发疑问记录211一；同一形状在生成C处表现为
+            # （见.ai_changes/0.1/211一；同一形状在生成C处表现为
             # `error: use of undeclared identifier '$$_N'`）。
             # 与上面的非元组分支取同一写法：目标变量即调用的值，返回值槽位在
             # C层为指针形参，读取时解引用（见VariableRef.text）。
@@ -12714,7 +12714,7 @@ class CallOp(Expression):
 
     @property
     def used_variables(self) -> set[VariableName]:
-        """获取本调用读取的变量（含关键字实参，见开发疑问记录199二.8）。
+        """获取本调用读取的变量（含关键字实参，见.ai_changes/0.1/199二.8）。
 
         关键字实参原先不计入：函数值调用的关键字实参所引用的变量因而被判定为
         "此后不再使用"，其释放语句被插到该调用之前——实参是被持有的对象时
@@ -12737,7 +12737,7 @@ class CallOp(Expression):
         `string._objectToString`）——直接传入会得到重复的类名（泛型实例上更是把
         整个替换后的类型写两遍，实测`cannot call
         'viola.util.array.Array::<int32>.viola.util.array.Array::<int32>.length'`，
-        见开发疑问记录238五）。此处取**裸方法名**：已解析到方法时用其bare_name，
+        见.ai_changes/0.1/238五）。此处取**裸方法名**：已解析到方法时用其bare_name，
         否则取显示名的最后一段（手册记录的报文形如`Box.get`）。
 
         例外：`toString()`解析到的是string类上的默认转换函数`_objectToString`
@@ -12769,7 +12769,7 @@ class CallOp(Expression):
         return "the call"
 
     def validate(self) -> None:
-        """校验调用的实参类型（见开发疑问记录196二.3）。
+        """校验调用的实参类型（见.ai_changes/0.1/196二.3）。
 
         调用点原先不校验实参类型：把整数传给string形参等写法会编译通过，在运行
         期把整数当作对象指针解引用（实测0xC0000005）。此处按被调函数的形参类型
@@ -12783,7 +12783,7 @@ class CallOp(Expression):
         实参自身的校验在本方法开头：调用作为别的调用/表达式的实参时（如
         id(f(s))中的f(s)），本方法此前只按被调函数的形参类型看待它（看的是
         它的返回类型），内层实参因而无人校验，类型不符的实参一路生成到C
-        （见开发疑问记录207五.2）。
+        （见.ai_changes/0.1/207五.2）。
 
         被调表达式（_func_expr）的校验紧随其后：函数值调用（getFn()(1)）的
         被调表达式与实参一样带有子表达式，同样需要校验。方法调用时它是
@@ -12807,17 +12807,17 @@ class CallOp(Expression):
         self._check_arg_types()
 
     def _check_arg_types(self) -> None:
-        """按被调函数的形参类型逐一检查实参的可转换性（见开发疑问记录196二.3）。
+        """按被调函数的形参类型逐一检查实参的可转换性（见.ai_changes/0.1/196二.3）。
 
         被validate调用（模板上的检查）与instantiation调用（实例上的复查）：语句树
         只在模板上校验一次，实例只是它的副本，模板上无从判定的检查（类型仍含泛型
-        参数）必须在实例化副本上重做一次（见开发疑问记录222二.1）。
+        参数）必须在实例化副本上重做一次（见.ai_changes/0.1/222二.1）。
         """
         declared: list[TypeName] = self._callee_arg_types
         if len(declared) == 0 or len(declared) != len(self._arg_list):
             return
         # 关键字实参已按形参名折入位置实参（见set_func），报错时给出形参名
-        # 比位置序号更易定位（见开发疑问记录197一.6）
+        # 比位置序号更易定位（见.ai_changes/0.1/197一.6）
         arg_names: list[str] = list(self._func.arg_names) \
             if isinstance(self._func, FunctionName) and len(self._func.arg_names) == len(declared) else []
         for index, (arg, target) in enumerate(zip(self._arg_list, declared)):
@@ -12832,13 +12832,13 @@ class CallOp(Expression):
                 # "实参→形参"方向对任何具体实参都返回False（见BaseTypeName.
                 # convertible_to与GenericArgument.convertible_to），原样检查会把
                 # 正确的调用误报成`int32 cannot be converted to T.`。留待实例化后
-                # 按具体类型重查（见instantiation，开发疑问记录222二.1）
+                # 按具体类型重查（见instantiation，.ai_changes/0.1/222二.1）
                 continue
             if not actual.convertible_to(target, self._symbol_table.symbols):
                 where: str = f"Argument {index + 1}" if len(arg_names) == 0 else \
                     f"Argument {index + 1} ({arg_names[index]})"
                 # 类型名按用户视角的源码写法给出（见symbol.display_type_name与
-                # 开发疑问记录217二.9）：原先取source_name，内置类型显示成
+                # .ai_changes/0.1/217二.9）：原先取source_name，内置类型显示成
                 # viola.lang.int32、函数类型显示成(viola.lang.string) -> (...)
                 raise CompilerException(
                     f"{where} of {self._callee_display_name}: "
@@ -12852,7 +12852,7 @@ def function_value_display_name(func_expr: Expression) -> str:
 
     函数值的C结构体（viola$lang$function$Function）不携带被调函数的**名字**（只有
     argNames/argTypes），运行库因而给不出CPython那样的`f()`（CPython的被调方是
-    真正的函数对象，自带__name__，见开发疑问记录229二.1的答复）。调用点能给出的是
+    真正的函数对象，自带__name__，见.ai_changes/0.1/229二.1的答复）。调用点能给出的是
     被调表达式的**源码写法**：函数值通常写作变量（`fa(v = 1)`）或属性读取
     （`this.fn(v = 1)`）。取不到名字的表达式（下标、调用结果等）返回"NULL"，
     运行库以占位说法给出`<function value>`。
@@ -12896,7 +12896,7 @@ class ClosureCallArgs(Expression):
         # 一次取定是安全的。
         self._name_temps: list[str] = [symbol_table.get_counter() for _ in kwargs]
         # 实参值的C文本（表达式id → 文本）：由调用方在物化后登记
-        # （见set_arg_texts与开发疑问记录246二.2）；空表即全部按原表达式渲染
+        # （见set_arg_texts与.ai_changes/0.1/246二.2）；空表即全部按原表达式渲染
         self._arg_texts: dict[int, str] = {}
 
     def as_async(self) -> "Expression":
@@ -12922,12 +12922,12 @@ class ClosureCallArgs(Expression):
         对象持有的那一份仍是旧的。本对象的front_text用它渲染捕获环境
         （`元组->$n = <被调表达式>->$capture`）与关键字实参的argNames/argTypes，
         不同步则这两个地方读到旧对象（旧对象文本退化，见CallOp.text的占位分支，
-        实测生成`NULL->$capture`而无法编译，见开发疑问记录222新缺陷）。
+        实测生成`NULL->$capture`而无法编译，见.ai_changes/0.1/222新缺陷）。
         """
         self._func_expr = func_expr
 
     def set_arg_texts(self, texts: dict[int, str]) -> None:
-        """登记实参值的C文本（表达式身份 → 文本，见开发疑问记录246二.2）。
+        """登记实参值的C文本（表达式身份 → 文本，见.ai_changes/0.1/246二.2）。
 
         调用方（CallOp.front_text）先把实参按书写顺序物化到临时量，再把
         "表达式id → 临时量名"交来；打包只引用临时量，实参的值因此按书写顺序
@@ -12975,20 +12975,20 @@ class ClosureCallArgs(Expression):
         # _arg_list/_kwarg_dict收集过。两处都收集会把同一段前代码输出两次——
         # head_text先于front_text被访问时会先建立本对象（见CallOp.head_text），
         # 此后front_text便不再为None（见CallOp.front_text）：实参中的调用被执行
-        # 两次，调用保护（见开发疑问记录200二.5）下则是同一个$$exc_before变量
+        # 两次，调用保护（见.ai_changes/0.1/200二.5）下则是同一个$$exc_before变量
         # 重复声明，生成的C无法编译。调用方持有的实参还经过优化与常量替换，
         # 此处持有的可能已不是最新表达式，故由调用方作唯一的收集处。
         lines: list[str] = []
         lines.append(f"{self._temp_var.name} = ({self._type.c_calling_name})viola$malloc(sizeof({self._type.c_alloc_name}));")
         lines.append(f"{self._temp_var.name}->$refCount = 1;")
         lines.append(f"{self._temp_var.name}->$parent = NULL;")
-        # 运行期类型信息（偏移16，见开发疑问记录216）：元组值指向本元组类型的
+        # 运行期类型信息（偏移16，见.ai_changes/0.1/216）：元组值指向本元组类型的
         # TupleTypeInfo单例
         lines.append(
             f"{self._temp_var.name}->$$vtable = (viola$lang$ptr)"
             f"{runtime_type_tag_expression(self._type, self._symbol_table)};")
         lines.append(f"{self._temp_var.name}->size = {len(self._type.types)};")
-        # 析构函数按元素类型单态化，由分配处写入$del（见开发疑问记录192）
+        # 析构函数按元素类型单态化，由分配处写入$del（见.ai_changes/0.1/192）
         lines.append(tuple_del_assign_text(self._temp_var.name, self._type))
         n_args: int = len(self._type.types) - (1 if self._with_capture else 0)
         # 槽位初值：对象/指针为NULL，值类型为0
@@ -12997,36 +12997,36 @@ class ClosureCallArgs(Expression):
             lines.append(f"{self._temp_var.name}->${i} = {default};")
         # 位置实参填入前部槽位。转换口径与普通调用的实参一致（见
         # implicit_cast_text）：浮点->整型的实参走运行期检查助手（见
-        # float_int_convert_text与开发疑问记录232三），类/接口的向上转型补一次
-        # 显式C转换（见开发疑问记录159）——函数值调用的形参类型由Function结构体
+        # float_int_convert_text与.ai_changes/0.1/232三），类/接口的向上转型补一次
+        # 显式C转换（见.ai_changes/0.1/159）——函数值调用的形参类型由Function结构体
         # 的argTypes给出，元组槽位按形参类型声明，值直接写入而不转换在gcc下报
         # `-Wincompatible-pointer-types`（子类实参经异步函数值调用传给基类形参
-        # 时必现，见开发疑问记录243五·3；同步调用点早已补转换，见
+        # 时必现，见.ai_changes/0.1/243五·3；同步调用点早已补转换，见
         # render_sync_arg_texts）
         for i, e in enumerate(self._positional):
-            # 值文本取物化后的临时量（已物化时，见set_arg_texts与开发疑问记录
+            # 值文本取物化后的临时量（已物化时，见set_arg_texts与.ai_changes/0.1/
             # 246二.2）；未物化的常量仍按原表达式渲染（保留编译期转换折叠）
             lines.append(f"{self._temp_var.name}->${i} = "
                          f"{implicit_cast_value_text(e, self._type.types[i], self._value_text(e))};")
             if type_holds_object(self._type.types[i]):
-                # 实参元组持有其对象成员（与元组字面量一致，见开发疑问记录192；
-                # 借用类型的实参不持有，见type_holds_object与开发疑问记录209一.2f）
+                # 实参元组持有其对象成员（与元组字面量一致，见.ai_changes/0.1/192；
+                # 借用类型的实参不持有，见type_holds_object与.ai_changes/0.1/209一.2f）
                 lines.append(retain_text(f"{self._temp_var.name}->${i}"))
         # 捕获环境作为末尾元素
         if self._with_capture:
             lines.append(f"{self._temp_var.name}->${n_args} = {self._func_expr.text}->$capture;")
         # 被调名字（C字符串字面量或"NULL"）：两条TypeError文本以CPython的口径
-        # 给出`f() ...`（见function_value_display_name与开发疑问记录229二.1）
+        # 给出`f() ...`（见function_value_display_name与.ai_changes/0.1/229二.1）
         callee_name: str = function_value_display_name(self._func_expr)
         # 关键字实参：生成名称字符串临时变量，并逐槽匹配填入
         for k, (name, value) in enumerate(self._kwargs):
-            # 元组持有其对象成员（见开发疑问记录192）：填槽处按条件表达式写出，
+            # 元组持有其对象成员（见.ai_changes/0.1/192）：填槽处按条件表达式写出，
             # 其retain在下方逐槽补上（与位置实参一致）。
             # 名称临时变量在head_decl里声明（名字一次取定，见_name_temps），
             # 此处只赋值；它由release_text释放（改前只分配不释放，每个关键字名
-            # 每次调用泄漏一个堆字符串，见开发疑问记录229五.16）。
+            # 每次调用泄漏一个堆字符串，见.ai_changes/0.1/229五.16）。
             kname: str = self._name_temps[k]
-            # 名称字符串写**源码名**（与argNames表同一口径，见开发疑问记录
+            # 名称字符串写**源码名**（与argNames表同一口径，见.ai_changes/0.1/
             # 243五·6）：匹配与"unexpected keyword argument 'x'"的报文都用它
             shown_name: str = symbol_module.demangle_c_keyword(name)
             lines.append(f"{kname} = viola$lang$string$fromCharString(\"{shown_name}\");")
@@ -13044,7 +13044,7 @@ class ClosureCallArgs(Expression):
                 # 再retain会对非法地址计数），只报告一次类型错误
                 matches: Optional[str] = self._kwarg_type_match_text(value, i)
                 # 静态类型与形参类型已不相容的关键字实参（如string实参对int形参，
-                # 见开发疑问记录46二.8）：运行期检查必不通过、槽位不会被读，但
+                # 见.ai_changes/0.1/46二.8）：运行期检查必不通过、槽位不会被读，但
                 # `(int32)(<字符串指针>)`这样的文本会被C编译器报
                 # -Wpointer-to-int-cast（实测zig cc默认开启；改前async_dispatch
                 # 家族的"关键字实参类型不符"用例每处调用两槽两条告警）。此时改写
@@ -13055,7 +13055,7 @@ class ClosureCallArgs(Expression):
                     type_is_fully_concrete(value.return_type) and \
                     not value.return_type.convertible_to(t, self._symbol_table.symbols)
                 # 浮点->整型的实参在C转换之前先走运行期检查助手（见
-                # float_int_convert_text与开发疑问记录232三；助手已返回目标类型，
+                # float_int_convert_text与.ai_changes/0.1/232三；助手已返回目标类型，
                 # 外面这层C转换是恒等的，保留它使其余类型的文本与原先逐字相同）
                 converted: Optional[str] = None if mismatched else (
                     float_int_convert_text(value, t) if value.is_const
@@ -13070,7 +13070,7 @@ class ClosureCallArgs(Expression):
                     # 使计数与填槽一致：元组析构时每个成员只递减一次）
                     lines.append(f"if ({cond}) {{ {element} = {value_text}; }}")
                     if type_holds_object(t):
-                        # 实参元组持有其对象成员（见开发疑问记录192与
+                        # 实参元组持有其对象成员（见.ai_changes/0.1/192与
                         # type_holds_object）
                         lines.append(f"if ({cond}) {{ {retain_text(element)} }}")
                     continue
@@ -13079,7 +13079,7 @@ class ClosureCallArgs(Expression):
                 if type_holds_object(t):
                     lines.append(f"if ({cond} && {matches}) {{ {retain_text(element)} }}")
                 # 文本对齐CPython的Argument Clinic口径（`f() argument 'x' must be
-                # int, not str`，见开发疑问记录229二.1）：expected取形参的类型标签
+                # int, not str`，见.ai_changes/0.1/229二.1）：expected取形参的类型标签
                 # （argTypes->data[i]，与上面的运行时检查同一来源）、actual取实参的
                 # **静态**类型标签（运行库拿不到"这次实际传了什么"的类型信息，
                 # 调用点据实参的静态类型生成常量表达式）。实参名就是关键字名：
@@ -13091,11 +13091,11 @@ class ClosureCallArgs(Expression):
                              f"({self._func_expr.text}->argTypes->data[{i}]), listener); }}")
             # 形参名只在运行期由argNames给出，名字不存在的关键字实参原先被静默
             # 丢弃（上面的条件全部不成立），此处报告为可捕获的异常
-            # （见开发疑问记录197一.3）
+            # （见.ai_changes/0.1/197一.3）
             # 每个槽位条件自身含`&&`（越界判断与名字比较），与`||`混排时按C的
             # 优先级本来也是"先&&后||"，但混排会被clang报-Wlogical-op-parentheses
             # （"&& within ||"）；逐项加括号把既有的优先级写成显式文本，求值顺序
-            # 与短路语义不变（见开发疑问记录206二.1）
+            # 与短路语义不变（见.ai_changes/0.1/206二.1）
             name_matched: str = " || ".join(f"({cond})" for cond in conds) if len(conds) > 0 else "0"
             lines.append(f"if (!({name_matched})) {{ "
                          f"{KEYWORD_NAME_ERROR_FUNC}({callee_name}, \"{shown_name}\", listener); }}")
@@ -13104,7 +13104,7 @@ class ClosureCallArgs(Expression):
     def _kwarg_type_match_text(self, value: Expression, index: int) -> Optional[str]:
         """获取"第index个形参与该关键字实参的类型相容"的C条件表达式。
 
-        形参类型只在运行期可知（函数值的形参类型表argTypes，见开发疑问记录
+        形参类型只在运行期可知（函数值的形参类型表argTypes，见.ai_changes/0.1/
         197一.3），故此处生成运行期检查：把实参静态类型的类型信息与形参的类型
         信息交给viola$lang$type$argumentMatches判断。实参或形参的类型无法在
         运行期表示（泛型参数等）时返回None，表示该位置不检查。
@@ -13130,7 +13130,7 @@ class ClosureCallArgs(Expression):
         # 临时变量同样要按实例化后的元组类型重建（名字不变）：元组可能在本对象
         # 实例化**之前**就建立（异步调用的释放文本在语句入块时就要取到元组，
         # 见CallOp._release_closure_args），不重建则声明与分配处残留占位类型名
-        # （Tuple$U...，与_args_tuple同因，见开发疑问记录194与221新缺陷）。
+        # （Tuple$U...，与_args_tuple同因，见.ai_changes/0.1/194与221新缺陷）。
         # 名字不变：释放文本、调用处的`$$_call->args = 元组`引用的都是这个名字
         # （见release_text与CallOp.front_text），实例化不改变它。
         new_expr._temp_var = self._temp_var.instantiation(self._temp_var.name, type_args)
@@ -13152,13 +13152,13 @@ class ClosureCallArgs(Expression):
     def release_text(self) -> Optional[str]:
         """释放实参元组与关键字名临时变量。
 
-        元组按其元素类型单态化（见开发疑问记录192）：析构函数逐个释放元组持有的
+        元组按其元素类型单态化（见.ai_changes/0.1/192）：析构函数逐个释放元组持有的
         对象实参后回收结构体，故此处只需按变量释放。
 
         关键字名临时变量（见_name_temps）也要在此归还：它们由fromCharString分配
         （引用计数为1），原先只分配不释放——每个关键字实参每次调用泄漏一个堆
         字符串（WSL+LSan实测同步成功路径每次调用162B、异步失败路径402B/114B，
-        见开发疑问记录229五.16）。同步调用点原先连实参元组也不释放（异步调用它
+        见.ai_changes/0.1/229五.16）。同步调用点原先连实参元组也不释放（异步调用它
         在等待点由deferred_release_text释放），故调用点另需输出本文本，
         见CallOp.front_text的同步关键字调用分支。
         两处释放都自带`if (变量)`与置空，重复输出为空操作（见VariableName.free_text）。
@@ -13166,7 +13166,7 @@ class ClosureCallArgs(Expression):
         parts: list[str] = [self._temp_var.free_text]
         # 按变量引用构造释放文本（与CatchStmt._except_release同一手法）而不是直接
         # 拼C名：泛型实例化后临时变量的类型与C名都会变，文本须在输出期按当时类型
-        # 渲染（见开发疑问记录195）
+        # 渲染（见.ai_changes/0.1/195）
         parts.extend(LocalVariableName(self._src_info, name, StringTypeName).free_text
                      for name in self._name_temps)
         result: str = "\n".join(filter(lambda x: x != "", parts))
@@ -13216,11 +13216,11 @@ class TailRecursiveCall(CallOp):
         self._mark_name: Optional[str] = None
         self._decl: Optional[FunctionName] = None
         self._arg_temp_names: list[str] = []
-        # 循环回跳的目标文本（见开发疑问记录209）：try体内的回跳必须先经过
+        # 循环回跳的目标文本（见.ai_changes/0.1/209）：try体内的回跳必须先经过
         # finally体，故由语句侧在尾递归检测时改写（见set_tail_jump_text）。
         # None表示默认目标：函数级循环回跳清理标签
         self._tail_jump_text: Optional[str] = None
-        # 回跳之前要输出的附加语句（见开发疑问记录221）：catch子句以尾递归调用
+        # 回跳之前要输出的附加语句（见.ai_changes/0.1/221）：catch子句以尾递归调用
         # 结束时，捕获到的异常必须在这条goto之前归还，否则子句末尾那段释放被
         # 回跳跳过，每轮泄漏一个异常与其message。由语句侧在尾递归检测时设置
         # （见set_pre_jump_stmts与statement.CatchStmt.check_tail_recursive）。
@@ -13247,7 +13247,7 @@ class TailRecursiveCall(CallOp):
         result = cls(call_op._src_info, call_op._symbol_table)
         func_expr: Expression = call_op._func_expr
         if not isinstance(func_expr, VariableRef):
-            # 方法自递归（见开发疑问记录211三）：被调方由AttrOp给出（`this.acc(...)`），
+            # 方法自递归（见.ai_changes/0.1/211三）：被调方由AttrOp给出（`this.acc(...)`），
             # 接收者已作为首个实参在_arg_list里。回跳循环的形参表必须是被调函数自身的
             # 形参表（含接收者_this，由MethodName.as_function()给出的FunctionName承载，
             # 与C函数形参一一对应），故改用函数名本身作为被调引用，与普通函数自递归
@@ -13337,7 +13337,7 @@ class TailRecursiveCall(CallOp):
         # 回跳清理"放掉表达式临时量后槽位仍是唯一持有者（与改动前一致）。
         # "持有值"的判据与入口retain/出口release的形参集合严格一致，且与项目统一
         # 判据相同：借用类型（cpart结构体，如SyncPtr）与unsafe变量不参与引用计数，
-        # 函数值（`(T)->(bool)`）参与（见开发疑问记录209一.2f）。
+        # 函数值（`(T)->(bool)`）参与（见.ai_changes/0.1/209一.2f）。
         # 注意**同一集合的三处必须同时成立**，缺一处即计数不平：
         #   ① 入口：定义处的prologue按该集合retain一次（SqDef._source的
         #      tail_object_params，形参槽位跨轮次自持一份、且必须在循环入口标签之前）；
@@ -13367,13 +13367,13 @@ class TailRecursiveCall(CallOp):
                 lines.append(f"{self._arg_temp_names[i]} = NULL;")
         # 第三步：先跳到循环回跳清理（释放本轮声明的对象），再由该处跳回函数体
         # 开头（返回值变量保持旧值，由下次循环赋值）。直接跳回开头会绕过函数级
-        # 统一释放，使每轮迭代声明的对象全部泄漏（见开发疑问记录196第4条c）。
-        # 回跳目标可被改写：try体内的回跳要先经过finally体（见开发疑问记录209）
+        # 统一释放，使每轮迭代声明的对象全部泄漏（见.ai_changes/0.1/196第4条c）。
+        # 回跳目标可被改写：try体内的回跳要先经过finally体（见.ai_changes/0.1/209）
         # 回跳之前的附加语句紧随其后：它们属于"回跳经过的清理"这一类（catch子句
         # 在回跳前归还捕获到的异常，见set_pre_jump_stmts），故必须位于goto之前、
-        # 参数赋值之后（实参可能引用捕获变量，见开发疑问记录221）
+        # 参数赋值之后（实参可能引用捕获变量，见.ai_changes/0.1/221）
         lines.extend(stmt.text for stmt in self._pre_jump_stmts)
-        # 回跳以"本次实参求值没有抛出"为条件（见开发疑问记录230五.17）：无条件回跳会
+        # 回跳以"本次实参求值没有抛出"为条件（见.ai_changes/0.1/230五.17）：无条件回跳会
         # 跳过语句层紧随本调用输出的异常检查（`if ($$exc) goto <catch或清理标签>;`），
         # 实参求值抛出的异常因而逃出try/catch——实测`try { r = spin(k-1,
         # acc + safeDivide(10, 0)); } catch (...)`的除零异常从catch子句上方逃逸。
@@ -13388,7 +13388,7 @@ class TailRecursiveCall(CallOp):
         # 转成目标类型下界；补上检查助手后若不同步，回跳会带着listener里的异常继续
         # 循环、每轮重复上报，第二条挂成suppressed链）。判据与语句级同步同源：
         # 只有浮点->整型助手时用带开关的版本（关闭检查即整个消失、不增开销）。
-        # 子表达式前代码同样要纳入判据（见开发疑问记录236与agFix236的发现）：
+        # 子表达式前代码同样要纳入判据（见.ai_changes/0.1/236与agFix236的发现）：
         # 元组/数组字面量实参里的转换助手由实参自己的front_text输出（不在
         # conversions的赋值文本里），不纳入的话回跳检查读到的$$exc仍是NULL、
         # 转换失败后照样回跳（同一缺陷在普通调用点的表现是"被调方仍执行"，
@@ -13404,7 +13404,7 @@ class TailRecursiveCall(CallOp):
 
     @property
     def _own_arg_temporaries(self) -> tuple[VariableName, ...]:
-        """获取本调用**实参位置**上"转交所有权"的临时变量（见开发疑问记录208、210）。
+        """获取本调用**实参位置**上"转交所有权"的临时变量（见.ai_changes/0.1/208、210）。
 
         基类只对**原生被调方**登记它们（原生被调方只借用实参、不接管所有权，
         见CallOp._own_arg_temporaries）；非原生被调方（Viola源码定义的函数）由
@@ -13442,18 +13442,18 @@ class TailRecursiveCall(CallOp):
         """获取循环回跳清理的标签名（不带冒号）。
 
         尾递归调用先跳到这里释放本轮声明的对象，再跳回函数体开头的
-        tail_recursive_mark（见开发疑问记录196第4条c）。标签由函数定义处
+        tail_recursive_mark（见.ai_changes/0.1/196第4条c）。标签由函数定义处
         （SqDef）以同一规则生成。
         """
         return self._mark_name + TAIL_RECURSIVE_CLEANUP_SUFFIX
 
     @property
     def tail_jump_text(self) -> Optional[str]:
-        """获取循环回跳的目标文本（None表示默认的循环回跳清理标签，见开发疑问记录209）。"""
+        """获取循环回跳的目标文本（None表示默认的循环回跳清理标签，见.ai_changes/0.1/209）。"""
         return self._tail_jump_text
 
     def set_pre_jump_stmts(self, stmts: list) -> None:
-        """设置循环回跳之前要输出的语句（见开发疑问记录221）。
+        """设置循环回跳之前要输出的语句（见.ai_changes/0.1/221）。
 
         由语句侧在每次渲染本调用的front_text之前设置（见statement.AssignStmt的
         _inner_text等）：持有这些语句的语句对象可能是泛型模板的副本，其变量在
@@ -13463,7 +13463,7 @@ class TailRecursiveCall(CallOp):
         self._pre_jump_stmts = list(stmts)
 
     def set_tail_jump_text(self, text: Optional[str]) -> None:
-        """改写循环回跳的目标文本（try体内的回跳要经过finally体，见开发疑问记录209）。
+        """改写循环回跳的目标文本（try体内的回跳要经过finally体，见.ai_changes/0.1/209）。
 
         由语句侧在尾递归检测时调用（见TryStmt._redirect_tail_jumps）：try体（含
         catch子句）内的回跳改为"置位该try的$$tail_in_flight标志并跳到该try的
@@ -13490,10 +13490,10 @@ class BinaryMathOp(BinaryOperator):
         self._returns_list: list[VariableName] = []
         self._call_op: Optional[CallOp] = None
         # 操作数的类型里还有泛型占位符，魔术方法的解析推迟到实例化
-        # （见_set_call_op与instantiation，开发疑问记录218二.1）
+        # （见_set_call_op与instantiation，.ai_changes/0.1/218二.1）
         self._deferred_magic: bool = False
         # 整数除法的"求值前异常快照"变量名（见_div_needs_exc_guard与
-        # 开发疑问记录225五.1的除零缺陷、226二.3的判据放宽）：操作数的求值可能
+        # .ai_changes/0.1/225五.1的除零缺陷、226二.3的判据放宽）：操作数的求值可能
         # 抛异常时，快照之后新产生的异常使本次除法跳过（结果由清理路径丢弃）
         self._div_snapshot_name: Optional[str] = None
 
@@ -13546,7 +13546,7 @@ class BinaryMathOp(BinaryOperator):
         if new_expr._deferred_magic:
             # 模板上的操作数类型里有泛型占位符（如`f(x) + other(x)`，other的类型是
             # F），魔术方法的解析推迟到了这里：按实例化后的操作数类型重做一次
-            # （见_set_call_op，开发疑问记录218二.1）
+            # （见_set_call_op，.ai_changes/0.1/218二.1）
             new_expr._deferred_magic = False
             new_expr._call_op = None
             new_expr._set_call_op()
@@ -13564,8 +13564,8 @@ class BinaryMathOp(BinaryOperator):
         optimized = super().optimize()
         if self._call_op is not None:
             return optimized._call_op.optimize()
-        # 两侧都是空数组字面量树的`==`/`!=`（67.txt二.10的答复"考虑折叠为
-        # true"，开发疑问记录263；嵌套空字面量树的形状比较见开发疑问记录264
+        # 两侧都是空数组字面量树的`==`/`!=`（262.txt二.10的答复"考虑折叠为
+        # true"，.ai_changes/0.1/263；嵌套空字面量树的形状比较见.ai_changes/0.1/264
         # 五·D19）：两侧都推断不出元素类型，但值相等语义只取决于形状——同形状
         # 必然相等、不同形状必然不等。折叠避免了生成对未定义C类型
         # `empty$$array`的引用（改前在validate报"element type ... can not be
@@ -13585,7 +13585,7 @@ class BinaryMathOp(BinaryOperator):
         return optimized
 
     def _fold(self) -> Optional[Literal]:
-        """把两个字面量操作数按目标类型的C语义折叠（见开发疑问记录205）。
+        """把两个字面量操作数按目标类型的C语义折叠（见.ai_changes/0.1/205）。
 
         调用前须保证两个操作数都是value非None的字面量。折叠按C的通常算术转换
         求出运算类型，在该类型上运算并回绕；结果与运行期（生成的C代码）一致。
@@ -13631,13 +13631,13 @@ class BinaryMathOp(BinaryOperator):
                                  int(_fold_operand(own_right, common)), (common[1], common[2]))
 
     def _fold_compare(self, kind: str, left: Expression, right: Expression) -> Optional[Literal]:
-        """比较运算符的折叠：按公共类型的值比较，结果是bool（见开发疑问记录205）。"""
+        """比较运算符的折叠：按公共类型的值比较，结果是bool（见.ai_changes/0.1/205）。"""
         common: Optional[tuple] = _fold_usual_arith(left.return_type, right.return_type)
         if common is None:
             return None
         if common[0] == "f" and common[1] > 2:
             # long double（x86上为80位扩展精度）不能由Python的double表示：不折叠
-            # （与_fold_float_op同一口径，见开发疑问记录221二.3）
+            # （与_fold_float_op同一口径，见.ai_changes/0.1/221二.3）
             return None
         # 两侧都按公共类型转换后再比较：无符号一边的位宽不小于有符号一边时，
         # C把两侧都转为无符号（如 uint32的4e9 > int32的-1 为真）
@@ -13663,7 +13663,7 @@ class BinaryMathOp(BinaryOperator):
         return BoolLiteral(self._src_info, self._symbol_table, "true" if truth else "false")
 
     def _fold_shift(self, kind: str, left: Expression, right: Expression) -> Optional[Literal]:
-        """移位运算的折叠（见开发疑问记录205、223二.2）。
+        """移位运算的折叠（见.ai_changes/0.1/205、223二.2）。
 
         C中移位结果以提升后的左操作数类型为准（比int窄的类型提升为int）。原先
         负数移位量与不小于提升后位宽的移位量都在编译期报错；用户答复"按(a)改动"
@@ -13693,7 +13693,7 @@ class BinaryMathOp(BinaryOperator):
                                  _fold_int_value(shifted, info), info)
 
     def _fold_int_op(self, kind: str, a: int, b: int, info: tuple[int, bool]) -> Optional[Literal]:
-        """整型二元运算的折叠（向零截断的除法/取模、按位运算，见开发疑问记录205）。"""
+        """整型二元运算的折叠（向零截断的除法/取模、按位运算，见.ai_changes/0.1/205）。"""
         bits, signed = info
         if kind == "+":
             value: int = a + b
@@ -13705,13 +13705,13 @@ class BinaryMathOp(BinaryOperator):
             if b == 0:
                 # 除零在C中是未定义行为（整数除法会触发异常），编译期直接报错。
                 # 原先折叠时由Python抛ZeroDivisionError而使编译器崩溃
-                # （见开发疑问记录205）
+                # （见.ai_changes/0.1/205）
                 raise CompilerException(
                     f"Division by zero in constant expression: {a} / {b}.", self._src_info)
             if signed and a == -(1 << (bits - 1)) and b == -1:
                 # 该类型"最小值/-1"的结果超出类型（C中是UB）。用户答复"按(a)改动"
                 # 后按无符号回绕折叠：数学商 2^(N-1) 按二补码截断仍是该最小值
-                # （见开发疑问记录223二.2与_wrapped_div_text；原先在此报错）
+                # （见.ai_changes/0.1/223二.2与_wrapped_div_text；原先在此报错）
                 value = a
             else:
                 value = _fold_trunc_div(a, b)
@@ -13732,7 +13732,7 @@ class BinaryMathOp(BinaryOperator):
                                  _fold_int_value(value, info), info)
 
     def _fold_float_op(self, kind: str, a: float, b: float, rank: int) -> Optional[Literal]:
-        """浮点二元运算的折叠（真除法、fmod取模，见开发疑问记录205）。"""
+        """浮点二元运算的折叠（真除法、fmod取模，见.ai_changes/0.1/205）。"""
         if rank > 2:
             # long double（x86上为80位扩展精度）不能由Python的double表示，
             # 折叠会与运行期不一致：不折叠，交由运行期求值
@@ -13755,7 +13755,7 @@ class BinaryMathOp(BinaryOperator):
             value = math.fmod(a, b)
         else:
             # 位运算/移位不接受浮点操作数：C里同样是编译错误，此处给出带位置的
-            # 语言级错误（原先由Python抛TypeError使编译器崩溃，见开发疑问记录205）
+            # 语言级错误（原先由Python抛TypeError使编译器崩溃，见.ai_changes/0.1/205）
             raise CompilerException(
                 f"Operator {kind} is not defined for floating-point operands.", self._src_info)
         value = _fold_round_float(value, rank)
@@ -13766,13 +13766,13 @@ class BinaryMathOp(BinaryOperator):
                             _fold_float_literal_text(value, rank))
 
     def _fold_c_func_call(self, left: Expression, right: Expression, is_float: bool) -> Optional[Literal]:
-        """以C库函数生成的运算（pow）的折叠（见开发疑问记录205）。
+        """以C库函数生成的运算（pow）的折叠（见.ai_changes/0.1/205）。
 
         C的pow按double求值并返回double：操作数含浮点时结果即double（float128的
         操作数也会被函数原型转为double），故折叠按double进行；两侧都是整型时，
         结果按值定型（可能超出int32甚至int64，见下）。
 
-        **整数幂不在double上求值**（见开发疑问记录215）：double只有53位尾数，
+        **整数幂不在double上求值**（见.ai_changes/0.1/215）：double只有53位尾数，
         7**20这类结果折叠出的值不再精确（原先得79792266297612000，正确值...201）；
         运行期已改走运行库的整数幂（viola$lang$intPow），折叠与它同一口径。
         """
@@ -13780,7 +13780,7 @@ class BinaryMathOp(BinaryOperator):
             exact: int = _int_pow_exact(int(left.value), int(right.value))
             if exact > _UINT64_MAX or exact < _INT64_MIN:
                 # 原先此处的字面量会被_type_by_value拒绝并抛出"Integer literal out of
-                # range"（见开发疑问记录204五），信息不含表达式与位置（见开发疑问记录205）。
+                # range"（见.ai_changes/0.1/204五），信息不含表达式与位置（见.ai_changes/0.1/205）。
                 # 精确值可能极大（如1000000**999999）：只报位数，不把整个十进制值写进消息。
                 raise CompilerException(
                     f"Integer constant expression out of range: {left.text} ** {right.text} "
@@ -13788,7 +13788,7 @@ class BinaryMathOp(BinaryOperator):
                     "int64/uint64).", self._src_info)
             # 与运行期同一口径（见PowOp.text）：运行库按uint64回绕后把结果收窄为表达式的
             # 静态类型（左操作数类型），故折叠也按该类型回绕——否则精确值比静态类型宽时
-            # 折叠结果与运行期不一致（见开发疑问记录220）。窄类型还要再过一次整型提升：
+            # 折叠结果与运行期不一致（见.ai_changes/0.1/220）。窄类型还要再过一次整型提升：
             # 折叠出的字面量替换的是"静态类型为窄类型的子表达式"，而C里该子表达式在任何
             # 外层运算中都先提升为int，故字面量按提升后的类型（int）写，值与符号才都对。
             info: Optional[tuple[int, bool]] = _fold_int_info(self.return_type)
@@ -13813,7 +13813,7 @@ class BinaryMathOp(BinaryOperator):
         return None
 
     def _c_arith_type(self, left_type: TypeName) -> Optional[TypeName]:
-        """按C语义求`a op b`的静态类型（见开发疑问记录221二.4）。
+        """按C语义求`a op b`的静态类型（见.ai_changes/0.1/221二.4）。
 
         原先静态类型恒为**左操作数类型**，与C的求值口径不同：C里`int8 + uint32`
         的运算类型是uint32（整型提升+通常算术转换），移位取**提升后的左操作数**。
@@ -13826,14 +13826,14 @@ class BinaryMathOp(BinaryOperator):
 
         :param left_type: 左操作数的静态类型。由return_type求得后传入（见该处说明）：
             return_type是无缓存的递归属性，本函数与return_type各读一次左操作数的
-            类型时，左深链每上升一层重算两遍左子树（见开发疑问记录222二.7）。
+            类型时，左深链每上升一层重算两遍左子树（见.ai_changes/0.1/222二.7）。
         :return: C语义下的结果类型；无法按C的算术转换定型时返回None。
         """
         right: Expression = self._expr_list[1]
         if right is None:
             return None
         right_type: TypeName = right.return_type
-        # 枚举参与算术/位运算时按**基于类型**定型（开发疑问记录248的探索缺陷）：
+        # 枚举参与算术/位运算时按**基于类型**定型（.ai_changes/0.1/248的探索缺陷）：
         # 枚举在C层就是基于类型，`Color.RED + 100`的C类型是int32。改前
         # `_fold_usual_arith`对EnumName返回None、兜底取左操作数类型，于是
         # 枚举在左侧时结果仍是Color——`Color forged = Color.RED + 100;`能编过
@@ -13857,7 +13857,7 @@ class BinaryMathOp(BinaryOperator):
         if common[0] == "f":
             if getattr(self, "_c_func", None) is not None:
                 # 以C库函数生成的运算（pow）：C的pow按double求值并返回double，
-                # 与折叠侧_fold_c_func_call的浮点分支同一口径（见开发疑问记录215）
+                # 与折叠侧_fold_c_func_call的浮点分支同一口径（见.ai_changes/0.1/215）
                 return DOUBLE
             left_rank: Optional[int] = _fold_float_rank(left_type)
             if left_rank == common[1]:
@@ -13882,7 +13882,7 @@ class BinaryMathOp(BinaryOperator):
             return self._call_op.as_async().return_type
         if self._default_return_type is not None:
             return self._default_return_type
-        # 左操作数的类型**只求一次**（见开发疑问记录222二.7）：return_type 是无缓存的递归
+        # 左操作数的类型**只求一次**（见.ai_changes/0.1/222二.7）：return_type 是无缓存的递归
         # 属性，本属性原先与_c_arith_type各取一次左操作数的类型（那里有_fold_usual_arith
         # 的实参、_fold_float_rank、_fold_int_info三处，本属性末尾的兜底
         # `return self._expr_list[0].return_type`又是一处），于是每上升一层都把整棵左子树
@@ -13928,7 +13928,7 @@ class BinaryMathOp(BinaryOperator):
         return self._call_op.tail_recursive_mark if self._call_op is not None else None
 
     def _wrapped_int_text(self, left: str, right: str) -> Optional[str]:
-        """整型`+ - *`的"按无符号运算再转回"形式（见开发疑问记录221二.6）。
+        """整型`+ - *`的"按无符号运算再转回"形式（见.ai_changes/0.1/221二.6）。
 
         有符号溢出在C里是UB：本仓库的C档位带UBSan时（-O0）直接panic，不带时
         （-O2）实测给出-1之类的值而非回绕值——两种档位下都与常量折叠的结果
@@ -13939,7 +13939,7 @@ class BinaryMathOp(BinaryOperator):
         无符号目标不改写（C的无符号运算本就没有UB）；浮点不适用（-O2下的浮点
         无此问题，且改写成无符号会改变语义）。浮点与无符号以外的运算符
         （`/ % << >> & | ^`）不在本轮范围内（`<<`/`>>`与`/`/`%`另有改写，
-        见_wrapped_shift_text与_wrapped_div_text，开发疑问记录223二.2）。
+        见_wrapped_shift_text与_wrapped_div_text，.ai_changes/0.1/223二.2）。
 
         所用类型取自return_type：经二.4后它是**C的运算类型**（整型提升+通常算术
         转换），故narrow操作数也按提升后的宽度回绕——与折叠侧_fold_usual_arith
@@ -13960,7 +13960,7 @@ class BinaryMathOp(BinaryOperator):
                 f"{self._op} ({unsigned.name})({right}))")
 
     def _wrapped_shift_text(self, left: str, right: str) -> Optional[str]:
-        """移位`<<`/`>>`的"移位量按位宽取模"形式（见开发疑问记录223二.2）。
+        """移位`<<`/`>>`的"移位量按位宽取模"形式（见.ai_changes/0.1/223二.2）。
 
         C里移位量是负数、或不小于提升后左操作数的位宽时是UB（UBSan在-O0下
         panic；-O2下实测按硬件的取模行为给出值，与常量折叠的报错不一致），
@@ -13994,10 +13994,10 @@ class BinaryMathOp(BinaryOperator):
     def _int_div_type(self) -> Optional[BaseTypeName]:
         """本次运算是否走运行库的整数除法/取模助手；是则返回运算的整型类型。
 
-        整数`/`、`%`一律走助手（见开发疑问记录226二.2）：除数为0时抛可捕获的
+        整数`/`、`%`一律走助手（见.ai_changes/0.1/226二.2）：除数为0时抛可捕获的
         `viola.lang.exception.ZeroDivisionError`（改前C的整数除零是UB：x86上
         SIGFPE、stderr空、try/catch接不住），`MIN / -1`按目标类型回绕
-        （`MIN % -1`得0，原先由生成的C三元式改写，见开发疑问记录223二.2）。
+        （`MIN % -1`得0，原先由生成的C三元式改写，见.ai_changes/0.1/223二.2）。
         浮点除零给inf/nan（C语义），类操作数走魔术方法调用（`_call_op`），
         两者都不在此列。类型不在_INT_DIV_FUNC_SUFFIX里时返回None（按原样生成）。
         """
@@ -14017,11 +14017,11 @@ class BinaryMathOp(BinaryOperator):
             viola$lang$intDiv32((a), (b), <ZeroDivisionError的构造函数>,
                                 "<源文件>", <行号>, listener)
         除数是**实参**，只求值一次（上一轮的"最小值/-1"改写把除数写两遍，不可
-        重复求值的除数因此要另建临时变量物化，见开发疑问记录225二.6；改走助手后
+        重复求值的除数因此要另建临时变量物化，见.ai_changes/0.1/225二.6；改走助手后
         那次物化不再需要，MIN/-1的回绕也移进助手）。
         零除异常类的构造函数由生成的调用点给出（见named_exception_ctor_text）：
         运行库不引用生成的符号；取不到该类时传NULL，运行库退回Exception基类。
-        源位置与空接收者检查同口径（见开发疑问记录216二.6）：file是静态C字符串
+        源位置与空接收者检查同口径（见.ai_changes/0.1/216二.6）：file是静态C字符串
         字面量、line是编译期常量，运行库把它们写进构造出的异常。
 
         :param left: 被除数的C文本。
@@ -14045,14 +14045,14 @@ class BinaryMathOp(BinaryOperator):
         异常时它的返回槽位停在建立时的初值0（见_ensure_tuple_value与
         set_discard_returns的零初值），而语句末尾的`if ($$exc) goto ...`在这个
         除法**之后**——异常路径于是变成除零崩溃（实测 `m / boom(1)` 在-O2下
-        STATUS_INTEGER_DIVIDE_BY_ZERO、-O0下运行库panic，见开发疑问记录225五.1）。
+        STATUS_INTEGER_DIVIDE_BY_ZERO、-O0下运行库panic，见.ai_changes/0.1/225五.1）。
         除数为0时助手会抛零除异常：若这个0是"求值中上报异常、承载临时量停在初值"
         造成的，就会把真正的异常换成一条误报的零除，故两侧操作数**任一**不是
         字面量/变量读取（见_is_simple_div_operand）时发一个"求值前"的异常快照：
         快照之后新产生的异常使本次除法整个跳过（结果由清理路径丢弃），既不执行
         除法、也不误报零除。
 
-        判据按用户答复放宽（见开发疑问记录226二.3）：上一轮是"除数表达式图里
+        判据按用户答复放宽（见.ai_changes/0.1/226二.3）：上一轮是"除数表达式图里
         出现调用"，属性读取（背后可能是getter）与下标读取的调用节点不一定可见；
         代价是每次这样的除法多一个快照变量与一次赋值。被除数一侧同样纳入判据：
         被除数的求值上报异常、除数是变量且恰为0时，同样不该把真异常换成零除。
@@ -14100,7 +14100,7 @@ class BinaryMathOp(BinaryOperator):
             wrapped = self._wrapped_shift_text(left_text, right_text)
         if wrapped is None:
             # 整数`/`、`%`：走运行库助手（零除抛可捕获异常、MIN/-1回绕，
-            # 见_integer_div_call_text与开发疑问记录226二.2）
+            # 见_integer_div_call_text与.ai_changes/0.1/226二.2）
             wrapped = self._integer_div_call_text(left_text, right_text)
         value_text: str = wrapped if wrapped is not None else f"{left_text} {self._op} {right_text}"
         value_text = self._wrap_div_exc_guard(value_text)
@@ -14114,7 +14114,7 @@ class BinaryMathOp(BinaryOperator):
         快照之后新产生的异常说明操作数求值中上报了异常（除数槽位可能停在初值0）：
         此时不执行除法，表达式的值按0给出——它所在的语句随后由`if ($$exc) goto ...`
         跳到清理路径，这个值不会被使用。快照之前就已挂起的异常（finally体在展开
-        路径上执行）不改变快照，除法照常执行（清理调用必须跑完，见开发疑问记录214）。
+        路径上执行）不改变快照，除法照常执行（清理调用必须跑完，见.ai_changes/0.1/214）。
         """
         if self._div_snapshot_name is None:
             return value_text
@@ -14127,7 +14127,7 @@ class BinaryMathOp(BinaryOperator):
         左右操作数类型相同时（数组/元组/同一个类的两个值），两半逐字相同——
         原先报`Method int32[].__eq__(int32[] other) and int32[].__eq__(int32[]
         other) are not defined.`，同一签名写了两遍。此时只报一次
-        （`Method ... is not defined.`，见开发疑问记录260五·S2）。
+        （`Method ... is not defined.`，见.ai_changes/0.1/260五·S2）。
         """
         left_display: str = symbol_module.display_type_name(left_type, self._symbol_table)
         right_display: str = symbol_module.display_type_name(right_type, self._symbol_table)
@@ -14145,7 +14145,7 @@ class BinaryMathOp(BinaryOperator):
             # 例外：空数组字面量不是泛型占位符，它的元素类型永远不会由实例化
             # 确定——`[] == []`原先在这里静默放行，生成的C按指针比较两个空数组
             # 字面量（恒为false）。单侧为空时的推断见_infer_empty_array_operands；
-            # 两侧都空时，67.txt二.10的答复"考虑折叠为true"（开发疑问记录263）
+            # 两侧都空时，262.txt二.10的答复"考虑折叠为true"（.ai_changes/0.1/263）
             # 让它在optimize里折叠成布尔字面量，这里不再报错（生成代码不再引用
             # 没有元素类型的空数组）。其余形状仍无处推断，在此报出。
             if self._op in ("==", "!=") and _both_empty_literal_trees(list(self._expr_list[:2])):
@@ -14185,7 +14185,7 @@ class BinaryMathOp(BinaryOperator):
         机制本是为泛型占位符准备的），生成的C对两个指针做比较——`[] == []`恒为
         false、`a == []`恒为true。现在单侧为空时按另一侧的元素类型推断（与
         赋值/实参的推断同一手法，见ArrayRef.set_inferred_element_type）；两侧
-        都空时无处推断，由validate报错（见开发疑问记录261）。
+        都空时无处推断，由validate报错（见.ai_changes/0.1/261）。
         """
         expr_left: Optional[Expression] = self._expr_list[0]
         expr_right: Optional[Expression] = self._expr_list[1]
@@ -14193,12 +14193,12 @@ class BinaryMathOp(BinaryOperator):
             return
         for empty, other in ((expr_left, expr_right), (expr_right, expr_left)):
             # 括号透明：`([]) == a`、`a == ([[], []])`与不带括号同义
-            # （开发疑问记录264五·D34）
+            # （.ai_changes/0.1/264五·D34）
             empty_literal: Expression = _strip_brackets_operand(empty)
             if not isinstance(empty_literal, ArrayRef):
                 continue
             # 空字面量**树**（`[]`、`[[], []]`、`[[[]]]`）：元素类型尚未推断
-            # 时按另一侧的具体数组类型推断（第264轮，见开发疑问记录264五·D19；
+            # 时按另一侧的具体数组类型推断（第264轮，见.ai_changes/0.1/264五·D19；
             # 改前只认顶层`[]`，`a == [[], []]`因内层元素类型未知而编不过）。
             # 已经具体化的字面量不再改写（按正常数组相等处理）。
             if _empty_literal_tree_shape(empty_literal) is None:
@@ -14227,7 +14227,7 @@ class BinaryMathOp(BinaryOperator):
                 or not type_is_fully_concrete(expr_right.return_type):
             # 操作数的类型里还有泛型占位符（泛型函数体里的`f(x) + other(x)`，
             # other的类型是F）：模板上既判不了魔术方法也判不了基本类型运算，
-            # 解析推迟到实例化后（见instantiation，开发疑问记录218二.1）。
+            # 解析推迟到实例化后（见instantiation，.ai_changes/0.1/218二.1）。
             # 判据与语句生成侧同一份（见symbol.type_is_fully_concrete）
             self._deferred_magic = True
             return
@@ -14237,7 +14237,7 @@ class BinaryMathOp(BinaryOperator):
                 # 由操作数自身给出真正的报错。原先无此判定，`type_is_fully_concrete(None)`
                 # 返回True（见二.7的说明）后直接读`None.name`，用户拿到的是
                 # `AttributeError: 'NoneType' object has no attribute 'name'`
-                # （Python回溯、无位置，见开发疑问记录223五H6）
+                # （Python回溯、无位置，见.ai_changes/0.1/223五H6）
                 operand.validate()
                 raise CompilerException("This operator is not defined for this operand.",
                                         self._src_info)
@@ -14253,7 +14253,7 @@ class BinaryMathOp(BinaryOperator):
             if self._op is None and getattr(self, "_c_func", None) is None:
                 raise CompilerException("This operator is not defined for two base types.", self._src_info)
             # 不同枚举类型之间的运算定向拒绝（见_check_enum_operands与
-            # 开发疑问记录244二.4/245二.5）：放在基本类型分支**之内**——两个
+            # .ai_changes/0.1/244二.4/245二.5）：放在基本类型分支**之内**——两个
             # 枚举都是"按基本类型处理"的类型，此处正是它们"静默按基于类型
             # 比较/相加"的入口
             _check_enum_operands(expr_left.return_type, expr_right.return_type, self._op,
@@ -14313,7 +14313,7 @@ class DivOp(BinaryMathOp):
     """除法运算符 `/`，魔术方法 `__div__` / `__rdiv__`。
 
     整型为C的除法（向零截断），浮点为真除法；两者都由折叠与运行期共同遵守
-    （见开发疑问记录205）。
+    （见.ai_changes/0.1/205）。
     """
 
     def __init__(self, src_info: SourceInfo, symbol_table: SymbolTable) -> None:
@@ -14325,7 +14325,7 @@ class ModOp(BinaryMathOp):
 
     整型为C的取模（向零截断：结果符号随被除数）；C没有浮点取模运算符，浮点
     操作数须生成 `fmod()` 调用。此前浮点也生成中缀 `a % b`，C编译器直接报
-    "invalid operands to binary expression"（见开发疑问记录205）。
+    "invalid operands to binary expression"（见.ai_changes/0.1/205）。
     """
 
     def __init__(self, src_info: SourceInfo, symbol_table: SymbolTable) -> None:
@@ -14345,12 +14345,12 @@ class ModOp(BinaryMathOp):
             left_text: str = self._expr_list[0].text
             right_text: str = self._expr_list[1].text
             # 本类覆写了text，整数取模须在此自行走运行库助手（零除抛可捕获异常、
-            # MIN%-1得0；见_integer_div_call_text与开发疑问记录226二.2）：
+            # MIN%-1得0；见_integer_div_call_text与.ai_changes/0.1/226二.2）：
             # 基类text的改写链只服务未覆写的运算符
             wrapped: Optional[str] = self._integer_div_call_text(left_text, right_text)
             value_text = wrapped if wrapped is not None else f"{left_text} % {right_text}"
             # 本类覆写了text：异常快照守卫也要在此自行套用（见_wrap_div_exc_guard
-            # 与开发疑问记录225；浮点fmod除数为0只给nan，不需要）
+            # 与.ai_changes/0.1/225；浮点fmod除数为0只给nan，不需要）
             value_text = self._wrap_div_exc_guard(value_text)
         if len(self._returns_list) == 1:
             return f"{self._returns_list[0].name} = {value_text};"
@@ -14368,7 +14368,7 @@ class PowOp(BinaryMathOp):
     """幂运算符 `**`，魔术方法 `__pow__` / `__rpow__`。
 
     浮点操作数编译为 C 的 pow() 函数调用而非中缀运算符；**两侧都是整数类型时
-    改为运行库的整数幂**（viola$lang$intPow，见开发疑问记录215）：C的pow按double
+    改为运行库的整数幂**（viola$lang$intPow，见.ai_changes/0.1/215）：C的pow按double
     求值，结果超出2^53时不再精确——7**20 原先得到 79792266297612000（正确值
     ...201）。整数幂在整数域按平方-乘求值、按目标类型回绕，与 `*` 的溢出口径一致。
     """
@@ -14387,7 +14387,7 @@ class PowOp(BinaryMathOp):
         left_text: str = self._expr_list[0].text
         right_text: str = self._expr_list[1].text
         if self._folds_as_integer():
-            # 整数幂（见本类说明与开发疑问记录215）：实参统一转成int64传入，
+            # 整数幂（见本类说明与.ai_changes/0.1/215）：实参统一转成int64传入，
             # 返回值收窄为表达式的静态类型（更窄的类型"先按64位回绕再截断"与
             # "按该宽度回绕"结果相同）
             call: str = (f"({self.return_type.c_calling_name})"
@@ -14400,7 +14400,7 @@ class PowOp(BinaryMathOp):
         return call
 
     def _folds_as_integer(self) -> bool:
-        """本次幂运算是否按整数口径求值（见开发疑问记录215）。
+        """本次幂运算是否按整数口径求值（见.ai_changes/0.1/215）。
 
         判据是**两侧操作数的静态类型都是整数类型**（与_fold_c_func_call里
         "任一侧是浮点则按double"同一口径）：整数幂与浮点幂的求值路径不同，
@@ -14447,7 +14447,7 @@ class BitXorOp(BinaryMathOp):
 class LogicalOp(BinaryMathOp):
     """逻辑运算符基类 `&&` / `||`：返回 BOOL，仅支持基本类型（无魔术方法）。
 
-    短路求值（见开发疑问记录205）：原先BinaryOperator.front_text把两个操作数的
+    短路求值（见.ai_changes/0.1/205）：原先BinaryOperator.front_text把两个操作数的
     构造代码直接串接，右侧总是被求值（`false && boom()` 也会调用boom()）。本类把
     右侧的求值放进条件块：先把左侧的真值存入本运算符的临时变量，仅在
     （||为真 / &&为假时短路）需要时才求值右侧。临时变量在head_text里声明、
@@ -14483,7 +14483,7 @@ class LogicalOp(BinaryMathOp):
         if self._has_async_operand:
             # 含async调用的操作数：其监听器要由所在语句登记等待（见OpStmt.deferred_listeners），
             # 而嵌套在运算符里的调用本就不会被登记；把调用再挪进条件块只会让"有时求值、
-            # 有时不求值"的等待行为更难预期，故此处保持整体求值（仍不短路，见开发疑问记录205）
+            # 有时不求值"的等待行为更难预期，故此处保持整体求值（仍不短路，见.ai_changes/0.1/205）
             return super().front_text
         left: Expression = self._expr_list[0]
         right: Expression = self._expr_list[1]
@@ -14534,14 +14534,14 @@ class LogicalOp(BinaryMathOp):
 
 
 class LogicalAndOp(LogicalOp):
-    """逻辑与运算符 `&&`：左侧为假时右侧不求值（短路，见开发疑问记录205）。"""
+    """逻辑与运算符 `&&`：左侧为假时右侧不求值（短路，见.ai_changes/0.1/205）。"""
 
     def __init__(self, src_info: SourceInfo, symbol_table: SymbolTable) -> None:
         super().__init__(src_info, symbol_table, "&&", True)
 
 
 class LogicalOrOp(LogicalOp):
-    """逻辑或运算符 `||`：左侧为真时右侧不求值（短路，见开发疑问记录205）。"""
+    """逻辑或运算符 `||`：左侧为真时右侧不求值（短路，见.ai_changes/0.1/205）。"""
 
     def __init__(self, src_info: SourceInfo, symbol_table: SymbolTable) -> None:
         super().__init__(src_info, symbol_table, "||", False)
@@ -14596,7 +14596,7 @@ class ItemOp(CallOp):
     通过 set_expr_left 设置被索引的容器对象并自动绑定 `__getitem__` 方法。
 
     容器为元组类型时不做调用，而是按编译期常量下标读取元组成员
-    （`tupleVal[n]`，见_set_tuple_member与开发疑问记录200二.8）。
+    （`tupleVal[n]`，见_set_tuple_member与.ai_changes/0.1/200二.8）。
     """
 
     def __init__(self, src_info: SourceInfo, symbol_table: SymbolTable) -> None:
@@ -14662,7 +14662,7 @@ class ItemOp(CallOp):
         )
 
     def _check_index_types(self, param_types: list[TypeName]) -> None:
-        """校验下标位置不做浮点→整型的隐式转换（见开发疑问记录224五.12）。
+        """校验下标位置不做浮点→整型的隐式转换（见.ai_changes/0.1/224五.12）。
 
         `a[1.0]`/`a[-1.0]`这类下标：数组（以及任何以整型形参声明`__getitem__`
         的类）按语言的一般隐式转换规则接受浮点实参，C层执行浮点→整型转换——
@@ -14693,7 +14693,7 @@ class ItemOp(CallOp):
                 src_info)
 
     def _display_arg_type_names(self) -> list[str]:
-        """获取下标实参类型在报错文本里的写法（源码形式，见开发疑问记录217二.9）。
+        """获取下标实参类型在报错文本里的写法（源码形式，见.ai_changes/0.1/217二.9）。
 
         原先直接取source_name，内置类型因此显示成viola.lang.int32
         （如`Method viola.lang.int32[].__getitem__(viola.lang.int32) is not defined.`）。
@@ -14701,7 +14701,7 @@ class ItemOp(CallOp):
         return [symbol_module.display_type_name(t, self._symbol_table) for t in self.arg_types]
 
     def _set_tuple_member(self, expr: Expression) -> None:
-        """设置元组成员读取（`tupleVal[n]`，见开发疑问记录200二.8）。
+        """设置元组成员读取（`tupleVal[n]`，见.ai_changes/0.1/200二.8）。
 
         元组在C层是结构体指针，成员`$0`、`$1`...按各自的静态类型直接读取，
         无需`__getitem__`调用。下标因此必须是编译期常量：`(int, string)`这样
@@ -14785,7 +14785,7 @@ class ItemOp(CallOp):
             # 否则`(t != NULL ? t->$n : (上报, NULL))`的结果类型按C11 6.5.15 p6
             # 取"void *"（NULL展开为((void*)0)），随后的`->成员`（函数值成员的
             # `->syncPtr`、链式读取、经虚表的调用）在clang下报"member reference
-            # base type 'void' is not a structure or union"（见开发疑问记录237五·D2）
+            # base type 'void' is not a structure or union"（见.ai_changes/0.1/237五·D2）
             return f"({member_type.c_calling_name})NULL"
         if type_is_fully_concrete(member_type) and not type_is_borrowed(member_type):
             return "0"
@@ -14795,11 +14795,11 @@ class ItemOp(CallOp):
     def _tuple_member_text(self) -> str:
         """获取按位置直接读取元组成员的C文本（`t->$n`）。
 
-        容器为空时改前直接按NULL解引用（见开发疑问记录237五·D2）：手册把元组
+        容器为空时改前直接按NULL解引用（见.ai_changes/0.1/237五·D2）：手册把元组
         的null与空元组同口径（"空串、空数组、空元组"），而生成C的零值就是
         NULL——`(int32, string) t = nullTup(); t[0]`因而在`t->$0`处崩溃
         （Windows实测0xC0000005/UBSan的"member access within null pointer"）。
-        口径定夺为"判否抛可捕获异常"（与空接收者调用同一取向，见42.txt二.2的
+        口径定夺为"判否抛可捕获异常"（与空接收者调用同一取向，见237.txt二.2的
         待答复项）：上报走统一的nullValueError助手，报文
         "null tuple: cannot read '(int32, string)[0]' on a null tuple"（点明
         null tuple，与nullReceiverError的报文同一句式），按RuntimeException
@@ -14828,14 +14828,14 @@ class ItemOp(CallOp):
     def _ensure_tuple_temp(self) -> Optional[LocalVariableName]:
         """按需建立承载对象成员的临时变量（成员不是对象时返回None）。
 
-        元组持有其对象成员（与数组持有其元素一致，见开发疑问记录192）：成员被
+        元组持有其对象成员（与数组持有其元素一致，见.ai_changes/0.1/192）：成员被
         取出后元组仍会在析构时递减它的计数，故取出的对象须自行计一次数（与解包
-        路径UnpackExpr._member_retain_text同理，见开发疑问记录190）；承载它的
+        路径UnpackExpr._member_retain_text同理，见.ai_changes/0.1/190）；承载它的
         临时变量随所在语句的临时变量一并释放（见_own_declared_temporaries与
         Statement._temp_release_text）。
 
         在渲染期按成员类型建立：泛型函数体内的读取在实例化之前类型尚未确定，
-        "是否为对象"无法判定（见开发疑问记录195）。
+        "是否为对象"无法判定（见.ai_changes/0.1/195）。
         """
         if self._tuple_temp is not None:
             return self._tuple_temp
@@ -14876,9 +14876,9 @@ class ItemOp(CallOp):
             # 见set_returns）
             target: VariableName = self._tuple_target
             target_text: str = ("*" if target.is_return else "") + target.name
-            # 类类型的子类值赋给父类槽位时补显式C转换（见开发疑问记录159）
+            # 类类型的子类值赋给父类槽位时补显式C转换（见.ai_changes/0.1/159）
             lines.append(f"{target_text} = {implicit_cast_text(self, target.type)};")
-            # 目标槽位自此持有该对象：计一次数（见开发疑问记录190）
+            # 目标槽位自此持有该对象：计一次数（见.ai_changes/0.1/190）
             lines.append(self._store_retain_line(target_text, target))
         lines = list(filter(lambda line: line != "", lines))
         if len(lines) == 0:
@@ -15103,14 +15103,14 @@ class BracketsOp(UnaryOperator):
         # `async int32 p = (f());`的语句值是一个外层BracketsOp，其值文本是
         # 内层调用的值文本——异步调用没有值文本（得经返回元组取回），生成的C
         # 成了`p1 = (NULL);`，C阶段报`incompatible pointer to integer conversion`
-        # 直接编译失败（见开发疑问记录244五·31，探针agExpl244A/p04b_paren）。
+        # 直接编译失败（见.ai_changes/0.1/244五·31，探针agExpl244A/p04b_paren）。
         # 直接返回内层表达式的异步转换结果：返回元组与取回代码都由它携带，
         # 括号在异步语句里没有需要保留的结合方式（它只影响值文本的括号层级）。
         return self._expr_list[0].as_async()
 
     @property
     def inner_expression(self) -> "Expression":
-        """获取括号内的表达式（见开发疑问记录223）。
+        """获取括号内的表达式（见.ai_changes/0.1/223）。
 
         括号在生成的C里是**必要的**（C的`&`/`|`/`^`优先级低于`==`，而本语言的
         源码写法依赖括号表达结合方式——生成的C文本由表达式树拼出，树里没有
@@ -15151,7 +15151,7 @@ class BracketsOp(UnaryOperator):
 
     @property
     def transfers_ownership(self) -> bool:
-        """括号透明：所有权转交与内层表达式一致（见开发疑问记录264五·D37）。
+        """括号透明：所有权转交与内层表达式一致（见.ai_changes/0.1/264五·D37）。
 
         数组字面量（ArrayRef）等把自己的临时变量所有权直接交给接收槽位；原先
         括号节点用的是基类默认False，`int32[][] b = ([[]]);`因而按"槽位retain、
@@ -15216,7 +15216,7 @@ class UnaryMathOp(UnaryOperator):
         if isinstance(expr.return_type, ClassName):
             if self._magic_method is None:
                 # `!`没有魔术方法：与set_call_op/validate共用同一文案
-                # （见_undefined_operator_error，开发疑问记录222）
+                # （见_undefined_operator_error，.ai_changes/0.1/222）
                 raise self._undefined_operator_error(expr.return_type)
             # noinspection PyUnresolvedReferences
             if expr.return_type.has_method(self._magic_method):
@@ -15250,7 +15250,7 @@ class UnaryMathOp(UnaryOperator):
         Expression.front_text是抽象方法（其空实现返回None），于是操作数的
         构造代码被整体丢弃：`!f(...)`（f为原生函数或普通函数）生成的C里
         只有被否定的槽位声明与`if (!槽位)`，调用从未出现、槽位读的是未初始化
-        值（见开发疑问记录200）。与BinaryMathOp.front_text同理。
+        值（见.ai_changes/0.1/200）。与BinaryMathOp.front_text同理。
         """
         if self._call_op is not None:
             # 魔术方法调用已包含操作数的构造代码，避免重复输出
@@ -15299,7 +15299,7 @@ class UnaryMathOp(UnaryOperator):
         return optimized
 
     def _fold(self) -> Optional[Literal]:
-        """一元运算符的常量折叠（按目标类型语义，见开发疑问记录205）。
+        """一元运算符的常量折叠（按目标类型语义，见.ai_changes/0.1/205）。
 
         与BinaryMathOp._fold同理：先在提升后的操作数类型上运算、再按位宽回绕
         （如 ~0u 得到uint32的4294967295，而不是int32的-1）；浮点的取反结果按
@@ -15310,12 +15310,12 @@ class UnaryMathOp(UnaryOperator):
         if not isinstance(value, (int, float)):
             return None
         if self._op == "!":
-            # C里`!`的结果恒为int的0/1（见开发疑问记录222二.2）：折叠结果须与静态
+            # C里`!`的结果恒为int的0/1（见.ai_changes/0.1/222二.2）：折叠结果须与静态
             # 类型（_c_arith_type给出的int32）一致，故不再折叠成BoolLiteral——否则
             # `(!true).toString()`按bool渲染成"false"，而C里是int的0
             return _fold_int_literal(self._src_info, self._symbol_table,
                                      0 if value else 1, (32, True))
-        # 布尔字面量按整型折叠（见开发疑问记录222二.2）：C里bool参与一元算术先做
+        # 布尔字面量按整型折叠（见.ai_changes/0.1/222二.2）：C里bool参与一元算术先做
         # 整型提升，`-true`是int的-1、`~false`是int的-1，故不再单独折叠成
         # BoolLiteral——原先`int32 a = -true;`把true当字面量写出（BoolLiteral的C文本
         # 是true/false），得a==1而非C的-1。BoolLiteral落到FloatLiteral分支的旧问题
@@ -15360,7 +15360,7 @@ class UnaryMathOp(UnaryOperator):
         return None
 
     def _c_arith_type(self, operand_type: TypeName) -> Optional[TypeName]:
-        """按C语义求一元运算`op x`的静态类型（见开发疑问记录222二.2）。
+        """按C语义求一元运算`op x`的静态类型（见.ai_changes/0.1/222二.2）。
 
         原先静态类型恒为**操作数类型**，与C的求值口径不同：C里一元`+`/`-`/`~`对
         整型操作数做**整型提升**（比int窄的类型，含bool，结果类型都是int）,`!`的
@@ -15375,7 +15375,7 @@ class UnaryMathOp(UnaryOperator):
 
         :param operand_type: 操作数的静态类型。由return_type求得后传入（见该处说明）：
             return_type是无缓存的递归属性，本函数与return_type各读一次操作数的类型时，
-            非数值的嵌套（如`-(-(-p))`）每上升一层重算两遍（见开发疑问记录222二.7）。
+            非数值的嵌套（如`-(-(-p))`）每上升一层重算两遍（见.ai_changes/0.1/222二.7）。
         :return: C语义下的结果类型；无法按C的整型提升/浮点规则定型时返回None。
         """
         if self._op == "!":
@@ -15401,7 +15401,7 @@ class UnaryMathOp(UnaryOperator):
             raise CompilerException("Operator is not finished", self._src_info)
         if self._call_op is not None:
             return self._call_op.return_type
-        # 操作数的类型只求一次（见开发疑问记录222二.7与BinaryMathOp.return_type）：
+        # 操作数的类型只求一次（见.ai_changes/0.1/222二.7与BinaryMathOp.return_type）：
         # 兜底路径（非基本数值类型，如ptr/类/泛型占位符）复用这一次读取的结果，
         # 否则非数值的嵌套（`-(-(-p))`）每上升一层读两遍，代价按2^链长增长
         operand_type: TypeName = self._expr_list[0].return_type
@@ -15411,7 +15411,7 @@ class UnaryMathOp(UnaryOperator):
         return operand_type
 
     def _undefined_operator_error(self, operand_type: TypeName) -> CompilerException:
-        """构造"操作数类型不支持本一元运算符"的报错（见开发疑问记录222）。
+        """构造"操作数类型不支持本一元运算符"的报错（见.ai_changes/0.1/222）。
 
         `!`没有对应的魔术方法（LogicalNotOp的magic_method为None），原先按魔术
         方法名拼接会报出内部值：`Method C.None() is not defined.`——`None`不是
@@ -15442,7 +15442,7 @@ class UnaryMathOp(UnaryOperator):
             # 操作数的类型取不到（畸形表达式，如成员访问里混入冒号的`x.fo:o()`）：
             # 先校验操作数本身、由它给出真正的报错；原先直接把它当"未定义运算符"
             # 处理，拼类型名时以None调用display_type_name而抛AttributeError
-            # （Python回溯、无位置，见开发疑问记录223五H6）
+            # （Python回溯、无位置，见.ai_changes/0.1/223五H6）
             self._expr_list[0].validate()
             raise CompilerException(
                 f"Operator {self._op} is not defined for this operand.", self._src_info)
@@ -15482,7 +15482,7 @@ class UnaryMathOp(UnaryOperator):
         return self._call_op.tail_recursive_mark if self._call_op is not None else None
 
     def _wrapped_neg_text(self, operand_text: str) -> Optional[str]:
-        """一元负号的"按无符号运算再转回"形式（见开发疑问记录221二.6）。
+        """一元负号的"按无符号运算再转回"形式（见.ai_changes/0.1/221二.6）。
 
         与BinaryMathOp._wrapped_int_text同一理由：`-x`在x是该类型的最小值时
         溢出（C里是UB，-O0的UBSan直接panic），而折叠侧按提升后的类型回绕
@@ -15527,7 +15527,7 @@ class UnaryMathOp(UnaryOperator):
             # 局部量）时才由折叠侧报出这条错误，形参等值未知的浮点操作数会一路
             # 生成`~f`交给C编译器，报"invalid argument type ... to unary
             # expression"（探针n04_bitnot_floatparam）。改为在validate里按静态
-            # 类型统一报语言级错误，与折叠侧同一措辞（见开发疑问记录222二.2）
+            # 类型统一报语言级错误，与折叠侧同一措辞（见.ai_changes/0.1/222二.2）
             raise CompilerException(
                 "Operator ~ is not defined for floating-point operands.", self._src_info)
         # noinspection PyUnresolvedReferences
@@ -15621,7 +15621,7 @@ class ConditionalOp(Operator):
             return self._folded.front_text
         # 分支的局部变量声明不在此处输出（见head_text）：两个分支的C代码分别位于
         # if/else块内，若声明留在块内，语句层生成的释放语句会在块外引用它
-        # 分支值写入结果临时变量后要对目标对象计一次数（见开发疑问记录209五）：
+        # 分支值写入结果临时变量后要对目标对象计一次数（见.ai_changes/0.1/209五）：
         # 消费方（返回值槽位、容器成员、另一个临时变量）一律按"存入即持有"处理、
         # 并在自己释放时递减，而本运算符原先只做裸赋值——三元求值把返回值多减了
         # 一次，对象在仍有引用时就被析构，随后对已释放内存的写使堆损坏
@@ -15655,7 +15655,7 @@ class ConditionalOp(Operator):
     def head_text(self) -> Optional[str]:
         # 本运算符与两个分支的临时变量都在语句层声明，不放在if/else块内：
         # 语句块为"最后一次使用"生成的释放语句位于块外，声明留在块内会超出作用域
-        # （见开发疑问记录190）。
+        # （见.ai_changes/0.1/190）。
         # 用declaration_text而非type_name_pair_calling：后者不含结尾分号，
         # 与紧随其后的下一条声明连成 `T *x T2 y;` 而无法编译；且对象类型
         # 缺少`= NULL`初值时，异常路径上的清理代码会按`if (var)`把栈上的
@@ -15693,7 +15693,7 @@ class ConditionalOp(Operator):
             # 常量条件折叠为被选中的分支。不返回该分支本身，而是记下它并由本运算符
             # 代为输出：语句块为"最后一次使用"生成的释放语句是按折叠前的表达式登记的
             # （finish先于optimize），直接替换会使本运算符与分支的临时变量失去声明，
-            # 释放语句引用到未声明的变量而无法编译（见开发疑问记录190）
+            # 释放语句引用到未声明的变量而无法编译（见.ai_changes/0.1/190）
             optimized._folded = optimized._expr_list[1] if optimized._expr_list[0].value \
                 else optimized._expr_list[2]
         return optimized
@@ -15936,7 +15936,7 @@ class UpdateExpr(Expression):
     下标/切片更新项对应`__setitem__`调用，其返回值为新对象（函数式更新），
     故各更新项串接在同一个"当前对象"临时变量上：副本先生成，其后每一条
     下标/切片更新项以当前对象为接收者、把返回的新对象写回当前对象，
-    属性更新项则直接修改当前对象（见开发疑问记录134）。
+    属性更新项则直接修改当前对象（见.ai_changes/0.1/134）。
     """
 
     def __init__(self, src_info: SourceInfo, symbol_table: SymbolTable) -> None:
@@ -15950,16 +15950,16 @@ class UpdateExpr(Expression):
         # 避免同一个变量既作接收者又作返回目标（别名）
         self._work_name: str = self._symbol_table.get_counter()
         # 源表达式的值临时变量：函数调用等表达式作为值使用时其返回值不会落入
-        # 临时变量（text为NULL），需先物化到该变量再复制（见开发疑问记录137）
+        # 临时变量（text为NULL），需先物化到该变量再复制（见.ai_changes/0.1/137）
         self._src_temp_name: str = self._symbol_table.get_counter()
         self._src_temp_returns: Optional[list[VariableName]] = None
         # 本表达式作为**另一个更新式的源**时的返回值目标（见set_returns与
-        # front_text末尾的转移，开发疑问记录253二.10）：链式更新
+        # front_text末尾的转移，.ai_changes/0.1/253二.10）：链式更新
         # `(p => {...}) => {...}`的内层更新原先不支持返回槽位，
         # _materialize_src因而失败、外层属性项的接收者退回内层表达式本身，
         # 内层更新按外层每个属性项各渲染一遍（副作用重复、中间副本泄漏）
         self._returns_list: Optional[list[VariableName]] = None
-        # 更新链的异常快照（见front_text与开发疑问记录239五）：链上任意一项上报
+        # 更新链的异常快照（见front_text与.ai_changes/0.1/239五）：链上任意一项上报
         # 或抛出异常后，其余各项不再求值（与"NULL下标不进行求值"同一口径，同时
         # 避免后续项在陈旧/空游标上继续执行）。两个及以上更新项时才使用。
         self._chain_exc_name: str = self._symbol_table.get_counter()
@@ -15970,7 +15970,7 @@ class UpdateExpr(Expression):
         """把源表达式的值物化到源临时变量。
 
         源表达式作为值使用时其返回值不会自动落入临时变量（如函数调用，此时其
-        text为NULL），直接作为memcpy的源会从NULL复制（见开发疑问记录137）。
+        text为NULL），直接作为memcpy的源会从NULL复制（见.ai_changes/0.1/137）。
         与声明语句一致：先以源临时变量作为该表达式的返回值目标，使求值代码
         把结果写入源临时变量。直接值表达式（变量引用、字面量、数组/元组字面量
         等ValueRef）的text本身即有效的值表达式，且不受返回值目标影响，无需物化。
@@ -15992,7 +15992,7 @@ class UpdateExpr(Expression):
         return returns[0].name if returns is not None else self._src_expr.text
 
     def set_returns(self, returns: list[VariableName]) -> bool:
-        """把更新式的结果交到返回目标（见_returns_list与开发疑问记录253二.10）。
+        """把更新式的结果交到返回目标（见_returns_list与.ai_changes/0.1/253二.10）。
 
         更新式严格返回一个值（源对象的副本），故只接受单目标；多目标（元组
         解包形状）返回False，由调用方按"不是返回槽位表达式"处理。成功后
@@ -16006,7 +16006,7 @@ class UpdateExpr(Expression):
 
     @property
     def has_async_wait(self) -> bool:
-        """源或任一更新项内部立即等待了异步任务（见开发疑问记录251二.3）。"""
+        """源或任一更新项内部立即等待了异步任务（见.ai_changes/0.1/251二.3）。"""
         if self._src_expr is not None and self._src_expr.has_async_wait:
             return True
         return any(expr is not None and expr.has_async_wait
@@ -16020,7 +16020,7 @@ class UpdateExpr(Expression):
         块的"沿用源对象并另持一次"）之后源本身已不再被本表达式需要，须在此归还
         （归零即析构）。与ArrayConvertExpr对同一情形的处置同款（见其front_text
         中`if (源临时量) { free_text }`一段）；改前更新表达式**没有**这段，
-        `mk() => { .v = 3; }`每轮泄漏一个源对象（实测40字节/轮，见开发疑问记录
+        `mk() => { .v = 3; }`每轮泄漏一个源对象（实测40字节/轮，见.ai_changes/0.1/
         243五·7）。
 
         源是**转交所有权的直接值**（数组/元组字面量、嵌套转换器的结果，判据与
@@ -16031,7 +16031,7 @@ class UpdateExpr(Expression):
         结果持有剩余的一份。改前只有物化源被归还，字面量源不归还——
         `[1, 2, 3] => { [0] = 7; }`每次泄漏一个字面量容器（实测52字节：40字节
         结构体+12字节数据区，ASan/LSan探针runtime_test_project；二分定位其为
-        ≤268轮就存在的前置缺陷，见开发疑问记录74.txt五·269-D4）。释放排在正文
+        ≤268轮就存在的前置缺陷，见.ai_changes/0.1/269.txt五·269-D4）。释放排在正文
         末尾（全部更新项之后），此时memcpy副本已被free、不再引用源的数据区，
         按计数释放（归零析构、连带释放数据区）是安全的。
 
@@ -16108,16 +16108,16 @@ class UpdateExpr(Expression):
                                               self._src_expr.return_type))
 
     def _check_src_is_value(self, src_info: SourceInfo) -> None:
-        """校验`=>`左侧是值而不是类型名（见开发疑问记录224二.5）。
+        """校验`=>`左侧是值而不是类型名（见.ai_changes/0.1/224二.5）。
 
         `类名 => { .成员 = 值; }`（如`Counter => { .total = 9; };`）左侧是
         TypeRef/ClassRef：类名不是值，源临时变量从未物化出对象，生成的C把类型名
         当表达式（`$$_17->total = main$Counter->total;`），C阶段报
         `unexpected type name ...: expected expression`。而这正是静态成员被拒
-        （`Counter.total = 9;`）时错误信息**推荐**的改写（见开发疑问记录223五H7），
+        （`Counter.total = 9;`）时错误信息**推荐**的改写（见.ai_changes/0.1/223五H7），
         用户照着改反而编不过。
 
-        按开发疑问记录224二.5的答复，静态成员在本版本不可写，此形状直接报错并
+        按.ai_changes/0.1/224二.5的答复，静态成员在本版本不可写，此形状直接报错并
         说明原因，不再推荐一个不成立的写法。
         :param src_info: 报错位置（更新项所在处）。
         """
@@ -16191,7 +16191,7 @@ class UpdateExpr(Expression):
                 f"Property {property_name} is not defined in class "
                 f"{symbol_module.display_type_name(self._src_expr.return_type, self._symbol_table)}.",
                 expr.src_info)
-        # 只读成员不可更新（见开发疑问记录209二.4）：`viola.lang.slice` 的
+        # 只读成员不可更新（见.ai_changes/0.1/209二.4）：`viola.lang.slice` 的
         # start/end/step 在初始化（切片字面量）之后只读——改动它们而不改
         # hasStart/hasEnd（两个"是否写出"标志）会让切片的下界/上界判定与写出的
         # 边界不一致。只读标志由类型定义给出（见symbol.py的PropertyVariableName）
@@ -16203,7 +16203,7 @@ class UpdateExpr(Expression):
                 expr.src_info)
         if prop is not None:
             # 值是重载名占位（`.f = ov;`）时按成员的声明类型解出具体重载：
-            # 更新式的成员槽位与声明/赋值语句同一口径（见开发疑问记录45
+            # 更新式的成员槽位与声明/赋值语句同一口径（见.ai_changes/0.1/45
             # 二.11；AssignStmt.resolve_deferred_value_overloads）。解析必须在
             # _check_member_assignable读取值的类型之前进行，否则取用未解出的
             # 占位会报"重载名不能当值用"（见探索发现o9c_update）。
@@ -16217,7 +16217,7 @@ class UpdateExpr(Expression):
                     deferred.resolve_to(func)
             elif isinstance(deferred, AttrOp):
                 # 方法是重载（`.f = C.pick;`）时同样按成员的声明类型选定
-                # （见开发疑问记录46二.2(b)）：判据与声明/赋值语句一致，
+                # （见.ai_changes/0.1/46二.2(b)）：判据与声明/赋值语句一致，
                 # 选不出则由_check_member_assignable之后的取用点报候选表
                 deferred.resolve_method_value_by_declared_type(prop.type)
             self._check_member_assignable(expr, prop.type, expr.src_info)
@@ -16227,12 +16227,12 @@ class UpdateExpr(Expression):
             # 直接把值按成员类型写进副本的成员槽位，元素类型不同时只是把同一块
             # 内存按目标宽度重解释——`h => { .d = [7, 8, 9]; }`（d为int64[]）
             # 静默得到错值（int32元素按int64读，实测sum=7683043908440707421，
-            # 应为24，见开发疑问记录243五·7）。转换在类型检查**之后**做：
+            # 应为24，见.ai_changes/0.1/243五·7）。转换在类型检查**之后**做：
             # 检查要按用户写的那个值报错（转换后的类型恒等于目标类型，检查会失效）
             expr = convert_array_argument(expr, prop.type, self._symbol_table)
         attr_op = AttrOp(self._src_info, self._symbol_table)
         # 接收者为源表达式的值引用：源表达式已在front_text中物化到源临时变量，
-        # 直接以源表达式为接收者会使其被求值两次（见开发疑问记录137）
+        # 直接以源表达式为接收者会使其被求值两次（见.ai_changes/0.1/137）
         attr_op.set_caller(self._src_ref())
         attr_op.set_attr(property_name)
         self._expr_list.append((attr_op, expr))
@@ -16240,7 +16240,7 @@ class UpdateExpr(Expression):
 
     def _check_member_assignable(self, value: Expression, member_type: TypeName,
                                  src_info: SourceInfo) -> None:
-        """校验对象更新式里的属性项"值→成员"可赋值（见开发疑问记录224五的agHunt224实证）。
+        """校验对象更新式里的属性项"值→成员"可赋值（见.ai_changes/0.1/224五的agHunt224实证）。
 
         更新式的属性项（`obj => { .成员 = 值; }`）是对**已有声明类型**的成员槽位写值，
         与声明语句/赋值语句同一件事，但原先完全不做可赋值性检查：
@@ -16261,7 +16261,7 @@ class UpdateExpr(Expression):
             return
         if isinstance(value, TupleRef) and isinstance(member_type, TupleTypeName):
             # 成员槽位是元组类型、值是元组字面量：与声明/赋值语句同一口径，按成员
-            # 逐个报出签名不符者（见开发疑问记录46二.7(e)；成员个数不同时不报，
+            # 逐个报出签名不符者（见.ai_changes/0.1/46二.7(e)；成员个数不同时不报，
             # 由下面的整体检查给出"整个值不能赋给目标"）
             value.check_member_assignability(member_type.types)
         if value_type.convertible_to(member_type, self._symbol_table.symbols):
@@ -16275,9 +16275,9 @@ class UpdateExpr(Expression):
         new_expr._is_async = True
         # 异步转换须传给内部表达式：源表达式与各更新项的下标/切片调用在解析
         # 阶段创建（add_item中的_is_async判断早于本方法），不转换则async语句
-        # 会按同步执行（见开发疑问记录142）。
+        # 会按同步执行（见.ai_changes/0.1/142）。
         # 更新项为内置数组类型的方法（__setitem__）时同样异步执行：其$async包装
-        # 由编译器生成（见开发疑问记录146），不再需要保持同步
+        # 由编译器生成（见.ai_changes/0.1/146），不再需要保持同步
         new_expr._src_expr = self._src_expr.as_async()
         new_expr._expr_list = [
             (x[0], x[1].as_async() if x[0] is None else x[1])
@@ -16286,7 +16286,7 @@ class UpdateExpr(Expression):
         return new_expr
 
     def _async_wait_lines(self, expr: Expression, returns: Optional[list[VariableName]]) -> list[str]:
-        """生成异步表达式"入队后立即等待并取回返回值"的代码（见开发疑问记录142）。
+        """生成异步表达式"入队后立即等待并取回返回值"的代码（见.ai_changes/0.1/142）。
 
         :param expr: 已异步化的调用表达式。
         :param returns: 返回值目标（其值由返回元组承载）；无返回值目标时不生成复制。
@@ -16320,25 +16320,25 @@ class UpdateExpr(Expression):
             raise CompilerException("Operator is not finished", self._src_info)
         # 源表达式的值先求值（必要时物化到源临时变量）：函数调用等表达式作为值
         # 使用时其返回值不会落入临时变量，其text为NULL，不先求值会使memcpy
-        # 从NULL复制（见开发疑问记录137）
+        # 从NULL复制（见.ai_changes/0.1/137）
         src_value_text: str = self._src_value_text()
         src_front_text: Optional[str] = self._src_expr.front_text
         lines0: list[str] = list(map(lambda x: x[0].front_text, filter(lambda x: x[0] is not None, self._expr_list)))
         # 副本先于各更新项生成：下标/切片更新项（__setitem__）以副本为接收者
-        # （原先副本在更新项之后生成，会把刚写入的修改覆盖掉，见开发疑问记录134）
+        # （原先副本在更新项之后生成，会把刚写入的修改覆盖掉，见.ai_changes/0.1/134）
         new_src_lines: list[str] = self._copy_lines(src_value_text)
         # 源是临时量（函数调用等物化到_src_temp_name的表达式）时归还本表达式
         # 持有的那一份计数：副本已各自retain过成员（或空更新块另持了源对象
         # 一次），此后不再需要源本身。改前不归还——`mk() => { .v = 3; }`不论是
         # 声明形式还是语句形式，每轮泄漏一个源对象（实测40字节/轮×2000轮，
-        # 见开发疑问记录243五·7）。释放排在正文末尾（在源非空守卫内，见下）
+        # 见.ai_changes/0.1/243五·7）。释放排在正文末尾（在源非空守卫内，见下）
         src_temp_release: list[str] = self._src_temp_release_lines()
         # 每条更新项的求值代码与其作用代码必须相邻：下标/切片更新项的作用是把
         # __setitem__返回的新对象串接回结果临时变量，若把所有更新项的求值代码
         # 集中在前，后一项的接收者仍是未串接的旧对象，前一项的修改会丢失。
         # 副本与更新项一起构成"源非空"时才执行的正文（见下方D3b的守卫）
         body_lines: list[str] = list(new_src_lines)
-        # 更新链的异常快照（见开发疑问记录239五与__init__的_chain_exc_name）：
+        # 更新链的异常快照（见.ai_changes/0.1/239五与__init__的_chain_exc_name）：
         # 两个及以上更新项时在链开始前记下$$exc，第2项起逐项以"$$exc仍是快照值"
         # 为守卫。链上任意一项上报（NULL下标/被调方抛异常/实参求值失败）都会让
         # $$exc变化，其余各项因此不再求值——改前它们照常执行：游标已被前一项的
@@ -16358,7 +16358,7 @@ class UpdateExpr(Expression):
                 # 必须保持零值——本槽位在串接处被无条件采纳（self._temp_name = 槽位），
                 # 不先置零的话**上一次**调用的结果会被再次采纳，而它刚在上一项末尾
                 # 被释放，采纳后即悬空指针（实测多更新项+零值下标时堆破坏
-                # 0xC0000374，见开发疑问记录239五的x19a/x19c）。置零放在调用
+                # 0xC0000374，见.ai_changes/0.1/239五的x19a/x19c）。置零放在调用
                 # （front_text）之前，对成功的调用无影响（各被调方都会写返回值槽位）。
                 # 首项不需置零：槽位声明处即为零值。
                 item_lines.append(f"{self._work_name} = NULL;")
@@ -16369,18 +16369,18 @@ class UpdateExpr(Expression):
                 item_lines += self._async_wait_lines(x[1], x[1].returns_list)
             if x[0] is not None:
                 # 属性写入按属性类型转换：类类型接收子类值时补显式C转换
-                # （见开发疑问记录159）
+                # （见.ai_changes/0.1/159）
                 attr_prop = x[0].caller.return_type.properties[x[0].attr]
                 attr_type: TypeName = self._attr_update_type(x[0])
                 # 字段名按成员名的改名形式书写（与结构体字段定义处一致；成员名与
-                # C关键字同名时要加后缀，见开发疑问记录209）
+                # C关键字同名时要加后缀，见.ai_changes/0.1/209）
                 attr_target: str = f"{self._temp_name}->{getattr(attr_prop, 'c_self_name', x[0].attr)}"
                 if self._needs_attr_old_temp(x[0]):
                     # 副本在_copy_lines里对每个对象成员retain过一次（"副本持有其
                     # 成员"），本次覆盖要把那一份计数归还——改前只写不归还，副本
                     # 一被释放就泄漏旧值（WSL+LSan与Windows+_heapwalk实测同步、
                     # 完全线性：字面量串48B/次、堆串的结构体与数据区一起漏，
-                    # 见开发疑问记录229五.1）。归还后旧值仍由**源对象**持有
+                    # 见.ai_changes/0.1/229五.1）。归还后旧值仍由**源对象**持有
                     # （副本的那一份是额外的），故不会被提前释放。
                     # 旧值先存进临时量、赋值完成后再归还：值表达式可能读副本自己的
                     # 这个成员（如`.a = .a + "x"`），先归还会把（可能唯一的）持有者
@@ -16398,14 +16398,14 @@ class UpdateExpr(Expression):
                 else:
                     item_lines.append(f"{attr_target} = {implicit_cast_text(x[1], attr_type)};")
                 # 对象成员须持有其值：与普通成员赋值（store_retain_text）同一约定，
-                # 否则实参/字面量的临时槽位释放后成员悬空（见开发疑问记录196）。
+                # 否则实参/字面量的临时槽位释放后成员悬空（见.ai_changes/0.1/196）。
                 # unsafe成员不参与引用计数（即便是对象的成员，也无例外，见开发
                 # 疑问记录196的答复）：其内存由用户保证清理。
                 # **转交所有权的值不再retain**（数组/元组字面量、逐元素转换器的
                 # 结果，见Expression.transfers_ownership）：那一份计数随赋值交给
                 # 成员槽位，再retain一次就只增不减——成员释不掉的旧值因此留在堆上
                 # （实测`t => { .data = [k, k+1, k+2]; }`每轮泄漏64字节，
-                # 见开发疑问记录243五·7）。普通变量声明/赋值处的判据相同
+                # 见.ai_changes/0.1/243五·7）。普通变量声明/赋值处的判据相同
                 # （见DeclStmt/AssignStmt对transfers_ownership的处理）
                 if type_holds_object(attr_type) and not attr_prop.is_unsafe \
                         and not x[1].transfers_ownership:
@@ -16414,7 +16414,7 @@ class UpdateExpr(Expression):
                 # 串接之前回收当前值：本项返回的新对象即将写入结果临时变量，
                 # 原值不再被任何槽位引用——第一项时它是副本（见_copy_release_lines），
                 # 之后各项时它是前一项的结果对象（由本临时变量独自持有，按该类型
-                # 变量的释放形态回收，见开发疑问记录208）
+                # 变量的释放形态回收，见.ai_changes/0.1/208）
                 if not copy_released:
                     item_lines += self._copy_release_lines()
                     copy_released = True
@@ -16439,10 +16439,10 @@ class UpdateExpr(Expression):
         if src_front_text is not None and src_front_text.strip() != "":
             lines.append(src_front_text)
         # 异步的源表达式：入队后立即等待并取回其返回值（各更新项与副本都依赖
-        # 源对象的值，见开发疑问记录142）
+        # 源对象的值，见.ai_changes/0.1/142）
         lines += self._async_wait_lines(self._src_expr, self._src_temp_returns)
         lines += list(filter(lambda x: x is not None, lines0))
-        # 类实例的源为空时不再复制/写入，改报可捕获的异常（见开发疑问记录237
+        # 类实例的源为空时不再复制/写入，改报可捕获的异常（见.ai_changes/0.1/237
         # 五·D3b与_null_source_guard_report）：正文（副本与全部更新项）整体放进
         # "源非空"守卫，否则改前`空Box => { .x = 2; }`在副本的逐成员复制处按
         # NULL解引用崩溃（实测0xC0000005/UBSan）。空源的结果临时变量写NULL，
@@ -16470,7 +16470,7 @@ class UpdateExpr(Expression):
     def _null_source_guard_report(self) -> Optional[str]:
         """获取"更新式的源为空"的守卫上报文本（不需要守卫时None）。
 
-        见开发疑问记录237五·D3b：类实例的空值是NULL（不是合法值），改前
+        见.ai_changes/0.1/237五·D3b：类实例的空值是NULL（不是合法值），改前
         `空Box => { .x = 2; }`在副本的逐成员复制处按NULL解引用崩溃。数组的
         null是合法空值，不走本守卫——_copy_lines把空源归一为空数组单例
         （见array_empty_instance_name），更新项按空数组的既有语义执行。
@@ -16489,7 +16489,7 @@ class UpdateExpr(Expression):
             return None
         if type_name.is_c_part:
             # cpart类豁免（结构体由C侧定义、没有统一的空值口径）。原生绑定类
-            # **不再豁免**（见开发疑问记录245五·51与_null_checked_field_text的
+            # **不再豁免**（见.ai_changes/0.1/245五·51与_null_checked_field_text的
             # 说明）：更新式先按成员逐项复制源对象，NULL源在复制处直接解引用
             # ——244五·30已按此去掉wrapper/unsafe的豁免（`Stat s2 = s =>
             # { .st_size = 7u64 };`在s为NULL时实测0xC0000005，探针agExpl244C/p21），
@@ -16508,7 +16508,7 @@ class UpdateExpr(Expression):
         """获取类型是否为"带引用计数的运行库对象"（数组、字符串等）。
 
         判据是类型结构体里有$refCount成员：这类对象的赋值/传参都按引用计数管理
-        生存期（见开发疑问记录190），因此可以安全地"沿用源对象+另持一次计数"
+        生存期（见.ai_changes/0.1/190），因此可以安全地"沿用源对象+另持一次计数"
         （见_copy_lines的空更新块说明）。编译器生成的结构体（有$$vtable字段）与
         cpart结构体（C侧定义、无计数）不在其列。
         :param type_name: 待判定的类型。
@@ -16518,7 +16518,7 @@ class UpdateExpr(Expression):
             and type_holds_object(type_name)
 
     def _copy_release_lines(self) -> list[str]:
-        """获取副本被新对象取代时的回收语句（见开发疑问记录208）。
+        """获取副本被新对象取代时的回收语句（见.ai_changes/0.1/208）。
 
         下标/切片更新项（__setitem__）返回新对象并串接到结果临时变量，副本因而
         不再被任何槽位引用，须按其生成方式回收（见_copy_lines）：
@@ -16550,14 +16550,14 @@ class UpdateExpr(Expression):
 
         原先不登记该变量，其对象因而**只增不减**：每次对象更新泄漏一份结果对象
         （实测int[]单下标更新除副本结构体外另泄漏约52字节/轮，长度越大泄漏越多，
-        见开发疑问记录208）。下标/切片更新项的游标临时变量（_work_name）不在此
+        见.ai_changes/0.1/208）。下标/切片更新项的游标临时变量（_work_name）不在此
         登记：其中间结果在串接时已转交结果临时变量，登记会造成重复释放。
         """
         return [LocalVariableName(self._src_info, self._temp_name, self._src_expr.return_type)]
 
     @property
     def declared_temporaries(self) -> list[VariableName]:
-        """获取更新表达式的全部临时变量（见开发疑问记录208）。
+        """获取更新表达式的全部临时变量（见.ai_changes/0.1/208）。
 
         在基类的表达式图遍历之外，还要并入**各更新项**声明的临时变量：更新项
         （下标/切片更新项是__setitem__调用、属性更新项是带接收者的属性表达式）
@@ -16581,7 +16581,7 @@ class UpdateExpr(Expression):
         类类型的源逐成员复制：memcpy整块会把源对象的引用计数与成员指针一并复制
         过来——副本的引用计数沿用源的值（从而在源仍被持有时提前归零），且成员
         与源共享而未被计数，两者的析构函数会重复释放同一成员（实测堆破坏，
-        见开发疑问记录196）。
+        见.ai_changes/0.1/196）。
 
         数组类型保持memcpy：其副本只作为__setitem__的接收者（该调用按元素类型
         分配新数组并返回），副本自身不参与析构。判据是"编译器生成的结构体"——
@@ -16598,7 +16598,7 @@ class UpdateExpr(Expression):
         type_name: TypeName = self._src_expr.return_type
         if isinstance(type_name, ArrayTypeName) \
                 and not isinstance(type_name, EmptyArrayTypeName):
-            # 数组的null是合法空值（见开发疑问记录237五·D3b）：源为空时归一为
+            # 数组的null是合法空值（见.ai_changes/0.1/237五·D3b）：源为空时归一为
             # 空数组单例，下面的"沿用+另持一次"与memcpy路径都不再按NULL解引用
             # （改前`空数组 => { [0] = 5; }`在memcpy处崩溃、`空数组 => {}`把NULL
             # 当结果返回）。归一后空数组的更新按空数组的既有语义执行。
@@ -16619,7 +16619,7 @@ class UpdateExpr(Expression):
         # 空更新块（`obj => {}`）：结果与源对象不可区分，优先仍按运行期类型克隆；
         # 克隆入口为NULL时（cpart类、运行库异常族等）**沿用源对象并另持一次
         # 计数**，不再按静态类型分配/复制——接口静态类型下源的实际类型可能是
-        # cpart类，按接口大小复制会丢掉派生字段且越界读（开发疑问记录254
+        # cpart类，按接口大小复制会丢掉派生字段且越界读（.ai_changes/0.1/254
         # 五·255.5）。cpart类的结构体带$refCount前缀，retain对两者都有效。
         # 数组/元组走上面的分支（空数组单例/既有memcpy口径）。
         if len(self._expr_list) == 0 and \
@@ -16632,7 +16632,7 @@ class UpdateExpr(Expression):
                 "\t" + retain_text(self._temp_name),
                 "}",
             ]
-        # 编译器生成的类/接口：**按运行期动态类型克隆**（开发疑问记录253二.8
+        # 编译器生成的类/接口：**按运行期动态类型克隆**（.ai_changes/0.1/253二.8
         # 的答复(b)）。静态类型是基类/接口时，源对象可能是派生类实例；原先按
         # 静态类型malloc并逐成员复制，却把源对象的动态vtable一并复制，派生类
         # 覆写的方法随即访问静态分配之外的成员（Windows实测0xC0000374）。
@@ -16653,7 +16653,7 @@ class UpdateExpr(Expression):
                 # 不过）；内部字段另行处理
                 continue
             # 字段名按成员名的改名形式书写（与结构体字段定义处一致；成员名与
-            # C关键字同名时要加后缀，见开发疑问记录209）。按名判断仍用self_name
+            # C关键字同名时要加后缀，见.ai_changes/0.1/209）。按名判断仍用self_name
             c_member: str = getattr(prop, "c_self_name", member)
             static_lines.append(f"{self._temp_name}->{c_member} = {src_value_text}->{c_member};")
             if type_holds_object(prop.type) and not prop.is_unsafe:
@@ -16692,7 +16692,7 @@ class UpdateExpr(Expression):
             results.append(
                 LocalVariableName(self._src_info, self._work_name, self._src_expr.return_type).declaration_text)
         if len(self._expr_list) > 1:
-            # 更新链的异常快照（见front_text与开发疑问记录239五）：单个更新项时
+            # 更新链的异常快照（见front_text与.ai_changes/0.1/239五）：单个更新项时
             # 链上没有"后续项"，不声明以免未使用变量
             results.append(f"{EXCEPTION_T} *{self._chain_exc_name} = NULL;")
         for index, x in enumerate(self._expr_list):
@@ -16705,7 +16705,7 @@ class UpdateExpr(Expression):
                     self._attr_update_type(x[0])).declaration_text)
         # 源表达式自身的临时变量声明：异步化的源表达式（函数调用）需要声明
         # 监听器/调用结构体/参数与返回元组等临时变量（同步源表达式无此类声明，
-        # 见开发疑问记录142）；须在_materialize_src之后取，使其返回值目标已设置
+        # 见.ai_changes/0.1/142）；须在_materialize_src之后取，使其返回值目标已设置
         if self._src_expr.head_text is not None:
             results.append(self._src_expr.head_text)
         results.extend(
@@ -16747,7 +16747,7 @@ class UpdateExpr(Expression):
 
     @property
     def release_text(self) -> Optional[str]:
-        """返回None：结果临时变量由所在语句的临时变量释放统一归还（见开发疑问记录208）。
+        """返回None：结果临时变量由所在语句的临时变量释放统一归还（见.ai_changes/0.1/208）。
 
         结果临时变量在_own_declared_temporaries中登记，语句的临时变量释放
         （见Statement._temp_release_text）会按该变量的类型释放它，正常路径与
@@ -16758,7 +16758,7 @@ class UpdateExpr(Expression):
           引用计数被多减一次（语句形式的对象更新`obj => { ... };`实测堆破坏
           0xC0000374：副本先被销毁、结果对象被free后又走进其析构函数）；
         - **释放不完整**：`free`只回收结构体，数组/字符串的数据区、类对象的成员
-          与元组成员都漏掉（对类对象而言还跳过了析构函数，见开发疑问记录142中
+          与元组成员都漏掉（对类对象而言还跳过了析构函数，见.ai_changes/0.1/142中
           原本想在本属性里补上的异步元组释放——那些由各更新项自己的
           declared_temporaries统一处理，见declared_temporaries）。
         """

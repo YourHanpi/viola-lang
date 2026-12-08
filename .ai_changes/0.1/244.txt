@@ -1,0 +1,416 @@
+Viola 0.1 当前仍存在的开发疑问（第244条汇总）
+
+来源：243.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实——
+      二.1"按照原设计是按(b)处理"（`async`语句涉及wrapper/unsafe类对象时退化为
+      同步：判据按**"这次调用涉及wrapper/unsafe类的对象"**实现——被调方法的声明类、
+      接收者/实参的静态类型、变量里存着的方法值三条任一命中；理由与取舍见二.1）；
+      二.2"可以统一为按书写顺序"（关键字实参的前代码按书写顺序求值，同步与异步两条
+      路径都改）；二.3"按(a)处理"（虚分派下关键字名按静态声明绑定——写进手册）；
+      二.4"可以"（不同枚举类型之间的六种比较定向拒绝）；二.5"请给出类似`null
+      receiver`的定向错误"（file的五个操作对NULL句柄报
+      `null receiver: cannot call 'file.<op>' on a null file handle`）；
+      二.6"可以给出报错"（`__new__`里`this`作值改为**解析期**定向报错）；
+      二.7"可以"（`T[].方法名`可以直接写，多级数组与别名等价）；
+      二.8"可以先维持现状"（源码可见性提示不做））。
+汇总日期：2026-10-08（本地master提交：70f1fb3；仅本地，未推送远程）。
+（244.txt与探针目录均不入库：`开发疑问记录/`与`violac/whole_test/scratch_*/`都在
+.gitignore里。）
+本轮改动清单见文末"附：本轮改动清单"；带语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录244"。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接243.txt一与本轮新记录）
+
+本节的编号沿用243.txt一（删去本轮已解决的条目：48一.39的`this`作值在`__new__`里
+的C阶段报错（二.6落实为解析期报错）、48二.1/2/3/4/5/6/7（本轮答复并落实）、
+48一.41中"`os.read`跨2GiB分块/写2GiB载荷、`ftruncate`≥2GiB、`os.system`交互、
+`viola.os.time`精度"仍未跑）。状态有变化的条目在开头标注。
+
+ 1. 【38一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2）。
+ 2. 【38一.2】线程相关、0.1已接受的语义：(b)`retireIdleTopOne`刻意不释放退役线程
+    对象；(c)`reportPendingExceptions`的等待有代做、停滞诊断与有界阻塞。
+ 3. 【38一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发。
+ 4. 【38一.5·环境】磁盘/缓存：本轮开工时C:盘空闲约54GB；`CACHE_VERSION`本轮递增到
+    `viola-0.1-alpha2-cache-47`；本轮未新增大规模清理（见文末"四·10"）。
+ 5. 【38一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+ 6. 【38一.7】跨模块类登记表的只增不减：未动。
+ 7. 【38一.8】"使用未赋值的变量"检查的判据边界（路径不敏感等）：219.txt二.8答复"可以不做"。
+ 8. 【38一.9】编译器的嵌套深度上限仍未消除（写产物阶段的C栈预算）。
+ 9. 【38一.10】数组字面量/数组类型的体积限制：未做代码处理（手册已写明）。
+10. 【38一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+11. 【38一.12】`unsafe`类的局部变量永不被析构（216.txt二.1答复"认可"）。
+12. 【38一.13】"函数类型外套一层括号"的两种写法都不成立；支持它是不兼容改动。
+13. 【38一.15】`_heapwalk`统计CRT活堆字节不可用：测量备忘。
+14. 【38一.16】`type_is_fully_concrete(None)`仍返回True（说明写在文档里）。
+15. 【38一.17】尾递归的析构体：仍按216口径（`suppress_body_jump_marks`）。
+16. 【38一.18】析构体里"重抛的正是进入时那条异常"时多持有一份引用：未动。
+17. 【38一.19】标准库API面清单：0.2范围。
+18. 【38一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+19. 【38一.21】构造函数的隐式成员槽位清理范围：未逐一构造用例。
+20. 【38一.22】接口元素/`ptr`元素的元组`toString`：维持原样（明确报错、不静默）。
+21. 【38一.24】锁"持有者存活但锁记录无取得时刻"的mtime兜底：未动。
+22. 【38一.25】异步"捕获闭包"的UAF已修（224）；"若日后把具名函数的直接调用也改成
+    按结构体传递，需要同步加上持有"这一条备忘仍在。
+23. 【38一.26】异步变量必须被取用（否则进程退出时挂起）：不加编译期警告/运行期报告。
+24. 【38一.29】路径字符串仍按WTF-8（`toCharString`）；`print`/`perror`的写出已按
+    surrogateescape（227），路径那条路未动。
+25. 【38一.30】`math.min`/`max`的相等口径：两个操作数相等（含`±0`）时返回第二个。
+26. 【38一.33/34/35】`os.rmtree`顶层reparse的判据比CPython宽；POSIX侧顶层符号链接的
+    异常文本与CPython不同；Windows上文件操作族不带`(WinError n)`后缀。均未动。
+27. 【38一.32·环境】`viola_libs/`目录曾在227.txt记录的时段整目录消失（原因未定位）；
+    本轮未再发生；恢复方式仍是`git checkout HEAD -- viola_libs/`。
+28. 【38一.33】`"ab" * -1`（`ljust`/`rjust`/`zfill`/`repeat`同理）以不可捕获的方式
+    终止进程并打印OOM消息：有意偏离CPython，手册已写明（243轮按实修正措辞）。
+29. 【38一.35】`cpart sq`的"提前return"缺口：232.txt二.1答复"接受现状"。
+30. 【38一.36】默认形参值是模块初始化期急切物化的：232.txt二.2答复"暂不需要"改。
+31. 【38一.38】折叠期**不可判定**的浮点常量（long double来源等）在浮点→整型时保持
+    运行期助手（行为正确，但不给编译期报错）。
+32. 【38一.40】`cpart`里手写的C转换不受检查（编译器不解析那段的类型）。
+33. 【38一.43】NUL路径文本按Windows CPython的`embedded null character`（两平台统一）。
+34. 【41一.44】`fn`函数体内的**子句体**（catch/finally体）仍是按需执行的块。
+35. 【41一.45】`a[i] == v;`等运算符表达式语句被接受（238.txt二.4的答复"不需要"警告）。
+36. 【41一.47】异步等待点放置新口径下的行为差（等待点未执行时任务异常的时机）：
+    已写进手册，行为未变。
+37. 【41二·记录】运行库对"NULL数组"的失败口径与"NULL分隔符与显式空串同口径"：维持。
+38. 【42一·记录】主线程卡在**不经过任何收敛点的长cpart调用**里时，工作线程的资源
+    请求仍要等它返回（46二.4的答复"暂时保持现状"）。
+39. 【新·243】具名元组的**复合元素类型**仍不可写（47一.41）。46二.7(b)的答复是
+    "暂时不需要支持"，本轮维持。
+40. 【新·243】差分电池未覆盖的角落（47一.42的续）：本轮仍未补跑
+    `os.read`/`write`的**跨2GiB边界**（读侧已修、写侧按同一手法改过但未跑2GiB载荷）、
+    `ftruncate`≥2GiB、`os.system`/`popen`交互、`viola.os.time`精度。
+41. 【新·244】函数值调用**不补默认值**（既有）：`fn g(int32 a, int32 b, int32 c = 30)`
+    下`auto fv = g; fv(b = 2, a = 1);`报`The called function value expects 3
+    argument(s), but 2 given.`（243.txt一.30/47二.4"函数值/方法值调用不补默认值，
+    维持到0.2"的同一件事，本轮探索再次记录，见五·35）。
+42. 【新·244】**接口静态类型的接收者**不在async串行化判据里（见五·33）：接收者写成
+    具体wrapper类型即覆盖；要不要在0.2做（或提供别的设施），见二.9。
+43. 【新·244】`fn`体的成员访问**不建依赖边**（见五·26与二.2）：本轮把"写unsafe成员"
+    的语句按根保留后，"写在读之前"的常见形状保序，但"先读后写同一成员"的形状
+    其读取时点不保证在写入之前。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1. 【中·口径】async串行化判据的**宽读法**（见五·28与三·1）：答复(b)的措辞是
+    "扩大判据到'async语句里调用的方法**声明它的类**是wrapper/unsafe类'"，但同一句里
+    的代价举例是`async read(f)`（`read`是**模块级函数**、实参是wrapper类实例）——
+    按字面判据它不该退化。本轮按"**这次调用涉及wrapper/unsafe类的对象**"实现：
+    被调方法的声明类是这类类（含**编译器内置的**`string`/`file`/异常族——它们在
+    `.vla`里是`wrapper class`声明绑定的内置类）、或接收者/任一实参的静态类型是
+    这类对象（`read(f)`、`bump(c1, N)`、`text.lower()`、`a < b`）、或变量里存着
+    这类类的方法值（五·32）。宽读法同时修掉了48二.1的实证探针
+    （agExpl243E/p11_lost_update：4任务×2000次由7078变8000）。**代价**是string
+    也是wrapper类，故绝大多数带string实参的async调用（`async string s =
+    greet(sarg);`）也退化为同步。要不要收窄（例如只按"被调方法的声明类"+实参里
+    出现非string的wrapper类）？——请确认宽读法，或给出想收窄的边界。
+    ↑具体而言，假如现有`async T y1 = f(x1); async T y2 = f(x2);`，其中`f`内含对`unsafe`成员的操作，
+    那么`f(x1)`内的全部操作应当由同一线程执行，`f(x2)`也是。但是在输入、输出均不为`unsafe`的前提下，允许
+    `f(x1)`与`f(x2)`的执行线程不同。例如`f(x1)`中的全部操作由线程`t1`执行，`f(x2)`中的全部操作由线程
+    `t2`执行。
+ 2. 【中·记录】`fn`体里成员访问的**依赖边**（见一.43与五·26）：本轮把
+    `this.unsafe成员 = 值;`按根保留（不再整条丢弃），但fn体的依赖排序仍不为成员
+    读写建边，故
+    ```
+    public fn f() -> (int32 r) {
+        int32 t = this.seq;    // 读
+        this.seq = 5;          // 写（本轮起保留）
+        r = t + this.seq;
+    }
+    ```
+    里`t`可能被排到写之后（读到新值）。要不要给成员读写建依赖边（按源位置取
+    "最近一次写"）？还是维持"fn体的成员访问不保证顺序、要顺序就用sq"并写进手册？
+    ↑`fn`不应当允许对`unsafe`成员赋值。
+ 3. 【低·口径】`is_unsafe_managed`的修复（见五·27）：成员赋值的目标是
+    `LocalVariableName`，其unsafe标记由`AssignStmt.add_var_name`拷成`_is_unsafe`
+    属性带下来，而`is_unsafe`属性只定义在`PropertyVariableName`上——原先只查
+    `is_unsafe`，成员目标的标记**从未被看到**（引用计数、fn体排序、async串行化
+    三条路径对它全部失效）。本轮把`is_unsafe_managed`改为也查`_is_unsafe`。
+    确认这个方向（副作用：`this.unsafe成员 = 值;`不再retain/release其值，
+    与191轮"unsafe变量不参与引用计数"的本意一致）；要不要顺手把`is_unsafe`
+    属性补到`VariableName`上（现在靠鸭子类型的`getattr`）？
+    ↑可以。
+ 4. 【低·口径】关键字实参求值的**剩余边界**（见五·34）：本轮只把**带前代码的实参**
+    （调用等）改成按书写顺序求值；无前代码的实参（纯变量读、成员读、下标读）仍在
+    调用点按**声明顺序**读取，故`f(b = obj.count, a = obj.bump())`里`obj.count`
+    的读取时点不保证在`obj.bump()`之前（手册已写明"要固定读取时点先落成局部量"）。
+    要不要把所有关键字实参都物化到临时量（代价：每次带关键字调用多几个临时量、
+    生成的C变长）？还是维持现状？
+    ↑可以物化到临时量。
+ 5. 【低·口径】跨枚举比较只拒绝了六种比较运算符（见三·4）：不同枚举类型之间的
+    `+`/`-`/位运算/移位仍按基于类型静默进行（`Color.Red + Mood.Happy`）。要不要
+    一并拒绝（或只保留"算术按基于类型进行"的现状并写进手册）？
+    ↑可以拒绝。
+ 6. 【低·诊断】`arr[].m`（**值**后面跟空下标再接成员）现在按"类型名"解析后在
+    后端报`TypeRef is not a type`（可读性一般，见五·29）：要不要给一条专门的报文
+    （"空下标只能用在类型名上：`T[].方法名`"）？
+    ↑可以。
+ 7. 【低·记录】`catch`之后的"确定结果"对**成员更新目标**不成立（见五·36）：
+    `box.s = read(nullHandle);`（read报异常）时`box.s`保留**旧值**而不是收到
+    "确定结果"（空串）——这与既有的"读失败但已读到的部分交给调用方"不同
+    （那里的交付发生在写目标之前）。native侧注释/手册措辞要不要按实收紧？
+    ↑可以收紧。
+ 8. 【低·记录】空接收者的豁免现在按"**是不是编译器内置类**"给（见五·30）：
+    `file`（内置类）报运行库自己的文本（`null receiver: cannot call 'file.read'
+    on a null file handle`），`Stat`/`StatVFS`/用户wrapper类（源码里声明的）报
+    编译器生成的`null receiver: cannot call '...' on a null object`。两族文本
+    不同是有意的（前者更具体）；确认这个划分，或要求统一文本。
+    ↑可以按前者统一。
+ 9. 【低·记录】接口静态类型的接收者不在判据内（见五·33）：要不要在0.2把
+    "接收者静态类型是接口、动态落到wrapper实现"的形状也纳入串行化（需要看动态
+    类型，属运行期判定），或提供别的设施（如让用户显式写`unsafe`的锁）？
+    ↑应当按照前者尽快实现。
+10. 【低·记录】`T[].方法名`**直接调用**（`int32[].length(a)`）现在在编译期定向拒绝
+    （见五·29）：要不要支持它（把方法值物化到临时量再调用）？现在给出的可行写法是
+    `auto f = int32[].length; f(a);`。
+    ↑应当支持。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **`async`语句涉及wrapper/unsafe类对象时退化为同步**（48二.1的答复"按照原设计是按
+    (b)处理"）：判据按"这次调用涉及wrapper/unsafe类的对象"实现（见二.1的宽读法），
+    三个命中点：被调方法的声明类是wrapper/unsafe类（含**编译器内置的**
+    `string`/`file`/异常族/`Function`——本轮新增`is_source_wrapper`标记：内置类以
+    `is_wrapper=False`构造，"`wrapper class string {...}`"这类声明走"绑定到内置类"
+    的分支、原先不把声明上的`wrapper`写到内置类上，于是按`is_wrapper`判定的路径
+    **一个内建类型都认不出**，见五·28）；接收者或任一实参的静态类型是这类对象的
+    实例；变量里存着这类类的方法值（五·32）。`async`语句自己声明的unsafe变量的
+    既有判据改用`is_unsafe_managed`（五·27，成员目标原先漏判）。
+ 2. **关键字实参按书写顺序求值**（48二.2的答复"可以统一为按书写顺序"）：同步调用在
+    `CallOp.front_text`的实参前代码处、异步调用在**实参元组**处（新增
+    `TupleRef.set_eval_order`：只调前代码的输出顺序，成员位置仍按声明顺序）都按
+    书写顺序输出。改前只有函数值调用的运行期按名匹配那条路径是书写顺序，其余
+    （具名函数/方法/静态方法/构造函数/泛型函数/语句形式/异步各形状）都是声明顺序。
+ 3. **虚分派下关键字名按静态声明绑定**（48二.3的答复(a)"维持现状并写进手册"）：行为
+    不变，手册"函数调用"一节新增一段（`Base.mm(v,z)`/`Derived.mm(z,v)`下
+    `b.mm(z = z, v = v)`与`b.mm(z, v)`结果不同的例子）。
+ 4. **不同枚举类型之间的比较定向拒绝**（48二.4的答复"可以"）：`==`/`!=`/`<`/`>`/
+    `<=`/`>=`两侧都是枚举且枚举不同时报编译错误（同枚举、枚举与整数、枚举参与
+    算术运算不受影响）。
+ 5. **NULL（零值）`file`句柄的五个操作报定向错误**（48二.5的答复"请给出类似
+    `null receiver`的定向错误"）：`read`/`readWithCount`/`readBytes`/`write`/
+    `writeBytes`报`null receiver: cannot call 'file.<op>' on a null file handle`
+    （`RuntimeException`族、可`catch`），并给出确定结果（空串/0/空数组/不动作）。
+ 6. **`this`作值在构造函数里改为解析期定向报错**（48二.6的答复"可以给出报错"）：
+    `auto p = this;`、`this.m(1);`、`auto f = this.m;`等在**源码位置**报
+    `'this' can not be used as a value in a constructor: ...`；`this.成员 = 值;`
+    （赋值目标）照常可用。
+ 7. **`T[].方法名`可以直接写**（48二.7的答复"可以"）：`int32[].length`与
+    `using Ints = int32[]; Ints.length`等价，多级数组（`int32[][]`）同样可用；
+    **直接调用**取出的方法值（`int32[].length(a)`）编译期定向拒绝（改前前端放行、
+    C阶段报`unexpected type name`，见五·29）。
+ 8. **`wrapper`/`unsafe`类是"空接收者不合法"的类型**（本轮探索发现，见五·30）：
+    用户声明的wrapper类与`viola.os.Stat`/`StatVFS`的字段读取、对象更新式、方法调用、
+    方法值的绑定/调用在空接收者上一律报可捕获的`null receiver: ...`（改前是进程
+    崩溃`0xC0000005`或静默值）；**编译器内置类**（`string`/`file`/异常族/`Function`）
+    维持"原生实现自己判空"的豁免。
+ 9. **`fn`方法体里的`unsafe`成员赋值不再被丢弃**（本轮探索发现，见五·26）：
+    `FnBlockStmt._sort_stmt`把"写unsafe成员"的语句按根保留（改前整条静默丢弃，
+    `fn`里写`this.seq = this.seq + 1;`完全不发生）。
+10. **`unsafe`成员标记随成员赋值目标带下去**（本轮探索发现，见五·27）：成员目标的
+    unsafe标记是`_is_unsafe`（`is_unsafe`属性只在`PropertyVariableName`上有），
+    `VariableName.is_unsafe_managed`原先查不到它。
+11. **括号对`async`透明**（本轮探索发现，见五·31）：`async int32 p = (f());`改前
+    生成的C是`p = (NULL);`而整条编不过；现在`BracketsOp.as_async`直接返回内层
+    表达式的异步转换。
+12. **诊断两处**（本轮探索发现）：`'this'`在静态方法里（243轮）与构造函数里（本轮）
+    都在解析期报错；`int32[].方法名`的直接调用给出可行写法（见五·29）。
+13. **手册修正**（本轮探索发现，见五·37）：方法名作值一节原写"数组/元组等内置类型
+    上的方法可以这样取"，但元组类型**根本没有方法**（`(int32,int32).length`报
+    `Method not found`）——按实改写为只提数组。
+14. **测试基建**：`template/kw_args`新增求值顺序断言（函数/方法/异步各两条，用
+    wrapper类的unsafe成员当可写的计数板）、`template/method_value`新增
+    `int32[].length`的3条断言、`template/io`新增NULL句柄的4条断言、
+    `template/async_dispatch`新增"wrapper类方法的async语句退化为同步"与对照
+    断言；负向用例新增2条（跨枚举比较、构造函数里`this`作值）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+（本节由主会话在全部跑板完成后填写。）
+
+ 1. 整体测试（viola → C → C编译器 → 运行）：按本轮改动重新生成了全部模板工程
+    （`python generate_test.py`，71族×8=568），按
+    `python scratch_runner.py --suite --shard=i/4`（`VIOLA_RT_CACHE_TAG=M244main`）
+    跑4分片。结果：分片**130/150/141/148**（共569个工程，含`runtime_test_project`），
+    PASS **569**、FAIL **0**。`CACHE_VERSION`本轮递增到
+    `viola-0.1-alpha2-cache-47`。
+    （本项只把"编译+链接+运行+退出码"作为判据；判据细节见各模板自身的断言。
+    注：第一趟分片跑到约30%时被主动停止——探索子会话发现了NULL接收者的崩溃级缺陷，
+    修完重新跑，避免"跑完再改再跑"的两倍开销。）
+ 2. 负向测试：`python run_negative_test.py` → **209/209 PASS**（207条既有+本轮新增
+    2条：`neg_enum_cross_compare`、`neg_this_value_in_ctor`）。
+ 3. 编译器单元测试：`python violac/unit_test/run_test.py`（**在仓库根目录运行**）→
+    **7/7 PASS**。
+ 4. 增量编译回归：`python run_incremental_test.py` → **PASS**（跨模块泛型类、元组
+    类型、异步包装元组等形状逐条打印ok）。
+ 5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py`
+    → **282条声明、0 error**；`native_async.c`新鲜度检查通过。
+ 6. 运行库C文件编译：本轮改动的`io/file.c`按`zig cc -std=gnu99 -Wall -Wextra -O2`
+    与WSL的`gcc -std=gnu99 -Wall -Wextra -O2`编译均**0警告**。
+ 7. WSL（POSIX/glibc、gcc 15.2）端到端：**26项**（本轮改动的模板族
+    kw_args/method_value/io/async_dispatch/enums + object_update/runtime_check/
+    classes/generics/exceptions/stdlib_check + 探针pA2/pA3/pA4/pB/pB2/pB3/pD/pE/pG）
+    → **25 PASS + 1项预期编译失败**（`pD_enum_eq`是负向探针，期望的
+    `FAIL(compile)`；脚本记了FAIL）。另补跑`stat_test`的0/3/6三个变体全PASS
+    （含本轮新增的空Stat断言）。gcc 14+把
+    `-Wincompatible-pointer-types`当错误，本轮的改动在该编译下全部通过。
+ 8. WSL + ASan/LSan：以`VIOLA_CC=包装脚本(gcc -fsanitize=address)`跑
+    `method_value_0`、`io_0`、`kw_args_0`、`async_dispatch_0`、`object_update_0`
+    与专用探针`scratch_M244/main/asan244_probe`（fn体unsafe成员写入2000轮 + 空句柄
+    catch路径）共**6个工程 ASAN CLEAN**（无泄漏、无越界）。
+ 9. 磁盘：开工时C:盘空闲约54GB；收工时**59GB**（跑板与探针产出约12GB已清理：
+    `test_compiled/`下的历轮`scratch_*`与旧tag的`__runtime_cache_*`）。
+10. 探索/验证子会话（三个，均由主会话复核关键结论）：
+    - **异步串行化对抗探索（agExpl244A）**：发现"内建wrapper类型一个都不退化"
+      （五·28，已修）、"绑定/静态方法值调用仍上工作线程"（五·32，已修）、
+      "接口静态类型接收者不在判据内"（五·33，记录）、"括号包裹的调用在async下
+      生成`p = (NULL);`"（五·31，已修）。
+    - **关键字/枚举/NULL/写法对抗探索（agExpl244B）**：发现"异步直接调用的实参
+      仍按声明顺序求值"（五·34，已修）、"`int32[].length(a)`前端放行、C阶段报
+      `unexpected type name`"（五·29，已修）、"`int32[][]`直接写不解析"（已修）、
+      "手册说元组类型也能取方法值"（五·37，手册已改）。
+    - **运行库NULL审计（agExpl244C）**：发现"`Stat`/`StatVFS`字段读取在NULL上崩溃"
+      （五·30，已修）、"对象更新式在NULL源上崩溃"（同前，已修）、"用户wrapper类的
+      方法在NULL接收者上崩溃"（同前，已修）、"`Stat.toString()`在NULL上静默打印
+      `(object@0)`"（同前，已修）、"绑定方法值在NULL上绑定静默、调用崩溃"
+      （已修）与"NULL句柄的五个file操作文本正确"（复核通过）。
+11. 探针与证据目录：`violac/whole_test/scratch_M244/`（main/agExpl244A..C，
+    main里另有第一趟分片的日志`shard*.log`、WSL与ASan脚本`wsl_run.sh`/`wsl_asan.sh`；
+    不入库）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录244"）
+
+（编号承接243.txt五的25条：本轮条目从26起，代码注释里的"开发疑问记录244五·N"
+按同一编号直接定位。）
+
+**已修**
+
+26. 【探索·高】**`fn`方法体里的`unsafe`成员赋值被整条丢弃**：`fn`的函数体按依赖
+    排序、只输出返回值计算所需的语句；`this.seq = this.seq + 1;`（unsafe成员）
+    不产生局部变量、成员读取又不产生依赖边，于是既不是根、也不会被任何依赖拉进来
+    ——生成的C里那个写入**完全不存在**（实测`public fn next() -> (int32 r)
+    { this.seq = this.seq + 1; r = this.seq; }`恒返回初值0）。手册写明"unsafe成员在
+    `fn`方法里的赋值照常允许"，故按根保留（`_writes_unsafe_member`）。
+27. 【探索·高】**成员赋值目标上的unsafe标记从未生效**：`AssignStmt.add_var_name`
+    把成员的`PropertyVariableName.is_unsafe`拷成目标的`_is_unsafe`属性，而
+    `VariableName.is_unsafe_managed`只查`is_unsafe`（该属性只定义在
+    `PropertyVariableName`上）——`this.unsafe成员 = 值;`的赋值目标一律按"托管"
+    处理：引用计数、fn体依赖排序、async串行化判据对它全部失效。修法：
+    `is_unsafe_managed`也查`_is_unsafe`。
+28. 【探索·高】**内建wrapper类型一个都不退化**（async串行化判据）：判据查
+    `ClassName.is_wrapper`，而编译器内置类（`string`/`file`/异常族/`Function`）
+    以`is_wrapper=False`构造，`.vla`里的`wrapper class string {...}`走"同名声明绑定
+    到内置类"的分支、不把声明上的`wrapper`写到内置类上——手册与答复(b)给的例子
+    （`async read(f)`、`text.lower()`、`a < b`、`string.fromInt(v)`）**全部仍上
+    工作线程**（实测`async file f = file(path,"w",...)`跑在工作线程、随后的同步读
+    撞空：`[Errno 2] No such file or directory`，探针agExpl244A/p14）。修法：绑定
+    分支补记`is_source_wrapper`（泛型实例查模板），判据改查
+    `is_wrapper or is_unsafe or is_source_wrapper`。
+29. 【探索·高】**`int32[].length(a)`前端放行、C阶段报`unexpected type name`**：
+    "类型名上的方法值被直接调用"没有可物化的值，生成C时把类型名当实参
+    （`viola$lang$int32$$array$length$_0(viola$lang$int32$$array, a, ...)`）。
+    修法：在方法分派处检测"`_call_dynamic`且被调表达式的接收者是类型引用"，报定向
+    错误并给出可行写法（`auto f = int32[].length; f(a);`）。同时补上
+    **多级空下标**（`int32[][].length`原先不解析、而等价的别名写法可用）。
+30. 【探索·高】**NULL接收者上的字段读取/对象更新式/wrapper方法调用崩溃或静默**
+    （运行库NULL审计）：判据查`is_wrapper`就跳过空值检查，但
+    - **字段读取**没有"原生实现"可依赖（生成的就是`x->字段`）：`Stat`/`StatVFS`
+      （在os.vla里`wrapper class`声明、方法原生但类不是内置类）的`s.st_size`
+      在NULL上直接解引用，Windows实测`0xC0000005`（探针agExpl244C/p02）；
+    - **对象更新式**先按成员复制源对象：`Stat t = s => { .st_size = 7u64 };`（s为空）
+      同样崩溃（p21）；
+    - **源码里声明的wrapper类**（用户自己写的，如`wrapper class Mine { sq
+      addTwo(...) }`）其方法体是生成的C：`m.addTwo(1)`在NULL上崩溃（p22、p38）；
+    - **默认转换**（`Stat.toString()`经string上原生的`_objectToString`）在NULL上
+      静默打印`(object@0000000000000000)`（p17）；
+    - **绑定方法值**在NULL上绑定静默成功、调用崩溃（p33）。
+    修法：豁免改为只按"**是不是编译器内置类**"给（`SymbolTable.is_native_bound_class`）
+    ——内置类的原生实现自己判空（如`file`的五个操作报各自的文本），其余
+    （`Stat`/`StatVFS`/用户wrapper类）与类实例同一口径报可捕获的
+    `null receiver: ...`；方法值那条路径（`_null_legal_receiver_type`）同样收紧
+    （wrapper/unsafe不再算"空是合法值"）。
+31. 【探索·中】**括号包裹的调用在async下整条编不过**：`async int32 p = (f());`
+    的括号自身也被转成异步（`BracketsOp.as_async`），而异步调用没有值文本，
+    生成的C是`p = (NULL);`、C阶段报`incompatible pointer to integer conversion`。
+    修法：括号对异步透明（直接返回内层表达式的异步转换）。
+32. 【探索·中】**绑定/静态方法值调用仍上工作线程**（并发写unsafe成员丢失更新）：
+    `auto mv = w.probe; async int r = mv(5);`——调用经函数结构体走，`_method`为空、
+    接收者（绑定形态被值捕获）也不在实参表里，单看这次调用的类型认不出它落在
+    wrapper类的方法上（实测4任务×2000得7033/6118，探针agExpl244A/p03）。修法：
+    被调变量查方法值登记表（`method_value_of_var`），按方法的声明类判定。
+33. 【探索·中·记录】**接口静态类型接收者**不在判据内：`I i = wi; async uint32 n =
+    loopI(i, 2000);`（i的静态类型是接口I，实现是wrapper类）实测并发丢更新
+    （6882/7074）。判据只看静态类型，接口类型不属wrapper类；接收者写成具体
+    wrapper类型即可覆盖。脚本不变（见二.9，建议0.2再议或写进手册的"仍未覆盖"，
+    手册已列）。
+34. 【探索·中】**异步直接调用的实参仍按声明顺序求值**（本轮关键字求值顺序改成
+    书写顺序后**同步**侧生效、**异步**侧漏掉）：异步调用的实参经`_args_tuple`
+    传递，元组按`_arg_list`（=声明顺序）渲染前代码。实测`async int x = f(b =
+    two(), a = one());`先执行`one()`（探针agExpl244B/k3_async、k6_async2、
+    k8_async_shapes：具名函数/带默认值函数/实例方法/静态方法/构造函数/泛型函数/
+    语句形式/位置+关键字混用全部如此；只有函数值/闭包/绑定方法值三条走参数结构体
+    的路径本就正确）。修法：`TupleRef.set_eval_order`（只调前代码输出顺序，
+    成员位置不动，供被调方的`$async`包装按`$0/$1/...`读）+
+    `CallOp._async_arg_eval_order`。
+35. 【探索·低·记录】**函数值调用不补默认值**（既有，见一.41）：`auto fv = g;
+    fv(b = 2, a = 1);`报`The called function value expects 3 argument(s), but 2
+    given.`；47二.4的答复是"维持到0.2"。
+36. 【探索·低·记录】**`catch`后的"确定结果"对成员更新目标不成立**（既有、与
+    NULL改动无关）：`box.s = read(nullHandle);`（read报异常）时`box.s`保留旧值——
+    与"读失败但已读到的部分交给调用方"不同（那里交付发生在写目标之前）。
+    同一形状在既有的"已关闭描述符读失败"路径上表现一致（对照探针agExpl244B/
+    n2_determinate），故不是本轮引入；native侧注释的措辞建议按实收紧（见二.7）。
+37. 【探索·低·记录】**手册说元组类型也能取方法值**：方法名作值一节写"数组/元组等
+    内置类型上的方法同样可以这样取"——元组**根本没有方法**（`(int32,int32).length`
+    报`Method not found: (int32, int32).length()`），手册按实改为只提数组。
+38. 【复核·记录】**NULL句柄五个file操作的文本与路径**（agExpl244C复核通过）：
+    同步/异步、关键字实参、函数值、类成员/数组/元组里的NULL句柄都报同一族文本；
+    真句柄不受影响（读到的内容、EOF、方向错误都正常）。
+39. 【复核·记录】**async串行化判据的对照形状**（agExpl244A复核通过）：实参都是
+    基本类型的自由函数调用仍**真异步**（两任务重叠的判据通过）；退化语句抛出的
+    异常在语句处被`catch`捕获；退化语句的对象所有权无泄漏（2000轮净增0）；
+    未被使用的退化变量不挂起；递归/末语句/收缩块里的退化语句正常。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/expression.py：
+  - `_is_wrapper_or_unsafe_class` / `call_touches_wrapper_object`（async串行化判据，
+    含`is_source_wrapper`与方法值变量，见三.1）；
+  - `CallOp.touches_wrapper_object` / `_async_arg_eval_order` / `resolved_method`、
+    `as_async` 设置实参元组的求值顺序（三.2、五·34）；
+  - `TupleRef.set_eval_order`与`_eval_order`（实参元组的前代码顺序，三.2）；
+  - `CallOp.front_text`的实参前代码按书写顺序输出（三.2）；
+  - `_check_enum_comparison`（跨枚举比较，三.4）；
+  - `BracketsOp.as_async`（括号对异步透明，五·31）；
+  - `_null_checked_field_text` / `_null_receiver_type` / `_null_legal_receiver_type`
+    / `_null_source_guard_report`（NULL豁免改为只按内置类，五·30）；
+  - 方法分派处的"类型名上的方法值被直接调用"定向报错（五·29）；
+  - `_async_arg_eval_order`等处的注释指向"开发疑问记录244"。
+- backend/statement.py：`_calls_unsafe_class_method`（三.1）、`_writes_unsafe_member`
+  与`FnBlockStmt._sort_stmt`的根判据（五·26）、三处`as_async`的判据改用
+  `is_unsafe_managed`（五·27）。
+- backend/symbol.py：`VariableName.is_unsafe_managed`补查`_is_unsafe`（五·27）、
+  `ClassName.is_source_wrapper`/`mark_source_wrapper`与绑定分支的登记（五·28）。
+- frontend/global_parser.py：`_in_constructor`标记与`_add_parsing_slice`里
+  `this`作值的解析期报错（三.6）。
+- frontend/expression_parser.py：`T[].方法名`的解析（含多级空下标，三.7/五·29）。
+- utils/file_marks.py：`CACHE_VERSION` → `viola-0.1-alpha2-cache-47`。
+
+运行库（viola_libs）
+- viola/io/file.c：`reportNullFileOperation`与五个操作入口的NULL检查（三.5）。
+
+测试与文档
+- `template/kw_args`（+7项求值顺序断言，helpers.vla新增`OrderProbe`/`orderPair`/
+  `OrderHost`）；`template/method_value`（+3项`int32[].length`断言）；
+  `template/io`（+4项NULL句柄断言）；`template/async_dispatch`（+2项：wrapper类
+  方法的async语句退化为同步、自由函数仍异步；模板与生成器都改了）；
+- negative_tests：新增`neg_enum_cross_compare`、`neg_this_value_in_ctor`；
+- manual_zh.md：并发/unsafe与wrapper/关键字实参/枚举/文件IO/方法名作值/
+  空接收者等节按本轮口径改写，新增"第244轮的口径变更"一节；
+- 探针：`violac/whole_test/scratch_M244/`（main/agExpl244A..C，不入库）。

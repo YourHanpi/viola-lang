@@ -1,7 +1,7 @@
 // C风格的switch语句（`switch (值) { case ...: }`）必须报错，且报错要指出Viola没有
 // switch语句、该用if/elif/else链。Viola的语言里没有分支语句`switch`（手册没有该
 // 关键字），C用户写出的`switch (x) { ... }`原先报的是与真实原因无关的
-// `Unexpected token: (`（语句分派按"类型-名称段计数"处理，见开发疑问记录209五.22）。
+// `Unexpected token: (`（语句分派按"类型-名称段计数"处理，见.ai_changes/0.1/209五.22）。
 //
 // 诊断只替换报错文本、不改变判定：名字是用户自己定义的符号时不提示；`break;`/
 // `continue;`/`goto`不在本诊断范围内（`break;`这类单标识符语句另有已知缺陷，

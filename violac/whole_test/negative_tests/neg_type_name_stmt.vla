@@ -4,7 +4,7 @@
 //   InternalCompilerException: Internal exception occurred, please report this exception.
 //   int is not a variable name or a class name
 // 用户看到"please report this exception"却无从判断哪里写错，也不知道正确写法是什么
-// （见开发疑问记录210二.10）。现在该分支改报用户级报错：指明类型名不能作为值使用，
+// （见.ai_changes/0.1/210二.10）。现在该分支改报用户级报错：指明类型名不能作为值使用，
 // 并给出该类型的可用写法（`int <name>;`声明该类型的变量）。
 //
 // 判定边界（本用例只断言"类型名不得出现在值位置"，不改动合法写法）：

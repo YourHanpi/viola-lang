@@ -1,0 +1,480 @@
+Viola 0.1 当前仍存在的开发疑问（第248条汇总）
+
+来源：247.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实——
+      二.1 为模块级async定义等待点（模块初始化最后）：已实现；
+      二.2 同级模块严格按import语句顺序DFS：已实现；
+      二.3 unsafe类的普通成员在方法/析构里可赋值：已实现；
+      二.4 支持继承具体泛型实例：已实现；
+      二.5 手册改为枚举→整数单向：已改手册；
+      二.6 uint与uint32视为同一类型：已实现；
+      二.7 os.fdopen加mode参数：已实现；
+      二.8 通配导入同名报歧义：已实现（显式导入的形状见二.2）；
+      二.9 链释放NULL-listener创建临时listener：已实现；
+      二.10 闭包清理未初始化读"可以按后者处理"：仅记录；
+      二.11 直接throw其它形状"可以补"：已补4节模板断言；
+      二.12 跨实参转换失败短路"应当做"：已实现（同步/异步/函数值三条路径）；
+      二.13 跨模块泛型模板继承"可以修"：已修；
+      二.14 永久回归覆盖"可以"：新增xmodule模板族与3条负向用例）。
+汇总日期：2026-11-14（本地master提交：9d0ec8d；仅本地，未推送远程）。
+（248.txt与探针目录均不入库：`开发疑问记录/`与`violac/whole_test/scratch_*/`都在
+.gitignore里。）
+本轮改动清单见文末"附：本轮改动清单"；带语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录248"。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接247.txt一与本轮新记录）
+
+本节的编号沿用247.txt一（删去本轮已解决的条目：52一.50/51/52/53/54/55/56/58/60
+已解决或转为口径决定（见三），状态有变化的条目在开头标注）。
+
+ 1. 【38一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2）。
+ 2. 【38一.2】线程相关、0.1已接受的语义：`retireIdleTopOne`刻意不释放退役线程
+    对象；`reportPendingExceptions`的等待有代做、停滞诊断与有界阻塞。
+ 3. 【38一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发。
+ 4. 【38一.5·环境·状态更新】磁盘/缓存：本轮开工时C:盘空闲约45GB；`CACHE_VERSION`
+    本轮递增到`viola-0.1-alpha2-cache-51`（其中泛型实例序号表的**键**由类型实参
+    的C名改为稳定描述符，旧格式缓存随之作废）；收工前清理跑板产物，见四。
+ 5. 【38一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+ 6. 【38一.7】跨模块类登记表的只增不减：未动。
+ 7. 【38一.8】"使用未赋值的变量"检查的判据边界（路径不敏感等）：219.txt二.8答复"可以不做"。
+ 8. 【38一.9】编译器的嵌套深度上限仍未消除（写产物阶段的C栈预算）。
+ 9. 【38一.10】数组字面量/数组类型的体积限制：未做代码处理（手册已写明）。
+10.【38一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+11.【38一.12】`unsafe`类的局部变量永不被析构（216.txt二.1答复"认可"）。
+12.【38一.13】"函数类型外套一层括号"的两种写法都不成立；支持它是不兼容改动。
+13.【38一.15】`_heapwalk`统计CRT活堆字节不可用：测量备忘。
+14.【38一.16】`type_is_fully_concrete(None)`仍返回True（说明写在文档里）。
+15.【38一.17】尾递归的析构体：仍按216口径（`suppress_body_jump_marks`）。
+16.【38一.18】析构体里"重抛的正是进入时那条异常"时多持有一份引用：未动。
+17.【38一.19】标准库API面清单：0.2范围。
+18.【38一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+19.【38一.21】构造函数的隐式成员槽位清理范围：未逐一构造用例。
+20.【38一.22】接口元素/`ptr`元素的元组`toString`：维持原样（明确报错、不静默）。
+21.【38一.24】锁"持有者存活但锁记录无取得时刻"的mtime兜底：未动。
+22.【38一.25】异步"捕获闭包"的UAF已修（224）；"若日后把具名函数的直接调用也改成
+    按结构体传递，需要同步加上持有"这一条备忘仍在。
+23.【38一.26】异步变量必须被取用（否则进程退出时挂起）：不加编译期警告/运行期报告。
+24.【38一.29】路径字符串仍按WTF-8（`toCharString`）；`print`/`perror`的写出已按
+    surrogateescape（227），路径那条路未动。
+25.【38一.30】`math.min`/`max`的相等口径：两个操作数相等（含`±0`）时返回第二个。
+26.【38一.33/34/35】Windows reparse族：**仍维持**的三条：`os.rmtree`
+    顶层reparse的判据比CPython宽（复核与CPython实际形状一致）、POSIX侧顶层符号
+    链接的异常文本与CPython不同、Windows上文件操作族不带`(WinError n)`后缀。
+27.【38一.32·环境】`viola_libs/`目录曾在227.txt记录的时段整目录消失（原因未定位）；
+    近几轮未再发生；恢复方式仍是`git checkout HEAD -- viola_libs/`。
+28.【50一.50】运行期串行化判定的开销：更宽的"全项目无wrapper/unsafe后代即折成
+    常量假"留给0.2（需要后代事实表与重编触发）。
+29.【38一.35】`cpart sq`的"提前return"缺口：232.txt二.1答复"接受现状"。
+30.【38一.36】默认形参值是模块初始化期急切物化的：232.txt二.2答复"暂不需要"改。
+31.【38一.38】折叠期**不可判定**的浮点常量（long double来源等）在浮点→整型时保持
+    运行期助手（行为正确，但不给编译期报错）。
+32.【38一.40】`cpart`里手写的C转换不受检查（编译器不解析那段的类型）。
+33.【38一.43】NUL路径文本按Windows CPython的`embedded null character`（两平台统一）。
+34.【41一.44】`fn`函数体内的**子句体**（catch/finally体）仍是按需执行的块。
+35.【41一.45】`a[i] == v;`等运算符表达式语句被接受（238.txt二.4的答复"不需要"警告）。
+36.【41一.47·状态更新】异步等待点放置的行为差：本轮把"try体直接throw"之外的
+    直接throw形状（if分支/嵌套块/catch体/finally体）补进了async_wait_point模板；
+    仍未逐一枚举的形状只剩"更深嵌套的try/catch组合中、throw位于子句的嵌套块内"
+    等偏门组合（模板已覆盖主要形状）。等待点未执行时任务异常的去向仍按238口径
+    （块末尾/进程退出兜底）。
+37.【41二·记录】运行库对"NULL数组"的失败口径与"NULL分隔符与显式空串同口径"：维持。
+38.【42一·记录】主线程卡在**不经过任何收敛点的长cpart调用**里时，工作线程的资源
+    请求仍要等它返回（46二.4的答复"暂时保持现状"）。
+39.【新·243】具名元组的**复合元素类型**仍不可写（47一.41）。46二.7(b)的答复是
+    "暂时不需要支持"，维持。
+40.【47一.42·状态更新】差分电池未覆盖的角落：本轮再次跑了Windows全量、WSL
+    e2e与ASan；仍缺：真符号链接（本机无权限）、POSIX侧的系统级差分（WSL端只跑
+    端到端，未做逐项CPython对照）、`os.scandir`/`walk`/`environ`/`cpu_count`等0.2面。
+41.【47一.30】函数值调用**不补默认值**（既有）：`fn g(int32 a, int32 b,
+    int32 c = 30)`下`auto fv = g; fv(b = 2, a = 1);`报`The called function value
+    expects 3 argument(s), but 2 given.`（243.txt一.30/47二.4"函数值/方法值调用不补
+    默认值，维持到0.2"的同一件事）。
+42.【47一.43】函数值结构体`$managed`标记覆盖不到的形状：函数值/闭包调用里**按
+    关键字**传的接口/具体类静态类型实参——该形状的调用不会因动态类型落到wrapper
+    实现而串行化。**已知缺口**，0.2与"关键字实参的静态类型判定"一起做。
+43.【47一.44·状态更新】编译代价超线性：本轮没有新增语义性热路径优化（跨实参
+    短路与声明提升只增加常数级代码）。深度嵌套类型的编译代价维持247轮的口径
+    （深度200约38s、400约197s，仍超线性）；2MB单字符串字面量、约1e4项字符串
+    拼接、98KB的单个类（约2000方法）未重测。留给0.2。
+44.【47二.8·记录】`viola_libs/viola/runtime.h`的`ClassTypeInfo.$flags`字段：
+    新增运行库自带的ClassTypeInfo常量时要同步置标志位（本轮releaseSuppressedChain
+    的临时listener不涉及该字段）。
+45.【新·246】`isUnsafeManagedObject`/`function$isManaged`移入runtime.h成为
+    `static inline`之后：`check_runtime_decls.py`的提示里不再出现这两个名字。
+46.【新·246】实参物化的**范围**：纯变量读也物化；246.txt二.1答复"暂时接受现状"。
+47.【新·246】函数值/闭包调用（打包路径）的实参物化按**值自身类型**声明临时量；
+    246.txt二.2答复"暂时不需要"。
+48.【新·246】`_struct_arg_temps`用**表达式身份**（`id()`）作键；246.txt二.4答复
+    "可以未来再改"。
+49.【新·246】`fn`体里**间接**写unsafe成员仍允许；246.txt二.5答复"可以在手册中说明"，
+    手册已写明。
+50.【新·247·已修（248）】模块级`async`声明现在在模块初始化末尾等待并取回返回值
+    （52二.1）。**新副作用**：同一模块内在该等待之前读取该变量仍是0（见二.1）。
+51.【新·247·已修（248）】同级模块初始化顺序改为按import语句书写顺序的DFS
+    （52二.2）；模块初始化顺序探针与模板见四。
+52.【新·247·已修（248）】unsafe类普通成员可在方法与析构里赋值（52二.3）；同时
+    `unsafe`前缀现在允许出现在unsafe类（见三.3）。
+53.【新·247·已修（248）】`class X extends Box::<int32>`（用户泛型类的具体实例）
+    现在可用（52二.4），预扫描趟的早期空快照实例会在类体读完后补齐（见三.4）。
+54.【新·247·已解决（手册）】枚举与整数只支持单向（enum→int），手册已改（52二.5）。
+55.【新·247·已修（248）】`uint`与`uint32`现在是同一个类型对象（52二.6）。
+56.【新·247·已修（248）】两个通配导入导出同名符号现在在第二处导入报名字歧义
+    （52二.8）。**剩余**：显式`from 模块 import 名字`与已绑定名字相遇时仍是
+    "先导入者胜出"、不报错（见二.2）。
+57.【新·247·记录】增量编译的保守化：工作区任一`.vla`的mtime变化会让本工作区**所有**
+    模块缓存过期；依赖源文件被删除、保留mtime的改动检测不到。取舍见247.txt三.17
+    （未改；本轮只随CACHE_VERSION=51清了一次缓存）。
+58.【新·247·已修（248）】被抑制异常链在listener为NULL的内部路径现在创建临时
+    listener（initListener/discardListener），链上用户异常子类的`__del__`与成员
+    释放照常执行（52二.9）；临时listener上析构抛出的异常按"未捕获但忽略"释放。
+59.【新·247·记录·部分借鉴】生成C的闭包清理块`if ($$exc) goto $$cleanup;`可能
+    跳过局部量初始化（52二.10"可以按后者处理"，仍未修）。本轮修复的同类缺陷
+    （模块级async的声明被异常跳转绕过，见五·F1）提供了一个通用手法：把清理路径
+    会引用的声明提升到函数体开头、按NULL初始化。闭包清理块可考虑同一手法，但
+    本轮未动。
+60.【新·247·已修（248）】跨模块泛型模板继承`class GX::<T> extends lib.GB::<T>`
+    （52二.13）：父类实例的实例化请求在派生模板实例化时登记给定义方模块，实例
+    定义由定义方生成（见三.5）。
+61.【新·247】模板中`string.find(...) >= 0`恒真：247轮已全部改为`!= 0xFFFFFFFF`；
+    本轮新增模板沿用正确写法。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1. 【低·口径】模块级async的读取时点（52二.1的必然结果）：等待点在模块初始化
+    **最后**，因此同一模块中"async声明之后、初始化末尾之前"的模块级语句读到的是
+    0，函数体内则是"首次使用处等待"。探针agExpl248C/A10_async_firstuse_module：
+    模块级print读到`module-V=0`，`main`读到42。要维持现状（已写进手册"并发"一节），
+    还是把模块级语句也改成"首次使用处等待"（需要在模块级语句之间插等待，并定义
+    跨模块读取的时点）？
+    ↑改为首次使用处等待。
+ 2. 【低·口径】显式导入与通配导入同名（52二.8只定了"两个通配"）：`from lib1
+    import *; from lib2 import f;`（或反过来）仍是**先导入者胜出**、无任何诊断；
+    模块级本地`fn`/变量/类声明出现在通配导入之后时同样被静默忽略（探针F4/F11/F12/
+    F7/F9/F10）。CPython的口径是后绑定覆盖。要改为后绑定覆盖、统一报"名字歧义"，
+    还是维持"先导入者优先"并写进手册？（本轮的歧义文案已不再建议用显式导入解决，
+    因为它不生效——见五·F3。）
+    ↑任何导入都统一为先导入者优先。
+ 3. 【低·记录】清理路径上的跨实参短路副作用（248二.12的实现细节）：编译器为
+    释放/析构生成的调用同样走实参物化守卫。若同一个调用表达式里两个实参都是
+    生成析构，前一个析构抛出会改变槽位、使后一个实参的物化被跳过（后续对象不
+    析构，潜在泄漏）。是否要为"编译器生成的清理调用"关闭跨实参短路（需要在
+    生成语句上打标记）？
+    ↑可以。
+ 4. 【低·记录】失败赋值把成员写成转换回退值：`this.n = (as int32)nan;`抛
+    ValueError之后成员被写成0（转换助手的回退值），旧值5未保留（探针C12）。
+    是否定义为"转换失败不写、保留旧值"（需要先转换后写入或保存-恢复）？
+    ↑可以按照你的设想修改。
+ 5. 【低·记录】`releaseSuppressedChain`的临时listener用`senderThreadId=0`：若该
+    路径在**工作线程**上以NULL listener被调用（如工作线程里释放链），监听器的
+    `currentThreadId`指主线程，链上析构的A栈操作会落到主线程。52二.9只要求
+    "创建临时listener"，未定线程号；是否需要传入实际当前线程号（运行库目前没有
+    直接取当前线程号的导出函数，只能沿listener传递）？
+    ↑可以。
+ 6. 【低·记录】`os.fdopen`的`mode`非字符串：本语言类型系统直接拒绝（CPython抛
+    TypeError）；NULL按空串归一再得到"无主模式"的ValueError文本。记录，不计划改。
+    ↑确认。
+ 7. 【低·记录】模块初始化已有异常时，末尾的模块级async等待**仍会执行**：等待
+    取回的任务异常按"后抛优先+上下文链"合并到正在传播的初始化异常上（任务异常
+    可能成为主异常），返回值复制也照常写入模块变量。52二.1只说"任务异常按模块
+    初始化异常上报"；是否需要"初始化已失败就跳过等待、由进程退出兜底报告"？
+    当前行为保证"异常不丢弃"，探针S2/S3验证两条异常都在输出里。
+    ↑可以改为“初始化失败就跳过等待”。
+ 8. 【低·记录】泛型实例序号表键改为稳定描述符（`来源::<实参描述符>`）：修复了
+    嵌套泛型实例实参的C名在发现趟/第二趟之间漂移导致的"not discovered"告警与
+    潜在C名不稳定（五·F5）。旧格式的序号表缓存与新版不兼容，已由
+    `CACHE_VERSION=51`清空；仅记录格式变更。
+    ↑确认。
+ 9. 【低·记录】模块级async的C局部量声明现在统一提升到`$__global__`开头（见五·F1）：
+    这意味着模块级`if`/`try`分支体内的临时量也在函数开头声明（C作用域仍是函数级，
+    语义不变，产物顺序有变化）。若日后有"声明顺序影响C初始化"的形状需要回到
+    原位置，请留意为清理路径保留"已初始化标志"。
+    ↑确认。
+10. 【低·记录】`fn`体里写unsafe类普通成员现在报定向错误（五·F-unsafe）；
+    若用户认为`fn`也应允许这类写入（与`unsafe`成员区别对待），需要重新定义
+    fn体的执行模型（按需执行/可丢弃与写入的冲突仍在）。
+    ↑保持现状即可。
+11. 【低·口径】泛型接口目前"可作为类型声明、但不能实现"：`interface IF::<T> { fn
+    get() -> (T r); }`的声明与`sq use(IF::<int32> i)`可用，但`class C impl
+    IF::<int32>`报`IF::<int32> is not an interface.`（`__get_interface`按裸名查表，
+    不解析泛型实参）。要支持泛型接口的实现（需要接口实例化与实现方法匹配），
+    还是在声明处统一拒绝泛型接口（与"不能实现"保持一致）？（探索agTest248/
+    q10/q11。）
+    ↑支持泛型接口的实现。
+12. 【低·记录】通配导入的歧义在**第二处导入**就报，即使程序里所有使用都写了
+    限定名（`lib2.Foo`）或后来又有显式`from lib2 import Foo`：前者按二.2的
+    机制不生效、后者不参与消歧，故"限定名"建议在当前实现下并不能让程序编过
+    （w6）。是否把歧义检查推迟到名字解析时（只有真正用到裸名时才报），还是
+    保持"导入即报"？（与二.2的显式导入优先级一起定。）
+    ↑考虑推迟到名字解析时。
+13. 【低·记录·新口径】枚举参与算术/位运算的结果类型（五·enum）：
+    - 枚举与整数（或不同枚举，后者本就被245拒绝）运算：结果取**基于类型**
+      （`Color.RED + 100`是int32，不能赋回Color；`f(Color.RED + 1)`与
+      `f(1 + Color.RED)`都选int32重载）；
+    - **同一个枚举**之间的算术/位运算：保留枚举类型（`Flags f = Flags.A |
+      Flags.B;`的位标志写法不变；`Color.GREEN - Color.RED`仍是Color）。
+      若希望"同枚举运算结果也取基于类型"（更彻底的单向口径），需要同时给
+      位标志写法一个替代（如显式转换），请答复。
+    ↑可以保持现状。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **模块级async的等待点在模块初始化末尾**（52二.1）：`SourceFile.finish`按源码
+    顺序收集模块级语句的监听器与其返回值复制文本，`GlobalDef.add_tail_body_text`
+    把等待渲染在`$__global__`的最末尾（在`_extra_body_texts`之后）；等待文本与
+    函数体内块末尾的等待同形（`if (listener$$_call != NULL)` + `async_wait_exc_text`
+    + 释放调用结构体 + restores）。任务异常按模块初始化异常上报（入口打印并以
+    退出码1结束）。
+ 2. **同级模块初始化顺序改为import语句书写顺序的DFS**（52二.2）：
+    `_collect_module_dependencies`返回**有序列表**（命令流顺序优先，导入表/定义表
+    兜底，去重保留首次出现）；`_MainFile._ordered_global_calls`改为后序DFS
+    （依赖先完成、同级按import顺序、入口最后、不可达模块按名称补在入口前）。
+    `-j`任意值、`PYTHONHASHSEED`不同时产物逐字节一致。
+ 3. **unsafe类的普通成员可在方法与析构里赋值**（52二.3）：`check_member_assignment`
+    在所属类是unsafe类时放行；成员赋值目标带`_is_unsafe_class_member`标记，仅供
+    fn体写入检查使用，不并入`is_unsafe_managed`（普通对象成员照常参与引用计数、
+    按普通规则归还旧值）。`unsafe`前缀同时允许出现在unsafe类声明里。
+    fn体写入报`fn functions can not assign to the member of an unsafe class 'n'`。
+ 4. **继承具体泛型实例**（52二.4）：`GenericTable._refresh_pseudo_instance_members`
+    扩展为"早期快照"刷新——实例创建时模板类体尚未读入（无`$$vtable`）的实例
+    标记`_is_early_snapshot`，类体读完后只补一次（`_early_snapshot_refreshed`；
+    构造中的实例另有`_members_under_construction`守卫）。正式趟复用预扫描类对象
+    时（`_read_class_decl`的pre_cls分支）主动刷新父类实例。类体读完后正常创建的
+    实例**不再**按"成员数比模板少"刷新（那会把自嵌套泛型族里被有意摘除的方法
+    加回去，虚表引用未定义符号——generics模板实测）。
+ 5. **跨模块泛型模板继承**（52二.13）：`ClassName.instantiation_full`在实例化父类
+    后按父类实例的真实来源与实参登记`_GENERIC_CLS_INSTANCE_REQUESTS`（并
+    `_record_instance_request`），定义方模块的不动点迭代据此生成父实例的结构体/
+    方法/`__new__super`；派生模块只保留前置声明与派生类定义。
+ 6. **uint与uint32是同一个类型**（52二.6）：`UINT = UINT32`（与int/int32同一口径），
+    `uint`作为第二个查找名注册；生成的C类型名统一为`viola$lang$uint32`（ABI相同，
+    runtime.h保留`viola$lang$uint`供手写C代码）。重载表里两者不再能并存
+    （`fn f(uint)`+`fn f(uint32)`报`Function f already exists.`），`1u`字面量
+    对两种写法都能精确匹配。
+ 7. **通配导入同名符号报名字歧义**（52二.8）：`_load_symbol_type_list`在通配导入
+    分支按裸名记录来源（`_wildcard_imports`），第二处通配导入绑定同名不同来源时
+    报`The name 'X' is ambiguous: it is exported by both 'A' and 'B' via
+    'from ... import *'. Use a qualified name (module.X) to choose one.`。同一
+    模块重复导入、同一来源符号不算歧义。文案不再建议"显式from-import"，因为该
+    写法目前先导入者胜出（见二.2）。
+ 8. **`os.fdopen(fd, mode = "r")`**（52二.7）：新增mode参数（默认只读，与CPython
+    一致；取消无mode时的自动全双工）。合法模式r/w/a/x + 可选'+' + 可选b/t，
+    校验文本逐字对齐CPython 3.14.7（内嵌NUL/非法字符/b与t并存/多主模式/无主模式/
+    负描述符），非法mode不关闭描述符；`x`在已打开fd上等同`w`（不查存在、不截断），
+    `w`不截断，`a`/`a+`定位末尾；读/写方向由mode决定（与fd实际权限不符时首次I/O
+    报EBADF）。Windows与POSIX两个分支同步实现；模板io/stdlib_edge的写方向调用点
+    补传`"w"`。
+ 9. **被抑制异常链的NULL-listener路径创建临时listener**（52二.9）：
+    `releaseSuppressedChain(_this, NULL)`分配临时Listener、`initListener(tmp, 0)`，
+    链上元素按实际类型析构；临时listener上的异常按"未捕获但忽略"释放（每链最多
+    64轮，与threads.c同值），最后`discardListener`。空链直接返回、不创建listener。
+10. **跨实参转换失败短路**（52二.12）：全部三条实参求值路径——同步直接调用
+    （`_materialize_args_text`）、异步调用（参数元组物化+入队守卫）、函数值/闭包
+    的打包路径（`_materialize_struct_args_text`）——都按"书写顺序"逐实参求值，
+    早先实参的求值/转换失败使后续实参的前代码与取值**不执行**。守卫比较**进入
+    本语句时**的`$$exc`与`listener->exception`双快照（不是判空）：清理路径上
+    槽位本就持有正在传播的异常，生成析构/释放调用必须照常执行（首版判空实现
+    导致refcount/io模板回归，见五·F2b）。同步调用守卫、异步入队守卫、函数值
+    打包路径的守卫都改为双快照比较。
+11. **泛型实例序号表的键改为稳定描述符**（五·F5）：`_instance_index`用
+    `type_descriptor`（`来源::<实参描述符>`递归写出）代替类型实参的C名。嵌套实例
+    实参的C名含实例序号，序号在发现趟末尾重排后键会漂移，第二趟报"was not
+    discovered in the discovery pass"并可能使C名随编译变化；描述符两趟一致。
+12. **模块级语句的临时量声明提升到`$__global__`开头**（五·F1）：
+    `ConstDef.global_init_head_text`把原来随语句输出的头部声明交给
+    `GlobalDef.add_front_body_text`统一输出（位于全部模块级语句之前、异常分发
+    goto之前）；`global_init_text`只保留求值与赋值。修复"前一条模块级语句抛出时，
+    后续async语句连同其C声明被跳过、末尾等待读到未初始化局部量"的崩溃/死等。
+13. **模块初始化失败时跳过后续初始化与入口**（五·F-modinit）：`__main__.c`的每个
+    `$__global__`调用与入口`main`调用都包在`if (listener->exception == NULL) { ... }`
+    里——模块初始化期未捕获的异常原先不阻止后续模块初始化与main执行（main在零值
+    全局变量上照常跑），现在与CPython的"导入失败即中止"一致；被catch捕获的模块级
+    异常已在catch入口清空槽位，不受影响。未捕获异常仍由入口的
+    `waitListener`/`reportUncaught`报告一次、退出码1。
+14. **类头部的父类型/接口列表按顶层逗号切分**（五·F-base）：新增
+    `_split_type_list_text`，`::<...>`（尖括号深度）与元组/函数类型括号内的逗号
+    不再当作分隔符。`class D extends Pair2::<int32, string>`、
+    `extends Box::<(int32, int32)>`与跨模块元组实参基类现在可用。
+15. **枚举在左侧的算术/位运算结果取基于类型**（五·enum）：`_c_arith_type`先把
+    `EnumName`归一为基于类型再按C的通常算术转换定型（同枚举对同枚举除外，见
+    二.13）。`Color forged = Color.RED + 100;`现在报
+    `int32 cannot be assigned to Color.`；重载选择左右对称。
+16. **模块级语句的头部声明去重**（五·F1b）：异步调用的`head_text`会把实参临时量
+    声明输出两遍（`CallOp.head_text`与`ArgsTuple.head_text`各一次）；函数体内由
+    TempHoistContext去重，模块级提升路径按行去重。
+17. **手册**：枚举只支持enum→int单向（52二.5）；模块级async等待点与"等待前读到0"
+    （二.1）；模块初始化顺序（二.2）；通配导入歧义（二.8）；unsafe类成员赋值
+    （二.3）；`os.fdopen`的mode参数与CPython校验文本（二.7）；跨模块泛型继承
+    与`uint`/`uint32`同型的口径更新。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+ 1. 整体测试（viola → C → C编译器 → 运行）：72个模板族×8（含本轮新增的
+    xmodule族）+ `runtime_test_project` = **577个工程**。按`python scratch_runner.py --suite
+    --shard=i/4`（`VIOLA_RT_CACHE_TAG=M248suite`，
+    `CACHE_VERSION=viola-0.1-alpha2-cache-51`）跑4分片：
+    **132/153/142/150，577/577 PASS，0 FAIL**。日志：
+    `scratch_M248/main/final_shard{0,1,2,3}.log`。
+ 2. 负向测试：`python run_negative_test.py` → **226/226 PASS**（223条既有 +
+    本轮新增3条，见五·124）。
+ 3. 编译器单元测试：`python violac/unit_test/run_test.py`（仓库根目录）→
+    **7/7 PASS**（另有一次在跑板尾流未清空时 `test_global_parser` 失败一次，
+    单独重跑同一文件与整套均7/7；属负载噪声，见247.txt记录的同名flaky家族）。
+ 4. 增量编译回归：`python run_incremental_test.py` → **PASS**（退出码0）。
+ 5. 运行库声明与实现一致性：`check_runtime_decls.py` → **282条声明、0 error**；
+    `native_async.c` 新鲜度逐字节通过。
+ 6. 模板族的局部/整批复跑：本轮编辑或新增的族（async_wait_point/io/
+    stdlib_edge/xmodule/generics/refcount/enums/functions_values/kw_args/
+    exceptions）在整批前逐族跑过（59个工程59 PASS），整批结果见上。
+ 7. WSL（POSIX/glibc、gcc 15）端到端：最终电池25个工程 **24 PASS + 1个预期
+    退出码1**（`mi1_mod_throw_noasync`：模块初始化未捕获异常按新口径中止并
+    报告，进程以1结束，探针本就不以0退出；stdout/stderr 与Windows一致）。
+    前一轮17工程电池中 `stdlib_edge_0` 因模板含Windows路径断言
+    （`isabs [C:\]`）在POSIX上失败，属平台专用模板，WSL名单应排除
+    （与stdlib_hunt同类的已知口径）。日志：
+    `scratch_M248/main/wsl_final.log`。
+ 8. WSL + ASan/LSan（gcc `-fsanitize=address -fno-omit-frame-pointer -g -O0`，
+    `ASAN_OPTIONS=detect_leaks=1:exitcode=99`）：最终代码上重跑8个工程，7个
+    ASAN-CLEAN（G14/G16/refcount/io/exceptions/async_wait_point/xmodule）；
+    `p2_unsafe_member` 报92B/3次分配泄漏，来源是unsafe类局部变量及其成员按
+    既有口径"永不析构"（38一.12/21二.1已接受），非新缺陷。脚本：
+    `scratch_M248/main/wsl_asan248.sh`，日志
+    `scratch_M248/main/wsl_asan_final.log`。
+ 9. 模块级async/直接throw/跨实参短路/泛型继承/通配歧义/uint同型/枚举单向左值
+    等本轮探针（scratch_M248/main/p1–p12、agExpl248C、agTest248、agRuntime248）
+    全部按预期；其中agTest248约292个探针、agExpl248C约40个探针的失败项已逐条
+    归入五的清单。
+10. 运行库C文件：`os.c`、`lang/exception.c` 在 `zig cc -std=gnu99 -Wall -Wextra
+    -O2` 与 WSL `gcc -std=gnu99 -Wall -Wextra -O2` 下均0警告0错误（agRuntime248
+    逐文件复核）。
+11. 磁盘：开工时C:盘空闲约45GB；整批与探针后约30GB；收工前清理
+    `test_compiled/scratch_M248*`、`scratch_agTest248(x)`、`scratch_agExpl248C`、
+    `scratch_agRuntime248`、WSL/ASan的scratch与本轮运行库缓存共约9GB，C:盘
+    空闲回到约38GB；无孤儿zig/python进程。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录248"）
+
+（编号承接247.txt五的116条：本轮条目从117起。以下F编号为本轮探索会话的编号。）
+
+**已修**
+
+117.【探索·严重·F1（agExpl248C）】模块级async的末尾等待读到未初始化的C局部量：
+    前一条模块级语句抛出时`if ($$exc) goto <语句末>`跳过后续async语句的
+    "声明+置空初始化"，而末尾等待（248二.1新增）无条件读监听器/调用结构体/
+    返回元组——实测0xC0000005崩溃或在未入队监听器上死等（S2c/S2/S5/S10/S11）。
+    修法见三.12：模块级语句的头部声明统一提升到`$__global__`开头按NULL初始化。
+    修复后五个探针都以退出码1正常结束并报告最先的异常。
+    （附带：`ConstDef.global_init_text`不再输出头部声明后，必须在渲染前调用一次
+    `global_init_head_text`以触发`_prepare_value_returns`，否则调用文本缺返回槽位
+    实参——C报`too few arguments`。已修。）
+118.【探索·中·F2（agExpl248C）】异步打包路径的跨实参短路缺失：
+    `async V = pair((as int32)nan, bump())`抛ValueError但bump已执行（hits=1）。
+    修法见三.10；G14/G16/G17复验：hits=0/0/1。
+119.【回归·严重·F2b（agRuntime248发现）】首版跨实参短路用
+    `listener->exception == NULL`判空，把**清理路径上的编译器生成析构/释放调用**
+    一并跳过（进入清理路径时槽位持正在传播的异常）：refcount模板报
+    `null receiver: cannot call 'ReleaseTicker.__del__' on a null ReleaseTicker`
+    （接收者临时量未物化）、io模板文件析构未执行（无close failed、fd/FILE*泄漏）。
+    修法：改为"槽位快照比较"（与`$$exc`快照成对），清理调用照常执行；
+    refcount/io全族复验通过。
+120.【探索·低·F3（agExpl248C）】歧义文案建议"显式from-import"但该写法不生效
+    （显式导入仍是先导入者胜出）。文案改为只建议限定名；显式导入的口径作为
+    二.2的待答复项。
+121.【探索·低·F5（agExpl248C）】`class NN extends Box::<Box::<int32>>`每次编译
+    告警"Generic instance ... was not discovered in the discovery pass"：序号表
+    以类型实参的C名为键，嵌套实例的内层C名在发现趟重排后漂移，第二趟出现"新键"。
+    修法见三.11；告警消失、产物在不同-j与哈希种子下逐字节一致。
+122.【探索·低·F2c（agExpl248C）】函数值调用的关键字实参（打包路径）跨实参
+    短路缺失：`fv(a = (as int32)nan, b = bump())`的bump已执行（hits=1）。修法见
+    三.10（`_materialize_struct_args_text`逐段守卫+外部零初始化声明）；
+    p9复验hits=0。
+123.【测试·模板】async_wait_point新增4节（16–19）：try体内if分支直接throw、
+    嵌套块直接throw、catch体内先使用再throw、finally体内先使用再throw（52二.11）。
+    8个变体全部PASS。
+124.【测试·负向】新增3条负向用例：neg_wildcard_import_ambiguous（通配同名歧义）、
+    neg_uint_uint32_overload（uint/uint32同一重载）、neg_fn_unsafe_class_member_assign
+    （fn体写unsafe类成员）。负向总数223→226，全部PASS。
+125.【测试·模板】新增xmodule族（8个变体）：跨模块泛型模板继承
+    （`class GX::<T> extends lib.GB::<T>`）、继承具体泛型实例
+    （`class IntBox extends GB::<int32>`）、跨模块枚举项两种访问写法、第二导入
+    模块调用（52二.14）。
+126.【探索·高·F1b（agTest248）】模块级async的实参临时量声明被提升两遍：
+    `async string S = "ab" + "cd";`生成的C在`$__global__`开头重复声明`$$_0/$$_1`
+    （redefinition）。原因：`CallOp.head_text`既收集各实参的head_text、又输出
+    实参元组的head_text（元组同样含成员声明），函数体内由TempHoistContext去重，
+    模块级提升路径没有。修法见三.16；d1_min_strconcat/f9/ms1复验通过。
+127.【探索·高·F-base（agTest248）】类头部按逗号切父类型列表，泛型实参/元组类型
+    内的逗号被切坏：`class D extends Pair2::<int32, string>`报
+    `Class can not be extended: Pair2::<int32 is not a class.`；`extends
+    Box::<(int32, int32)>`与跨模块元组实参同样失败。修法见三.14；
+    q6/p045/q8复验通过。
+128.【探索·中高·F-modinit（agTest248）】模块初始化期未捕获的异常不阻止main执行：
+    `int32 X = boom();`后main照常运行并读到零值（stdout `main`、rc1）。
+    CPython导入失败即中止。修法见三.13；mi1/mi2/f1/f3复验：main不再执行、
+    退出码1、报告最先的异常。
+129.【探索·中·F-enum（agTest248）】枚举在左侧的算术/位运算结果仍是枚举类型：
+    `Color forged = Color.RED + 100;`能编过（得到100这个"非Color"值），
+    `f(Color.RED + 1)`选Color重载而`f(1 + Color.RED)`选int32重载（左右不对称）。
+    修法见三.15；p12/enums模板复验。
+130.【探索·低·F-iface（agTest248）·记录】泛型接口可声明、可作类型但不可实现
+    （`IF::<int32> is not an interface.`）；见二.11。
+131.【探索·低·F-wild（agTest248）·记录】通配导入歧义在导入处即报，限定名/后置
+    显式导入无法消歧；见二.12。
+132.【探索·记录】agTest248的约292个探针中还发现：失败赋值的成员写成回退值0
+    （二.4）、清理路径跨实参短路副作用（二.3）、模块级async等待前读0（二.1）；
+    其余通过项（兄弟顺序、菱形导入、unsafe成员写入、uint同型、跨实参短路、
+    stdlib对齐、线程等）已并入四的回归清单。
+
+**已知/未修（新增条目，详见"二"）**
+
+126.【新·248】模块级async在初始化末尾之前读取仍是0（二.1）。
+127.【新·248】显式导入与通配导入同名仍先导入者胜出、模块级本地声明被通配静默
+    忽略（二.2）。
+128.【新·248】清理路径上生成析构彼此作为实参时的跨实参短路副作用（二.3）。
+129.【新·248】失败的成员赋值写入转换回退值、旧值未保留（二.4）。
+130.【新·248】链释放临时listener的senderThreadId=0（二.5）。
+131.【新·248】模块初始化已有异常时末尾等待仍执行并合并任务异常（二.7）。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/project.py：`_collect_module_dependencies`改返回按import顺序的去重列表；
+  `_MainFile._ordered_global_calls`改为后序DFS；`SourceFile.finish`提升模块级
+  语句的头部声明（按行去重）、收集模块级async等待并在末尾输出；`_MainFile.finish`
+  给每次模块初始化与入口调用加"槽位为空"守卫（初始化失败即中止）。
+- backend/definition.py：`ConstDef.global_init_head_text`（头部声明与初始化文本
+  分离、渲染前触发`_prepare_value_returns`）；`GlobalDef.add_tail_body_text`与
+  `_tail_body_texts`；`module_async_wait_text`。
+- backend/expression.py：跨实参短路——`_materialize_args_text`（同步调用）、
+  `_materialize_struct_args_text`（函数值打包）、`exc_before_text`增加槽位快照、
+  同步调用守卫与异步入队守卫使用双快照；枚举算术/位运算结果按基于类型定型
+  （同枚举对同枚举保留枚举类型）。
+- backend/symbol.py：`UINT = UINT32`与`uint`别名注册；`instantiation_full`登记
+  父类实例化请求；`_refresh_pseudo_instance_members`的早期快照刷新（一次性/
+  构造中守卫）；`_read_class_decl`的pre_cls父实例刷新；unsafe前缀允许unsafe类；
+  `_instance_index`稳定描述符；`_split_type_list_text`顶层逗号切分。
+- backend/statement.py：unsafe类成员赋值放行、`_is_unsafe_class_member`标记、
+  fn体写入文案。
+- frontend/global_parser.py：通配导入同名歧义（`_wildcard_imports`）。
+- utils/file_marks.py：CACHE_VERSION → viola-0.1-alpha2-cache-51。
+
+运行库（viola_libs）
+- viola/os.vla、os.c：`fdopen(int32 fd, string mode = "r")`，CPython 3.14.7口径的
+  模式解析/校验文本/方向与定位；默认参数全局；Windows与POSIX两分支。
+- viola/lang/exception.c、runtime.h：`releaseSuppressedChain`的NULL-listener路径
+  创建临时listener（initListener/discardListener、忽略异常、64轮上限）。
+- viola/native_async.c：按新签名重新生成。
+
+测试与文档
+- 模板：async_wait_point新增4节；io/stdlib_edge的写方向fdopen补"w"；新增xmodule
+  模板族（template/xmodule/*.vla与template_runner/xmodule.py）。
+- 负向用例3条（见五·124）。
+- manual_zh.md：并发（模块级async）、引入其他文件中的声明（初始化顺序/通配歧义）、
+  unsafe与wrapper（unsafe类成员赋值）、枚举单向、os.fdopen mode与校验文本。
+- 探针：violac/whole_test/scratch_M248/（agRuntime248、agExpl248C、agTest248、
+  main/…，不入库）。

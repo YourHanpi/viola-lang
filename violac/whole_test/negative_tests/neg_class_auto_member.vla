@@ -1,4 +1,4 @@
-// auto只用于函数体内的局部变量（68.txt二.7/B24的答复，开发疑问记录264）。
+// auto只用于函数体内的局部变量（263.txt二.7/B24的答复，.ai_changes/0.1/264）。
 // 期望报错：'auto' is only allowed for local variables with an initializer
 class C {
     auto x;

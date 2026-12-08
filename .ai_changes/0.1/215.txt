@@ -1,0 +1,436 @@
+Viola 0.1 当前仍存在的开发疑问（第215条汇总）
+
+来源：214.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实，或在下注明）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-26（本轮自2026-09-26上午起）。
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录215"（即本文件）。
+本轮由多路会话并行工作（主会话 + 前端、异常语义、标准库差分、平台口径审计四个子会话）。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接214.txt与本轮新记录）
+
+1. 【214.txt一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2，本轮未动）。
+2. 【214.txt一.2】线程相关、0.1已接受的语义（本轮未动）：(a)删到只剩主线程时队列里
+   未被领取的异步任务无人执行；(b)`retireIdleTopOne`刻意不释放退役线程对象；
+   (c)`reportPendingExceptions`的等待无上限。
+3. 【214.txt一.3】`tuple`/数组的其它类型检查缺口（数组套数组元素类型不匹配等，开发疑问
+   记录158的既有缺口）本轮未动。
+4. 【214.txt一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发，未动。
+5. 【214.txt一.5】zig缓存命中时不回放C诊断、`zig cc`手工调用路径写法不一致报
+   `CacheCheckFailed`：环境备忘，未动。
+6. 【214.txt一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+7. 【214.txt一.7】跨模块类登记表的**只增不减**（删掉重写子类后仍保守不优化，直到工作区
+   缓存被清空）：本轮未动。
+8. 【214.txt一.8】"使用未赋值的变量"检查的**判据边界**：按答复"先不做"保持保守方向
+   （只报"在本函数体内从未被赋值过"的局部变量被读取；分支/循环里赋值过就不报、
+   被`cpart`文本提到过的不报、全局变量不报）。本轮未动。
+9. 【214.txt一.9 / 二.11】**编译器的嵌套深度上限仍未消除**（属"写产物阶段的C栈预算"，
+   每层约2.9kB、总预算约2.9MB）：本轮实测（`whole_test/scratch_M215/depth_*`）——
+   900层**嵌套调用**全流程通过，900层**四则运算链**撞入口兜底（报
+   `The program is too deeply nested for this compiler: ...`，rc=1、无Python回溯）。
+   `_prop()`方案本轮判定**不启用**，理由见"二"第1条。
+10.【214.txt一.10】运行期异常文本**不带源位置**（`$$_PATH`当前是NULL）：本轮的"空接收者"
+   检查给出类名与方法名、仍不给行号（未动，见"二"第6条）。
+11.【214.txt二.1（已定，不再是待决问题）】"空接收者"检查**不覆盖属性读取**（`z.field`/
+   `z.属性`）——按答复"可以先不覆盖"记为已知边界：那种写法生成的C是直接的`(z)->field`，
+   表达式内部没有可插入检查语句的位置。方法调用点已覆盖（同步/异步、接口、继承、
+   闭包捕获量、`toString`、编译器生成的`__del__`）。
+12.【214.txt一.15】**数组字面量/数组类型的体积限制**（与括号无关）：数百层嵌套数组
+   （`[[[...1...]]]`）的产物C会撞clang的`translation unit is too large for Clang to
+   process: ran out of source locations`（214轮实测200层通过、300层失败）。未做代码处理。
+13.【214.txt一.17】"析构异常的异常文本带上句柄创建位置"仍搁置（本轮未动）。
+14.【本轮新记录】`native_async.c`的**异步包装错误路径**仍是"清空槽位→`perror`→重装"
+   的自有协议（`listener->exception = exc;`），没有走统一入口`raise`。理由：那是包装体
+   内部的"任务异常重新发布"、不是上报点，且该文件由`gen_async_wrappers.py`生成（改动
+   需要改生成器并重新生成，见"二"第7条）。
+15.【本轮已核对并处置】Windows 平台清单里"CPython没有该接口"的判断有**三条**是错的
+   （`lchmod`/`readlink`/`fchmod`，见"五"第3条），已全部改为真实现（"三"第4/5/6条）。
+   平台口径审计会话随后把`viola.os`的全部63个名字与CPython 3.14.7的真实属性表+真实
+   调用行为逐条核对，结论见"五"第3条末尾的"其余结论"。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+1. 【主会话】**是否启用`_prop()`方案**（214.txt二.11的答复是"如你认为有必要，可以启用"）：
+   本轮**未启用**。理由：(1) 类型语法本轮已接上层数计数（见"三"第3条），超限的输入改由
+   本编译器按层报出（带源位置），"承诺的1000层"与实际能力之间的差距只剩"表达式/语句树
+   那一侧"；(2) `_prop`只抬"多态接收者上的属性读取"这一类下降（约2000层封顶），**抬不动**
+   本轮实测封顶的那一类（900层四则运算链，见"一"第9条）；(3) 改动面大、回归风险高
+   （写产物下降路径是全编译器最热的代码）。备选方案：把`MAX_NESTING_DEPTH`降到实测线
+   之下（如800），使"编译器声明的上限"必然可兑现——代价是**降低**在Linux（8MB C栈）
+   等平台上本来能编过的深度。**是否认可"不启用`_prop`、也不降上限"**？
+   ↑认可。
+2. 【主会话】**异常链的显示用词**：链上那条在`what()`里以`\n\tsuppressed: `给出（沿用了
+   编译器在`throw`/`finally`合并处用的同一套`$suppressed`字段与词面）。CPython对"处理中
+   抛出的新异常"用的词是`__context__`（显示为"During handling of the above exception,
+   another exception occurred:"）。要不要把词面改成中性的（如`context: `）？
+   我倾向**保留`suppressed:`**：一套机制、一处词面，且已写进手册与模板断言。
+   ↑按照你倾向的选择执行即可。
+3. 【主会话】`fn`函数体里"返回值未被使用的调用被整条丢弃"的警告（214.txt二.2"可以先保持
+   警告"）：本轮复核发现它在**新的运行期检查**下仍会静默删掉副作用——例如"在`fn`体里
+   调用闭包并把结果丢掉"整条语句消失（连调用都没生成）。是否维持警告？
+   我倾向维持（0.1的`fn`语义即"按需执行"，手册已写明），但请在手册里把它写成"会连同
+   副作用一起丢弃"的醒目提示。
+   ↑可以维持，请按照你的设想修改手册。
+4. 【主会话】**运行期检查统一为`RuntimeException`的代价**：为使"语言的运行期检查"可整体
+   捕获，每个编译单元都**隐式导入**`viola.lang.exception`（frontend的
+   `IMPLICIT_IMPORT_MODULES`，213轮起为`(as T)`转换失败而加），于是**每个程序**都链接该
+   模块生成的C（`RuntimeException`的构造函数与虚表）。用户不写`import`也能
+   `catch (viola.lang.exception.RuntimeException e)`；`catch (Exception e)`同样可用。
+   是否认可这一代价（多一个模块的C进产物）？
+   ↑认可。
+5. 【主会话/平台】Windows 的`os.readlink`：CPython 3.14.7在该平台上**有**可用实现
+   （实测：缺失路径抛`FileNotFoundError [WinError 2]`、普通文件抛`OSError [WinError 4390]`、
+   junction返回`\\?\...`形式的目标），而本库原先注册的是`handleUnsupported`（静默给空串、
+   恒不抛）——属"静默失败"。本轮**已完整实现**（见"三"第5条）：读了重解析点的
+   **substitute name**、把NT对象名前缀`\??\`改写成`\\?\`，junction上与CPython的返回值
+   **逐字符相同**；普通文件/缺失路径/权限不足三种错误形状与CPython的errno一一对应
+   （EINVAL/ENOENT/EACCES）。
+   **未实测的部分**（本机建不了符号链接：`os.symlink`/`CreateSymbolicLink`/直接写
+   SYMLINK tag 都被拒，WinError 1314）：**相对符号链接**那一支只经代码级核对（无
+   `\??\`前缀就原样返回，这条规则本身已用"无前缀junction"实测过）。
+   **是否认可"实现到junction/普通文件/缺失路径/权限不足四种形状与CPython一致、
+   相对符号链接留待有建链权限的机器补测"这一验收面**？
+   ↑可以。
+6. 【主会话】**运行期异常的位置信息**（214.txt一.10的延续）：本轮新增/改动的运行期检查
+   （空接收者、上报点）仍不带源位置（`$$_PATH`当前是NULL、且检查点是运行库的C函数）。
+   要不要在0.1内落地（代价：给运行库上报入口加位置参数、并让生成的调用点传入
+   `$$_PATH`与行号——涉及全部上报点的签名）？我倾向**推到0.2**。
+   ↑如有可能，可以考虑直接插入throw语句。
+7. 【主会话】`native_async.c`的异步包装错误路径（"清空槽位→`perror`→重装"）是否也统一
+   到`raise`？改它需要改`gen_async_wrappers.py`并重新生成（会失去"重新生成的产物与提交
+   版逐字节相同"这一校验性质）。我倾向**不改**（那是包装体的内部协议，不是上报点）。
+   ↑可以先不改。
+8. 【主会话】**平台口径的长期防错**：本轮发现"CPython在某平台上没有该接口"的判断有两条
+   是错的（lchmod/readlink），根因是这些判断当初是按印象写的。要不要加一个**核对工具**
+   （在本机枚举CPython的属性表并与`viola.os`的声明表对照，输出差异清单；进跑板或作为
+   静态检查的一部分），使这类误判下次能被自动发现？
+   ↑可以。
+9. 【异常语义会话】`(as X)objectVar`（源类型是`object`这类"运行期不可判别"的类型）现在
+   被**编译期拒绝**（见"五"第4条）：该写法此前能过编译（部分形状运行期崩溃）。要不要在
+   手册的"口径变更"里写一条迁移说明？我倾向写（它是0.1内的不兼容改动）。
+   ↑请为每个对象类型都在相同位置加上vtable，包括所有object类型和string类型等等。
+10.【异常语义会话】**栈展开路径上析构抛出的异常被丢弃**（"五"第5条第1条）：建议的修法是把
+   调用方（以及`symbol.py`里同形的几处）的保护式同步从"仅当自身槽位为空才采纳"改为
+   "发现`listener->exception`变成了与`$$exc`不同的对象时按后抛优先合并"，即
+   `if (listener->exception != NULL && listener->exception != $$exc) { suppress(listener->exception, $$exc); release($$exc); } $$exc = listener->exception;`。
+   这会改动**每个调用点**的生成文本（全编译器最热的路径），故本轮未动：是否认可在下一轮
+   按此修？（另一个选择是先把析构调用点的同步单独改掉——面更小，但两条路径的规则会不一致。）
+   ↑可以。
+11.【异常语义会话】**wrapper/unsafe类的`__del__super`该不该`free(_this)`**（"五"第5条第2条）：
+   现状是体为空（用户/标准库需自己`free`——标准库现在全部手写），而设计注释与
+   `DestructorDef`的普通类分支都假定它负责对象回收。两种取法：(a) 对wrapper/unsafe也生成
+   "转发+成员释放+`free(_this)`"（需核对与手写`free`是否重复释放）；(b) 保持现状、在手册写明
+   "wrapper/unsafe必须在`__del__`里自行回收对象"。我倾向(b)+手册写明（改动面小、不改变既有
+   语义），但标准库的wrapper是手写的、用户无从"自行free"（语言里没有裸`free`入口），
+   所以也可能应当取(a)。
+   ↑wrapper的__del__方法是由编译器决定何时调用的，不需要用户手动调用。
+   如果你认为合适，可以去掉del(super)这一写法，并改为自动回收所有非unsafe成员。
+   当前除了标准库，还没有任何基于本语言开发的项目，暂时不需要考虑兼容性。
+12.【异常语义会话】**析构体在展开时是否应完全隔离外部异常**（"五"第5条第3条）：修法之一是
+   "析构体不继承在飞异常（序言置NULL）"，但它会让析构体内`throw`的合并路径改走"直接覆盖
+   `listener->exception`"的分支（在飞异常被丢弃）；另一个是"抑制析构体内语句尾的
+   `if ($$exc) goto`"（体跑完、调用仍受守卫跳过）。我倾向**后者**（与CPython"`__del__`在
+   展开中照常执行"一致，且不改合并语义）。
+   ↑按照后者修改。
+13.【主会话】**常量幂越界折叠与运行期回绕不一致**（本轮修整数幂时暴露）：`int64 x = 2 ** 64;`
+   之类的**常量**幂超出`int64`/`uint64`时报`Integer constant expression out of range`
+   （与"越界字面量"同一口径），而同样算式在**运行期**（操作数是变量）按2^64回绕给0。
+   两种取法：(a) 保持现状（常量报错、运行期回绕）——越界常量在编译期就拦下，但同一算式
+   两种结果；(b) 让常量折叠也回绕（需要一个目标类型，折叠时未必知道）。我倾向**(a)**
+   （与既有"Integer literal out of range"一致，且报错是响亮的）。
+   ↑保持现状即可。
+14.【前端会话】**声明位置与表达式位置的接受边界差1层**：声明位置接受998个嵌套括号、
+   表达式位置接受999个——两者共用同一份`self._nesting_depth`，但全局阶段基线含"文件级+
+   函数体"2层，而表达式入口`parse_single_expr`有`@nesting_entry`把计数器清零后从0起算。
+   要不要为此另开一个"类型专用基线"使两侧严格一致？（我倾向保持现状：这条差异只在
+    998~1000层这一狭窄区间可见，且两侧都给了带源位置的标准报错。）
+    ↑可以保持现状。
+15.【标准库差分会话】几条"手册没写、但行为已定"的口径要不要写进手册：
+   (a) 浮点→整数的**越界**转换（如`1e30` → `int32`）目前给`INT_MIN`（x86上的实现定义
+   结果，属UB）；
+   (b) `bool + bool`得`bool`；
+   (c) `--O0`（zig Debug + UBSan）构建下，手册写明的"定宽溢出回绕"会变成进程panic；
+   (d) `isspace`/`isprintable`认的字符集合（仅ASCII + 少数几段Unicode数字）。
+   我倾向把 (a) 定义为"越界给该类型的最小值"、把 (b)(c)(d) 写进手册对应小节。
+   ↑可以。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+1. **运行期上报统一为"后抛优先 + 上下文链"**（214.txt二.3/二.10的答复）：运行库新增统一
+   入口`viola$lang$exception$raise`（`lang/exception.c`）——新抛出的异常成为主异常，先前
+   正在传播的那条（连同它自己的被抑制链）挂到新异常的`$suppressed`链上，随新异常一同
+   报告与释放。`viola.io`的`raiseFileError`（214轮曾是相反的"先抛优先"）、`viola.os`、
+   `viola.os.path`、`viola.string`、`viola.math`的全部上报点都改走该入口。
+   **计数口径**：槽位原先持有的那一份引用随槽位改指新异常而**转交**给链（不额外计数），
+   与编译器为`throw`语句生成的代码一致（那里在`$$exc = $$thrown`之前显式归还槽位旧值的
+   那一份计数，见statement.py的ThrowStmt）。C层单元探针
+   （`whole_test/scratch_M215/refcount_probe/`）实测：链上旧异常与槽位新异常的`$refCount`
+   都是1、`what()`给出`second\n\tsuppressed: first`、重复20万次该形状后RSS不增长
+   （phase2增量4096字节）。**本轮自查时修掉了两个自己的缺陷**（见"五"第1、2条）。
+2. **空接收者检查的异常类型统一为`viola.lang.exception.RuntimeException`**（214.txt二.9的
+   答复"可以统一"）：与`(as T)`转换失败同族，故`catch (viola.lang.exception.RuntimeException e)`
+   能一起捕获；`catch (Exception e)`照旧能捕获（继承关系不变）。
+   实现：后端在调用点把该类的**构造函数地址**交给运行库（`runtime.h`新增
+   `viola$lang$exception$ExceptionCtor`），运行库不直接引用编译器生成的符号；环境里
+   没有该模块时传`NULL`、退回`Exception`基类。构造函数内部有一道"listener上已有异常
+   则跳过整个函数体"的守卫（编译器给每个生成的函数都加了），故构造期间临时清空槽位、
+   构造完还原（否则对象不会被构造、出参是未初始化的值）。
+   该类的C由**每个编译单元隐式导入**`viola.lang.exception`带来（见frontend的
+   `IMPLICIT_IMPORT_MODULES`），用户不必自己写`import`。
+3. **类型语法接上嵌套层数计数**（214.txt二.5的答复"可以下一轮再做"）：两条类型解析路径
+   （声明位置的`GlobalParser._parse_type`、表达式位置的`ExprParser._parse_type`）此前
+   **完全不参与层数计数**，深到约2000层时用户拿到的是入口兜底（无源位置、不按层报出）。
+   本轮接入与表达式路径同一份`self._nesting_depth`：
+   - `ExprParser._parse_type`（类型转换`(as T)`与泛型实参`f::<T>(...)`）加
+     `@count_nesting(MAX_NESTING_DEPTH)`；数组后缀链`[]`由循环顺序消费、不进递归，故在
+     循环内按"本类型自身的第几个后缀"自算层数与上限比较；
+   - `GlobalParser._parse_type`（函数签名/变量声明/类成员/`extends`/`impl`/catch子句）
+     同理：装饰器统计递归阶梯，扫描循环里用三个括号计数器之和加`array_depth`自算层号。
+   超限报出与`count_nesting`**逐字相同**的文案（`NESTING_TOO_DEEP_MESSAGE`），带源位置、
+   返回None（与"解析失败"约定一致）。实测：1000层嵌套类型/泛型/数组/转换**全部被拒**
+   （`tup1001`/`gcls1001`/`cast1001`/`arr1001`/`gcall1001`），998~999层仍接受；
+   `arr1001`改前**挂起超过420秒**、改后3秒内被拒；同层多元素（`(int,int,...,int)` 1200个）
+   与同层多声明（1200条）**不误报**。新增负向用例`neg_type_nesting_too_deep`。
+4. **Windows 的 `os.lchmod` 由静默no-op改为走`chmod`的实现**（本轮发现的口径错误，见
+   "五"第3条）：CPython 3.14.7在Windows上**有可用**的`os.lchmod`（实测：对普通文件真的
+   改只读属性、路径不存在时抛`FileNotFoundError [WinError 2]`），而本库原先在该平台上
+   注册的是`handleNoop`（静默、恒不抛）——"平台缺失"的判断本身是错的。现在与
+   `chmod`同一条实现（`_wchmod`），失败按真实errno上报。与CPython唯一的差别在符号
+   链接上（CPython的`follow_symlinks=False`改重解析点本身，`_wchmod`改目标），已在
+   `os.vla`写明。
+5. **Windows 的 `os.readlink` 由"静默给空串"改为真实现**（本轮发现的口径错误，见"五"第3条）：
+   按CPython 3.14.7的口径实现——`CreateFileW(..., FILE_FLAG_OPEN_REPARSE_POINT |
+   FILE_FLAG_BACKUP_SEMANTICS)` + `DeviceIoControl(FSCTL_GET_REPARSE_POINT)`，取
+   `IO_REPARSE_TAG_SYMLINK`/`IO_REPARSE_TAG_MOUNT_POINT`（junction）两种重解析点的
+   **substitute name**，并把NT对象名前缀`\??\`改写成Win32 verbatim前缀`\\?\`（其余照抄）；
+   print name一律不参与（与CPython一致）。实测：junction上与CPython的返回值**逐字符相同**；
+   普通文件抛`Invalid argument`(=EINVAL/22)、缺失路径`No such file or directory`(=ENOENT/2)、
+   权限不足`Permission denied`(=EACCES/13)，与CPython的errno一一对应。两处未实测的偏离已在
+   `os.vla`写明：**相对符号链接**（本机建不了符号链接，WinError 1314；该分支只经代码级核对）、
+   **非符号链接的其它重解析点**（CPython抛`ValueError("not a symbolic link")`，本库没有
+   ValueError家族、折成EINVAL文本）。
+6. **Windows 的 `os.fchmod` 由静默no-op改为真实现**（本轮发现，见"五"第3条）：
+   CPython 3.14.7在Windows上**有**可用的`os.fchmod`（实测：`O_RDWR`描述符上0o444/0o666
+   真的改只读属性、`O_RDONLY`描述符抛`PermissionError(errno=13)`、坏描述符抛
+   `OSError(errno=9)`）。现在经`_get_osfhandle`取句柄、读回`FileBasicInfo`后按写位
+   （`mode & 0200`，即Windows CRT的`S_IWRITE`）增删`FILE_ATTRIBUTE_READONLY`、
+   `SetFileInformationByHandle`写回；失败走`errnoFromWindowsError`。实测四条断言全过
+   （0o444/0o666往返、`O_RDONLY`→`Permission denied`、坏描述符→`Bad file descriptor`）。
+7. **`CACHE_VERSION` → `viola-0.1-alpha2-cache-15`**：本轮改变了生成代码（空接收者检查的
+   构造函数实参）、接受/拒绝（类型语法的层数计数）、运行库的行为（上报优先级、
+   RuntimeException、Windows的lchmod/readlink/fchmod），旧缓存产物必须失效，
+   **下一次编译会全量重编译一次**。
+8. **手册**：新增"口径变更"的**六**（整数幂不再按double求值、`strip`默认集合补全为ASCII
+   空白、步长为0的切片报错文本去掉冗余后缀、不可判别类型的动态转换改为编译期拒绝）；
+   "异常处理"一节补运行库上报的"后抛优先 + 上下文链"；`viola.os`一节补"仅本库提供"的
+   **统一记号**（214.txt二.8的答复）与`readlink`/`lchmod`/`fchmod`在Windows上的口径更正；
+   `viola.io`一节改写析构期异常的优先级；`print`/`perror`那节更正换行说明（见"五"第6条）；
+   嵌套深度一节补类型语法的层数计数。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果（明细见文末"附：测试结果"）
+
+1. 整体测试（viola → C → C编译器 → 运行）：`cd violac/whole_test && python generate_test.py`
+   （**62**个模板族×8＝**496**个模板工程 + `runtime_test_project`＝497），再按
+   `python scratch_runner.py --suite --shard=i/4`（4分片并行，运行库对象缓存预热，
+   `--O0`）。结果见文末"附：测试结果"。
+2. 负向测试：`python run_negative_test.py` → **96/96 PASS**（214轮93条 + 本轮新增3条：
+   `neg_type_nesting_too_deep`、`neg_cast_target_no_type_info`、`neg_cast_source_no_type_info`）。
+3. 编译器单元测试：`python violac/unit_test/run_test.py` → **6/6 PASS**（在主会话改动与
+   三个子会话的改动合并后的树上跑）。
+4. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py` →
+   通过（**157**条声明，0 error；与214轮相同——本轮新增的是运行库内部函数与类型别名，
+   不改.vla声明）。
+4b.增量编译回归：`python run_incremental_test.py` → PASS（跳过若干模块，产物运行输出与
+   第一次相同）。
+5. 静态零告警抽查：运行库12个C文件在Windows（`zig cc`）与WSL（`gcc 15`）下各编译一次，
+   均**0告警0错误**（本轮改动后重跑：`scratch_M215/warn_check.py`，两平台各12/12）；
+   214.txt一.16（POSIX的`-Wunused-result`）由此**销案**。
+6. WSL（POSIX/glibc）端到端：`hello_world_0`/`io_0`/`runtime_check_0`/`os_test_0`/
+   `stdlib_matrix_0`/`operators_0` 在 `VIOLA_CC=gcc`、`VIOLA_RT_CACHE_TAG=mainwsl` 下
+   **6/6 PASS**（日志 `scratch_M215/wsl_final.log`）；另本轮改动中途跑过的
+   `probe_null`/`probe_finally`/`io_0`也各PASS。
+7. 定向回归（主会话本轮改动的直接覆盖）：`io_0..io_7` + `runtime_check_0..7`
+   （共16个工程）+ `runtime_test_project`＝17个**全PASS**；
+   `stdlib_matrix_0`/`os_test_0`/`stdlib_hunt_0`（平台口径改动后）**全PASS**。
+8. 引用计数单元探针（C层，`scratch_M215/refcount_probe/`）：链上旧异常与槽位新异常的
+   `$refCount`都是1、`what()`给出`second\n\tsuppressed: first`、同一形状重复20万次后
+   RSS增量4096字节（无泄漏）。
+9. 平台口径实测（CPython 3.14.7本机/WSL 3.14.4）：`lchmod`/`fchmod`/`readlink`在Windows上
+   的真实行为、以及本库改后的逐条对照（见"三"第4/5/6条与"五"第3条）。
+10.嵌套深度实测（`scratch_M215/depth_*`）：900层**嵌套调用**全流程通过；900层**四则运算链**
+   撞入口兜底（报明确的用户级错误、无Python回溯）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录215"）
+
+1. **【本轮新代码的自查缺陷】`raise`把旧异常挂上链时多发了一次引用计数**：链与槽位之间
+   的那一份引用是**转交**关系（槽位改指新异常后，它原先持有的那一份就是链要持有的那份），
+   多计一次会让旧异常连同它的message永不释放。发现方式：按编译器`throw`语句生成的
+   代码逐处核对所有权，再用C层单元探针断言`$refCount == 1`（改前会是2）。
+2. **【本轮新代码的自查缺陷】同一对象重复上报会给链挂出自环**：`raise(listener, exc)`时
+   槽位上若就是`exc`自己（catch体内重抛同一条），照常挂链会使`$suppressedNext`指向自身——
+   `what()`与析构都会绕着环走。探针的case3（改前打印`chain=0`本该为`1`）暴露了它。
+   现在`previous == exc`时不挂链。
+3. **【本轮发现的口径错误】Windows 平台清单把 CPython 有的接口误判为"没有"**（共三条，
+   均由平台口径审计会话逐条核对CPython 3.14.7的**真实属性表 + 真实调用行为**发现）：
+   - `os.lchmod`：CPython在Windows上有可用实现（改只读属性、缺失路径抛`FileNotFoundError`），
+     本库原注册`handleNoop`（静默）——已改为走`chmod`的实现（见"三"第4条）；
+   - `os.readlink`：CPython在Windows上有真实实现，本库原注册`handleUnsupported`
+     （静默给空串）——已改为真实现（见"三"第5条）；
+   - `os.fchmod`：CPython在Windows上有可用实现，本库原注册`handleNoop`——已改为真实现
+     （见"三"第6条）。
+   判据一律"以CPython 3.14.7的实现为准"；这三条此前是按印象写的、没有实测过。
+   **审计的其余结论（未改，只记录/留待下轮）**：`os.truncate`（路径版）本库没有（CPython两边
+   都有，属"缺接口"）；`os.path.islink`对**junction**返回`true`而CPython返回`false`
+   （bpo-37834，CPython自家测试断言；本库按`FILE_ATTRIBUTE_REPARSE_POINT`判定）；
+   `os.path.realpath`在Windows上不解析重解析点（CPython解析）；`lstat`在Windows上等同`stat`
+   （跟随重解析点，`st_mode`不置`S_IFLNK`）；`stat`对目录的`st_size`与CPython不同
+   （`_wstat64`口径）；本库没有`os.path.isjunction`；本库`chflags`/`lchflags`/`stat_float_times`
+   在Linux上"多给"（CPython在Linux上没有）。POSIX侧核对结论：Linux上CPython**没有**
+   `lchmod`/`chflags`/`lchflags`（本库抛`not supported`/no-op的口径成立），
+   POSIX侧唯一"CPython有、本库没有"的名字是路径版`truncate`。
+4. **【异常语义会话】**两条转换相关的缺陷（**已修**，`statement.py`）：
+   - **无运行期类型信息的动态转换要么生成非法C、要么0xC0000005崩溃**：`(as string)obj`、
+     `(as Exception)stringVar` 这类转换的前缀无条件按"`$$vtable`在偏移16"读被装对象，而
+     `string`/基本数据类型等运行库共用C结构体没有`$$vtable`——目标侧生成非法C（C编译器报
+     `no member named '$$vtable'`），源侧编译通过但运行期按类布局解释实例内存、解引用
+     读到的"虚表指针"，进程以0xC0000005崩溃。修法：新增`cast_type_is_discriminable`，
+     在编译期报`Cannot cast X to Y: the {target|source} type has no runtime type
+     information, so the conversion cannot be checked at run time`（与"数组成员类型
+     不可判别时必须保持不变"同一判据）。**行为变更**：`(as X)objectVar`（源为`object`）
+     现在也被拒绝——见"二"第9条。两条负向用例：
+     `neg_cast_target_no_type_info`/`neg_cast_source_no_type_info`。
+   - **转换失败抛出的异常泄漏消息结构体（40字节/次）**：`ThrowStmt`的临时量释放路径用
+     "计数已转给传播槽位"的集合做排除，而编译器生成的"转换失败"异常经`CallOp.set_returns`
+     **显式**给出返回目标，承载者不在该集合里，于是整条释放路径被短路——抛出表达式的其余
+     临时量（消息字面量）每抛一次泄漏一份。修法：把`returns_list`里的名字并进该集合。
+     实测：2000轮转换失败由净增80000字节降为**0**。
+5. **【异常语义会话】三条同族的缺陷（记录未修，根因已定位到`definition.py`/`expression.py`，
+   见"二"第10/11/12条）**：
+   - **栈展开路径上析构抛出的异常被静默丢弃，并泄漏88字节/次**：函数序言把在飞异常读进
+     `$$exc`，析构体里的`throw`按"后抛优先"把新异常写回`listener->exception`，但调用方的
+     保护式同步`if ($$exc == NULL) { $$exc = listener->exception; }`**只在自身槽位为空时
+     采纳**，于是重写进去的析构异常被忽略、随后被catch子句的`listener->exception = NULL;`
+     抹掉（异常48字节+消息40字节无人释放）。
+   - **wrapper/unsafe类实例永不归还内存（32字节/对象）**：`DestructorDef`对这两类**提前返回**，
+     `__del__super`体为空（"转发+成员释放+`free(_this)`"整段不生成），而该处的设计注释与
+     运行库（标准库的wrapper是手写`free`）都假定它负责对象回收——口径不一致。
+   - **栈展开路径上析构体被截断（只执行第一条语句）**：析构体序言同样读入在飞异常，
+     语句尾的`if ($$exc) goto <清理标签>;`于是立即跳出，`del-step2/3`与结尾的`del(super)`
+     （成员释放与对象回收）都不执行。实测`e14_dtor_body`：正常路径与finally体内都打印三条，
+     两条展开路径只打印第一条。
+6. **【标准库差分会话】**三条（**已修**）：
+   - **整数 `**` 按`double`求值**（最重的一条）：`**`的整数形态原先编译为C的`pow()`，
+     结果超过`double`的精确整数范围（2^53）后不再精确——`7 ** 20`得
+     `79792266297612000`（正确值`...201`）、`5 ** 27`得`...3828224`（正确值`...828125`）；
+     常量折叠同样错（`2**62`得0、`7**20`得-1199696160等，即先按double算再截断）。
+     修法：新增运行库入口`viola$lang$intPow`（平方-乘，按2^64回绕），`PowOp.text`在
+     **两侧都是整数类型**时改调它并把结果收窄为表达式的静态类型；常量折叠改为在整数域
+     精确求值（`_int_pow_exact`）。浮点（含一侧为浮点的混合形态）仍走`pow`。
+     实测：18条断言（折叠/运行期/负指数/回绕/浮点不受影响）全过，见
+     `scratch_M215/probe_intpow`；模板`operators`新增同名断言。
+   - **`strip`/`lstrip`/`rstrip`的默认集合缺`\v`/`\f`**：与本库`isspace`认的集合不一致
+     （CPython的`str.strip()`按`isspace`判定）。改为`空格 \t \n \v \f \r`，
+     实测见`scratch_M215/probe_strip`；手册同步。
+   - **步长为0的切片报错文本比手册多一段冗余后缀**：`array slice step must not be 0: step 0`
+     → 去掉`: step 0`（全部调用点都传0）。两处断言（`template_runner/slice_matrix.py`、
+     `template/strings_hunt`）同步。
+   - 另修**手册缺陷**一处：`print`/`perror`那节写"Windows上`\n`按C运行库文本模式写成
+     `\r\n`"——与本库实现不符（输出前把stdout/stderr切成二进制模式，见206一），
+     实测字节级对照（`scratch_diff215`的i2批次：`print("a\nb")`写出`61 0A 62`）。
+7. **【标准库差分会话，记录不改】**：约1930条差分断言里，除上述三条缺陷外的差异都是
+   已完成/已写明的窄口径（整数`/`、`%`按C口径向零截断；`find`找不到给`UINT32_MAX`；
+   `replace`的空旧串不插入；字符串大小写/is*族仅ASCII；`float64.toString`用`%.15g`；
+   `os.path`从不抛异常；Windows上`stat`的组/其他权限位等于用户位；`viola.math`定义域错误
+   给nan/inf而不抛；`input()`到EOF给空串等），逐条见该会话报告的"刻意的/已写明的偏离"一节。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/expression.py：新增`EXCEPTION_CTOR_T`与模块级`runtime_exception_ctor_text`（按符号表
+  取`viola.lang.exception.RuntimeException`的构造函数文本，取不到时给`NULL`）；
+  `NULL_RECEIVER_ERROR_FUNC`的调用点改为把构造函数地址作为首个实参传给运行库；
+  `_null_receiver_type`/`_wrap_null_receiver_check`的注释同步更新。
+- backend/statement.py（异常语义会话）：新增`cast_type_is_discriminable`与
+  `CastOp.__check_cast_type_info`（无运行期类型信息的动态转换改为编译期拒绝，
+  并在`__build_array_cast_check`兜住旁路）；`ThrowStmt._temp_release_variables`
+  把`returns_list`里的名字并入`kept`（转换失败异常的临时量不再泄漏）。
+- backend/expression.py：新增`INT_POW_FUNC`与`_int_pow_exact`；`PowOp.text`在两侧都是
+  整数类型时改调`viola$lang$intPow`（`_folds_as_integer`判据）、`_fold_c_func_call`的
+  整数分支改为整数域精确折叠（越界时只报位数）。
+- frontend/utils.py、expression_parser.py、global_parser.py（前端会话）：类型语法接上
+  层数计数（`NESTING_TOO_DEEP_MESSAGE`常量 + 两处`_parse_type`的装饰器与自算层号）。
+- main.py、controller/controller.py：递归兜底的报错文本去掉"类型语法不计层数"的过时表述，
+  并把两份重复的常量合并为一份（main.py按名引用`ThreadWithResult._RECURSION_ERROR_MESSAGE`）。
+- utils/file_marks.py：`CACHE_VERSION`→`viola-0.1-alpha2-cache-15`。
+
+运行库（viola_libs）
+- lang/exception.c、runtime.h：新增`viola$lang$exception$raise`（后抛优先 + 上下文链）
+  与`viola$lang$exception$ExceptionCtor`；`nullReceiverError`改为接收构造函数、按
+  二.9抛`RuntimeException`（构造期间临时清空槽位以绕开生成函数的守卫）；
+  `keywordNameError`/`argumentTypeError`/`sliceStepError`改走`raise`。
+- io/file.c：`raiseFileError`改走`raise`（214轮的"先抛优先 + suppress"作废）；
+  删掉不再使用的`releaseLocalException`。
+- os.c、os/path.c、math.c、lang/string.c：全部上报点改走`raise`。
+- os.c：Windows上`lchmod`改注册`handleChmod`、`fchmod`新增`handleFchmod`并注册、
+  `readlink`新增`handleReadlink`（含重解析点解析）并注册；文件头的平台说明同步更新。
+- os.vla：平台清单的215段（三条纠正）、`lchmod`/`fchmod`/`readlink`的声明注释更新。
+- io.vla：析构期异常优先级的注释更正（214的"先抛优先"改为215的"后抛优先 + 上下文链"）。
+- lang/string.c：`strip`/`lstrip`/`rstrip`的默认修剪集合补上`\v`/`\f`（与`isspace`一致）。
+- lang/exception.c：步长为0的切片报错文本去掉冗余后缀。
+- runtime.c、runtime.h：新增`viola$lang$intPow`（整数幂，见"五"第6条）。
+
+模板与用例
+- template/runtime_check（catch子句改为`viola.lang.exception.RuntimeException`，新增
+  "基类catch照旧可捕获"的探针与两条断言；每变体28→30条断言）。
+- template/io（(n)段的优先级断言翻转为"后抛优先 + 上下文链"）。
+- template/operators（新增整数幂精度断言：折叠2条、运行期2条、回绕1条、负指数1条、浮点1条）。
+- template/stdlib_matrix（Windows上`lchmod`/`fchmod`改为真实现的断言、`readlink`的错误形状
+  断言；"仅POSIX接口"一节表头注释更正）。
+- template/os_test（平台口径清单的⑨⑩⑪三条更正）、template/stdlib_hunt（`readlink`不再属
+  "仅POSIX"的注释更正；步长为0的文本断言）、template_runner/slice_matrix.py（同一处文本）。
+- negative_tests/neg_type_nesting_too_deep.vla（前端会话新增）；
+  neg_cast_target_no_type_info.vla、neg_cast_source_no_type_info.vla（异常语义会话新增）。
+
+探针（`violac/whole_test/scratch_*`，不随仓库提交）：主会话`scratch_M215/`
+（probe_null/probe_finally/probe_lchmod/probe_fchmod/probe_intpow/probe_strip/
+refcount_probe/depth_*/gen_expr_depth.py/warn_check.py/日志）；前端会话`scratch_fe215/`；
+异常语义会话`scratch_exc215/`；标准库差分会话`scratch_diff215/`；平台口径审计会话
+`scratch_win215/`。（其中`scratch_fe215/`的产物在本轮收尾前已删除以腾出磁盘——它占了16GB，
+见"附：测试结果明细"的说明。）
+
+────────────────────────────────────────────────────────────────────────────
+附：测试结果明细
+
+1. **整体测试**：`python generate_test.py`（62族×8＝496个模板工程）+ 4个分片
+   （`VIOLA_RT_CACHE_TAG=main`、`--O0`、运行库对象缓存预热）：
+   分片 **116/130/124/127**，合计 **497/497 PASS、0 FAIL**（= 496个模板工程 +
+   `runtime_test_project`固定在第0片）。首轮即全绿。日志：`scratch_M215/final{0,1,2,3}.log`。
+2. **负向测试**：`python run_negative_test.py` → 见下（本轮新增3条负向用例：类型层数1条、
+   无运行期类型信息的转换2条）。
+3. **编译器单元测试**：6/6 PASS（64个断言）。
+4. **运行库声明与实现一致性**：`check_runtime_decls.py` → 157条声明、0 error。
+5. **静态零告警**：运行库12个C文件在Windows（`zig cc`）与WSL（`gcc 15`）下各编译一次，
+   均0告警0错误（`scratch_M215/warn_check.py`，两平台各12/12）。
+6. **WSL（POSIX/glibc）端到端**：见下。
+7. **定向回归**：`io_0..7`+`runtime_check_0..7`+`runtime_test_project`＝17个全PASS；
+   `stdlib_matrix_0`/`os_test_0`/`stdlib_hunt_0`（平台口径改动后）全PASS。
+8. **C层引用计数单元探针**：链上旧异常与槽位新异常的`$refCount`都是1、`what()`给出
+   `second\n\tsuppressed: first`、同一形状重复20万次后RSS增量4096字节（无泄漏）。
+9. **逐缺陷探针**：`probe_null`（空接收者抛`RuntimeException`、基类catch仍可捕获）、
+   `probe_finally`（后抛优先 + 上下文链）、`probe_lchmod`（Windows改只读属性往返 + 缺失路径抛）、
+   `probe_fchmod`（0o444/0o666往返、O_RDONLY→EACCES、坏描述符→EBADF）、
+   `probe_intpow`（18条断言）、`probe_strip`（`\v`/`\f` 被默认集合修剪）——全部PASS。
+10.**嵌套深度实测**：900层嵌套调用通过；900层四则运算链撞入口兜底（报明确用户级错误、
+   无Python回溯）；类型语法1000层被本编译器按层拒收（带源位置），998~999层接受。
+11.**磁盘**：本轮收尾前 `test_compiled/` 下**本会话子会话**的探针产物（`scratch_fe215` 16GB、
+   `scratch_exc215`/`scratch_diff215` 等）已删除以腾出空间；仓库根之外还留着前几轮的
+   `test_compiled/scratch_fe214`（7.1GB）、`scratch_agent*`（约5GB）、`scratch`（1.5GB）
+   等陈旧目录（合计约13GB），**建议用户确认后清理**（这些是untracked的开发产物，
+   里边的证据脚本被19/215.txt引用，故本会话未动）。

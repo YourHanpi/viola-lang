@@ -82,13 +82,13 @@
 //      "一二三"/"²"/"Ⅻ"/"héllo"为假（注释称"含Unicode数字"）。
 //   7. viola.lang.function 的 Function/SyncPtr/AsyncPtr 仅作文档声明：
 //      写 `SyncPtr sp = f;` 会报 "viola.lang.function.SyncPtr is not defined."。
-// 口径变更（2026-09-24，开发疑问记录209二.6）：
+// 口径变更（2026-09-24，.ai_changes/0.1/209二.6）：
 //   viola.os 的 remove/rmdir/rename/mkdir/makedirs/utime/chmod/stat 与 write
 //   在**失败**时改为抛可捕获异常（原先静默返回哨兵值/空串/全零Stat）；成功路径
 //   的返回值不变。故本模板里"对不存在路径的stat"一段改为 try/catch 断言
 //   （见 osMatrix）。makedirs 对已存在的目录仍按 CPython 的 exist_ok 语义算成功，
 //   write 写空串仍成功返回0（renames 自212二.9起失败上报）。
-// 口径变更（2026-09-25，开发疑问记录213二.5/二.13）：静默点全部清除
+// 口径变更（2026-09-25，.ai_changes/0.1/213二.5/二.13）：静默点全部清除
 //   viola.os 的 open/close/dup/fstat/ftruncate/getcwd/listdir/unlink/removedirs/
 //   statvfs 的失败改为抛可捕获异常（改前分别给-1/静默/全零Stat/空串/空数组/
 //   静默/静默/全零StatVFS）；viola.os.path 的 getsize/getatime/getmtime/getctime/
@@ -100,10 +100,10 @@
 //   的os.fdopen一致），那次 os.close 是重复关闭，改前被静默忽略、现在抛EBADF。
 //   现按 writeTextFile/copyBytesFile 的既有写法把包装+读取放进 readViaFdopen，
 //   并新增"析构后描述符确已关闭"的断言（见 osMatrix 的 fdopen 段）。
-// 口径变更（2026-09-24，开发疑问记录210五.22，lstat）：
+// 口径变更（2026-09-24，.ai_changes/0.1/210五.22，lstat）：
 //   viola.os.lstat 与 stat 同口径——失败（含目标不存在）抛可捕获异常，
 //   不再静默返回全零Stat（见 osMatrix 的 lstat 一段）。
-// 口径变更（2026-09-24，开发疑问记录210一.7/二.7，os.path）：
+// 口径变更（2026-09-24，.ai_changes/0.1/210一.7/二.7，os.path）：
 //   viola.os.path 的**文件系统查询**分两族——目标不存在（ENOENT）保持既有返回值
 //   （false/0/空串/realpath回退），其余失败（EACCES/EINVAL/ENAMETOOLONG/ENOTDIR/
 //   EBADF/ELOOP/IO）抛可捕获异常；含内嵌'\0'的路径一律抛。
@@ -139,7 +139,7 @@
 //      functools 文档式的 expander（[tail[0]+tail[1]]）可用，第7节的expand
 //      用例仍然保留（同样覆盖取末段/concat追加/按targetSize停止三项机制）。
 //      由 arrayLiteralMatrix() 断言（仅变体5）。
-//  13. 字符串与数组的负索引/切片口径已统一（见开发疑问记录205与manual_zh.md的
+//  13. 字符串与数组的负索引/切片口径已统一（见.ai_changes/0.1/205与manual_zh.md的
 //      "字符串的访问与操作"/"数组的访问与操作"）：下界、上界与单索引都支持负数
 //      （从末尾计数），越界的起点/终点按边界截断而不报错，下标按有符号数解释
 //      （s[uint64max] == s[-1]）；越界的单索引仍报IndexError；**省略上界与显式-1
@@ -156,7 +156,7 @@ import viola.stat;
 import viola.util.array as array;
 import viola.lang.exception;
 from viola.os import exit;
-// 226: 限定名调用同参数个数的重载目前解析不到（见开发疑问记录31.txt四.2），
+// 226: 限定名调用同参数个数的重载目前解析不到（见.ai_changes/0.1/226.txt四.2），
 // min/max 因此用 from-import 的裸名形式
 from viola.math import min;
 from viola.math import max;
@@ -379,7 +379,7 @@ sq stringMatrix() -> () {
     checkEqS("xxx".rstrip("x"), "", "str.rstrip all");
 
     // ---- replace ----
-    // count为0表示一处也不替换（CPython口径，见开发疑问记录12.txt二.1）
+    // count为0表示一处也不替换（CPython口径，见.ai_changes/0.1/207.txt二.1）
     checkEqS("aaa".replace("a", "b", 0), "aaa", "str.replace count 0 replaces nothing");
     checkEqS("aaa".replace("a", "b", 1), "baa", "str.replace count 1");
     checkEqS("aaa".replace("a", "b", 9), "bbb", "str.replace count over");
@@ -400,7 +400,7 @@ sq stringMatrix() -> () {
     checkEqS("abcdef"[4:9], "ef", "str subscript beyond");
     checkEqS("中文abc"[0:2], "中文", "str subscript cjk");
 
-    // ---- 负索引与负数切片（见开发疑问记录205：手册"字符串的访问与操作"）----
+    // ---- 负索引与负数切片（见.ai_changes/0.1/205：手册"字符串的访问与操作"）----
     uint64 strMax = 18446744073709551615u64;
     checkEqS("abcdef"[-6], "a", "str subscript -length");
     checkEqS("abcdef"[strMax], "f", "str subscript uint64max is interpreted as signed");
@@ -436,7 +436,7 @@ sq stringMatrix() -> () {
     checkEqI("ff".int(16), 255, "str.int base16");
     checkEqI("1010".int(2), 10, "str.int base2");
     checkEqI("0xff".int(16), 255, "str.int base16 prefix");
-    // 整串必须是合法数字字面量（CPython口径，见开发疑问记录223二.14）：
+    // 整串必须是合法数字字面量（CPython口径，见.ai_changes/0.1/223二.14）：
     // 原先"42abc"给42、空串给0、"3.9"给3（strtoll的部分消耗/失败给0），
     // 现在一律抛可捕获异常；溢出改抛 viola.lang.exception.OverflowError
     try {
@@ -566,7 +566,7 @@ sq mathMatrix() -> () {
     check(approxEq(min(2.0, 1.0), 1.0), "math.min");
     check(approxEq(max(2.0, 1.0), 2.0), "math.max");
     // 227二.3：混合数值类型的调用按C的通常算术转换选中共同类型的重载
-    // （见开发疑问记录227）：float32与double相遇取double那个重载——
+    // （见.ai_changes/0.1/227）：float32与double相遇取double那个重载——
     // 若误选float32重载，下面第二行会把1.0000000001截成1。
     check(approxEq(min(1.5f, 2.0), 1.5), "math.min mixed float32/float64");
     check(approxEq(max(1.0f, 1.0000000001), 1.0000000001), "math.max mixed keeps double");
@@ -775,7 +775,7 @@ sq osMatrix() -> () {
     checkEqI(viola.os.lseek(rfd, 0, 0), 0, "os.lseek rewind");
     checkEqS(viola.os.read(rfd, 64), "hello", "os.read whole file");
     checkEqS(viola.os.read(rfd, 3), "", "os.read EOF -> empty");
-    // 开发疑问记录214二.14：lseek 失败改为抛可捕获异常（改前静默给-1；
+    // .ai_changes/0.1/214二.14：lseek 失败改为抛可捕获异常（改前静默给-1；
     // CPython 在Windows与Linux上都抛 OSError(EBADF)，即使count为0也一样——
     // 见 scratch_os214/crt_read0.c 的实测）。
     try {
@@ -870,7 +870,7 @@ sq osMatrix() -> () {
     checkEqU(viola.os.stat(fileA).st_size, 2, "os.stat size");
     check(viola.stat.S_ISREG(viola.os.stat(fileA).st_mode) == true, "os.stat st_mode regular");
     checkEqU(viola.os.lstat(fileA).st_size, 2, "os.lstat size");
-    // 开发疑问记录209二.6：stat 失败改为抛可捕获异常（原先返回各字段全为0的Stat，
+    // .ai_changes/0.1/209二.6：stat 失败改为抛可捕获异常（原先返回各字段全为0的Stat，
     // 这里原先是 "os.stat missing size -> 0" / "os.stat missing mode -> 0" 两条断言）。
     try {
         int64 missingSize = viola.os.stat(base + "/no_such_file").st_size;
@@ -882,7 +882,7 @@ sq osMatrix() -> () {
               "os.stat missing exception text carries the path");
     }
     check(viola.os.statvfs(".").f_namemax > 0, "os.statvfs f_namemax > 0");
-    // 开发疑问记录213二.5：statvfs 失败改为抛可捕获异常
+    // .ai_changes/0.1/213二.5：statvfs 失败改为抛可捕获异常
     // （原先返回各字段全为0的StatVFS，"os.statvfs missing -> 0"这条断言已被取代）
     try {
         viola.os.statvfs(base + "/no_such_file");
@@ -897,7 +897,7 @@ sq osMatrix() -> () {
     // ---- listdir ----
     check(viola.os.listdir(".").length() >= 0, "os.listdir returns array");
     checkEqU(viola.os.listdir(sub).length(), 0, "os.listdir empty dir");
-    // 开发疑问记录213二.5：listdir 的"目标不存在"由空数组改为抛异常
+    // .ai_changes/0.1/213二.5：listdir 的"目标不存在"由空数组改为抛异常
     // （212轮曾是"正常否定->空数组"，CPython在Windows上同样抛FileNotFoundError）
     try {
         viola.os.listdir(base + "/no_such_file");
@@ -1039,7 +1039,7 @@ sq osMatrix() -> () {
     // 本库在该平台上保持原状（no-op、恒不抛）。fchdir除外（214二.15）。
     // 215：**lchmod在Windows上不再是no-op**——CPython 3.14.7在该平台上有可用的
     // os.lchmod（改只读属性、缺失路径抛FileNotFoundError），本库改走chmod的实现
-    // （见开发疑问记录215）。
+    // （见.ai_changes/0.1/215）。
     viola.os.chmod(base, 0o777);
     if (isWin) {
         viola.os.chown(base, 0, 0);
@@ -1253,7 +1253,7 @@ sq osMatrix() -> () {
     string cwd = viola.os.getcwd();
     check(cwd.length() > 0, "os.getcwd non-empty");
     checkEqS(viola.os.getcwdb(), cwd, "os.getcwdb equals getcwd");
-    // chdir 失败改为抛可捕获异常（见开发疑问记录212二.22）：cwd 保持不变
+    // chdir 失败改为抛可捕获异常（见.ai_changes/0.1/212二.22）：cwd 保持不变
     try {
         viola.os.chdir(base + "/no_such_dir");
         check(false, "os.chdir to a missing directory throws");
@@ -1355,7 +1355,7 @@ sq pathMatrix() -> () {
     checkEqS(viola.os.path.dirname("dir/sub/file.txt"), "dir/sub", "path.dirname");
     checkEqS(viola.os.path.dirname("file.txt"), "", "path.dirname bare name");
     checkEqS(viola.os.path.dirname(""), "", "path.dirname empty");
-    // 驱动器相对路径与重复分隔符（照ntpath修正，见开发疑问记录206）：
+    // 驱动器相对路径与重复分隔符（照ntpath修正，见.ai_changes/0.1/206）：
     // 原先这些取值会丢掉"C:"前缀或把相对路径变成绝对路径。这一组是**ntpath
     // 专有**语义：POSIX上没有驱动器概念，posixpath.dirname("C:a")是空串、
     // basename("C:a")是"C:a"本身、join(["C:","a"])是"C:/a"，故分平台断言。
@@ -1428,7 +1428,7 @@ sq pathMatrix() -> () {
         check(viola.os.path.isabs("C:/x") == false, "posix path.isabs ignores a drive prefix");
     }
     if (isWin) {
-        // ntpath.isabs("/x")是false（单前导分隔符不算绝对，见开发疑问记录223二.13）
+        // ntpath.isabs("/x")是false（单前导分隔符不算绝对，见.ai_changes/0.1/223二.13）
         check(viola.os.path.isabs("/x") == false, "win path.isabs single separator is relative");
     } else {
         check(viola.os.path.isabs("/x") == true, "posix path.isabs rooted");
@@ -1505,7 +1505,7 @@ sq pathMatrix() -> () {
     }
     check(viola.os.path.samefile(f, f) == true, "path.samefile identical file");
     // 内嵌NUL：谓词族按CPython口径吞掉ValueError给false、不抛
-    // （见开发疑问记录212二.10：exists/isdir/isfile/islink一律吞，取值族仍抛）
+    // （见.ai_changes/0.1/212二.10：exists/isdir/isfile/islink一律吞，取值族仍抛）
     check(viola.os.path.exists("no_such_zz_${PID}\0tail") == false,
           "path.exists(NUL) returns false (CPython semantics)");
     check(viola.os.path.isfile("no_such_zz_${PID}\0tail") == false,
@@ -1553,7 +1553,7 @@ sq arrayMatrix() -> () {
     checkEqU(three[1:9].length(), 2, "array.Array slice clamps at end");
     checkEqU(three[0:2].length(), 2, "array.Array slice");
     checkEqI(three[0:2][1], 2, "array.Array slice element");
-    // 负索引与负数切片（见开发疑问记录205：手册"数组的访问与操作"）
+    // 负索引与负数切片（见.ai_changes/0.1/205：手册"数组的访问与操作"）
     checkEqI(three[-1], 3, "array.Array __getitem__ negative int");
     checkEqI(three[-3], 1, "array.Array __getitem__ -length");
     checkEqU(three[-2:].length(), 2, "array.Array negative open range");
@@ -1567,7 +1567,7 @@ sq arrayMatrix() -> () {
     checkEqU(three[1:100].length(), 2, "array.Array clamps the end");
     checkEqU(three[100:].length(), 0, "array.Array past the end is empty");
     checkEqU(three[3:1].length(), 0, "array.Array reversed range reads as empty");
-    // insert(-1,...)的负位置从末尾计数：插在末元素之前（见开发疑问记录206一.4(a)）
+    // insert(-1,...)的负位置从末尾计数：插在末元素之前（见.ai_changes/0.1/206一.4(a)）
     checkEqI(three.insert(-1, 9)[2], 9, "array.Array insert negative counts from the end");
     checkEqU(three.insert(-100, 9).length(), 4, "array.Array insert far negative length");
     checkEqU(three.insert(3, 9).length(), 4, "array.Array insert at end");

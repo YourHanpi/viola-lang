@@ -2,7 +2,7 @@ from viola.io import *;
 import viola.os;
 from viola.os import exit;
 import viola.lang.exception;
-// Viola 0.1 切片矩阵测试模板（slice_matrix，见开发疑问记录12.txt二.2与208）
+// Viola 0.1 切片矩阵测试模板（slice_matrix，见.ai_changes/0.1/207.txt二.2与208）
 // 覆盖 scratch_projects/p208_slice_spec.md（负步长按CPython语义）的全部规格点：
 //   读切片   数组与字符串**同一套**期望值：省略下界/上界、写出的负数下界/上界、
 //            越界边界按方向截断（不报错）、步长为正/为负/省略、下界写出0与
@@ -135,8 +135,8 @@ sq main() -> () {
     ${CHECK_FN}(${DUMP_FN}(${ARR}[-4:-1:2]) == "${D_NEG4_NEG1_2}", "a[-4:-1:2]");
 
     // ===================== 2. 数组：负步长（CPython语义） =====================
-    // 负步长原先一律报可捕获异常（开发疑问记录206一.5），本轮按CPython语义实现
-    // （补上hasStart字段，见开发疑问记录208）；下列每个期望值都由runner在
+    // 负步长原先一律报可捕获异常（.ai_changes/0.1/206一.5），本轮按CPython语义实现
+    // （补上hasStart字段，见.ai_changes/0.1/208）；下列每个期望值都由runner在
     // Python里对同一表达式求值得到
     ${CHECK_FN}(${DUMP_FN}(${ARR}[::-1]) == "${D_REV}", "a[::-1] reverses the whole array");
     ${CHECK_FN}(${DUMP_FN}(${ARR}[::-2]) == "${D_REV2}", "a[::-2]");

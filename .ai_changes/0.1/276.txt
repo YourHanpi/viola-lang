@@ -1,0 +1,110 @@
+Viola 0.1 开发疑问记录（第276条续记）
+
+承接：开发疑问记录/275.txt（原文件保留）。
+记录日期：2026-12-02。本地 master；未提交、未推送远程。
+本文件记录第276轮修复、剩余未决项与测试结果；275.txt及更早记录保持原文。
+本轮目标：0.2版本计划的第二个语法项——短lambda表达式
+（versions_dev_plan_zh.md"语法"：`(T1 arg1, T2 arg2, ...) ->
+(retExpr1, retExpr2, ...)`）。本轮完成其**地基**（闭包auto返回类型）与
+短lambda的勘察设计；短lambda本体（表达式位置的语法糖）留待下一轮。
+
+────────────────────────────────────────────────────────────────────────────
+一、本轮修复与语义决定
+
+1.【闭包auto返回类型】`auto f = sq(参数) -> (auto r) { ... };`落地：返回槽
+   声明为auto时，类型由**体内首次赋值的表达式**推断，函数完成后回填闭包
+   签名（FunctionTypeName的返回类型），闭包值类型、C签名与异步包装一致。
+   完整链路与各落点：
+   - 前端（global_parser._parse_type_name_list）：新参数allow_auto_returns，
+     **仅闭包**的返回表允许auto（_parse_func_decl按is_closure传入）；具名
+     函数与其它位置的auto维持既有拒绝（报错文案补"(or a closure return
+     slot)"）。返回表的TYPE_REF命令照旧被_parse_func_decl丢弃，无副作用。
+   - 后端（compiler_vm.__make_anonymous_decl）：匿名闭包声明载荷里的auto
+     直接构造AutoTypeName占位（不查符号表——auto不在符号表，原先会按
+     "Type auto not found"崩）。
+   - 返回槽（definition.SqDef.__init__）：既有机制原样工作——槽位
+     LocalVariableName带AutoTypeName、is_return=True、登记符号表并置
+     DECLARED状态。
+   - 推断（statement.AssignStmt.finish，新分支）：单目标、auto类型、
+     LocalVariableName且is_return时按赋值表达式resolve_auto_type。判据限定
+     is_return：普通auto变量没有裸声明（B24），赋值路径不会误入。重复赋值
+     由既有"已赋值"检查拦截，之后的赋值照常做类型检查。
+   - 回填（definition.SqDef.finish，置于_check_member_assignments之后、
+     _get_async_body之前）：按**签名侧**（decl.ret_types）筛AutoTypeName
+     ——槽位自身的type已随赋值被resolve改写，按它筛会漏掉（实测踩过）；
+     未能在体内定型的槽位报定向文案。回填须先于_get_async_body：异步包装
+     的返回槽解包语句按签名做赋值检查，签名残留的auto会触发
+     AutoTypeName.convertible_to的代理报错（实测定位，栈见本轮日志分析）。
+   - 类型注册（symbol.register_function_type）：未推断的auto经
+     _type_is_fully_concrete_deep判为**非具体**——含auto的占位签名不注册
+     typedef（回填后以具体类型重建并注册），代理属性不受影响。
+   - symbol.AutoTypeName：十个代理属性（c_alloc/c_assigning/c_calling、
+     convertible_to、instantiation、is_generic、is_object、short_name、
+     used_types）的未推断报错统一为_unresolved_error入口，报错文本带
+     属性名（原先一律"Can not infer type."，无法区分触发者——本轮调试
+     实测该文本的不可定位性直接促成了统一）。
+   - symbol.FunctionName.replace_return_types：以推断后的返回类型重建
+     FunctionTypeName（形参不变）。
+   实测：`auto inc = sq(int32 a) -> (auto r) { r = a + 1; }; print(inc(41)
+   .toString());`编译、链接、运行输出42。混合显式/auto返回、多返回待
+   短lambda本体一并模板化覆盖。
+
+2.【短lambda勘察与设计定型】（实现留待下轮）：
+   - 形态：`(T1 a, T2 b) -> (retExpr1, retExpr2)`（计划原文；参数带类型，
+     返回是括号包裹的表达式列表，多返回即元组形态）。
+   - 本质：表达式位置的语法糖——展开为匿名sq闭包（auto返回 + 糖生成的
+     槽名），命令流与_parse_closure_stmt同构（MAKE EXPR CLOSURE先行、
+     匿名DEF紧随、CALL SET_DEF挂接），Closure表达式即值。本轮的auto返回
+     机制正是该糖的地基；后端零新增。
+   - 语法歧义面：表达式位置`(`开头已服务括号表达式/元组/类型转换/函数类型
+     引用。判别规则定为"配平`)`后跟`->`且括号内是'类型 名'成对列表"——
+     函数类型引用`(int) -> (int)`（无参数名对）不满足成对判据、照走原路径
+     （泛型实参位置的函数类型本就不经表达式操作数入口）。零参`()`与
+     零参函数类型**完全同形**，短lambda故要求**至少一个参数**（零参请用
+     显式auto闭包），记录在案。
+   - 返回表：`(e1, e2)`即元组形态；空`()`拒绝（无返回用显式闭包）；
+     项是完整表达式（与花括号字面量同口径）。
+   - 与B9的关系：B9拒绝的是`sq`/`fn`关键字引导的操作数位置闭包字面量；
+     短lambda不用该关键字，无冲突。
+
+3.【fn的auto返回】维持拒绝（fn体经依赖排序与按需裁剪，auto槽位的赋值
+   语句可能被裁掉，推断时序不可靠），仅sq闭包开放。具名sq函数的auto返回
+   本轮未放开（应用面小、且具名符号登记链的类型解析是另一条路径），
+   候选下轮。
+
+────────────────────────────────────────────────────────────────────────────
+二、仍未解决/需谨慎观察
+
+1.【短lambda本体】按一.2的设计实现（前端解析+糖命令流+模板族+负向+手册
+   grammar/manual两处更新）。零参形式与函数类型同形的取舍（禁零参）请
+   用户确认；接收者位置（`(T x) -> e`(args)直接调用）暂不支持（可后接
+   后缀链的形态留作候选）。
+   ↑接收者位置应当有括号，零参数也应当支持。如果困难，可以提前引入`typevar`关键字，其中
+   `typevar expr`表示将`expr`视为类型表达式——在未来引入反射和动态类型时，会经常需要这个
+   关键字。
+
+2.【auto返回的边界】fn不开放（见一.3）；具名函数不开放；auto槽赋auto
+   类型表达式（自引用等）在回填处按定向文案拒绝；多返回与混合
+   （`-> (int32 a, auto b)`）机制上支持，覆盖测试随短lambda模板一并做。
+   ↑可以。
+
+3.【历史未决项承接】275.txt二.1..二.6（Hashable/泛型虚分派、字面量实参/
+   as/接收者扩展、满载超时系数、CRLF行尾规范提醒、os_walk_deep平台生成、
+   no-re工具范围、MSMC接入、双机协作等）全部保持未决。
+   ↑相关内容已经在本轮开始前完成审阅和批复，按照批复执行即可。本文件及未来的类似文件同理。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮测试结果与状态
+
+- auto返回探针（violac/scratch_test/auto_return_closure）：编译+GCC链接+
+  运行输出42，全链通过（含推断、回填、调用、toString）。
+- WSL/POSIX单元测试：19/19脚本全部通过（编译器核心改动后的回归，
+  run_test.py退出码0）。
+- 本轮修改Python文件py_compile通过。
+- 本轮未做两端模板全量重验（预期下一轮短lambda本体完成后与它一并做，
+  避免同一编译器区域连续两轮改动重复跑两次全量）；auto返回改动经
+  单元套件与探针验证，且其生效面（auto返回表）在既有套件中零出现
+  （既有用例不写auto返回——负向用例neg_auto_*维持拒绝路径）。
+- 本轮产物：scratch探针目录auto_return_closure（保留）；无新增模板/负向
+  （随短lambda本体一并补）。
+- 273.txt、274.txt、275.txt未修改；仅本地修改，未提交、未推送。

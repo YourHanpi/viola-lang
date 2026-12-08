@@ -54,7 +54,7 @@ def generate(project_id: str) -> None:
     content = content.replace("${SAFE_VAL}", str(random.randint(1, 20)))
     content = content.replace("${PRINT_MESSAGE}", f"Exceptions test #{pid} completed")
 
-    # (6)节：运行库异常分族（见开发疑问记录227）——名字按project_id随机化
+    # (6)节：运行库异常分族（见.ai_changes/0.1/227）——名字按project_id随机化
     content = content.replace("${FAM_LEVEL_FUNC}", f"famLevel_{pid}")
     content = content.replace("${FAM_CHECK_FUNC}", f"famCheck_{pid}")
     content = content.replace("${FAM_OPEN_FUNC}", f"famOpen_{pid}")
@@ -83,7 +83,7 @@ def generate(project_id: str) -> None:
     content = content.replace("${FAM_MSG}", f"fam-msg-{pid}")
     content = content.replace("${FAM_MSG2}", f"fam-msg2-{pid}")
 
-    # (7)节：LookupError与TypeError（见开发疑问记录228）
+    # (7)节：LookupError与TypeError（见.ai_changes/0.1/228）
     content = content.replace("${FAM_LOOKUP_FUNC}", f"famLookup_{pid}")
     content = content.replace("${FAM_LOOKUP_VAR}", f"famLookupVar_{pid}")
     content = content.replace("${FAM_ARRAY3}", f"famArr3_{pid}")
@@ -95,7 +95,7 @@ def generate(project_id: str) -> None:
     content = content.replace("${FAM_MSG3}", f"fam-msg3-{pid}")
     content = content.replace("${FAM_MSG4}", f"fam-msg4-{pid}")
 
-    # (8)节：catch体内throw的上下文链（见开发疑问记录229一.34）
+    # (8)节：catch体内throw的上下文链（见.ai_changes/0.1/229一.34）
     for suffix, value in (
         ("FAM_CTX_A", f"famCtxA_{pid}"), ("FAM_CTX_B", f"famCtxB_{pid}"),
         ("FAM_CTX_C", f"famCtxC_{pid}"),

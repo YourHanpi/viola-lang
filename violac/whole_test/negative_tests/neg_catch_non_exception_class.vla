@@ -1,6 +1,6 @@
 // catch子句的类型必须是异常族（判据与throw同一句convertible_to(ExceptionTypeName)，
-// 见开发疑问记录232二.1的答复"应当拒绝"）：写一个非异常类时该子句永不匹配
-// （异常对象与它的类型信息不同族），是死代码——原先照常编过（见开发疑问记录231五.4）。
+// 见.ai_changes/0.1/232二.1的答复"应当拒绝"）：写一个非异常类时该子句永不匹配
+// （异常对象与它的类型信息不同族），是死代码——原先照常编过（见.ai_changes/0.1/231五.4）。
 // 期望报错：cannot be caught: only viola.lang.exception.Exception and its subclasses can be a catch type
 import viola.lang.exception;
 

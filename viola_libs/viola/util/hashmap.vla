@@ -9,7 +9,7 @@
 //   set::<E>(hasher)。模块成员引用须带完整点路径前缀（与viola.os等的口径一致）。
 //   字典/集合花括号字面量`{k: v}`/`{e}`/`{}`按期望类型展开为autoDict/autoSet
 //   +链式put/add（275轮起；278轮起走泛型特化的自动构造）。
-// 269轮新增API（开发疑问记录269；语义不变）：
+// 269轮新增API（.ai_changes/0.1/269；语义不变）：
 //   dict.get(key, default)（键缺失时返回default）、dict.putAll(keys, values)、
 //   hashmap.fromPairs::<K, V>(keys, values, hasher)、set.addAll(values)、
 //   set.removeAll(values)。
@@ -71,7 +71,7 @@
 //     稳定报"Type trieNode::<K,V>[] not found"（报错位置落在导入方模块、
 //     行号为0），把类挪到文件前部并重写后消失；最终内容在多个工程目录与模块
 //     名下都能稳定编译。若再遇到同类报错，先清缓存重编（--clear-cache）并把
-//     类定义挪到签名引用者之前，见开发疑问记录75。
+//     类定义挪到签名引用者之前，见.ai_changes/0.1/75。
 //
 // 哈希默认按键类型派发（278轮泛型特化，见文件头）；自定义键类型用带哈希器的
 // 构造传入。内置的hashString/hashInt64/hashBool是便利工厂（可单独取用）。
@@ -684,7 +684,7 @@ class dict::<K, V> {
     }
 
     // 取键对应的值；键不存在时返回defaultValue而不是V的零值（269轮新增，
-    // 开发疑问记录269）。与get(key)重载并存：两参形式用于"缺失给默认值"，
+    // .ai_changes/0.1/269）。与get(key)重载并存：两参形式用于"缺失给默认值"，
     // 避免"缺失给零值"与"存的就是零值"的歧义。
     public sq get(K key, V defaultValue) -> (V result) {
         uint64 hash = this.hasher(key);
@@ -695,7 +695,7 @@ class dict::<K, V> {
         }
     }
 
-    // 批量插入或替换（269轮新增，开发疑问记录269）。函数式语义不变：内部
+    // 批量插入或替换（269轮新增，.ai_changes/0.1/269）。函数式语义不变：内部
     // 仍逐个put（每步返回新对象），本方法只是批量入口。keys与values长度
     // 不等抛ValueError。
     public sq putAll(K[] keys, V[] values) -> (dict::<K, V> result) {
@@ -758,14 +758,14 @@ class set::<E> {
         };
     }
 
-    // 批量加入元素（269轮新增，开发疑问记录269）。函数式语义不变：内部
+    // 批量加入元素（269轮新增，.ai_changes/0.1/269）。函数式语义不变：内部
     // 仍逐个add（每步返回新对象），本方法只是批量入口；重复元素按集合
     // 语义去重。
     public sq addAll(E[] values) -> (set::<E> result) {
         result = addAllTo::<E>(this, values, 0u64);
     }
 
-    // 批量删除元素（269轮新增，开发疑问记录269）。函数式语义不变：内部
+    // 批量删除元素（269轮新增，.ai_changes/0.1/269）。函数式语义不变：内部
     // 仍逐个remove；不存在的元素按remove的既有口径跳过。
     public sq removeAll(E[] values) -> (set::<E> result) {
         result = removeAllFrom::<E>(this, values, 0u64);
@@ -891,7 +891,7 @@ fn removeAllFrom::<E>(set::<E> acc, E[] values, uint64 index) -> (set::<E> resul
     }
 }
 
-// 批量建表（269轮新增，开发疑问记录269）：键值成对给出，等价于空表上逐个
+// 批量建表（269轮新增，.ai_changes/0.1/269）：键值成对给出，等价于空表上逐个
 // put；重复的键按put语义取最后一次的值。keys与values长度不等抛ValueError。
 // （270轮起不再按容量预算建表——trie没有容量概念。）
 sq fromPairs::<K, V>(K[] keys, V[] values, (K) -> (uint64) hasher) -> (dict::<K, V> result) {

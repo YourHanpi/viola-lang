@@ -1,5 +1,5 @@
 // （析构不再由用户书写：成员释放与对象回收由编译器生成的尾部完成，
-//   `del(super)`已删除，见开发疑问记录216二.11）
+//   `del(super)`已删除，见.ai_changes/0.1/216二.11）
 wrapper class W1 {
     unsafe uint32 raw;
     public sq __new__() -> (this) {

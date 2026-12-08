@@ -1,4 +1,4 @@
-// 泛型方法的调用必须给出类型实参（见开发疑问记录210二.12）：
+// 泛型方法的调用必须给出类型实参（见.ai_changes/0.1/210二.12）：
 // 方法自身声明了泛型参数时，其模板不参与按形参表的匹配（见SymbolTable.
 // find_methods），省略`::<...>`时无法确定要实例化到哪个具体类型上。
 // 期望报错：Method identity is generic: explicit type arguments are required (write identity::<T>(...)).

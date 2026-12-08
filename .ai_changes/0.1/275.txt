@@ -1,0 +1,139 @@
+Viola 0.1 开发疑问记录（第275条续记）
+
+承接：开发疑问记录/274.txt（原文件保留）。
+记录日期：2026-12-02。本地 master；未提交、未推送远程。
+本文件记录第275轮修复、剩余未决项与测试结果；274.txt及更早记录保持原文。
+本轮目标：0.2版本计划的第一个功能项——字典与集合的字面量语法（配合
+viola.util.hashmap既有的dict/set库类，见versions_dev_plan_zh.md"语法"与
+"运行库·viola.util.hashmap"）。
+
+────────────────────────────────────────────────────────────────────────────
+一、本轮修复与语义决定
+
+1.【0.2·字典/集合花括号字面量】`{键: 值, ...}`（字典形态）、`{元素, ...}`
+   （集合形态）与`{}`（空字面量，按期望类型消解）落地，完整链路：
+   - 前端（expression_parser._parse_brace_literal，替换原980行的"将来加入"
+     TODO占位）：项是完整表达式，三目条件内的冒号由_parse_expr_ends_with的
+     QUESTION计数保护、不截断项；同一字面量内两种形态混用报定向错误；空项
+     （`{,}`、`{k:}`、`{:v}`）按"缺少表达式"或Unexpected token拒绝；尾随逗号
+     与数组字面量同一口径。语句位置的`{`保持块语句语义（与对象更新块的
+     `=>`引导互不冲突）。
+   - 后端（expression.BraceRef）：字面量是**语法糖**——期望类型已知的位置
+     （变量声明、赋值目标、类静态属性初值）由statement.infer_brace_literal_
+     type整体替换为"viola.util.hashmap工厂调用+链式put/add"（expand_brace_
+     literal：按键类型选默认哈希工厂；字典工厂是泛型::<V>，按期望类型的V经
+     get_generic_func_instance实例化；put/add链每步返回新对象，与函数式容器
+     语义一致；重复键后者覆盖前者）。替换后本节点从表达式树消失，类型检查
+     与代码生成走既有调用链路径（展开器按CallOp.set_func的既有约定组装：
+     方法调用先加实参再设被调方，避免"Method not found: .put()"）。
+   - 期望类型未知时（auto声明、无类型的上下文）BraceRef.return_type报定向
+     文案；字面量作为方法调用接收者（`{...}.get(k)`）与as转换没有类型下推，
+     同样不支持（见二.2）。
+   - 键类型默认哈希集：string、int32、int64、uint32、uint64、bool——与
+     hashmap.vla的工厂一一对应（newStringDict/newIntDict/newBoolDict等既有，
+     本轮补int32/uint32/uint64三组，见下条）。其它键类型报错并提示用
+     dict::<K, V>(哈希器)/set::<E>(哈希器)显式构造。
+   - 文档：grammar_zh.md的5.3节EBNF与语义说明、manual_zh.md的"集合数据
+     类型"与"字面量"章节均已更新（含示例与限制说明）。
+
+2.【运行库·数值键哈希与工厂】hashmap.vla新增hashInt32/hashUint32
+   （升位到int64复用hashInt64，值无损）、hashUint64（哈希自身位模式——
+   (as int64)对>INT64_MAX的uint64是错误转换，不能那样写）与
+   newInt32Dict/newUint32Dict/newUint64Dict、newInt32Set/newUint32Set/
+   newUint64Set。uint64高位键（含UINT64_MAX）实测能正确路由找回（trie按
+   位分段）。文件头的用法示例同步修正为全路径前缀
+   （viola.util.hashmap.，与viola.os等口径一致；原示例的短前缀写法
+   会被拒绝为"Name hashmap is not defined"）。
+
+3.【grammar_zh.md的CRLF事件】本轮收尾检查时发现该文件被整文件CRLF化
+   （981行全为CRLF、0行LF，git diff因此显示981/968行的大改且全部行报
+   trailing whitespace）。这不是本轮编辑造成（本轮只改5.3节两处）：应是
+   记录审阅期间某个编辑器以CRLF重存了该文件。已做纯行尾规范化（CRLF→LF，
+   内容不动），git diff --check恢复干净，grammar_zh.md相对HEAD的真实改动
+   回到本轮的15行。请用户留意所用电导/编辑器的行尾设置（仓库为LF；
+   若再次整文件CRLF化，diff噪声会掩盖真实改动）。
+
+4.【模板与负向测试】新增dict_set模板族（template/dict_set/main.vla +
+   template_runner/dict_set.py，8个变体按project_id随机化期望值；覆盖
+   dict/set字面量、空字面量、尾随逗号、重复键覆盖、字面量与链式put/add
+   交替、uint64高位键；变体生成遵守单赋值语义——曾因在模板里写
+   `x = x.put(...)`重赋值被"Variable is already assigned"拒绝，改为
+   新变量链接链式调用）；负向用例7个（auto、非dict/set期望、两种形态
+   混用、dict形态给set期望、float键无默认哈希、值表达式缺失）。scratch
+   探针工程保留于violac/scratch_test（brace_literals/numeric_hash_
+   factories/hash_probe2/uint64_literal_probe）。
+
+────────────────────────────────────────────────────────────────────────────
+二、仍未解决/需谨慎观察
+
+1.【类类型键与Hashable/泛型虚分派】类、数组、元组等键类型的字面量默认
+   哈希需要"按K自动派发哈希"，即0.2计划的interface Hashable（fn hash() ->
+   (uint32)），而其完整落地依赖泛型抽象方法虚分派/接口约束检查（274.txt
+   二.7的承接项）。当前字面量对这类键按定向错误拒绝并提示显式传哈希器；
+   Hashable接口定义与uint32→uint64扩散函数待泛型虚分派专项一并设计
+   （273.txt二.2的统一设计问题保持未决）。
+   ↑需要先实现泛型特化，然后用基本数据类型的值直接作为哈希值。
+
+2.【字面量的已知边界】方法调用接收者位置（`{...}.get(k)`）、as转换
+   （(as dict::<K,V>) {...}）、实参位置的字面量暂无类型下推，均报"needs
+   an explicit dict/set type"（实参下推可下轮仿数组实参路径接入）；
+   窄整数（int8/16、uint8/16）与浮点键不在默认哈希集；字面量项表达式里的
+   空段（`{k:}`）走通用Unexpected token而非定向文案。这些是候选改进，
+   不是正确性缺口。
+   ↑可以改进，但优先级不高。
+
+3.【满载下的超时预算】本轮两端全量复现多起满载超时：WSL侧[180,240)片
+   （hashmap270trie巨型工程，7200秒工具上限被SIGTERM，56+4补跑全过）；
+   Windows侧编译器阶段900秒预算在4-5路满载时不够（hashmap270trie_4、
+   newapi268_0、equality_4..5），**低载复验全部通过**——与274.txt二.5
+   （zig/gcc满载超时系数）与274.txt二.6同源。候选方案保持：给并行跑板加
+   超时系数，或把"超时失败低载复验"固化为跑板流程的一部分（本轮按后者）。
+   ↑可以保持按后者。
+
+4.【concurrency_hunt_6的运行期时序】Windows满载分片中该工程偶发
+   "grm handler boom"（GRM故障注入探针），单跑复验通过。全量并行下的
+   GRM时序敏感是既知观察（非本轮代码回归），记录备查。
+   ↑确认。
+
+5.【grammar_zh.md的行尾规范】见一.3。若后续diff再次整文件噪声化，
+   先查行尾再读内容。
+   ↑确认。
+
+6.【历史未决项承接】274.txt二.1..二.8（no-re工具脚本范围、os_walk_deep
+   平台生成、zig入PATH与版本统一、MSVC接入价值、双机协作、Hashable/
+   JSON深层用例/0.2各项）全部保持未决，请用户按优先级裁定。
+   ↑在274.txt中已经给出了相关答复。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮测试结果与状态
+
+- WSL/GCC模板套件：按WSL宿主重新生成（95 runner×8=760目录，含新dict_set
+  8个；POSIX-only的os_walk_deep_0..7恢复在套件；Windows-only的
+  concurrency_hunt在WSL跳过）→ **752/752全部通过**（60/片分片；唯一
+  [180,240)片触及7200秒工具上限，SIGTERM不计失败，56个已确认+4个补跑
+  全过）。dict_set_0..7两端全过。
+- Windows/zig 0.17.1模板套件：按Windows宿主重新生成（760目录，
+  os_walk_deep_8个移出备份后删除）→ **752/752全部通过**（30/片；满载
+  超时/时序3项hashmap270trie_4、newapi268_0、equality_4..5与
+  concurrency_hunt_6均在低载复验通过；分片跑板用VIOLA_ZIG_SHARED_CACHE
+  共享缓存，结束清理约3.7GB）。
+- 负向测试：TOTAL 346，PASS 346，FAIL []（含本轮新增neg_brace_literal_*
+  七项）。
+- WSL/POSIX CPython 3.14.4单元测试：19/19脚本全部通过。
+- Windows CPython 3.14.7（.venv）单元测试：19/19脚本全部通过（HashMap
+  C助手因未设VIOLA_CC跳过、POSIX UID/GID用例按平台跳过）。
+- 严格增量编译重放：跳过6模块、第二次产物输出与第一次一致（编译器核心
+  改动后复验）。
+- 运行库声明检查：337条声明一致，native_async.c与生成器输出逐字节一致，
+  ClassTypeInfo的16处位置初始化器匹配8字段（hashmap.vla本轮新增均为
+  Viola层函数，不涉及C声明面）。
+- dict/set字面量scratch端到端：16/16（字符串/int32/uint64键、空容器、
+  尾随逗号、赋值位置、重复键覆盖）。
+- 本轮修改Python文件py_compile通过；git diff --check通过（grammar_zh.md
+  的CRLF规范化后）。
+- 清理：模板工程752×2个缓存/日志目录、scratch探针缓存、工作区缓存/
+  日志、zig共享缓存约3.7GB、os_walk_deep备份与临时脚本；无残留编译锁；
+  测试源文件保留（含scratch探针）。
+- template_projects当前为Windows宿主生成（win32标记，含concurrency_hunt、
+  不含os_walk_deep）：WSL下轮跑板前按既有流程重新执行generate_test.py。
+- 273.txt、274.txt未修改；仅本地修改，未提交、未推送。

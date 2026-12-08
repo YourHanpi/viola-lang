@@ -13,7 +13,7 @@
 typedef struct viola$lang$string$$array {
     viola$lang$atomic_uint32 $refCount;
     viola$lang$ptr $parent;
-    /* 指向viola$lang$string$$array$$tag（定义见runtime.c，见开发疑问记录216） */
+    /* 指向viola$lang$string$$array$$tag（定义见runtime.c，见.ai_changes/0.1/216） */
     viola$lang$ptr $$vtable;
     viola$lang$string **data;
     viola$lang$uint64 size;
@@ -36,15 +36,15 @@ int viola$lang$string$equals(const viola$lang$string *a, const viola$lang$string
 
 /* 按"字节缓冲区+字节数"构造字符串（长度不依赖strlen，故内容可含U+0000）。
    读文件等已知道真实长度的场合用它，不能用fromCharString（strlen在第一个
-   0字节处停下，字符串被截断，见开发疑问记录205）。 */
+   0字节处停下，字符串被截断，见.ai_changes/0.1/205）。 */
 viola$lang$string *viola$lang$string$fromCharStringN(const char *str, size_t len);
 
-/* 由静态存储的UTF-16码元数组构造字符串（见开发疑问记录205）：不复制数据，
+/* 由静态存储的UTF-16码元数组构造字符串（见.ai_changes/0.1/205）：不复制数据，
    data直接指向传入的数组（length为0时data=NULL），析构时不释放该数组。
    编译器生成的字符串字面量用它（数据放在static数组里）。 */
 viola$lang$string *viola$lang$string$fromStaticData(const viola$lang$uint16 *data, size_t length);
 
-/* 由**拥有所有权**的UTF-16码元数组构造字符串（见开发疑问记录263）：
+/* 由**拥有所有权**的UTF-16码元数组构造字符串（见.ai_changes/0.1/263）：
    data按堆分配、字符串对象接管它，析构时释放（$dataStatic=0）；length为0时
    释放data并置data为NULL。编译器生成的数组toString据此把逐元素渲染的片段
    一次拼接进一个缓冲区（字符串内容不可变，故可安全接管）。 */
@@ -207,7 +207,7 @@ void viola$lang$string$decode$_0(viola$lang$uint8$$array *data, viola$lang$strin
 void viola$lang$string$decode$_1(viola$lang$uint8$$array *data, viola$lang$string *encoding,
                                  viola$lang$string **result, viola$threads$Listener *listener);
 
-/* 第269轮新增（CPython对齐，见开发疑问记录269）：
+/* 第269轮新增（CPython对齐，见.ai_changes/0.1/269）：
    capitalize/title/casefold只映射ASCII字母（与lower/upper/swapcase的既有
    口径一致，非ASCII码点原样保留，属已知偏离）；center的填充字符取fillChar的
    第一个码元（空串按空格，与ljust/rjust同）；partition按首次出现切成三段
@@ -234,7 +234,7 @@ void viola$lang$string$rpartition$_0(viola$lang$string *_this, viola$lang$string
                                      viola$threads$Listener *listener);
 
 /* 值到字符串的转换（x.toString()按x的静态类型解析到这些静态函数，
-   见开发疑问记录166）。参数为值本身，结果为新建的字符串。 */
+   见.ai_changes/0.1/166）。参数为值本身，结果为新建的字符串。 */
 void viola$lang$string$_int32ToString$_0(viola$lang$int32 value, viola$lang$string **result,
                                          viola$threads$Listener *listener);
 void viola$lang$string$_int64ToString$_0(viola$lang$int64 value, viola$lang$string **result,
@@ -250,23 +250,23 @@ void viola$lang$string$_boolToString$_0(viola$lang$bool value, viola$lang$string
 void viola$lang$string$_stringToString$_0(viola$lang$string *value, viola$lang$string **result,
                                           viola$threads$Listener *listener);
 /* 容器（数组/元组）toString里的字符串元素：单引号包裹并转义的形态
-   （`'ab'`、`'a\nb'`、空串与NULL都是`''`，见开发疑问记录263）。 */
+   （`'ab'`、`'a\nb'`、空串与NULL都是`''`，见.ai_changes/0.1/263）。 */
 void viola$lang$string$_quotedToString$_0(viola$lang$string *value, viola$lang$string **result,
                                           viola$threads$Listener *listener);
-/* 未定义toString的类的默认转换（形参为对象的void *，见开发疑问记录175(b)/196） */
+/* 未定义toString的类的默认转换（形参为对象的void *，见.ai_changes/0.1/175(b)/196） */
 void viola$lang$string$_objectToString$_0(viola$lang$ptr value, viola$lang$string **result,
                                           viola$threads$Listener *listener);
 
 /* 空串单例：NULL即空串（手册把null列为string的合法值、口径是空串）的归一目标。
    定义见string.c；该对象永不释放（析构只递减它$parent指向的静态计数）。 */
 extern viola$lang$string *viola$lang$string$empty;
-/* 把可能是NULL的string归一为非空：NULL按空串口径参与运算（见开发疑问记录234）。
+/* 把可能是NULL的string归一为非空：NULL按空串口径参与运算（见.ai_changes/0.1/234）。
    各入口在函数体开头对本函数收到的string参数做一次归一，之后按空串的既有逻辑
    执行；非NULL值时本宏是恒等（编译后无开销）。 */
 #define VIOLA_STRING_NONNULL(s) ((s) == NULL ? viola$lang$string$empty : (s))
 /* 失败报文里嵌入字符串参数的C文本（调用方free）。NULL归一来的空串
    （viola$lang$string$empty）显示为"<NULL>"，与用户显式给出的空串（''）区分开
-   （见开发疑问记录235二.6：39.txt的答复"考虑把其中的'显式空串'（''）替换为
+   （见.ai_changes/0.1/235二.6：234.txt的答复"考虑把其中的'显式空串'（''）替换为
    <NULL>或类似"）；其余与toCharString一致（NULL先经其归一为空串、不返回NULL）。
    empty单例只由
    VIOLA_STRING_NONNULL产出，故指针相等即"来自NULL"。仅用于**报文**：参与运算

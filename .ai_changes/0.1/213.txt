@@ -1,0 +1,550 @@
+Viola 0.1 当前仍存在的开发疑问（第213条汇总）
+
+来源：212.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实，或在下注明）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-25（本轮自2026-09-25下午起）。
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录213"（即本文件）。注意：本轮落实的212.txt各条，代码注释仍按原编号引用
+（如212.txt二.9写作"见开发疑问记录213二.9"）。
+本轮由多路会话并行工作（主会话 + io库/os库/前端/后端子会话），按主题汇总。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接212.txt与本轮新记录）
+
+1. 【212.txt一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2，本轮未动）。
+2. 【212.txt一.2】线程相关、0.1已接受的语义（本轮未动）：(a)删到只剩主线程时队列里
+   未被领取的异步任务无人执行；(b)`retireIdleTopOne`刻意不释放退役线程对象；
+   (c)`reportPendingExceptions`的等待无上限。
+3. 【212.txt一.3】`tuple`/数组的其它类型检查缺口（数组套数组元素类型不匹配等，
+   开发疑问记录158的既有缺口）本轮未动。
+4. 【212.txt一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发，未动。
+5. 【212.txt一.5】zig缓存命中时不回放C诊断、`zig cc`手工调用路径写法不一致报
+   `CacheCheckFailed`：环境备忘，未动。
+6. 【212.txt一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+7. 【212.txt一.7】重复赋值的报错位置：`set_assigned`一条已统一（212轮），
+   `set_declared`/`set_async_assigned`同族检查**仍未**附上声明位置（本轮未动，
+   见"二"第15条）。
+8. 【212.txt一.13】跨模块类登记表的**只增不减**（删掉重写子类后仍保守不优化，
+   直到工作区缓存被清空）：本轮未动。
+9. 【本轮新记录，见"五"第6条(a)】glibc把`st_atime`/`st_mtime`/`st_ctime`定义成宏，
+   与`viola.os.Stat`的同名成员相撞：生成C的结构体声明、`offsetof`布局检查与
+   os.c的读写都会把宏展开，**Linux/WSL上运行库编不过**（此前本工程只在Windows
+   上构建过，故一直没暴露）。本轮由os会话按"运行时侧取消宏"修掉（见"三"第10条），
+   但"编译器是否该给成员名做宏安全的改名"这一层**仍未定**，见"二"第3条。
+10.【本轮新记录】POSIX构建下gcc对运行库报`-Wunused-result`告警（`os.c`里
+   `fchmodat`/`fchown`/`chroot`等忽略返回值处，zig cc/clang不报）：未处理，
+   不影响编译产物（只是告警）。
+11.【本轮新记录，见"五"第8条】"使用未赋值的变量"检查的**判据边界**：只报"在
+   本函数体内从未被赋值过"的局部变量被读取——分支/循环里赋值过就不报（不做
+   流敏感分析）、被`cpart`文本提到过的不报、全局变量不报。是否要更细的分析见
+   "二"第2条。
+12.【本轮新记录】`viola.io`的`read`/`readBytes`新增`length`参数后**没有**"读取
+   长度"返回槽（多返回值要求调用方全部接收，加槽会破坏全部既有调用点），
+   见"二"第6条。
+13.【本轮新记录，见"五"第10条】写产物阶段**仍有两类**深度线性的C栈消耗（二.8只
+   改掉了"经C层回调的迭代"那一类）：①下降路径上**多态接收者**的`@property`读取
+   （`stmt.text`/`stmt.declared_variables`等；接收者类型混杂时CPython的属性特化
+   缓存失效、getter由C层回调，每层约1.4kB、真实语句树约3.6kB）→ 约2000层封顶；
+   ②`variables_states`/`used_variables`自身的下降（每层约1.4kB）。是否处理见
+   "二"第20~24条。**当前500层上限下不构成实际影响**（且C工具链在约253层就先卡住，
+   见"一"第14条与"五"第9条）。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+1. 【主会话】`cname`关键字已按212.txt二.4的答复移除，改为`= cpart sq <C名>;`
+   （见"三"第1条）。**C名含`$`时只能写成字符串**（`= cpart sq "viola$io$file$read";`），
+   因为`$`不是本语言的标识符字符；裸标识符形式（`= cpart sq addOne;`）用于不含`$`
+   的C名。是否接受"含`$`的C名写字符串"这一形式？另一种做法是给词法加上`$`作为
+   标识符字符（可写裸名），但那会波及`cpart`文本里`名$c`的既约约定与既有的
+   名字解析，改动面大得多。我倾向保留字符串形式。
+   ↑保留字符串即可。
+2. 【主会话】"使用未赋值的变量"检查（见"三"第3条）取**保守方向**：只要变量在
+   函数体内被赋值过（哪怕只在某个分支/循环里）就不报。于是
+   `int32 x; if (c) { x = 1; } use(x);`不报（实际可能未赋值）。要不要做流敏感的
+   "可能未赋值"分析（会引入误报风险，且`fn`函数体的语句按依赖排序渲染、
+   源码顺序不等于执行顺序）？我建议不做。
+   ↑先不做。
+3. 【主会话】glibc宏与成员名相撞（见"一"第9条）本轮修在**运行时侧**（os.c在系统
+   include之后`#undef`这三个宏，读`struct stat`改走`st_atim.tv_sec`一类平台取法）。
+   要不要在**编译器**层再做一层兜底（对撞上系统宏的成员名做改名，像C关键字那样）？
+   编译器无法预知包含哪些系统头，做起来代价大、收益不明确，我建议只在运行时侧修，
+   并在手册里记一条"用系统宏名当成员名要小心"。另：tt_live的macOS分支
+   （`malloc_zone_statistics`）本机无环境、**未实测**，是否需要？
+   ↑可以这么做。
+4. 【主会话】语句块嵌套上限500的依据（写产物阶段经C层的递归）本轮已按212.txt二.8
+   改成显式栈（见"三"第11条），**上限数值未动**。但前端会话本轮实测出**另一层限制**
+   （见"五"第9条）：生成的C里嵌套块是嵌套的`do { ... } while(0);`，clang
+   （`zig cc`的内核）默认`-fbracket-depth=256`——253层的产物能走完全流程、254层在
+   **C编译阶段**被拒（`bracket nesting level exceeded maximum of 256`）。也就是说
+   全流程的语句块上限约253层，**比编译器自己的500层低**：把常量抬到1000不会真的
+   多支持任何程序。要不要（a）把常量降到与C工具链一致（约250层，让报错来自编译器
+   而不是C编译器）、（b）给C编译阶段的命令行补`-fbracket-depth=<更大值>`、
+   （c）改生成形态（块不生成嵌套的`do/while(0)`）、还是（d）维持现状只在手册写明？
+   我倾向（b）+（d）：补一个够大的`-fbracket-depth`（跑板脚本已由前端会话加），
+   手册写明实际上限。
+   ↑按（a）处理。
+5. 【主会话】本轮为"使用未赋值的变量"新增了两条负向用例
+   （`neg_use_unassigned_object`/`neg_use_unassigned_int`），负向用例总数由88变为90
+   （前端会话另加`neg_nesting_too_deep_paren`，见"四"）。是否需要为"编译器看得见
+   范围的NULL解引用"补一条**运行期**兜底（在方法调用点检查接收者非空、报可捕获
+   异常而不是0xC0000005崩溃）？
+   ↑可以。
+6. 【io会话】`read`/`readBytes`的`length`单位取**字节**（与readBytes/write、以及
+   既有的"长度由实际字节数决定"口径一致，实现上就是二进制流的字节数）。CPython
+   文本模式的`read(n)`按**字符**计，于是`read(f, 3)`在含多字节字符的文件上可能给出
+   "半个字符"（已在io.vla与手册写明截断口径）。是否接受"字节"这一单位？
+   ↑可以。
+7. 【io会话】没有"读取长度"返回槽（理由见"一"第12条）：`readBytes(...).length()`
+   精确等于读到的字节数；`read(...).length()`只是**码元数**（UTF-8解码不保长度）。
+   是否需要旁路API（如`readWithCount(file, int64) -> (string result, int64 count)`，
+   或`file.position()`/`file.bytesRead()`一类）来精确拿到"这次读了多少字节"？
+   ↑可以增加一个返回值。
+8. 【io会话】`length == 0`在**已关闭的描述符上也不报错**（实测CPython 3.14.7的
+   `read(0)`正是给`b''`而不报错，故按CPython口径实现）。这个对"底层描述符已关闭
+   必须抛异常"的例外是否认可？
+   ↑考虑与CPython保持一致。
+9. 【io会话】读取失败时`read`给空串、`readBytes`给空数组（读到的部分数据丢弃），
+   即"结果是确定的空值"。另一种口径是"把读到的部分数据交给调用方、同时抛异常"。
+   确认取"确定的空值"？
+   ↑我打算取后者。
+10.【io会话】未捕获的读取失败 + 局部句柄析构失败时，最终打印出来的是
+   `close failed: ...`（栈展开期析构异常顶掉了先抛的读取异常；两条都可捕获）。
+   要不要让**先抛的那条**优先，或像`$suppressed`那样把两条一起报告？
+   ↑可以。
+11.【io会话】212.txt二.12（析构中`fclose`失败的异常文本带上"句柄在哪一行创建"）
+   本轮**未落地**：运行时没有任何可用的"对象创建位置"记录机制——`viola$threads$Mark`
+   是只写的调试标记（`$$_PATH`当前是`#define $$_PATH NULL`，运行库里无人读它）、
+   `Exception`只有`message`+`$suppressed`。最小改法要动四处：threads.h加"取栈顶Mark"
+   的取用口、`struct viola$io$file`加位置字段、**编译器**把源路径真正发出来
+   （`$$_PATH`现在是NULL）、os.c的`fdopen`/`popen`两个入口。是否要做、做到哪一层
+   （只做`open`、只记行号、还是先搁置）？
+   ↑可以先搁置。
+12.【主会话】`set_declared`/`set_async_assigned`的报错位置（见"一"第7条）是否
+   与`set_assigned`统一（指向**本次声明/赋值处**并在消息里附上先前的声明位置）？
+   这是纯诊断质量的改动、不改语义，我建议统一。
+   ↑可以。
+13.【前端会话】语句块的计数把**函数体自身**也算一层，于是"函数体内最多写499层块"，
+   而常量与手册写的是"500层"。这是有意的（函数体也是一个块），还是该把函数体那层
+   排除、让"500层块"真的可写？（本轮已在手册与`_parse_block_stmt`的注释里写明
+   499这个实际边界。）
+   ↑函数体内部仍然可能有函数体，即闭包。因此应当是“从文件级作用域算起是500层”。
+14.【os会话】本轮只按212.txt二.5点名的11个接口统一为抛出，**其余仍按0.1口径吞掉
+   失败、返回约定值**：`dup2`(-1)、`closerange`、`lseek`(-1)、`read`(空串)、
+   `fpathconf`/`pathconf`(-1)、`readlink`(空串)、`ttyname`(空串)、`isatty`(false)、
+   `tcgetpgrp`(-1)、`openpty`(-1)、`pipe`、`access`(false)，以及仅POSIX的
+   `chown`/`chroot`/`fchmod`/`fchown`/`fdatasync`/`lchmod`/`lchown`。**下一轮是否也
+   统一为抛出？**（Windows上其中多数是handleNoop/handleUnsupported，改了不影响
+   Windows；Linux/BSD上会真抛。顺带：glibc下os.c剩余的5条`-Wunused-result`告警正
+   来自这批"保留"项，若一并抛出，告警会自然消失。）
+   ↑请尽可能统一。
+15.【os会话】`fchdir`在Windows上是no-op、恒不抛（该平台没有fchdir），在POSIX上失败
+   会抛（EBADF/ENOTDIR）——**这个平台差异是否接受？** 另：`getcwd`的失败路径在Windows
+   上不可达（无法把当前目录删掉），故它的"失败即抛"只在POSIX分支可验证，本轮无法为
+   它写稳定复现的自动化用例。
+   ↑接受。如果在Windows上调用，考虑警告或抛异常——但仍然以CPython 3.14.7的实现为准。
+16.【os会话】两处**既有**的Windows取值偏离（211轮已记录，本轮未改，属"值口径"而非
+   "失败口径"）：①`os.path.getsize(目录)`在Windows上给0（CRT的`_stat64`对目录给
+   `st_size=0`），CPython 3.14给4096；②`os.open(目录)`在Windows给`EACCES`、POSIX给
+   `EISDIR`（两者都与各自平台的CPython一致，但两平台文本不同）。**是否保留？**
+   ↑可以保留。
+17.【os会话】`os.statvfs`在Windows的CPython里**根本不存在**（AttributeError），本库
+   提供实现（改前失败给全零StatVFS、现在抛）——这是"多给的接口"，是否要在手册里显式
+   标注？另外`listdir`的行为变化（缺失路径由空数组改为抛）与`open`的口径覆盖都是
+   **破坏性**的，是否要在手册里单列一节"口径变更（0.1内的不兼容改动）"？
+   ↑可以。
+18.【os会话】本轮在glibc上真跑之后，发现**三处"Windows抛、Linux静默"的不一致**
+   （POSIX的`open`丢弃errno、POSIX的`samefile`把ENOENT滤掉、POSIX的`realpath`回退
+   只做normpath不成绝对路径）——这类缺陷在WSL上真跑之前不可能发现。建议把跨平台探针
+   （`scratch_os213/posix_check`）整理成一个**正式的跨平台模板**纳入常规跑板
+   （现在只有Windows跑板）。**要不要做？**
+   ↑可以。
+19.【os会话】`os.fdopen(fd)`之后再用`os.close(同一个fd)`现在抛EBADF（描述符所有权
+   已转移给file）。io模板里有一处注释提到"把fd包成FILE*之后在背后关掉该fd"，需确认
+   其用例不依赖旧的静默行为。**主会话已核对**：`template/io/io.vla` 的 fdopen 段
+   不再重复关闭（本轮io会话已按其新口径整理），`io_0..io_7` 重跑7/7 PASS。
+   ↑（若IO侧还有别的依赖旧行为，请指出。）
+20.【后端会话】`_prop(obj,"name")`方案（把写产物下降路径上的多态属性读取改成
+   `_prop(obj, "name")`——取到fget后普通调用、不经C层回调）**是否启用**？备档与实测
+   见`violac/whole_test/scratch_be213/README_213_2_8_prop_scheme.md`（多态探针
+   2500/5000层全路径通过、6工程60文件逐字节相同、基线md5 `3350a75b…`→应用后
+   `22aeae8d…`）。启用前需先决定第21条。
+   ↑可以，但如果你认为没有必要的话也可以不动。
+21.【后端会话】跑板命令是否补`-fbracket-depth`（或改产物形状），使"支持>250层"
+   对用户**真正可见**？（不补的话，编译器侧支持到1200层对用户没有可观测收益——
+   C阶段在约253层就先卡住。）这也是"二"第4条的同一个决定。
+   ↑暂时不需要补充更多层，253层通常足够。如果你认为有需要的话，也可以进一步增加此值。
+22.【后端会话】`variables_states`（9处读取）与`used_variables`（27处读取）两处
+   下降（**主会话的区域**）是否也做同样的改写？每层约1.4kB、约2000层封顶；改动机械、
+   可随时回退。若不改，多态树上写产物下降的封顶就在约2000层。
+   ↑可以，但如果你认为没有必要的话也可以不动。
+23.【后端会话】是否需要下一轮补跑：1200层端到端完整编译 + 在`-fbracket-depth`
+   调大之后把深层嵌套工程编到可执行文件并运行？（本轮只到"对象级探针5000层通过"；
+   1200层一次编译约23分钟，O(depth²)。）
+   ↑可以。
+24.【后端会话】手册是否照抄后端会话给出的"写产物阶段的递归与C栈"段落（见其报告
+   第5节）？该段落说明了"为什么收集子语句文本/变量集合的下降必须写成字节码循环"
+   与两类未处理的点。我倾向照抄（放到"编译期限制与诊断"一节）。
+   ↑可以。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定（按212.txt答复与"显然与预期不符者直接修改"执行）
+
+1. **`cname`关键字移除，原生函数绑定改为`= cpart sq <C名>;`**（212.txt二.4"请考虑
+   去掉`cname`关键字，将C函数声明改为`sq funcName(...) -> (...) = cpart sq cFuncName;`
+   的形式。如果有其他用法，也请考虑修改"）：声明末尾写`= cpart sq <C名>;`表示
+   "本函数的实现是运行库里的那个C函数"——与`cpart sq 函数名(...) {函数体}`
+   （用C书写函数体）是同一件事的两种写法。C名可以是裸标识符（不含`$`时）或字符串
+   字面量（含`$`时，如`"viola$io$file$read"`）；不合法的C名报编译错误。
+   改动：`frontend/lexer.py`（关键字表移除`cname`）、`frontend/global_parser.py`
+   （`_parse_explicit_c_name`→`_parse_native_binding`、符号表槽位改为始终留空由绑定
+   填入、新增`_is_valid_c_name`）、`viola_libs/viola/io.vla`（8条声明转换）、
+   `build_tools/lib_tools/gen_async_wrappers.py`（解析器与文档串同步，`check_runtime_decls.py`
+   复用它）；`symbol.py`侧无需改动（槽位语义不变）。实测：`viola.io`全部声明转换后
+   `hello_world_0`/`io_0`等PASS、运行库声明一致性仍是156条；旧写法`cname "..."`现在
+   报带源位置的`Unexpected token: cname`、rc=1；新语法两种形式（
+   `scratch_projects/p213M_cname`）均PASS。
+2. **函数值调用（`_call_struct`）的实参按形参类型构造**（本轮新发现的缺陷，见"五"
+   第2条）：原先这一步只对"已解析到FunctionName"的直接调用做，函数值调用的元组/
+   数组字面量实参保留自身推断出的成员/元素类型，而被调方按形参类型读取成员——
+   `ft((5, 6))`（`ft`的类型是`((int64,int64)) -> (int64)`）实测返回
+   `-9223358813860428140`而非11。现在`CallOp.finish`对`_call_struct`同样按
+   `FunctionTypeName.args`改写字面量的元素/成员类型、非字面量值走逐元素/逐成员
+   转换（新增`_convert_struct_args`）。实测`p213M_fnval_diag`改前4个函数值调用用例
+   中2个给垃圾值、改后全部正确。改动：`backend/expression.py`。
+3. **函数值调用的实参承载临时量改由调用方释放**（212.txt二.2"↑可以"=做专项验证；
+   验证发现**逐次调用泄漏**，按"显然与预期不符"直接修）：`CallOp._own_arg_temporaries`
+   原先对`_call_struct`返回空（理由是被调方在编译期不可知），但"形参不转移所有权"
+   与212轮修掉的非原生被调方完全一致——闭包体与被调函数的形参槽位约定相同，
+   函数级统一释放只覆盖本函数体声明的变量与返回值槽位。实测（`p213M_fnvalue`，
+   内联字面量实参、2000次调用）改前净增**96782字节（元组）/111814字节（数组）**
+   （≈48/56字节每次），改后**940字节/≈0**（噪声），返回值仍正确。改动：
+   `backend/expression.py`；`template/arg_owner`新增函数值一节（改前该节FAILED、
+   改后PASS）。
+4. **"使用未赋值的变量"编译期检查**（212.txt二.3"如果你认为可行，可以加编译期检查"）：
+   在本函数体内**从未被赋值过**的局部变量被读取时报
+   `Variable X is used before it is assigned (it is declared at <路径> line L and is
+   never assigned in this function).`，位置指向读取处、消息里给出声明位置。对应
+   `Processor obj; obj.method();`（原运行期按NULL解引用崩溃，Windows实测
+   rc=0xC0000005）与`int32 x; print(x.toString());`（原编过、打印0）。判据取保守
+   方向（见"二"第2条与"一"第11条）：被赋值过就不报、`cpart`提到过的不报、
+   全局与丢弃变量不报、编译器为块结构生成的语句（变量释放等）不算读取。
+   改动：`backend/definition.py`（`_check_unassigned_reads`、`SqDef.finish`调用）；
+   新增负向用例2条；`backend/statement.py`的`CatchStmt.variables_states`把捕获变量
+   登记为已赋值（否则`catch (Exception e) { ... e.what() ... }`一律误报，见"五"第1条）。
+   实测：`p213M_unassigned`/`_int`报错、`p213M_unassigned_ok`（分支赋值/cpart赋值/
+   try-catch/闭包捕获/形参）PASS；38个模板工程的抽样扫描0误报。
+5. **方法自递归TCO的跨模块判据改按虚方法身份匹配**（212.txt二.9"↑可以"）：登记表
+   与判据原先按**方法裸名**匹配（不比较形参表），同名不同形参的重载会让基类方法
+   保守地放弃优化。现在`_CLASS_DECLARED_METHODS`/`_TCO_APPLIED_METHODS`按
+   `MethodName.virtual_identity`（裸名＋不含接收者的形参类型名元组）为键，模块注册
+   记录的`O|`行随之记成`O|<类>|<裸名>%<类型1>%<类型2>`。实测（`p213M_tco_ident`：
+   模块甲的`A.acc(int64,int64)`自递归、模块乙的子类`B`声明同名不同形参的
+   `acc(string,int64)`）：新判据下`A.acc`深递归10^6层不崩栈（PASS，生成C里有
+   `$$tailRecursive`回跳循环），把判据临时退化回裸名匹配后同工程
+   **rc=3221225725（0xC00000FD，栈溢出）**；`tco_xmod_0/1/3/5/7`（跨模块真重写、
+   8变体）与`tco_hunt_0`无回归。改动：`backend/symbol.py`、`backend/expression.py`。
+6. **跨平台"存活堆字节数"口径**（212.txt二.15"请尽可能设计跨平台口径。我安装了WSL，
+   如果可用，请使用WSL进行测试"）：`template/arg_owner`的`tt_live()`按平台分支——
+   Windows走`_heapwalk`（原实现不变）、glibc走`mallinfo2().uordblks`、macOS走
+   `malloc_zone_statistics().size_in_use`（**未实测**，无环境）、其余平台`#error`
+   （宁可"这里跑不了"，也不给恒为0的假绿）。WSL可用（Ubuntu，python3 3.14.4 +
+   gcc 15.2.0；我为跑通装了`libc6-dev`）。**glibc口径已单独验证**（同写法的C探针：
+   2000次泄漏48字节的分配净增127936字节、正确释放的净增64字节，信号是噪声的约30倍）。
+   **端到端已在WSL上跑通**：`arg_owner_0`的`PASS`，输出
+   `net bytes: tuple=0 array=0`、`net bytes (function value): tuple=0 array=64`
+   （比Windows还干净：Windows上后一阶段有约-186字节的常量级延迟释放噪声，
+   故模板里新加的断言按**有符号**取差值，见"五"第7条）。同批在WSL上另跑了
+   `hello_world_0`/`io_0`（均PASS）。
+   为此改了运行库与运行工具：①**glibc宏相撞**（"一"第9条，os会话修）；
+   ②跑板脚本的链接命令在POSIX上补`-lm`（glibc把libm单独成库，Windows的CRT内含；
+   不加时链接期报`undefined reference to 'remainder'`，见"五"第6条）；
+   ③程序启动时忽略`SIGPIPE`（见"五"第6条、`project.py`）。
+7. **表达式嵌套上限2000→1000**（212.txt二.1"可以降至1000层，并维持分开"）：
+   `MAX_NESTING_DEPTH`改为1000（`MAX_BLOCK_NESTING_DEPTH`仍为500，两常量各自独立），
+   报错文本里的层数一律由常量插值（改常量不必改文案）；`required_recursion_limit()`
+   随之184000→112000（实测每层73.00帧、1000层需约73084帧，余量约3.9万帧；
+   只给72000帧时1000层解析失败，故余量不可再削）。实测：括号300/999/1000层编过、
+   1001层按层拒收（带源位置、rc=1、无回溯无段错误）；语句块499层编过、500/501层拒收。
+8. **前端对`RecursionError`的兜底分支删除**（212.txt二.14"不需要保留"）：删除
+   `_STACK_EXHAUSTED_MESSAGE`与`nesting_entry`里的`except RecursionError`（保留骨架
+   以清计数）。依据是实测不可达：`**`右结合链每操作符只多压2.00帧、撞上限要约5.6万个，
+   而解析代价是O(操作符²)（2000个实测26.19秒，外推5.6万个约6.5小时）；另排查了
+   是否还有别的"不增层数却递归"的形状（`_parse_type`是迭代、`elif/else`聚合为兄弟、
+   长实参表/长语句序列都是循环），未再找到。
+9. **`viola.io`：`read`/`readBytes`加`length`参数 + 读失败上报**（212.txt二.4）：
+   `length`默认-1＝全读、`0`＝不碰流、`>0`＝读到该字节数或EOF（单位一律**字节**，
+   与readBytes/write同口径）；底层描述符已关闭等**真失败**抛可捕获异常
+   （`read failed: cannot read file descriptor <fd>: <原因>`），**EOF空读不报错**
+   （判据是`ferror`：EOF只置`feof`；每次读前`clearerr`使上一次的EOF可被重新探测）；
+   失败时结果是**确定的空值**（部分数据不交给调用方）。**没有**"读取长度"返回槽：
+   多返回值要求调用方全部接收，加槽会破坏全部既有调用点（见"二"第7条）。实测：
+   底层fd已关闭时改前rc=0且静默（打印`AFTER READ value:[]`）、改后rc=1且文本为
+   `read failed: cannot read file descriptor 3: Bad file descriptor`、可被try/catch接住；
+   io模板断言10→29条、`io_0..io_7`重跑7/7 PASS。
+10.**`viola.os`族静默点统一为"失败即抛"等**（212.txt二.5/二.10/二.11/二.13）：
+    11个静默点全部改为抛出（`open`/`close`/`dup`/`fstat`/`ftruncate`/`statvfs`/`listdir`/
+    `unlink`/`removedirs`/`getcwd`/`fchdir`；`open`的"失败返回-1"是0.1既有口径、本轮被
+    明确覆盖，`listdir`对缺失路径由空数组改为抛是**破坏性变化**）；`removedirs`只在
+    叶目录失败时上报（"上溯遇到非空即停"不是失败）；`ismount`对含NUL的路径抛异常
+    （其余失败仍吞掉给false）；`getEnv`含NUL的名字改为抛出；`os.path`取值族的
+    `getsize/getatime/getmtime/getctime/samefile`**ENOENT也抛**（212轮的"正常否定"作废），
+    唯一保留ENOENT回退的是`realpath`（CPython的`strict=False`口径，本轮另把POSIX分支的
+    回退修成"绝对路径"）。实测：观察探针37个用例中24个翻转、其余13个逐字节不变；
+    严格断言探针64条全过；未捕获形状7条均rc=1且文本三段齐全；os/路径/标准库四个模板
+    模板全PASS（其中stdlib_matrix 524条ok、0 FAILED）。另修掉glibc上的三处
+    "Windows抛、Linux静默"不一致（POSIX的`open`丢弃errno、POSIX的`samefile`滤掉ENOENT、
+    POSIX的`realpath`回退不成绝对路径）与两处编译级问题（"一"第9条）。
+11.**写产物阶段的C层递归改为显式栈**（212.txt二.8"↑可以"）：把写产物阶段沿语句树下降、
+    且**经C层回调**的迭代改成字节码循环（`map`/`filter`/`sorted(key=)`一类会经C层回调、
+    每层一直占着C栈帧）。改动47个差异块：`_StmtList.{global_init_text,head_text,
+    outer_text,text}`、`ReturnStmt`/`ThrowStmt`/`IfStmt`/`TryStmt`/`BlockStmt` 的若干
+    收集型方法（完整点位见`violac/whole_test/scratch_be213/change_list_*.txt`）、
+    `project.py`的`SourceFile.write`与`_initialize_all_symbols`。**逐字节等价**：
+    7个工程（hello_world/functions/tail_recursion/generics/exceptions/cpart_hunt/
+    stdlib_hunt）共81个生成文件改前改后**全部相同**；对象级更细的对照（300层的13条
+    路径文本sha、800/1200层的`text`sha）也全同。效果：1200层嵌套的编译**不再死在
+    写产物下降本身**（改前死在`map/filter`的C层回调，改后深入到`declared_variables`
+    的下降），但**尚未完全打通1200层**——剩余限制见"一"第13条与"二"第20~24条。
+    `_prop(obj,"name")`方案（把下降路径上的多态属性读取改为普通调用）已写好并实测
+    （2500/5000层全路径通过、6工程60文件逐字节相同），但**按主会话决定本轮未落工作树**，
+    备档在`scratch_be213/README_213_2_8_prop_scheme.md`。
+12.**`CACHE_VERSION`→`viola-0.1-alpha2-cache-13`**：本轮改动改变了"接受/拒绝"与
+    生成代码（cname移除、函数值调用的实参类型与所有权、未赋值检查、TCO身份判据、
+    嵌套上限），以及运行库行为（io的读路径与length、os的失败口径）。旧缓存产物
+    必须失效，**下一次编译会全量重编译一次**。
+13.**手册**：新增"原生函数的绑定"（`= cpart sq <C名>;`，C语言兼容一节）、
+    "使用未赋值的变量"（编译期限制与诊断一节）；改写嵌套上限（2000→1000）、
+    尾递归优化的跨模块判据（按方法名→按虚方法身份）、`read`/`readBytes`的`length`
+    与读失败上报（对文件的输入与输出一节）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果（明细见文末"附：测试结果"）
+
+1. 整体测试（viola → C → C编译器 → 运行）：`cd violac/whole_test && python generate_test.py`
+   （**488**个模板工程，61个模板族×8），再按`python scratch_runner.py --suite --shard=i/4`
+   （4分片并行，运行库对象缓存预热）：分片 **116/130/120/123**（合计489 = 488个模板工程
+   + `runtime_test_project`，后者固定在第0片），首轮 **472个PASS、17个FAIL**；
+   失败全部是 `stdlib_deep_0..7`（8个）与 `stdlib_edge_0..7`（8个）**两个模板族仍按旧口径
+   断言**(见"五"第11条，本轮改动后由全量套件暴露)加上已知偶发项`concurrency_hunt_2`；
+   两个模板族按新口径修好后**16个全部PASS**，`concurrency_hunt_2`单独重跑**3/3 PASS**
+   （与212轮的`concurrency_hunt_6`同一类"分片并行下的偶发"，判为并行负载所致）。
+   即最终口径为**489/489通过**（其中1个为并行偶发、单独重跑全过）。
+   整轮墙钟约55分钟（17:23~18:19）。日志：`violac/whole_test/out213/final{0,1,2,3}.log`。
+2. 负向测试：`python run_negative_test.py` → **91/91 PASS**（上轮88 → 本轮新增
+   `neg_use_unassigned_object`/`neg_use_unassigned_int`/`neg_nesting_too_deep_paren`）。
+3. 编译器单元测试：`python violac/unit_test/run_test.py`（仓库根）→ **6/6 PASS**（64个断言）。
+4. 增量编译回归：`python run_incremental_test.py` → PASS（跳过6个模块，产物运行输出与
+   第一次相同）。
+5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py` →
+   通过（**156条**声明，0 error；其中35条由宏批量生成）。
+6. 静态零告警抽查：`hello_world_0`的生成C（含本轮新增的`#ifdef SIGPIPE`块）在
+   `zig cc -std=gnu99 -Wall -Wextra -O2 -D__VIOLA_CC_NONCE__=scan213`下**0告警0错误**；
+   同一文件在WSL的`gcc 15 -Wall -Wextra`下同样**0告警**（必须带nonce击穿zig缓存；
+   跑板在rc=0时不打印C告警）。运行库侧：Windows（zig cc）0告警；POSIX（gcc）0错误、
+   只剩5条**既有**的`-Wunused-result`（os.c的chown/chroot/fchmodat/fchown/lchown，
+   属"保留"清单，见"二"第14条）。
+7. WSL（POSIX/glibc）端到端：见"四"第0条。
+
+0. **WSL（POSIX/glibc）上的端到端验证**（212.txt二.15"如果可用，请使用WSL进行测试"）：
+   WSL可用（Ubuntu，python3 3.14.4 + gcc 15.2.0；跑通前需`apt-get install libc6-dev`）。
+   在WSL上以`VIOLA_CC=gcc`、`VIOLA_RT_CACHE_TAG=wsl`（与Windows的运行库对象缓存隔离）
+   跑通：`arg_owner_0`（跨平台存活堆口径 + 函数值调用的实参所有权）、`hello_world_0`、
+   `io_0`（含写失败/读失败/管道等POSIX路径）、`functions_0`、`strings_0`、`arrays_0`、
+   `classes_0` —— 均PASS。这是本轮修掉三个POSIX缺陷（见"五"第6条）之后的形状。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录213"）
+
+【已修复】
+1. **`catch (Exception e)`的捕获变量被"使用未赋值的变量"检查误报**（本轮的检查上线后
+   由io会话第一时间发现）：捕获变量的赋值由运行时在进入子句时完成、不在任何体内
+   语句的`variables_states`里，于是落进"读到从未赋值的变量"。修法：`CatchStmt`的
+   `variables_states`把`_except_decl`登记为已赋值（注意该类体里有两处同名属性定义，
+   只改前一处的写法不生效——本轮踩过一次）。实测：含try/catch的模板与212轮旧探针
+   恢复PASS。
+2. **函数值调用（`_call_struct`）+ 内联元组/数组字面量实参：得到垃圾值**（本轮新发现，
+   同一形状的直接调用与"变量实参"都正常）：`ft((5, 6))`按字面量把元组推成
+   `(int32,int32)`、被调方按形参`(int64,int64)`读取成员。→ 见"三"第2条。
+3. **函数值调用的实参承载临时量逐次泄漏**（212.txt二.2的专项验证所得；实测元组≈48
+   字节/次、数组≈56字节/次）→ 见"三"第3条。
+4. **glibc上运行库编不过**（本轮新发现；此前只在Windows上构建过）：glibc把
+   `st_atime`/`st_mtime`/`st_ctime`定义成宏（展开为`st_atim.tv_sec`等），与
+   `viola.os.Stat`的同名成员相撞——生成的`os.vla.h`里结构体声明与`offsetof`布局检查、
+   os.c里的`s->st_atime`读写全部被宏展开。→ 见"一"第9条与"三"第10条。
+5. **"声明了对象变量但不使用"被新检查误报**（本轮自查发现）：`Processor obj1_0;`
+   之后再不引用该变量，但块末**编译器生成的释放语句**会引用它（递减计数）——
+   那是编译器的动作、不是用户读取。修法：检查跳过`_is_generated_stmt`的语句。
+   实测`classes_0`恢复PASS。
+6. **POSIX上运行库/程序编不过或行为不一致**（本轮新发现；此前只在Windows上构建过，
+   故一直没暴露；由"用WSL测试"这一步逐层揭开）：
+   (a) **glibc的`st_atime`/`st_mtime`/`st_ctime`是宏**（展开为`st_atim.tv_sec`等），
+       与`viola.os.Stat`的同名成员相撞：生成的`os.vla.h`里结构体声明与`offsetof`
+       布局检查、以及os.c的`s->st_atime`读写全部被宏展开 → 运行库在Linux/WSL上
+       编不过（最小复现：`$CLAUDE_JOB_DIR/tmp/glibc_macro_test.c`）。修法（os会话
+       落地）：os.c在系统include之后`#undef`这三个宏，读`struct stat`的时间戳改走
+       `st_atim.tv_sec`一类平台取法（Windows的`_stat64`里是真实成员，`#undef`不
+       生效、行为不变）。"要不要在编译器层给成员名做宏安全改名"见"二"第3条。
+   (b) 跑板脚本的链接命令缺`-lm`：glibc把数学库单独成库，链接期报
+       `undefined reference to 'remainder'`（`math.c`）→ `run_full_test.py`
+       （随仓库提交）与`scratch_runner.py`/`diag_link.py`/`run_incremental_test.py`
+       （本地工具）在POSIX上补`-lm`（Windows不加）。
+   (c) 程序未忽略`SIGPIPE`：向无读者的管道写入时POSIX默认发`SIGPIPE`直接杀死进程
+       （WSL实测`io_0`的`rc=-13`），与"写入失败抛可捕获异常"的语义不符 →
+       生成的`main`在启动时`#ifdef SIGPIPE`执行`signal(SIGPIPE, SIG_IGN)`
+       （Windows无此信号，跳过）。改后WSL的`io_0`PASS。
+7. **`arg_owner`的"净增字节"断言在有符号/无符号上的坑**（本轮自查）：把某一阶段
+   的净增按`uint64`相减时，若后一阶段比前一阶段**略少**（前一阶段遗留的延迟释放，
+   常量级约186字节、与调用次数无关），无符号相减会下溢成巨大的数而误报为"泄漏"。
+   修法：新增的函数值一节用`(int64)(h2 - h1)`取有符号差值。
+8. **`classes_0`之外的模板在抽样扫描中0误报**（38个工程，见"四"）。
+9. **生成C的括号深度撞上clang的`-fbracket-depth`（默认256）**（本轮新发现，前端
+   会话）：语句块嵌套生成的C是嵌套的`do { ... } while(0);`，C文件的括号深度≈块层数+3
+   ——实测253层能走完全流程、254层在C编译阶段报
+   `fatal error: bracket nesting level exceeded maximum of 256`。于是"全流程"的
+   实际语句块上限约253层，低于编译器自己的`MAX_BLOCK_NESTING_DEPTH=500`
+   （用户会拿到C编译器的报错而不是本语言的诊断）。见"二"第4条。
+10.**写产物阶段仍有两类深度线性的C栈消耗**（本轮新发现并部分处理，见"一"第13条）：
+  ①**多态接收者上的`@property`读取**——接收者类型混杂时CPython的**属性特化缓存**
+  失效、getter由C层回调，每层占约1.4kB（合成对照）/3.6kB（真实语句树），故约2000层
+  封顶；与`sys.setrecursionlimit`无关（抬到30万照样死），**单态树不触发**（缓存有效）
+  ——这正是早期单态探针测不出来的原因。②`variables_states`/`used_variables`的下降
+  （每层约1.4kB）。实测：把①的方案装上后，多态探针2500/5000层的5条路径全部通过且
+  sha与单态/改前一致；本轮**未落工作树**（见"二"第20~24条）。
+
+11.**两个模板族仍按旧口径断言，被本轮改动打翻**（本轮新发现，**由全量套件暴露**）：
+   - `stdlib_deep_0..7`：清理残留时用`viola.os.unlink(binaryFile)`当"静默清理"
+     （模板注释甚至写着"unlink 不在本次改动清单里，仍是失败静默"——那是212轮的
+     清单），本轮`unlink`改为失败即抛后，清理一个不存在的文件就抛异常。
+     修法：清理改走模板自带的`removeQuiet`（`unlink`与`remove`是同义函数）。
+   - `stdlib_edge_0..7`：断言`os.open(..., O_CREAT|O_EXCL, ...)`对已存在文件
+     **返回-1**——这是0.1的旧口径，本轮按用户裁定改为抛出。修法：断言改为
+     try/catch + 文本断言（`open failed: cannot open` + 路径）。
+   两者都说明"改口径时要把**全量套件**跑完"——这两个族不在os会话的改动清单里，
+   是套件把它们找出来的（见"四"第1条）。修好后16个工程全部PASS。
+
+【记录未修（含本轮新提出者）】
+7. POSIX/gcc下运行库的`-Wunused-result`告警（见"一"第10条）。
+8. "使用未赋值的变量"的判据边界（见"一"第11条与"二"第2条）。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/expression.py：函数值调用的实参按形参类型构造（`CallOp.finish`新增
+  `_call_struct`分支、新增`_convert_struct_args`）；`_own_arg_temporaries`对
+  `_call_struct`不再返回空（实参承载临时量改由调用方释放）；TCO跨模块判据的两处
+  调用改用`virtual_identity`。
+- backend/symbol.py：跨模块类登记表的键由"方法裸名"改为"虚方法身份"（
+  `_CLASS_DECLARED_METHODS`/`_TCO_APPLIED_METHODS`/`_overriding_descendant`/
+  `_ancestors_declaring`/`note_method_tail_recursive_applied`/
+  `class_method_overridden_elsewhere`/`class_facts_record_lines`/
+  `replay_class_facts_lines`），`O|`行写作`裸名%类型1%类型2`。
+- backend/definition.py：新增`_check_unassigned_reads`（"使用未赋值的变量"检查），
+  在`SqDef.finish`里调用；跳过编译器生成的语句、排除cpart提到的变量/全局/丢弃变量。
+- backend/statement.py：`CatchStmt.variables_states`把捕获变量登记为已赋值；
+  （后端会话）写产物下降路径上47个差异块由`map`/`filter`改成字节码循环（点位见
+  `scratch_be213/change_list_statement.txt`）。
+- backend/project.py：生成的`main`启动时`#ifdef SIGPIPE`执行`signal(SIGPIPE, SIG_IGN)`；
+  （后端会话）`SourceFile.write`与`_initialize_all_symbols`同样改为字节码循环。
+- frontend/lexer.py：关键字表移除`cname`。
+- frontend/global_parser.py：`_parse_explicit_c_name`→`_parse_native_binding`
+  （解析`= cpart sq <C名>;`）、新增模块级`_is_valid_c_name`、符号表的显式C名槽位
+  改为始终留空由绑定填入、`_parse_block_stmt`的注释补"函数体自身也计一层"与
+  C工具链的括号深度上限。
+- frontend/utils.py、main.py：`MAX_NESTING_DEPTH`2000→1000、删除`RecursionError`
+  兜底分支、`required_recursion_limit()`随之184000→112000（见"三"第7、8条）。
+- frontend/expression_parser.py：四处按层计数的docstring补上当前上限。
+- utils/file_marks.py：`CACHE_VERSION`→`viola-0.1-alpha2-cache-13`。
+- （前端会话）frontend/utils.py/main.py的注释与实测数据、语句块上限的实测旁注。
+
+运行库（viola_libs）
+- viola/io.vla、io/file.c：`read`/`readBytes`加`length`参数（默认-1）、EBADF等
+  真失败抛可捕获异常、EOF空读不报错（判据ferror）。
+- viola/runtime.h、native_async.c：`read`/`readBytes`新签名与两个默认参数全局；
+  （io会话为编译通过而改，属必要的最小改动）。
+- viola/os.c、os.vla、os/path.c、os/path.vla：静默点统一"失败即抛"、入口NUL检查
+  扩到`getEnv`、`ismount`对NUL抛异常、取值族统一抛异常、chdir/link/renames/listdir
+  上报、Windows折叠形状识别；**glibc的`st_atime`/`st_mtime`/`st_ctime`宏取消**
+  （读`struct stat`时间戳改走平台取法）。
+
+构建与测试工具
+- run_full_test.py（随仓库提交）、scratch_runner.py/diag_link.py/
+  run_incremental_test.py（本地工具）：POSIX上追加`-lm`。
+- .gitignore：新增`violac/whole_test/scratch_*/`（各会话的一次性探针目录）。
+- build_tools/lib_tools/gen_async_wrappers.py：声明解析器改认`= cpart sq <C名>;`
+  （`check_runtime_decls.py`复用它，实测仍校验156条）。
+- violac/whole_test/template/arg_owner/arg_owner.vla、template_runner/arg_owner.py：
+  新增"函数值调用"一节（内联字面量实参的值 + 逐次调用净增），跨平台`tt_live`。
+- violac/whole_test/template/stdlib_deep/stdlib_deep.vla、template/stdlib_edge/
+  stdlib_edge.vla：按新口径改断言（见"五"第11条：`unlink`静默清理改`removeQuiet`、
+  `O_EXCL`的"-1"断言改try/catch + 文本断言）。
+- violac/whole_test/negative_tests/neg_use_unassigned_{object,int}.vla（新增）、
+  neg_nesting_too_deep.vla（注释更新）、neg_nesting_too_deep_paren.vla（新增）。
+- manual_zh.md：见"三"第13条。
+
+探针（`violac/whole_test/scratch_*/`与`scratch_projects/`，不随仓库提交）：
+主会话`p213M_cname`/`p213M_cname_neg`/`p213M_tco_ident`/`p213M_unassigned{,_int,_ok}`/
+`p213M_fnvalue`/`p213M_fnval_diag`；前端会话`scratch_fe213/`；io会话`scratch_io213/`；
+os会话`scratch_os213/`；后端会话`scratch_be213/`。
+
+附：测试结果
+
+（整体测试/负向/单元/增量/静态告警的数字在文末补齐；以下为各会话的探针明细要点。）
+
+1. **跨模块TCO按虚方法身份**（主会话）：`p213M_tco_ident`（模块甲的`A.acc(int64,int64)`
+   自递归、模块乙的子类`B`声明同名不同形参的`acc(string,int64)`）**PASS**，`A.acc`
+   深递归10^6层不崩栈、生成C里有`$$tailRecursive`回跳循环（4处）；把判据（登记+下发
+   记录+查询三处）一致地退化成"裸名"后同工程**FAIL(run rc=3221225725 = 0xC00000FD
+   栈溢出）**；`tco_xmod_0/1/3/5/7`（含跨模块真重写的变体）与`tco_hunt_0`（211/212
+   轮的TCO矩阵）全部PASS。模块注册记录实测：`O|base$A|acc%viola$lang$int64%viola$lang$int64`、
+   `O|main$B|acc%viola$lang$string%viola$lang$int64`。
+2. **函数值调用的实参类型与所有权**（主会话）：`p213M_fnval_diag`（直接调用/变量实参/
+   内联字面量实参各2例）改前`fnvalue_lit_tup=-9223358813860428140`、
+   `fnvalue_lit_arr=34359738384`（垃圾值），改后`=11`/`=24`（全部6例正确）；
+   `p213M_fnvalue`（内联字面量实参、2000次调用、`_heapwalk`口径）改前净增
+   `96782`/`111814`字节，改后`940`/`≈0`；`template/arg_owner`新增的函数值一节
+   改前`FAILED function-value call: inline tuple literal argument: no per-call leak`、
+   改后PASS（1500次调用：`net bytes (function value): tuple=-186 array=-186`，
+   见"五"第7条）。
+3. **"使用未赋值的变量"检查**（主会话）：`p213M_unassigned`（`C c; c.seventy();`）
+   与`p213M_unassigned_int`（`int32 x; print(x.toString());`）**按预期报编译错误**
+   （带读取处位置 + 消息里的声明位置）；`p213M_unassigned_ok`（分支赋值/`try-catch`/
+   cpart赋值/闭包只读捕获/形参/`try`+`catch`双路径赋值）**PASS**；38个模板工程的
+   抽样扫描**0误报**（两次全量扫描，见"五"第5、8条）；负向用例
+   `neg_use_unassigned_object`/`neg_use_unassigned_int` PASS。
+4. **cname替换**（主会话）：`p213M_cname`（裸标识符绑定`= cpart sq p213_addOne;`与
+   字符串绑定`= cpart sq "viola$io$print$print";`）**PASS**；`p213M_cname_neg`（旧写法
+   `cname "..."`）报带源位置的`Unexpected token: cname`、rc=1、无回溯；
+   `viola.io`的8条声明转换后`hello_world_0`/`io_0`等**PASS**；
+   `check_runtime_decls.py`仍校验**156条**原生函数声明。
+5. **WSL/glibc端到端**（主会话）：见"四"第0条（`arg_owner_0`/`hello_world_0`/`io_0`/
+   `functions_0`/`strings_0`/`arrays_0`/`classes_0`均PASS）；`tt_live`的glibc口径
+   单独用C探针验证（2000次泄漏48字节净增127936、正确释放净增64）。
+6. **嵌套深度**（前端会话）：括号300/999/1000层**编过**（1000层全流程149秒）、
+   1001层**按层拒收**（`at most 1000 levels`、rc=1、无回溯无段错误）；语句块300/499
+   层编过、500/501层拒收（报`at most 500 levels`）；块253层全流程PASS、254层在
+   **C阶段**被拒（`bracket nesting level exceeded maximum of 256`，见"五"第9条）；
+   `**`链每操作符约2帧、500/1000/2000个分别1.87/7.13/26.19秒（撞上限要约5.6万个、
+   外推约6.5小时）；每层括号73.00帧、`required_recursion_limit()`=112000（1000层
+   实测可用、仅给72000帧则失败）。
+7. **io**（io会话）：`template/io`的断言数由10条增至**29条**（新增读失败可捕获与文本、
+   EOF空读不报错、length的全读/半读/超长/EOF边界/`==0`不碰流/字节口径/不可seek流、
+   失败后正常读仍可用）；`io_0..io_7`整轮重跑**7/7 PASS**（各29条）；
+   `p213M_read_ebadf`改前rc=0且**静默**（打印`AFTER READ value:[] len=0`）、
+   改后rc=1且stderr给`read failed: cannot read file descriptor 3: Bad file descriptor`，
+   可被`try/catch`接住；长度参数边界22条断言全过。
+8. **os**（os会话）：观察探针37个用例中**24个翻转**、其余13个（成功路径、谓词族、
+   realpath回退）**逐字节不变**；严格断言探针（64条断言，逐条断言"函数名+路径/描述符+
+   strerror原因"三段文本）PASS；未捕获形状7条均rc=1；`os_test_0`/`os_path_test_0`/
+   `stdlib_matrix_0`/`stdlib_matrix_5`/`stdlib_matrix_6`/`stdlib_hunt_0`全PASS
+   （stdlib_matrix直跑524条ok、0 FAILED；主会话独立复跑前三个工程亦PASS）；WSL上
+   `scratch_os213/posix_check` 36条ok、rc=0。CPython 3.14.7对照：`realpath(相对缺失
+   路径)`给绝对路径、`fdopen`后`close(fd)`抛`OSError(EBADF)`、`ismount(含NUL)`抛
+   `ValueError`。
+9. **写产物递归改字节码循环**（后端会话）：7工程81个生成文件**改前改后逐字节相同**；
+   300层的13条路径文本sha全同（含`text` len=110130 sha=`3981306db2f01a21`）、
+   800/1200层的`text`sha相同；1200层编译改前死在`map/filter`的C层回调、改后深入到
+   `declared_variables`的下降（即写产物下降本身已不受C栈限制），**未完全打通**
+   （原因与后续见"一"第13条、"二"第20~24条）；1200层一次编译约23分钟（O(depth²)）。

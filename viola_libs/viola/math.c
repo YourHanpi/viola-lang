@@ -25,10 +25,10 @@ double lgamma(double);
         *result = c_func(x, y);                                                               \
     }
 
-/* ================= 异常上报（见开发疑问记录218二.5/五.9） ================= */
+/* ================= 异常上报（见.ai_changes/0.1/218二.5/五.9） ================= */
 
 /* 释放一个局部持有的字符串：递减计数，归零则析构（与lang/string.c的
-   releaseLocalString、io/file.c的同名助手同一语义，见开发疑问记录190）。 */
+   releaseLocalString、io/file.c的同名助手同一语义，见.ai_changes/0.1/190）。 */
 static void releaseLocalString(viola$lang$string *str) {
     if (str != NULL && viola$lang$refcount_dec(&str->$refCount) == 0) {
         viola$lang$string$__del__$_0(str, NULL);
@@ -43,13 +43,13 @@ static void releaseLocalString(viola$lang$string *str) {
    `catch (viola.lang.exception.OverflowError e)`精确捕获、或用
    `catch (viola.lang.exception.Exception e)`按基类捕获（异步路径由native_async.c
    的$async包装体转交，同样可捕获，见本轮探针m1_overflow）。
-   异常类型自24.txt二.10（开发疑问记录218二.5的续）起是**具体的**
+   异常类型自219.txt二.10（.ai_changes/0.1/218二.5的续）起是**具体的**
    viola.lang.exception.OverflowError子类，不再是Exception基类——原先的文本不变，
    只是类型更具体（见下面extern处的说明）。本函数不给位置字段，故what()只给消息
-   本身，不追加"\n\tat <文件> line <行>"（运行库上报点的既有口径，见开发疑问记录216二.6）。
+   本身，不追加"\n\tat <文件> line <行>"（运行库上报点的既有口径，见.ai_changes/0.1/216二.6）。
    listener为NULL时静默返回（正常路径不会发生；调用方随即给出确定值）。
 
-   **口径**（见开发疑问记录218二.5的答复、五.9）：本库的整数函数返回uint64/int64，
+   **口径**（见.ai_changes/0.1/218二.5的答复、五.9）：本库的整数函数返回uint64/int64，
    CPython的math返回任意精度整数，两者无法一致；原先"按位宽静默回绕"改成
    "溢出抛可捕获异常"，即至少不静默。文本形如
    "math.factorial: 21! overflows uint64"（函数名 + 实参 + 返回类型）。 */
@@ -81,7 +81,7 @@ extern viola$dynamic$ClassTypeInfo viola$lang$exception$OverflowError$$vtable;
 /* 构造异常并上报（vtable非NULL时把对象的类型换成该虚表指向的具体异常类，
    见上面extern处的说明）。只服务OverflowError一条路径（整数溢出与gamma的
    范围错误）；gamma的**定义域**错误自227轮起走raiseDomainError，经运行库的
-   按类别入口直接抛ValueError（见那里与开发疑问记录227二.1）。 */
+   按类别入口直接抛ValueError（见那里与.ai_changes/0.1/227二.1）。 */
 static void raiseMathError(viola$threads$Listener *listener, const char *message,
                            viola$dynamic$ClassTypeInfo *vtable) {
     viola$lang$string *text = NULL;
@@ -92,7 +92,7 @@ static void raiseMathError(viola$threads$Listener *listener, const char *message
     text = viola$lang$string$fromCharString(message);
     viola$lang$exception$Exception$__new__$_0(text, &exc, listener);
     /* 构造已retain该message：局部槽位不再持有，释放之，否则只增不减而泄漏
-       （见开发疑问记录190） */
+       （见.ai_changes/0.1/190） */
     releaseLocalString(text);
     text = NULL;
     /* 换成具体的（子）类型（见上面extern处的说明）：必须在raise之前——raise把对象
@@ -101,7 +101,7 @@ static void raiseMathError(viola$threads$Listener *listener, const char *message
         exc->$$vtable = (void *)vtable;
     }
     /* 上报统一走后抛优先 + 上下文链（见lang/exception.c的
-       viola$lang$exception$raise，开发疑问记录215二.3/二.10的答复） */
+       viola$lang$exception$raise，.ai_changes/0.1/215二.3/二.10的答复） */
     viola$lang$exception$raise(listener, exc);
 }
 
@@ -112,7 +112,7 @@ static void raiseOverflowError(viola$threads$Listener *listener, const char *mes
 
 /* 浮点参数的**定义域**错误（CPython 3.14实测：math.gamma(0.0) ->
    ValueError("expected a noninteger or positive integer, got 0.0")）。
-   227轮起抛viola.lang.exception.ValueError（见开发疑问记录227二.1）：
+   227轮起抛viola.lang.exception.ValueError（见.ai_changes/0.1/227二.1）：
    原先与io/file.c的raiseFileError一样借用基类Exception，移植代码里的
    `catch (ValueError)`接不到；现在走运行库的按类别上报入口raiseKind，
    文本与改动前逐字符相同。 */
@@ -168,7 +168,7 @@ MATH_UNARY_FUNC(cosh, cosh)
 MATH_UNARY_FUNC(tanh, tanh)
 MATH_UNARY_FUNC(exp, exp)
 
-/* ---- 次正规数上的对数补偿（开发疑问记录206） ----
+/* ---- 次正规数上的对数补偿（.ai_changes/0.1/206） ----
    本机libm（zig cc链接的UCRT：api-ms-win-crt-math-l1-1-0.dll）对次正规数
    （0<|x|<2^-1022）的log/log10/log2/lgamma结果错误：
      log(1e-308)   UCRT=-746.148347721115   正确=-709.196208642166
@@ -338,7 +338,7 @@ MATH_UNARY_FUNC(atanh, atanh)
 /* 先乘PI再除180会让中间量x*PI先溢出：radians(1e308)得到inf，而正确值
    1.74532925199433e+306（CPython 3.14.7的math.radians同值）；degrees同理
    （原先x*180/PI，x=1e308时中间量溢出）。改为预乘常量，与CPython口径一致
-   （开发疑问记录206）。 */
+   （.ai_changes/0.1/206）。 */
 static double viola_math_radians_impl(double x) {
     return x * (VIOLA_MATH_PI / 180.0);
 }
@@ -356,7 +356,7 @@ MATH_UNARY_FUNC(log1p, log1p)
 void viola$math$log$_1(viola$lang$float64 x, viola$lang$float64 base,
                        viola$lang$float64 *result, viola$threads$Listener *listener) {
     (void)listener;
-    /* 用带次正规补偿的log（开发疑问记录206）：否则log(1e-308, 10)这类
+    /* 用带次正规补偿的log（.ai_changes/0.1/206）：否则log(1e-308, 10)这类
        次正规实参仍会落到UCRT的错误结果上。base=1/0等退化底数不抛异常，
        按浮点口径给出inf/nan（CPython抛ZeroDivisionError，见手册未写明）。 */
     *result = viola_math_log_impl(x) / viola_math_log_impl(base);
@@ -373,7 +373,7 @@ MATH_UNARY_FUNC(erfc, erfc)
      · 极点（0含-0.0、负整数含-inf）：CPython 3.14抛ValueError，文本是
        "expected a noninteger or positive integer, got <x>"（**没有**"math domain
        error"前缀，那是3.13及以前的文本）；本库抛viola.lang.exception.ValueError
-       （227轮起，见开发疑问记录227二.1；此前是Exception基类），文本与CPython
+       （227轮起，见.ai_changes/0.1/227二.1；此前是Exception基类），文本与CPython
        **逐字符相同**（便于差分对照）。判据同CPython：
        x == 0.0 || (x < 0 && x == floor(x))，且-inf == floor(-inf)故一并落网。
      · 溢出：CPython抛OverflowError("math range error")；本库抛
@@ -414,11 +414,11 @@ MATH_UNARY_FUNC(lgamma, viola_math_lgamma_impl)
    < 2^64-1 = 18446744073709551615，21! = 51090942171709440000 > 2^64-1），
    故判定就是n > 20（精确——21!与更大的阶乘都超出，20!及更小都放得下）。
    原先按2^64静默回绕：factorial(21)给14197454024290336768、factorial(66)给0
-   （见开发疑问记录218五.9；CPython的math.factorial返回精确大整数，本库的返回
+   （见.ai_changes/0.1/218五.9；CPython的math.factorial返回精确大整数，本库的返回
    类型是uint64，无法一致，故至少不静默）。
    异常文本形如"math.factorial: 21! overflows uint64"（函数名 + 实参 + 返回类型）。
    计数器必须用uint64：原先用uint32 i，当n=UINT32_MAX时i自增回绕、i<=n恒成立而
-   死循环（开发疑问记录206）；判定改为n>20后循环上界不超过20，该回绕不可达
+   死循环（.ai_changes/0.1/206）；判定改为n>20后循环上界不超过20，该回绕不可达
    （n极大时在进入循环之前就抛出），故原先"r==0后提前结束"的加速也不再需要。 */
 void viola$math$factorial(viola$lang$uint32 n, viola$lang$uint64 *result,
                           viola$threads$Listener *listener) {
@@ -447,7 +447,7 @@ void viola$math$frexp(viola$lang$float64 x, viola$lang$float64 *mantissa,
     *mantissa = frexp(x, &e);
     /* 非有限（±inf/nan）时C标准未规定*e的值：本机CRT给-1，CPython的math.frexp
        约定给0（"frexp(inf)返回(inf, 0)"）。这里显式归一为0，避免口径随平台变化
-       （见开发疑问记录209）。 */
+       （见.ai_changes/0.1/209）。 */
     if (isinf(x) || isnan(x)) {
         e = 0;
     }
@@ -464,7 +464,7 @@ void viola$math$ldexp(viola$lang$float64 x, viola$lang$int32 exp,
 /* ================= 0.1新增：整数函数 ================= */
 
 /* 取绝对值（无符号）：用(0-x)在uint64上做二进制补码取负，避免对
-   INT64_MIN取负的有符号溢出UB（开发疑问记录206）——原先的 a=-a 在
+   INT64_MIN取负的有符号溢出UB（.ai_changes/0.1/206）——原先的 a=-a 在
    a=INT64_MIN时是UB：zig cc的-O0即Debug模式带UB检查，会直接
    "panic: negation of -9223372036854775808 cannot be represented in type 'int64_t'"，
    整个进程崩溃（--O0下gcd(INT64_MIN,任意值)必崩）。 */
@@ -491,7 +491,7 @@ static uint64_t gcdImpl(int64_t a, int64_t b) {
    不超过2^63；g == 2^63（即g > INT64_MAX）当且仅当两个实参都是0或INT64_MIN、
    且不全为0，即 gcd(INT64_MIN, 0) / gcd(0, INT64_MIN) / gcd(INT64_MIN, INT64_MIN)
    三种形状。这一情形原先按模2^64回绕成INT64_MIN，现改为抛可捕获异常
-   （开发疑问记录218二.5；CPython返回精确大整数9223372036854775808）。
+   （.ai_changes/0.1/218二.5；CPython返回精确大整数9223372036854775808）。
    判定精确：无符号欧几里得算法给出的g就是真值，而g是否> INT64_MAX即"真值是否为
    2^63"（真值不会超过2^63）。 */
 void viola$math$gcd(viola$lang$int64 a, viola$lang$int64 b, viola$lang$int64 *result,
@@ -512,12 +512,12 @@ void viola$math$gcd(viola$lang$int64 a, viola$lang$int64 b, viola$lang$int64 *re
 }
 
 /* lcm(a, b)：最小公倍数（任一实参为0时结果为0，不抛异常）。
-   真值 |a/g| * |b| 超出int64时抛可捕获异常（开发疑问记录218二.5），不再按
+   真值 |a/g| * |b| 超出int64时抛可捕获异常（.ai_changes/0.1/218二.5），不再按
    位宽回绕：lcm(INT64_MAX, INT64_MAX-1) 的真值是
    85070591730234615838173535747377725442，原先把位型按int64解释成
    -9223372036854775806（CPython返回精确大整数）。
    整体走无符号运算：原先是(a/g)*b的有符号乘法，溢出的真值在C里是UB
-   （开发疑问记录206）。
+   （.ai_changes/0.1/206）。
    溢出判定用除法：q > INT64_MAX / ub 等价于 q*ub > INT64_MAX（q、ub都是正整数），
    而除法本身不会溢出（ub >= 1——两个实参都非0；q = |a|/g）。 */
 void viola$math$lcm(viola$lang$int64 a, viola$lang$int64 b, viola$lang$int64 *result,
@@ -545,7 +545,7 @@ void viola$math$lcm(viola$lang$int64 a, viola$lang$int64 b, viola$lang$int64 *re
 }
 
 /* perm(n, k)：排列数（n!/(n-k)!，k>n时为0）。
-   真值超出uint64时抛可捕获异常（开发疑问记录218二.5），不再按位宽回绕
+   真值超出uint64时抛可捕获异常（.ai_changes/0.1/218二.5），不再按位宽回绕
    （原先perm(30,20)给回绕值7324805792373932032，真值是
    73096577329197271449600000；CPython返回精确大整数）。
    循环里在乘法**之前**用除法判定：r * (n-i) > UINT64_MAX 等价于
@@ -576,12 +576,12 @@ void viola$math$perm(viola$lang$uint32 n, viola$lang$uint32 k, viola$lang$uint64
 
 /* comb(n, k)：组合数（C(n,k)，k>n时为0）。
    递推 r = r*(n-k+i)/i 的中间量 r*(n-k+i) 会超出uint64：原先用uint64累乘，
-   结果虽在uint64内的输入也会静默算错（开发疑问记录206）：
+   结果虽在uint64内的输入也会静默算错（.ai_changes/0.1/206）：
      comb(63,29) 正确=759510004936100355   原先=123415381704736506
      comb(67,33) 正确=14226520737620288370 原先=23341572944240599
    故中间量用unsigned __int128（只要中间量不超过2^128，每一步就精确）。
    每步除完得到的r就是**精确真值**C(n-k+i, i)（该除法整除、无余数），
-   一旦r > UINT64_MAX就立即抛可捕获异常（开发疑问记录218二.5）：不再按位宽回绕，
+   一旦r > UINT64_MAX就立即抛可捕获异常（.ai_changes/0.1/218二.5）：不再按位宽回绕，
    也不再在中间量超过2^128后给出"不是真值低64位"的错值（实测原先
    comb(1000,500)给4801751206084988487，而真值的低64位是2548782591045708352）。
    CPython返回精确大整数，本库的返回类型是uint64，无法一致。
@@ -620,7 +620,7 @@ void viola$math$comb(viola$lang$uint32 n, viola$lang$uint32 k, viola$lang$uint64
 
 /* float64[]的结构体由编译器按类型生成（本文件与生成代码的include guard同名，
    故两处的字段顺序必须一致）：$refCount、$parent、$$vtable、data、size。
-   $$vtable在偏移16（见runtime.h"对象基类"与开发疑问记录216）——漏掉该字段会让
+   $$vtable在偏移16（见runtime.h"对象基类"与.ai_changes/0.1/216）——漏掉该字段会让
    本文件里的data/size整体前移8字节，即hypot/dist读到别的字段当size（实测：
    hypot([3.0,4.0])本应5.0而给出inf，dist对两个等长数组报"a与b长度不同"）。 */
 #ifndef _VIOLA_ARRAY_T_viola$lang$float64$$array
@@ -636,7 +636,7 @@ typedef struct viola$lang$float64$$array {
 
 /* hypot(a)：欧几里得范数。
    原先直接累加x*x再开方：|x|>1.34e154时平方溢出，结果被静默算成inf
-   （开发疑问记录206）：
+   （.ai_changes/0.1/206）：
      hypot([1e308,1e308])        正确=1.4142135623731e+308 原先=inf
      hypot([1e300,1e300,1e300])  正确=1.73205080756888e+300 原先=inf
    小数相乘则下溢（[1e-200,1e-200]之类会丢掉有效位）。改为两趟：先取各元素
@@ -682,11 +682,11 @@ void viola$math$hypot(viola$lang$float64$$array *a, viola$lang$float64 *result,
 
 /* dist(a, b)：欧几里得距离。
    要求a与b长度相同，长度不等时抛出异常（不再按较短者静默计算）。异常类是
-   viola.lang.exception.ValueError（见开发疑问记录227二.1）：CPython 3.14实测
+   viola.lang.exception.ValueError（见.ai_changes/0.1/227二.1）：CPython 3.14实测
    math.dist([1], [1,2]) -> ValueError("both points must have the same number of
    dimensions")，长度不等是实参的值不合法；文本仍是本库自己的形状（未与CPython
    对齐），227轮只换类、未改文本。
-   求和的溢出/下溢问题与hypot同（开发疑问记录206）：
+   求和的溢出/下溢问题与hypot同（.ai_changes/0.1/206）：
      dist([1e308],[1e308]) 正确=1.4142135623731e+308 原先=inf
    改为同一套缩放算法；特殊值口径同hypot（±inf优先于NaN）。 */
 void viola$math$dist(viola$lang$float64$$array *a, viola$lang$float64$$array *b,
@@ -696,7 +696,7 @@ void viola$math$dist(viola$lang$float64$$array *a, viola$lang$float64$$array *b,
     *result = 0.0;
     if (n != m) {
         /* 长度不等是实参的值不合法：抛viola.lang.exception.ValueError
-           （见开发疑问记录227二.1）。构造、message的释放与上报（后抛优先 +
+           （见.ai_changes/0.1/227二.1）。构造、message的释放与上报（后抛优先 +
            上下文链，见lang/exception.c）都走运行库的按类别入口raiseKind，
            listener为NULL时它静默返回（与原先的判空写法等价）。 */
         viola$lang$exception$raiseKind(listener, VIOLA$EXC_VALUE_ERROR,
@@ -840,7 +840,7 @@ void viola$math$isqrt(viola$lang$int64 n, viola$lang$uint64 *result,
    抛OverflowError("math range error")；下溢返回0.0、不抛；+inf/-inf/nan输入
    按IEEE原样穿过（CPython同样不抛）。
    第268轮差分测试发现：原先按其它一元浮点函数的"给inf"口径，CPython在此抛
-   异常（见开发疑问记录268五·D1）。**不能只看errno**：本机UCRT的exp2上溢
+   异常（见.ai_changes/0.1/268五·D1）。**不能只看errno**：本机UCRT的exp2上溢
    不置errno（实测zig cc/UCRT：exp2(1024)=inf、errno=0），故判据用
    "输入有限、结果为inf"；glibc上该判据与errno判据一致。 */
 void viola$math$exp2(viola$lang$float64 x, viola$lang$float64 *result,
@@ -855,7 +855,7 @@ void viola$math$exp2(viola$lang$float64 x, viola$lang$float64 *result,
 }
 
 /* ================= 第269轮新增：copysign/fsum/cbrt/expm1/nextafter/ulp
-   （72.txt二.6第三批、73.txt二.7答复；见开发疑问记录269） ================= */
+   （267.txt二.6第三批、268.txt二.7答复；见.ai_changes/0.1/269） ================= */
 
 /* copysign(x, y)：返回与x同幅度、符号与y相同的值（CPython math.copysign）。
    nan的符号位同样随y（copysign(nan, -1.0)给-nan，CPython同）；±0的符号
@@ -918,7 +918,7 @@ void viola$math$ulp(viola$lang$float64 x, viola$lang$float64 *result,
        （[1e-16, 1, 1e16]会给2.0而非1.0，保证交换性）；
      · 非有限元素记入special_sum并重置部分和表（与CPython同），含inf给同号
        inf、含nan给nan、空数组给0.0。
-   两处按本库"浮点域/范围错误不抛"的既有口径改为不抛（见开发疑问记录269）：
+   两处按本库"浮点域/范围错误不抛"的既有口径改为不抛（见.ai_changes/0.1/269）：
      · 中间部分和上溢（x != 0且!isfinite(x)而元素本身有限）直接给±inf
        （CPython抛OverflowError("intermediate overflow in fsum")）；
      · 同时含+inf与-inf（CPython的inf_sum为nan）给nan——此时special_sum
@@ -976,7 +976,7 @@ void viola$math$fsum(viola$lang$float64$$array *a, viola$lang$float64 *result,
                 if (n == capacity) {
                     /* 表满：与CPython的_fsum_realloc同——容量倍增（对抗性输入
                        可以让部分和表超过32项，不能直接丢弃x，否则结果不再精确）。
-                       分配与扩容走OOM助手（见开发疑问记录207五.2） */
+                       分配与扩容走OOM助手（见.ai_changes/0.1/207五.2） */
                     size_t newCapacity = capacity * 2;
                     if (ps == stack_ps) {
                         ps = (double *)viola$mallocArray(newCapacity, sizeof(double));

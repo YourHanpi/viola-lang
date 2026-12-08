@@ -1,4 +1,4 @@
-"""catch 体以尾递归结束时异常归还（见开发疑问记录221二.16）测试模板填充器。
+"""catch 体以尾递归结束时异常归还（见.ai_changes/0.1/221二.16）测试模板填充器。
 
 Usage:
     python tco_release.py <project_id>
@@ -8,7 +8,7 @@ Generates: template_projects/tco_release_<project_id>/tco_release.vla
 覆盖（见 template/tco_release/tco_release.vla 的头部说明）：catch体内仅尾递归、
 局部对象+尾递归、if分支、捕获变量作实参、同try带finally、嵌套try/finally、内层catch、
 块+if、先读后递归、多个catch、两个返回值槽位、闭包捕获、数组字面量实参、泛型函数、泛型类方法；
-另有回跳守卫专项（开发疑问记录230五.17）：try/finally与try/catch体内尾递归+实参求值
+另有回跳守卫专项（.ai_changes/0.1/230五.17）：try/finally与try/catch体内尾递归+实参求值
 抛出，及两者的正常路径（见F14~F17/DIV名池）；断言按"异常构造数==析构数==预期数"
 判定，守卫专项另按finally执行次数/基线计数/catch命中数逐项比对，轮数由project_id随机化。
 """
@@ -36,7 +36,7 @@ F12_NAMES = ["loopWithClosure", "tailAfterPeek", "closureThenBack", "captureLoop
 F13_NAMES = ["loopArrayArg", "tailWithArray", "arrayThenBack", "literalLoop"]
 G1_NAMES = ["genericLoop", "genericBack", "polyLoop", "templLoop"]
 G2_NAMES = ["methodLoop", "memberBack", "walkLoop", "stepBack"]
-# 回跳守卫专项（见开发疑问记录230五.17）：16=try/finally+实参抛出、17=同形状正常路径、
+# 回跳守卫专项（见.ai_changes/0.1/230五.17）：16=try/finally+实参抛出、17=同形状正常路径、
 # 18=try/catch+实参抛出、19=同形状正常路径；DIV是实参抛出源
 F14_NAMES = ["loopThrowFinally", "tailThrowFinally", "finallyThrowBack", "guardedFinallyLoop"]
 F15_NAMES = ["loopPlainFinally", "tailPlainFinally", "finallyNormalBack", "plainFinallyLoop"]

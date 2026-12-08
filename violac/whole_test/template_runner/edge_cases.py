@@ -1,4 +1,4 @@
-"""Random filler for the edge case test template (见开发疑问记录200).
+"""Random filler for the edge case test template (见.ai_changes/0.1/200).
 
 Usage:
     python edge_cases.py <project_id>

@@ -65,7 +65,7 @@ fn applyStr((int32) -> (string) f, int32 x) -> (string r) {
     r = f(x);
 }
 
-// ---- 接口与抽象类上的方法值（第243轮，见开发疑问记录47二.5）----
+// ---- 接口与抽象类上的方法值（第243轮，见.ai_changes/0.1/47二.5）----
 // 接口方法都是抽象方法：绑定值（`i.m`）按接收者的实际类型经接口槽位分派；
 // 未绑定值（`I.m`）同样按实参的实际类型分派，改前被"抽象方法没有实现"拒绝。
 interface MVShape {
@@ -150,7 +150,7 @@ fn maybeMVShape(bool ok, int32 x) -> (MVShape result) {
     }
 }
 
-// ---- NULL是"合法空值"的接收者（第243轮，见开发疑问记录243五·1）----
+// ---- NULL是"合法空值"的接收者（第243轮，见.ai_changes/0.1/243五·1）----
 // string/数组/元组的NULL就是空串/空数组/空元组：直接调用照常处理，经方法值
 // 调用必须同一口径（改前绑定的`string.lower`生成了引用`__arg0`的守卫、C阶段
 // 报未声明标识符而整条编不过；未绑定形态把NULL串报成null receiver异常）。
@@ -180,7 +180,7 @@ sq probeNullInterface((MVShape, int32) -> (int32) f, MVShape target) -> (bool th
     }
 }
 
-// 绑定处空接收者失败之后，**每次调用**都要再上报（第243轮，见开发疑问记录47二.6）：
+// 绑定处空接收者失败之后，**每次调用**都要再上报（第243轮，见.ai_changes/0.1/47二.6）：
 // 返回（绑定处是否上报、两次调用是否各自上报、第一次调用的报文）
 sq probeNullBoundEveryCall(MVBase target) -> (bool bind, bool call1, bool call2, string message) {
     (int32) -> (int32) f;
@@ -214,7 +214,7 @@ fn maybeMVBase(bool ok, int32 x) -> (MVBase result) {
 }
 
 // 未绑定方法值 + 空接收者：包装入口必须做与直接调用同口径的空接收者检查
-// （改前按NULL解引用虚表、进程0xC0000005崩溃，见开发疑问记录242五·D4）
+// （改前按NULL解引用虚表、进程0xC0000005崩溃，见.ai_changes/0.1/242五·D4）
 sq probeNullReceiver(MVBase target) -> (bool threw, string message) {
     try {
         auto f = MVBase.add;
@@ -321,7 +321,7 @@ sq main() -> () {
     check(keep(${ARG_A}) == "derived:${ARG_A}", "bound value outlives its receiver variable");
 
     // 11. 空接收者：未绑定方法值经包装入口调用时同样按"null receiver"报可捕获
-    //     异常并跳过调用（同步与异步两侧；见开发疑问记录242五·D4）
+    //     异常并跳过调用（同步与异步两侧；见.ai_changes/0.1/242五·D4）
     bool nThrew, string nMsg = probeNullReceiver(maybeMVBase(false, 1));
     check(nThrew && nMsg.startsWith("null receiver"), "unbound method value on a null receiver throws");
     bool naThrew, string naMsg = probeNullReceiverAsync(maybeMVBase(false, 1));
@@ -332,7 +332,7 @@ sq main() -> () {
     check(kwThrew && kwMsg.find("unexpected keyword") != 0xFFFFFFFF,
           "the receiver can not be passed by keyword through an alias");
 
-    // 12. 绑定失败之后每次调用都上报（第243轮，见开发疑问记录47二.6）：
+    // 12. 绑定失败之后每次调用都上报（第243轮，见.ai_changes/0.1/47二.6）：
     //     改前绑定处报一次、其后调用静默给零值
     bool nb, bool nc1, bool nc2, string nbMsg = probeNullBoundEveryCall(maybeMVBase(false, 1));
     check(nb, "binding a method value on a null receiver reports");
@@ -343,7 +343,7 @@ sq main() -> () {
     check(!nOk && !nOk2 && !nOk3 && nOkMsg == (${BASE_V} + 1).toString(),
           "a non-null binding still calls through on every call");
 
-    // 13. 接口上的方法值（第243轮，见开发疑问记录47二.5）：绑定与未绑定都按
+    // 13. 接口上的方法值（第243轮，见.ai_changes/0.1/47二.5）：绑定与未绑定都按
     //     接收者的实际类型经接口槽位分派
     MVShape si = MVCircle(${BASE_V});
     auto i_area = si.area;
@@ -374,7 +374,7 @@ sq main() -> () {
           "the same object through the base interface dispatches identically");
     // 派生接口类型上取基接口声明的方法：包装体要把接收者按**声明类型**转换
     // （改前同步包装体直接把`MVShapeEx *`传给要求`MVShape *`的函数指针，
-    // gcc按-Wincompatible-pointer-types报错、整条编不过，见开发疑问记录243五·2）
+    // gcc按-Wincompatible-pointer-types报错、整条编不过，见.ai_changes/0.1/243五·2）
     // 值的类型按**声明处**的接收者类型给出（继承来的方法类型是`(MVShape, ...)`，
     // 与类继承同一口径：`(D, int32) -> (int32) f = D.m;`同样要求写基类类型）
     (MVShape, int32) -> (int32) i_ex_unbound = MVShapeEx.area;
@@ -409,7 +409,7 @@ sq main() -> () {
     auto a_bound = a1.scaled;
     check(a_bound(${ARG_A}) == ${BASE_V} * 3 * ${ARG_A}, "bound abstract-class method value dispatches");
 
-    // 14. 关键字实参的值是与形参同名的变量（`f(kw = kw)`，见开发疑问记录47二.2）：
+    // 14. 关键字实参的值是与形参同名的变量（`f(kw = kw)`，见.ai_changes/0.1/47二.2）：
     //     绑定值、未绑定值、接口方法值三条路径都要按该名字取到**外层变量**
     int32 x = ${ARG_B};
     check(f_add(b, x = x) == ${BASE_V} + ${ARG_B}, "f(kw = kw) on an unbound method value");
@@ -435,7 +435,7 @@ sq main() -> () {
     async uint64 asyncLen = f_len_bound();
     check(asyncLen == 0, "async bound array method value on a NULL receiver");
 
-    // 16. 数组类型名上的方法值（`int32[].方法名`，见开发疑问记录244二.7）：
+    // 16. 数组类型名上的方法值（`int32[].方法名`，见.ai_changes/0.1/244二.7）：
     //     改前该写法不被解析（报`Type name 'int32' can not be used as a value`），
     //     要先`using Ints = int32[];`再写`Ints.length`
     auto f_arrlen = int32[].length;
@@ -445,7 +445,7 @@ sq main() -> () {
     check(f_arrlen2(arrMV) == 2, "int32[].length works with an explicit function type");
     (MVInts) -> (uint64) f_arrlen3 = MVInts.length;
     check(f_arrlen3(arrMV) == f_arrlen(arrMV), "T[].method and the alias spelling agree");
-    //     第245轮起**直接调用**也可以（见开发疑问记录245二.10的答复"应当支持"）：
+    //     第245轮起**直接调用**也可以（见.ai_changes/0.1/245二.10的答复"应当支持"）：
     //     接收者按位置传（与`auto f = int32[].length; f(a);`同一语义），
     //     表达式位置与异步位置同样可用；改前该形状在编译期定向拒绝
     check(int32[].length(arrMV) == 2, "T[].method can be called directly");

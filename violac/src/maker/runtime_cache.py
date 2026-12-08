@@ -12,7 +12,7 @@
 
 并发：对象与manifest都先写临时文件再改名发布，且同一键下已存在的对象其内容
 必然与本次相同（内容是键的一部分），故多个进程同时构建同一键也不会读到半成品、
-不会互相破坏（对比开发疑问记录205四.6一类"并发写同一批.o"的事故）。
+不会互相破坏（对比.ai_changes/0.1/205四.6一类"并发写同一批.o"的事故）。
 """
 import hashlib
 import json
@@ -47,7 +47,7 @@ RUNTIME_SOURCES: list[str] = [
     # 见util/hashmap.vla）
     os.path.join("viola", "util", "hashmap.c"),
     # 原生函数的异步包装（由build_tools/lib_tools/gen_async_wrappers.py生成，
-    # 见开发疑问记录106；run_full_test.py的清单同）
+    # 见.ai_changes/0.1/106；run_full_test.py的清单同）
     os.path.join("viola", "native_async.c"),
     os.path.join("viola", "os.c"),
     os.path.join("viola", "os", "path.c"),
@@ -61,7 +61,7 @@ BASE_CC_FLAGS: list[str] = [
     *LINUX_RANDOM_SOURCE_FLAGS, "-std=gnu99", "-Wall", "-Wextra", "-O2"]
 # POSIX上数学库（libm）需要显式链接：生成的C用到remainder等函数，glibc把libm
 # 单独成库（Windows的CRT内含），不加-lm时链接期报"undefined reference to
-# `remainder'"（WSL实测，见开发疑问记录213二.15）。
+# `remainder'"（WSL实测，见.ai_changes/0.1/213二.15）。
 LIBM_FLAGS: list[str] = [] if os.name == "nt" else ["-lm"]
 # 链接运行库时需要的库参数（对象文件之外的部分）：Windows的hashmap C helper
 # 使用BCryptGenRandom，故显式链接bcrypt；POSIX使用pthread_once与系统随机接口。
@@ -79,7 +79,7 @@ _SUBPROCESS_KWARGS: dict = {"text": True, "encoding": "utf-8", "errors": "replac
 
 
 def clang_bracket_depth_flags(cc_cmd: list[str]) -> list[str]:
-    """clang内核的C编译器（`zig cc`/`clang`）需要的括号嵌套上限（见开发疑问记录214二.21）。
+    """clang内核的C编译器（`zig cc`/`clang`）需要的括号嵌套上限（见.ai_changes/0.1/214二.21）。
 
     生成的C里"嵌套调用"与"嵌套字面量"是按层嵌套的括号，而clang默认
     `-fbracket-depth=256`：超过约250层时**C编译阶段**就会拒收，比本语言允许的
@@ -118,7 +118,7 @@ def cache_root(libs_dir: str) -> str:
 
 
 def use_utf8_streams() -> None:
-    """把本进程stdout/stderr固定为UTF-8+errors="replace"（见开发疑问记录205五.13）。
+    """把本进程stdout/stderr固定为UTF-8+errors="replace"（见.ai_changes/0.1/205五.13）。
 
     输出重定向到文件/管道时Python按locale(GBK)写，含CJK的消息在UTF-8工具里是乱码；
     与测试跑板（run_full_test.use_utf8_streams）同一做法。被替换过的流（如测试里的

@@ -159,7 +159,7 @@ def run_build(args: list[str], kwargs: dict[str, str], *, run_after: bool) -> No
     :param run_after: run子命令（或build --run）时为True：链接后运行可执行文件。
     """
     # 输出重定向到文件/管道时消息按UTF-8写（本进程与下面的编译器子进程一致，
-    # 见开发疑问记录205五.13）
+    # 见.ai_changes/0.1/205五.13）
     use_utf8_streams()
     run_after = run_after or kwargs.get("run", "") == "true"
     target: str = args[0] if args else "."

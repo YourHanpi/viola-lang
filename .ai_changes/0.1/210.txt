@@ -1,0 +1,344 @@
+Viola 0.1 当前仍存在的开发疑问（第210条汇总）
+
+来源：209.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实，或在下注明）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-24。
+本轮改动清单见本文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录210"（即本文件）。注意：本轮落实的209.txt各条，代码注释仍按原编号引用
+（如209.txt二.1写作"见开发疑问记录210二.1"）。
+本轮由多路会话并行工作（8个会话/agents），本文按主题汇总。
+
+一、仍未解决的问题（承接209.txt）
+
+1.【209.txt一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2，本轮未动）。
+2.【209.txt一.2 / 208.txt一.2】线程相关、0.1已接受的语义（本轮未动）：
+   (a) 删到只剩主线程时，队列里尚未被领取的异步任务无人执行（等待方会一直等）；
+   (b) `retireIdleTopOne`刻意不释放退役的线程对象（反复增删RSS约+1.6KB/轮）；
+   (c)【209.txt一.2(d)】`reportPendingExceptions`的等待本身无上限。
+   （原一.2(c)"register_request_handler无锁"已按答复加锁修复，见"三"第7条。）
+3.【209.txt五【记录未修】第7条】`tuple`/数组的其它类型检查缺口（数组套数组元素类型
+   不匹配等，开发疑问记录158的既有缺口）本轮未动。
+4.【209.txt五【记录未修】第6条】`TupleRef.optimize`的同层二倍下降风险：当前形状下
+   调用数为0（未触发），本轮改元组语义时按既有记忆化写法处理，风险仍在。
+5.【209.txt五【记录未修】第14、15条】zig缓存命中时不回放C诊断（ziglang/zig#10800，
+   `VIOLA_CC_NO_CACHE=1`可击穿）；手工调用`zig cc`时路径写法不一致会报
+   `CacheCheckFailed`（可读性差）。均为环境备忘，未动。
+6.【本**轮**新记录，见"五"第14条】前端只认得**下标式**的元组参数/返回值形状，
+   "元组值作实参传给按值接收元组的形参"这一形状在HEAD上就**编不过**
+   （`use of undeclared identifier '$$_N'`），本轮只把错误数从2处降到1处，未修完。
+7.【本轮新记录，见"五"第15条】`viola.os.path`的路径处理函数都不抛异常（失败给
+   空串/false/0），与本轮改过的`viola.os`文件操作族（失败抛可捕获异常）口径不同；
+   使用者容易混淆（手册已加注，但两族是否要统一是个语义决定，需答复）。
+8.【209.txt五【记录未修】第12条】208.txt五.3的线程语义观察（本轮未动，0.1接受）。
+9.【本轮新记录】前端缓存文件读写竞态（见"五"第13条）：偶发`FileNotFoundError`
+   （读`.vlacmd0`/`.vlaexpr`时文件尚未写出或被清掉），整次编译只报
+   `[CRITICAL] Critical error occurred. Stop.`、丢掉真正的报错正文；HEAD上同样偶发
+   （实测约1/16，负载高时更频繁）。本轮只加了兜底（见"三"第13条），根因未定。
+10.【本轮新记录】`void;`（空元组类型当语句）现在**被接受**为无操作语句、
+   编译运行都正常（`int;`本轮已改为用户级报错，见"二.10"）；两者口径不一致，
+   是否也要拒绝`void;`？（见"二"第1条。）
+11.【本轮新记录】方法自递归（`this.m(...)`）不做尾递归优化（语义决定，见"三"
+   第8条）：深层自递归仍会耗尽线程栈（实测边界在2×10^4~3×10^5层之间）。是否需要
+   为"未被重写的final方法"单独开一条优化路径？（见"二"第4条。）
+
+二、本轮新需要答复的疑问
+
+1. `void;`是否也要像`int;`一样报用户级错误？（现状：被接受为无操作语句。
+   见"一"第10条。）
+   ↑是。
+2.【209.txt二.9(e)残留】`fn`函数体会丢弃"返回值不需要"的语句：这一条写在手册
+   "函数"一节，但`fn`与循环（`viola.util.control_flow`）交叉使用时用户容易踩到，
+   是否在"循环"一节也加一句提示？（H会话建议。）
+   ↑可以。
+3. 嵌套块内声明、且名字撞C关键字的局部变量在`cpart`里**不可达**（按源码名报
+   C编译错误、写`名$c`也不对，唯一名带`$`不可预知）：H会话给了三条修法
+   （①把唯一名也过`mangle_c_keyword`并让映射左侧写`名$c`；②只对"嵌套块+关键字"
+   生成映射并接受重名风险；③维持现状、只在手册里写明限制）。**会改变生成的C
+   命名**，故请答复选哪条（现状：手册已写明"请改用其它变量名"）。
+   ↑选择①。
+4. 方法自递归的尾递归优化（见"一"第11条）：是否需要？（可选口径：仅当该方法
+   所在类**不是**泛型、且没有子类重写它时才优化；需要编译器判定"无重写"。）
+   ↑可以。
+5. 前端嵌套深度限制（见"五"第14条与下）：实测**括号嵌套只能编过12层**
+   （第13层RecursionError，进程级回溯、无位置信息）；语句块嵌套可编过160层。
+   C会话评估：要修必须同时抬高Python递归上限（全局行为变化）并按"表达式/语句块"
+   两个阈值分别计数，落点3个文件。是否排期？取什么阈值？
+   ↑可能是运算符编译函数的调用层数太多，考虑重写。如果重写困难，先维持现状。
+6. `cpart`（或`cpart sq`）里定义的C函数被写进Viola表达式时，现报
+   `Type <名> not found`（判定正确、消息指向不明）：是否改成"该名字是cpart里的C
+   函数，只能在cpart块里调用"？（H会话建议。）
+   ↑可以。
+7. 手册待补：本轮已补的见"三"第14条；仍待补的有——`viola.os`的两族失败口径的
+   "为什么"（有意差异的理由）、`lstat`为什么留在旧口径（A会话建议一并说明）。
+   ↑考虑尽可能改为抛出可捕获异常。
+8. 变量名撞C关键字的嵌套块内局部变量（同第3条）与`cpart`的组合是否要单独立一节
+   测试（H会话问）？
+   ↑可以。
+
+三、本轮已修改的语义决定（按209.txt答复与"显然与预期不符者直接修改"执行）
+
+1. **编译错误输出不再附带Python traceback**（209.txt二.1）：后端VM命令派发路径抛出
+   的`CompilerException`原先以`format_exc()`整段写入stderr，正文只作为堆栈的最后
+   一行出现；现改为只打印异常正文（含源位置），与前端口径一致。
+   `InternalCompilerException`例外：其Python堆栈仍保留，但**只写日志文件**
+   （`__log__/*.log`），控制台只给正文（内部异常需要可上报的堆栈，但不该出现在
+   正常错误输出里）。改动：`backend/compiler_vm.py`（`_report_compiler_error`）、
+   `utils/logger.py`（新增`log_to_file`）、`controller/main_controller.py`
+   （空消息的`CommandException`不再多打一行）。
+2. **用户级报错的收口**（209.txt二.10）：`int;`（类型名当语句）原先报
+   `InternalCompilerException: … int is not a variable name or a class name`，现改为
+   用户级`CompilerException`（给出正确写法提示）；同一函数与相邻分支里"由用户源码
+   触发却报Internal"的点逐条改判（真·内部不可能状态仍保留Internal）。
+   新增负向用例`neg_type_name_stmt.vla`/`neg_type_name_value.vla`。
+3. **形参名与返回值槽位同名、形参表内重名 → 编译期报错**（209.txt二.2的延伸）：
+   用户答复"局部变量与返回变量重名应视为重复声明同一变量"，本轮把它落实到
+   **形参**上——`sq f(int r) -> (int r)`与`sq f(int a, int a)`原先**生成不出可编译
+   的C**（`redefinition of parameter`），现按重复声明报错。改动：`backend/
+   definition.py`（`_check_duplicate_parameter_names`，`_rets`的`is_return`标记
+   提前到检查之前）。注意：**嵌套块内**的局部变量遮蔽返回值槽位仍按既有设计允许
+   （块级作用域遮蔽+自动改名，实测返回值正确），未改。
+4. **泛型实例化后的尾递归检测**（209.txt二.8）：泛型`sq`/`fn`/闭包的自递归调用在
+   模板期解析到伪实例名，故模板上的检测一律不成立、原先一律不优化；现在实例化后
+   按实例名重做一次检测（判据与非泛型完全一致）。实测泛型sq尾递归3×10^6层不崩栈、
+   结果正确；泛型+try/finally同样生效。改动：`backend/definition.py`
+   （`_tail_recursive_after_instantiation`的sq分支）。
+   随之而来的**既有缺陷**（见"五"第1、2条）一并修复。
+
+4b. **元组语义（209.txt二.3）的实现口径**：①目标与值的元组成员类型不同时**逐成员
+   按目标成员类型转换**（新增`TupleConvertExpr`），成员类型相同、无需转换时生成的C
+   与从前**逐字节相同**（已验证）；②元组字面量的成员是数组字面量时，按目标成员的
+   元素类型推断其元素类型；③多目标赋值/解包缺`*`由"静默构造但不写入目标（结果为
+   `0 0`）"改为**编译期报错**（手册本就要求显式`*`），报错文本提示补写`*`；
+   ④不能逐成员转换的情形（成员既非基本类型、也非类向上转型/嵌套元组）同样改为
+   指向性编译错误，不再静默错值。改动：`backend/expression.py`。
+   （已知例外见"五"第14条末：可折叠目标的无`*`声明式解包仍会被折叠而不报错。）
+5. **`cpart`提到过的局部变量不再被常量折叠消解**（209.txt二.5）：`DeclStmt.optimize`
+   会把"初始化值是常量、且本块内定义"的变量整个消解（声明与赋值都不输出），而
+   `cpart`是用户手写的C文本、编译器插不进任何替代，被消解的变量在C层没有声明
+   →`use of undeclared identifier`。现在先收集函数体内全部用户`cpart`原文，被其
+   提到过（按源码名或C名、按完整标识符匹配）的变量不参与折叠。改动：
+   `backend/statement.py`（`_mentioned_in_c_part`、`BlockStmt.optimize`、
+   `CStmt.c_part_text`）、`backend/definition.py`（`SqDef._c_part_texts`）。
+6. **`viola.os`的"失败静默"族改为抛可捕获异常**（209.txt二.6）：`remove`/`rmdir`/
+   `rename`/`mkdir`/`makedirs`/`utime`/`chmod`/`stat`与`write`失败时抛出可捕获的
+   语言异常（异常文本含函数名、动作、路径与`strerror`原因；`makedirs`按CPython的
+   `exist_ok`语义，目标已是目录不抛、逐级创建父目录；`write`只有"一个字节都没写
+   出去"才抛，故返回值`0`只表示成功写0字节）。**`lstat`仍在旧口径**（失败给全零
+   `Stat`），一并记录为待办。改动：`viola_libs/viola/os.c`、`os.vla`、相关模板与
+   生成器、手册。
+7. **`register_request_handler`的跨线程注册竞态**（209.txt二.7，"加锁即可"）：
+   竞态实际在`viola_libs/viola/lang/global_resource_manager.c`（**不在threads.c**，
+   209.txt的清单有误）：处理器表与分发入口`handlerVector`由工作线程写、主线程读，
+   全程无锁。现以`s_violaHandlerLock`保护（表分配/扩容/写入+分发入口登记同一把锁；
+   派发侧锁内取快照、出锁后再调处理器；锁序为叶子锁，不成环）。
+   顺带修复：`handlerVector`未登记槽位原先是`realloc`拿到的**垃圾值**（`handleRequest`
+   只用"号≥size或NULL"判定），一个"号小于size但从未登记"的请求会调到无效地址；
+   现初始化与扩容新增段都清零。改动：`global_resource_manager.c/.h/.vla`。
+8. **尾递归循环回跳的 use-after-free（既有崩溃）**：循环回跳对形参的赋值顺序原是
+   "释放旧槽位→取实参临时量→retain新值"，而临时量只是**借用**：当实参就是该形参
+   自身（尾递归里极常见的自传递，如`f(iterable, i+1, pred, acc)`）时，释放旧槽位会
+   把对象就地析构、随后对悬空指针retain——堆损坏`0xC0000374`。现改为"先让对象实参
+   的临时量各持一份→释放旧槽位→把临时量的份额转移给槽位（不再额外retain）"，
+   份额总数不变。**这是既有缺陷**（HEAD上非泛型同形状同样崩），但本轮"泛型也做
+   尾递归优化"把它带进了标准库（`functools.filter/map`的`filterInner/mapInner`即此
+   形状），故必须一并修。改动：`backend/expression.py`
+   （`TailRecursiveCall.front_text`）。
+9. **方法自递归不做尾递归优化**（既有内部异常，见"五"第3条）：`sq`方法自递归
+   （尾调用位置）会报`InternalCompilerException: Tail recursive call is not allowed
+   on this expression`；原因是方法调用是**动态分派**（子类可重写），把自调用改写成
+   "跳回本函数开头"会绕过虚表分派，故现在**优雅放弃**转换、按普通递归生成。
+   改动：`backend/expression.py`（`CallOpt.check_tail_recursive`的判据）。
+10. **`int;`同类：`Type X not found`的收口**（见"二"第6条，未改文本）。
+11. **`void;`（空元组类型当语句）不再崩溃**：`TupleTypeName.used_types`对空元组
+    调`set.union()`会抛`TypeError`（`unbound method set.union() needs an argument`），
+    用户写`void;`即可触发；现空元组返回空集合（`void;`由此变成合法的无操作语句，
+    见"一"第10条）。改动：`backend/symbol.py`。
+12. **导入表被清空时不重写**（前端缓存）：`ParsingResult.write`原先只在导入表非空时
+    写`.vlaimports`，于是"把`import`全部删掉"的模块会读回磁盘上的旧导入、把已不再
+    导入的模块继续排进编译/链接。现每次重写（含空表）。改动：
+    `frontend/utils.py`。
+13. **缓存新鲜度判据统一**（主会话本轮的探索性发现，高优先）：原先"跳过点"只看
+    缓存文件**在不在**（记号缓存、被导入模块的符号表/符号类型表），源文件改动后仍
+    复用旧缓存 → **编译出陈旧程序**（实测：源里把`print("AAA")`改成`"BBB"`，不带
+    `--clear-cache`时生成的C仍是AAA）；开发跑板一直用`--clear-cache`掩盖了这一点。
+    现统一为"缓存必须比它对应的源文件新"（`_cache_is_fresh`），覆盖记号缓存/符号表/
+    表达式命令流/后端产物各跳过点；全局命令流重建时删掉派生的表达式命令流缓存。
+    改动：`frontend/global_parser.py`、`frontend/lexer.py`、`backend/compiler_vm.py`、
+    `frontend/expression_parser.py`（含"两个命令流都不在则重新安排全局解析"的兜底）。
+14. **手册**：补/改了——`viola.os`失败上报的两族口径（含`makedirs`/`write`口径、
+    `lstat`例外）、`viola.os.path`"本节函数都不抛异常"的说明、
+    `register_request_handler`（可从任意线程调用、处理器仍在主线程执行、同号覆盖、
+    建议自定义号从1000起、派发给未登记号静默丢弃）、尾递归（泛型实例同样优化；
+    方法自递归不优化）、`cpart`（被cpart提到的变量不参与折叠；撞C关键字的局部变量
+    在cpart里的写法，区分函数体层与嵌套块；cpart里定义的C函数只能在cpart里调用）、
+    字符串字面量（没有`\uXXXX`码点转义，`"\ud83d"`是6个字符）。
+15. **`CACHE_VERSION`→`viola-0.1-alpha2-cache-10`**：本轮改动改变了"接受/拒绝"
+    （形参重名报错）与生成代码（泛型尾递归、尾递归回跳的份额转移、cpart折叠判据），
+    被缓存跳过的模块若沿用旧产物会与源文件不符。**下一次编译会全量重编译一次**。
+
+四、本轮测试结果
+
+1. 整体测试（viola → C → C编译器 → 运行）：见文末"附：测试结果"（本轮新增
+   `tco_hunt`/`cpart_hunt` 两个模板，各8变体；`stdlib_*` 模板按`viola.os`新口径
+   更新了断言）。
+2. 负向测试、编译器单元测试、增量编译回归、运行库声明一致性检查：见文末。
+3. 探针：本轮并行开了8个会话，覆盖尾递归矩阵（46条断言/变体）、cpart矩阵
+   （26条断言/变体）、元组语义/泄漏、`viola.os`异常族、并发登记竞态、缓存新鲜度、
+   并行产物一致性调查等。
+
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录210"）
+
+【已修复】
+1. 尾递归循环回跳的 use-after-free（既有；本轮因"泛型也做尾递归优化"进入标准库）
+   →`functools.filter/map`崩溃、`runtime_test_project`以`0xC0000374`终止（见"三"第8条）。
+2. 内联对象实参在尾递归回跳路径上不释放（**既有**：非泛型同样40字节/轮；
+   实测`r = loopObj(s + "a", n-1)`10万轮净增4000000字节）。随第1条一并修复
+   （表现为`ta_plainleak`/`t8_genleak`的net归零）。
+3. 方法自递归报内部异常（既有；见"三"第9条）。
+4. 元组字面量成员构造者的计数归还（嵌套元组/数组字面量成员的临时量泄漏）：
+   `p210F_litnestleak` 48→0、`p210F_arrmemleak` 96→0字节/轮。
+5. 嵌套调用里的数组字面量实参泄漏（209.txt二.4）：`dirname(join([...]))`224字节/轮、
+   `basename(commonpath([...]))`128字节/轮 → 现`p210F_pathleak100k`各形状net 0。
+6. 元组的三处静默错值（209.txt二.3）：(a)非字面量元组值成员类型不同→逐成员转换；
+   (b)成员是数组字面量→按目标成员类型推断；(c)多目标解包不带`*`→改为编译期报错。
+7. `cpart`提到过的局部变量被常量折叠消解（209.txt二.5；见"三"第5条）。
+8. `viola.os`失败静默族与`os.write`返回0（209.txt二.6；见"三"第6条）。
+9. 源文件改动后不重新词法/解析，编译出**陈旧程序**（见"三"第13条，高优先）。
+10. 导入表被清空时不重写（见"三"第12条）。
+11. 形参名与返回值槽位同名/形参重名生成不出可编译的C（见"三"第3条）。
+12. `void;`触发`TypeError`崩溃（见"三"第11条）。
+13. `handlerVector`未登记槽位是垃圾函数指针（见"三"第7条）。
+
+【记录未修（含本轮新提出者）】
+14. 元组值作实参传给"按值接收元组"的形参：**HEAD上就编不过**
+    （`fn makePair32() -> ((int32,int32) r)`的返回值传给`fn pairSum32((int32,int32) p)`
+    →生成的C引用未声明的`$$_N`），本轮只把错误数从2处降到1处（探针
+    `scratch_projects/p210F_tuparg`，HEAD对照同样失败）。
+15. `viola.os.path`（失败给空串/false）与`viola.os`文件操作族（失败抛异常）口径不同
+    （见"一"第7条）。
+16. **内联元组字面量实参在尾递归回跳路径上不释放**（E会话本轮修完"数组字面量"载体
+    后剩下的同族）：`TupleRef`没有`transferred_temp`登记，回跳清理不释放载体，
+    实测48字节/轮，成员含string时二次增长。修法与已修的数组字面量同源（补
+    `transferred_temp`登记），本轮未做（见"一"第12条待办）。
+17. **"被跳过的模块"会漏产物，且判据里没有编译器版本**（E会话对209.txt五.16的
+    调查结论，**可确定性复现**）："生成C里缺少泛型实例化产物"**不是**并发竞态
+    （18次串行+12次并发、逐字节比对均无差异），而是**跳过路径**——
+    (A)`compiler_vm._check_skip`/`_skip_module`的跳过判据只看"产物比源文件新"，
+      不含编译器/前端摘要（本轮实测到一次前端改动后旧`.vlareg`+`.h`仍被判可跳过，
+      报`AttributeError: CompilerVM has no attribute '_cache_is_fresh'`）；
+    (B)`symbol.replay_module_record`对解析不出的`T|`描述符只记debug日志即丢弃，
+      且只有"请求"解析失败才判失败，**产物缺失仍算跳过成功**；
+    (C)旁证（同编译器同输入，3次稳定）：全量构建与跳过构建的`__main__.c`行数
+      17367 vs 14676，30个`__N$`符号只在全量构建里、其中12个在跳过构建的任何
+      文件中都不存在。
+    建议：跳过判据纳入编译器/前端摘要（或让`CACHE_VERSION`参与），`T|`描述符
+    不可解析时把该模块标记为不可跳过；随后单独一轮修第16条。
+16. 前端缓存文件读写竞态（见"一"第9条）：本轮只加了兜底，根因未定；症状是
+    "编译失败但正文缺失、只报CRITICAL"，会污染负向测试与跑板（本机实测HEAD约1/16，
+    负载高时更频繁；本轮工作树在满载时约2/3）。建议下一轮专项：给缓存写加"写完再
+    发布"的原子性（或让读侧重试），并用"同一份输入反复编译N次、断言报错文本稳定"
+    的探针固定下来。
+17. 前端嵌套深度限制（见"二"第5条）：括号嵌套只能编过12层。
+18. `cpart`里无法引用"嵌套块内声明、名字撞C关键字"的局部变量（见"二"第3条）。
+19. 208.txt五.3的线程语义、`retireIdleTopOne`不释放退役线程对象、
+    `reportPendingExceptions`等待无上限（0.1接受/未决，本轮未动）。
+20. `tuple`/数组的其它类型检查缺口（158）、`TupleRef.optimize`二倍下降风险（未触发）。
+21. zig缓存不回放诊断、`CacheCheckFailed`可读性（环境备忘）。
+22. `viola.os`的`lstat`仍在旧口径（失败给全零`Stat`）。
+23. `void;`与`int;`的口径不一致（见"二"第1条）。
+24. 编译错误日志的措辞/格式：本轮统一为"正文、不带traceback"后，内部异常堆栈只在
+    日志文件里——是否需要给用户一条"内部异常请附日志文件"的提示文本？（C会话提出。）
+    ↑可以。
+
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/expression.py：`TailRecursiveCall.front_text`的"临时量自持→释放旧槽位→份额
+  转移"（尾递归回跳的use-after-free）；`_own_arg_temporaries`的`transferred_temp`
+  登记（内联数组字面量实参的回跳释放）；`CallOp.check_tail_recursive`对"带接收者的
+  调用"优雅放弃（方法自递归不再报内部异常）；元组语义——`convert_array_argument`的
+  元组逐成员转换（新增`TupleConvertExpr`）、`TupleRef.can_be_rewritten_to`/
+  `set_inferred_member_types`/成员为数组字面量时的元素类型推断、`UnpackExpr`的
+  显式`*`要求、元组字面量成员构造者的计数归还；`needs_array_conversion`等。
+- backend/definition.py：`_check_duplicate_parameter_names`（形参重名/形参与返回值
+  槽位同名按重复声明报错）、`_rets`的`is_return`标记提前、`SqDef.
+  _tail_recursive_after_instantiation`的sq分支（泛型实例化后重做尾递归检测）、
+  `SqDef._c_part_texts`。
+- backend/statement.py：`_mentioned_in_c_part`、`BlockStmt.optimize`的cpart文本参数、
+  `CStmt.c_part_text`。
+- backend/symbol.py：`TupleTypeName.used_types`对空元组返回空集合（`void;`不再抛
+  TypeError）。
+- backend/compiler_vm.py：`_report_compiler_error`（编译错误只打正文；内部异常堆栈
+  只写日志文件）、未预期Python异常改为写日志后重抛、`_check_skip`改用统一的新鲜度
+  判据。
+- frontend/global_parser.py：`_cache_is_fresh`（缓存必须比源文件新）、记号缓存
+  与符号表跳过点的判据统一、`_invalidate_expr_command_cache`（全局命令流重建时
+  删掉派生的表达式命令流）。
+- frontend/lexer.py、frontend/expression_parser.py：跳过判据同步；表达式解析前
+  "两个命令流都不在则重新安排全局解析"的兜底。
+- frontend/utils.py：`ParsingResult.write`每次都重写导入表（含空表）。
+- controller/main_controller.py：空消息的`CommandException`不再多打一行。
+- utils/logger.py：新增`log_to_file`。utils/compiler_exceptions.py：`CommandException.
+  message`属性。utils/file_marks.py：`CACHE_VERSION`→`viola-0.1-alpha2-cache-10`。
+- 前端诊断（C会话）：`int;`等"用户源码触发却报内部异常"的点改判为用户级报错。
+
+运行库（viola_libs）
+- viola/os.c、os.vla：`remove`/`rmdir`/`rename`/`mkdir`/`makedirs`/`utime`/`chmod`/
+  `stat`/`write`失败抛可捕获异常（errno捕获通道、异常文本助手、`makedirs`的
+  exist_ok语义、`write`的"一个字节都没写出去才抛"）。
+- viola/lang/global_resource_manager.c/.h/.vla：`s_violaHandlerLock`（处理器表与
+  分发入口的加锁、派发侧快照出锁）、首次分配/扩容的顺序修正、`handlerVector`
+  未登记槽位清零。
+- viola/io/print.c 等：无改动（本轮）。
+
+测试与文档
+- 新增模板`template/tco_hunt`（+runner，46条断言/变体，覆盖sq/fn/泛型/try-finally/
+  关键字实参/实参求值计数/cpart在尾调用之后/async等17节）与`template/cpart_hunt`
+  （+runner，26条断言/变体，13节），各8变体；新增负向用例
+  `neg_cpart_in_fn.vla`、`neg_type_name_stmt.vla`、`neg_type_name_value.vla`。
+- `template/stdlib_{deep,edge,hunt,matrix}`与`template_runner/stdlib_{hunt,edge}.py`
+  按`viola.os`新口径更新断言。
+- `run_full_test.py`：编译失败时两个流都抓首个错误行；`unit_test/src/
+  test_global_parser.py`：mock的`getmtime`序列按新的缓存判据更新。
+- `manual_zh.md`：见"三"第14条。
+- 探针（`scratch_projects/`，不随仓库提交）：`p210A_*`（os异常族）、`p210B_*`
+  （并发登记竞态）、`p210C_*`（缓存/诊断）、`p210E_*`（并行产物/尾递归回跳）、
+  `p210F_*`（元组/泄漏）、`p210G_*`（尾递归矩阵）、`p210H_*`（cpart矩阵）、
+  `p210M_*`（主会话：重复声明、cpart折叠、泛型尾递归、缓存新鲜度、导入表）等。
+
+附：测试结果
+
+1. 整体测试（viola → C → C编译器 → 运行）：
+   `cd violac/whole_test && python generate_test.py`（58个模板×8 = 464个工程，
+   含本轮新增的`tco_hunt`/`cpart_hunt`），再按`python scratch_runner.py --suite
+   --shard=i/4`（4分片并行，-O2）：
+   分片 110/123/115/117（合计465 = 464模板 + `runtime_test_project`，后者固定在第0片），
+   **465个全部PASS、0个FAIL**（上一轮为443 PASS/6 FAIL；本轮新增16个工程、
+   净增22个PASS）。整轮墙钟约1小时（09:52~10:53，4分片并行）。
+2. 负向测试：`python run_negative_test.py` → **85/85 PASS**（上轮82→本轮新增3个：
+   `neg_type_name_stmt`、`neg_type_name_value`、`neg_cpart_in_fn`）。
+   首次运行时3例只报`[CRITICAL]`（后端缓存读写竞态导致报错正文丢失，见"五"第16条），
+   单独重跑与整轮重跑均通过。
+3. 编译器单元测试：`python violac/unit_test/run_test.py`（仓库根）→ **6/6 PASS**
+   （其中`test_global_parser.py`的mock序列按新的缓存判据更新）。
+4. 增量编译回归：`python run_incremental_test.py` → 通过。运行库声明与实现一致性：
+   `python build_tools/lib_tools/check_runtime_decls.py` → 通过（156条声明，0 error）。
+5. 静态编译零告警抽查（`VIOLA_CC_NO_CACHE=1`，逐文件编译以击穿zig缓存）：
+   `hello_world_0`、`tail_recursion_0`、`generics_0`、`tco_hunt_0` 在`-Wall -Wextra
+   -O2`下**0告警**。
+6. 探针测试：本轮并行开了8个会话，合计约250个探针工程、上万条断言（明细见各会话
+   报告与"五"）：
+   - 尾递归矩阵：`tco_hunt`（46条断言/变体，17节）；泛型sq尾递归3×10^6层不崩栈、
+     值正确；`ta_plainleak`/`t8_genleak`/`p210F_pathleak100k`各形状net 0字节/轮；
+   - cpart矩阵：`cpart_hunt`（26条断言/变体，13节），含"尾调用之后的cpart每轮执行
+     （计数=轮数）"、"async分派+cpart"等；
+   - 元组：逐成员转换/数组字面量成员/缺`*`报错逐条对照；等型路径生成的C与改前
+     **逐字节相同**；长表达式链lit20/lit40/param20/param40编译耗时无回退；
+   - os异常族：11个探针（失败抛异常、成功路径逐字节不变、异步调用同样可捕获）；
+   - 并发登记竞态：4线程×2000轮登记 + 扩容风暴，改前10/10崩溃（0xC0000005/
+     0xC0000374/0xC0000409）→改后10/10通过；
+   - 缓存新鲜度：改源文件后不带`--clear-cache`再编译，产物随之更新（改前仍是旧
+     内容）；导入被删除后不再编译该模块；
+   - 并行产物一致性（209.txt五.16的调查）：未复现并发竞态；但发现**确定性的
+     "跳过路径漏产物"**（见"五"第17条）。

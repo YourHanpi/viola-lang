@@ -1,4 +1,4 @@
-// 类必须实现接口的全部抽象方法（见开发疑问记录170(c)）
+// 类必须实现接口的全部抽象方法（见.ai_changes/0.1/170(c)）
 from viola.io import *;
 
 interface Named {

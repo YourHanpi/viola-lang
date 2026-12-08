@@ -1,4 +1,4 @@
-"""第268轮新增标准库API的回归模板填充器（见开发疑问记录268三、72.txt二.6）。
+"""第268轮新增标准库API的回归模板填充器（见.ai_changes/0.1/268三、267.txt二.6）。
 
 Usage:
     python newapi268.py <project_id>
@@ -34,7 +34,7 @@ def generate(project_id: str) -> None:
             body = ""
         return text[:b] + body.lstrip("\n") + text[e:]
 
-    # 哈希表/format的编译代价很高（见开发疑问记录73.txt五·O10）：完整覆盖
+    # 哈希表/format的编译代价很高（见.ai_changes/0.1/268.txt五·O10）：完整覆盖
     # 只放在变体0，其余7个变体不导入/不测试，避免整套测试被拖垮。
     keep_hashmap = (project_id == "0")
     content = _region(content, "// @@HASHMAP_IMPORTS_BEGIN",

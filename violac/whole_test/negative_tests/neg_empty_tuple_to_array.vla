@@ -1,4 +1,4 @@
-// 空元组值不是数组：`()[] xs = ();`按定向文案拒绝（72.txt二.8；
+// 空元组值不是数组：`()[] xs = ();`按定向文案拒绝（267.txt二.8；
 // 通用文案会让用户去补`*`解包标记，而补了也编不过）。
 // 期望报错：Can not initialize an array with the empty tuple value ()
 sq main() -> () {

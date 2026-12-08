@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""缓存文件的原子写出与韧性读取（见开发疑问记录211五.16）。
+"""缓存文件的原子写出与韧性读取（见.ai_changes/0.1/211五.16）。
 
 前端与后端把记号流、命令流、符号表、符号类型表、导入表等中间结果写在
 工作区的缓存目录下（后缀见utils.file_marks），下一次编译时再读回。这些文件
@@ -25,7 +25,7 @@ import time
 from typing import Optional
 
 from .compiler_params import COMPILER_PARAMS
-# 文本缓存一律走既有的原子写出（写临时文件+原子改名，见开发疑问记录128）：
+# 文本缓存一律走既有的原子写出（写临时文件+原子改名，见.ai_changes/0.1/128）：
 # 本模块不重复实现一份，避免两处实现漂移
 from .file_marks import set_file_lock, break_stale_file_lock, write_text_atomic, \
     describe_pending_file_lock
@@ -43,7 +43,7 @@ __all__ = ["write_text_atomic", "write_text_atomic_resilient", "write_bytes_atom
 MAX_CACHE_REBUILD_ATTEMPTS: int = 4
 
 # 同一个（阶段, 缓存路径）允许的"重新入队等待重建"次数（见note_rebuild_cycle）。
-# 取值依据（见开发疑问记录211五.16的实测）：一次正常的冷启动里，一个模块的
+# 取值依据（见.ai_changes/0.1/211五.16的实测）：一次正常的冷启动里，一个模块的
 # parse任务因"导入的模块尚未解析"而自我重排的次数不超过它的导入语句条数
 # （全仓实测最多11条；本机冷启动实测单模块最大9次），加上并发取锁时的重试，
 # 合法构建的连续重排次数在数十以内。取64既留出数倍余量，又能在"缓存目录被
@@ -62,7 +62,7 @@ _REBUILD_CYCLES: dict[tuple[str, str], int] = {}
 def write_bytes_atomic(path: str, data: bytes) -> bool:
     """原子写出二进制文件：先写同目录下的临时文件，再改名到目标路径。
 
-    与file_marks.write_text_atomic同理（见开发疑问记录128）：直接以"wb"打开
+    与file_marks.write_text_atomic同理（见.ai_changes/0.1/128）：直接以"wb"打开
     目标文件会先把文件截断，并发读者可能读到写了一半的内容——记号流
     （.vlatoken/.vlaexpr）是二进制且按长度解析，读到半截内容会解析出错误的
     记号序列。改名（os.replace）在Windows上对已打开的目标文件会被拒绝，
@@ -118,7 +118,7 @@ def write_text_atomic_resilient(path: str, text: str) -> bool:
     同一工作区上另一个编译进程的--clear-cache把整个缓存目录删掉时，临时文件的
     open会抛FileNotFoundError，从**写出**侧以内部错误打断整次编译、丢掉真正的
     报错正文（实测：30次并发编译同一份报错源文件，改前有4次以
-    `...vlasymt.tmp$14828$14428`的FileNotFoundError中止，见开发疑问记录211五.16）。
+    `...vlasymt.tmp$14828$14428`的FileNotFoundError中止，见.ai_changes/0.1/211五.16）。
     缓存是可选产物：写不出就不写（读侧按"缓存未命中"重建，见本模块其余部分），
     绝不能因此中断编译。故首次失败后重建目录并重试一次，仍失败则放弃并记debug。
 
@@ -145,7 +145,7 @@ def write_text_atomic_resilient(path: str, text: str) -> bool:
     return False
 
 
-# 被占用的解析锁的周期性warning（见开发疑问记录223二.8：持有者活着或pid被复用时，
+# 被占用的解析锁的周期性warning（见.ai_changes/0.1/223二.8：持有者活着或pid被复用时，
 # 按STALE_LOCK_TIMEOUT*6=3600秒的上限接管，此前该模块在"取锁失败→重新入队"里以约
 # 9条/秒空转，日志里只有DEBUG级的`File is being parsed by another thread`，用户看不到
 # 任何诊断，最长静默3600秒。
@@ -199,7 +199,7 @@ def _note_lock_wait(cache_path: str) -> None:
     if remaining is None:
         # describe_pending_file_lock只在"本进程持有"这一种情形下返回None（另一个
         # 线程正在解析同一模块，解析完即释放）。"持有者存活但锁记录里没有取得时刻"
-        # 自224轮起改按锁文件的mtime兜底接管，不再落在这一支（见开发疑问记录224二.11）
+        # 自224轮起改按锁文件的mtime兜底接管，不再落在这一支（见.ai_changes/0.1/224二.11）
         bound: str = "and no takeover bound applies (this process holds it)"
     elif remaining <= 0.0:
         bound = "and it will be taken over on the next attempt"
@@ -218,19 +218,19 @@ def acquire_file_lock(cache_path: str) -> bool:
     检查之后被重建"这一瞬间）或FileNotFoundError（目录被删且未重建）：该异常从
     **取锁**这一步以内部错误打断整次编译、丢掉真正的报错正文（实测：6进程并发
     编译同一工作区30次中有1次以`FileExistsError: [WinError 183] ... __viola_cache__`
-    中止，见开发疑问记录211五.16）。此处重建目录后重试一次；仍失败则按"锁被其他
+    中止，见.ai_changes/0.1/211五.16）。此处重建目录后重试一次；仍失败则按"锁被其他
     处理者占用"返回False，调用方会把该模块重新入队（与锁真的被占用时同一处理）。
 
     注：锁机制本身（以及"锁被永久占用时反复重排"）是原有的，本函数不改变其语义，
     只把建目录这一瞬的异常挡在编译流程之外。
 
-    取锁失败后再试一次"接管陈旧锁"（见开发疑问记录222二.7）：持锁进程被强杀
+    取锁失败后再试一次"接管陈旧锁"（见.ai_changes/0.1/222二.7）：持锁进程被强杀
     （timeout、任务管理器、Ctrl+C）时锁文件留在磁盘上，原先该模块的每次编译都在
     "锁被占用→重新入队"之间无限重排、编译永不结束。接管逻辑在
     file_marks.break_stale_file_lock，这里只负责记一条warning。
     没能接管（持有者还活着或判活不了、且未到接管时限）时，另按"首次等待一条、
     之后分钟级"的节奏给出周期性warning，说明已等待多久、最长还要等多久
-    （见开发疑问记录223二.8与_note_lock_wait）。
+    （见.ai_changes/0.1/223二.8与_note_lock_wait）。
     :param cache_path: 缓存路径（不含后缀）。
     :return: 取得锁返回True；被占用或取不到时返回False。
     """
@@ -299,7 +299,7 @@ def read_lines_complete_or_none(path: str, encoding: Optional[str] = None) -> Op
     因此**0字节的命令流一定是写了一半/被截断的残片**——按普通read_lines_or_none
     读回空列表会被当作"该模块没有任何命令"静默接受：模块的类型标签等声明从产物里
     消失，而编译仍报成功（本机实测：注入空内容的.vlacmd0后__main__.c与各.vla.h
-    少了_VIOLA_FUNC_T_*等声明，见开发疑问记录211五.16的验收探针）。
+    少了_VIOLA_FUNC_T_*等声明，见.ai_changes/0.1/211五.16的验收探针）。
     注意：导入映射（.vlaimports）与符号类型表（.vlasymt）**可以**合法为空；
     前者仍含完整性footer（见ParsingResult.write），不要用本函数读它们。
     """
@@ -324,7 +324,7 @@ def note_rebuild_cycle(phase: str, path: str) -> bool:
     任务通过"重新入队等待"（TaskResultState.DELAYED）表达"这次还做不了，等
     依赖就绪/等锁"：parse任务等它导入的模块先解析完，parse-expr任务等全局命令
     流就绪。这些等待本身是正常的，但**必须是有限次**：若工作区缓存目录被并发
-    进程反复清空（同一工作区上另一次编译的--clear-cache，见开发疑问记录211
+    进程反复清空（同一工作区上另一次编译的--clear-cache，见.ai_changes/0.1/211
     五.16），"重建→缓存立刻又被删→再重建"会永远不收敛——整次编译既不结束也
     不报错（实测：8个编译进程共享一个工作区、各自--clear-cache，其中7个进程
     在exception.vla/io.vla之间空转12分钟、写满1.4MB日志仍未结束，见开发疑问

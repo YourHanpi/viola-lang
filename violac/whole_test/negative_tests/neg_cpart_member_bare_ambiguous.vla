@@ -1,6 +1,6 @@
 // cpart名字映射：同名标识符既作成员名（`_this->Foo`）又作裸名（局部量Foo）
 // 时，宏无法两全：编译器报定向错误并提示成员访问写C名`Foo$f`
-// （见开发疑问记录254五·255.4）。
+// （见.ai_changes/0.1/254五·255.4）。
 // 期望报错：both as a member name
 class F {
     public int32 Foo;

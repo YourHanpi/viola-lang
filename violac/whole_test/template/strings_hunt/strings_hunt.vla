@@ -2,7 +2,7 @@ from viola.io import *;
 import viola.os;
 from viola.os import exit;
 import viola.lang.exception;
-// Viola 0.1 字符串矩阵测试模板（strings_hunt，见开发疑问记录209）
+// Viola 0.1 字符串矩阵测试模板（strings_hunt，见.ai_changes/0.1/209）
 // 覆盖 viola_libs/viola/lang/string.h 里的**每一个**方法，以及手册"字符串"一节
 // （manual_zh.md 的"字符串"与"值到字符串的转换"两节）写明的口径：
 //   码元层    length() 数UTF-16码元、s[i] 取单个码元（非BMP字符占两个码元、取到的
@@ -38,7 +38,7 @@ import viola.lang.exception;
 //
 // 断言的依据在标签里标出：[手册]=manual_zh.md的字符串/toString口径、
 // [string.h]=运行库声明（viola_libs/viola/lang/string.h）、[CPython]=与CPython
-// 同一结果、[实测]=本实现的实际口径（与CPython不同的地方已在开发疑问记录209
+// 同一结果、[实测]=本实现的实际口径（与CPython不同的地方已在.ai_changes/0.1/209
 // 里记录，模板按实测口径断言，不把缺陷写进期望值）、[string.c]=运行库实现
 // （viola_libs/viola/lang/string.c）里该方法入口的口径，手册未单列。
 // 断言失败时打印FAILED并以非零退出码结束（供测试脚本判定）。

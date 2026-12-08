@@ -1,5 +1,5 @@
 // 只有一个标量形参的重载收到空数组字面量：报"空字面量不能转换为该目标"，并给出
-// 显式数组类型的写法（开发疑问记录265二.8）。
+// 显式数组类型的写法（.ai_changes/0.1/265二.8）。
 // 期望报错：Element type not specified: the empty array literal can not be converted to int32
 fn pick(int32 x) -> (int32 r) {
     r = 1;

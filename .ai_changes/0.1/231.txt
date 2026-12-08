@@ -1,0 +1,342 @@
+Viola 0.1 当前仍存在的开发疑问（第231条汇总）
+
+来源：230.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-10-01。
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录231"（即本文）。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接230.txt与本轮新记录）
+
+ 1. 【35一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2）。
+ 2. 【35一.2】线程相关、0.1已接受的语义：(b)`retireIdleTopOne`刻意不释放退役线程
+    对象（未动）；(c)`reportPendingExceptions`的等待仍无上限（未动）。
+ 3. 【35一.3】tuple/数组的其它类型检查缺口（开发疑问记录158）未动。
+ 4. 【35一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发，未动。
+ 5. 【35一.5·已更新】zig缓存：本轮复查`C:\Users\muche\AppData\Local\zig`为6.2GB
+    （本轮构建产生）；C:盘约50GB空闲，故未删（删掉会让下一次构建变慢，不删无风险）。`zig cc`手工调用路径报`CacheCheckFailed`的环境性质仍在。
+    `CACHE_VERSION`本轮递增到`viola-0.1-alpha2-cache-34`。
+ 6. 【35一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+ 7. 【35一.7】跨模块类登记表的**只增不减**：本轮未动。
+ 8. 【35一.8】"使用未赋值的变量"检查的**判据边界**（路径不敏感等）：219.txt二.8
+    答复"可以不做"。
+ 9. 【35一.9】**编译器的嵌套深度上限**仍未消除（写产物阶段的C栈预算，每层约2.9kB）：
+    用户答复"不启用`_prop()`、也不降上限"，本轮未动。
+10. 【35一.10】数组字面量/数组类型的体积限制：未做代码处理（手册已写明）。
+11. 【35一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+12. 【35一.12】`unsafe`类的**局部变量**永不被析构（216.txt二.1答复"认可"）。
+13. 【35一.13】"函数类型外套一层括号"的两种写法都不成立；支持它是不兼容改动
+    （与一元元组类型冲突）。
+14. 【35一.14】`viola.io.file`等标准库的API面小于CPython：属0.2的补全范围。
+15. 【35一.15】`_heapwalk`统计CRT活堆字节**不可用**：测量备忘。
+16. 【35一.16】`type_is_fully_concrete(None)`仍返回True（说明写在文档里）。
+17. 【35一.17】尾递归的析构体：仍按216口径（`suppress_body_jump_marks`）。
+18. 【35一.18】析构体里"重抛的正是进入时那条异常"时多持有一份引用：未动。
+19. 【35一.19】标准库API面清单：0.2范围。
+20. 【35一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+21. 【35一.21】构造函数的隐式成员槽位清理范围：未逐一构造用例。
+22. 【35一.22】接口元素/`ptr`元素的元组`toString`：维持原样（明确报错、不静默）。
+23. 【35一.24】锁"持有者存活但锁记录无取得时刻"的mtime兜底：未动。
+24. 【35一.25】异步"捕获闭包"的UAF已修（224）；"若日后把具名函数的直接调用也改成
+    按结构体传递，需要同步加上持有"这一条备忘仍在。
+25. 【35一.26】异步变量必须被取用（否则进程退出时挂起）：不加编译期警告/运行期报告。
+26. 【35一.27】**异步**多返回值调用的**单目标**形状仍不支持：`async (A, B) t = f();`
+    报"目标个数少于返回值个数"（同步版本已支持）。
+27. 【35一.29】路径字符串仍按WTF-8（`toCharString`）；`print`/`perror`的**写出**已按
+    surrogateescape（227），路径那条路未动。
+28. 【35一.30】`math.min`/`max`的**相等口径**：两个操作数相等（含`±0`）时返回
+    **第二个**操作数（本库取glibc口径并写进注释）。
+29. 【35一.33/34/35】`os.rmtree`顶层reparse的判据比CPython宽；POSIX侧顶层符号链接的
+    异常文本与CPython不同；Windows上文件操作族不带`(WinError n)`后缀。本轮均未动。
+30. 【35一.30】用户`#include`写在**函数体内**的`cpart`块里时，`st_atime`等宏的
+    `#undef`覆盖不到（属statement.py的范围）。
+31. 【35一.32·环境】`viola_libs/`目录曾在227.txt记录的时段整目录消失（原因未定位）。
+    本轮未再发生；恢复方式仍是`git checkout HEAD -- viola_libs/`。
+32. 【35一.35·环境】`AppData\Local\Temp\nx11pzln`（4.5GB，Visual Studio安装器的
+    下载缓存）仍在。与本项目无关，C:盘本轮空闲约50GB，故未删。
+
+ 本轮新记录（探索会话与实现过程中发现，详见"五"）：
+
+33. 【新·中高】**浮点→整数的转换（含隐式转换）在NaN/越界时是C的UB**：
+    `int64 i = (as int64)d;`与`int64 i = d;`在`d`为NaN或超出int64范围时，
+    实测给出**不可预测的值**（同一份C在-O2下每次运行不同——优化器利用UB），
+    `--O0`（UBSan）下直接以"nan is outside the range of representable values"终止。
+    CPython对同形状抛`ValueError`/`OverflowError`。**未修**（见二.3的取舍问题）。
+34. 【新·低】`catch (非异常类 e)`（catch子句写一个非异常类）被**接受**：该子句永不
+    匹配（异常对象与它的类型信息不同族），实测带待处理异常时也不崩溃，属死代码。
+    230.txt五.9把"被拒绝"记在它名下并不准确——被拒绝的是`throw 非异常类`。
+35. 【新·低】`"ab" * -1`（`ljust`/`rjust`/`zfill`/`repeat`同理）以不可捕获的方式
+    终止进程并打印`viola: out of memory in ...: cannot allocate repeated string
+    (18446744073709551615 bytes requested)`；手册原写"表现为长时间挂起"，**症状描述
+    已按实测更正**（行为本身是有意偏离CPython：CPython对负数给空串）。
+36. 【新·低】类**自己**的名字在类体内不算已声明：`class A { public A next; }`报
+    `Type A not found`（手册"类的声明与定义"一节原来只说"只能引用已声明的类"，
+    本轮补了自引用一句）。链表/树这类自引用结构目前写不出来。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1. 【探索会话·语义】33条的`catch (非异常类 e)`目前被接受（死代码）。**要不要在
+    编译期拒绝"catch类型不是异常子类"？**（判据与`throw`同一句
+    `convertible_to(ExceptionTypeName)`；代价小，但会拒掉一些"写了但从未匹配"
+    的既有代码。）
+    ↑应当拒绝。
+ 2. 【主会话·实现】`cpart sq`函数的C体若**不写返回槽位**（空体、或提前`return`），
+    调用点的F3仍会按"$$exc == NULL"归还旧值——而槽位此刻仍指向那个旧值，归还后
+    槽位悬空（后续读取或析构会二次释放）。当前口径是"体必须写返回槽位"（手册如此
+    约定）。**要不要加"体必须写返回槽位"的编译期检查？或者把cpart被调方的归还判据
+    改成"仅当槽位变了才归还"**（更安全，但"体写了同一个对象（别名）"的形状会漏
+    归还；两种口径各有一个缺口）。
+    ↑可以按前者处理。
+ 3. 【探索会话·语义】**浮点→整数转换在NaN/越界时的口径**（33条）。两个候选：
+    (a) 与CPython一致：经运行期助手做范围检查，NaN/越界时抛`ValueError`/
+        `OverflowError`（代价：`(as T)`与**所有隐式转换点**都要改成调用助手——
+        赋值/实参/返回/数组元素/成员写入，且要新增运行库助手；折叠期可判定的
+        按编译错误报出）；
+    (b) 保持"不抛"但给**确定值**：饱和到目标类型的边界（NaN给0），并写进手册
+        （代价：只是把UB换成有定义的偏离，CPython移植代码仍会静默算错）。
+    当前两处都没有做，行为是UB（-O2下不可预测）。**选哪个？**
+    ↑选(a)，但是需要加入条件编译，以便在有必要时关掉以提高性能。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **异常族类名须显式导入**（35二.1的答复"改成后者"）：
+    - 规则：编译器内置的异常族类名（`Exception`与各子类，见`symbol._register_builtin_types`/
+      `_register_exception_subclass`）**只有本模块源码显式导入过`viola.lang.exception`
+      时才可用**（`import viola.lang.exception;`或`from viola.lang.exception import ...;`）。
+      未显式导入时，`catch (ValueError e)`、`throw OSError("...")`、`class X extends Exception`、
+      形参/字段/类型别名里的异常类名都报
+      `Type ValueError not found: it is declared in module viola.lang.exception, which is
+      not imported (add \`import viola.lang.exception;\` to use it).`
+      （值位置报`Name ... not defined: ...`，与其它"存在但不可见"的名字同一文本）。
+    - 隐式导入（`IMPLICIT_IMPORT_MODULES`）仍然注入：它保证编译器自己生成的代码
+      （`(as T)`的失败路径、除零检查、`throw`语句的内部构造、裸`catch`子句的默认类型）
+      照常可用——这些路径不经过源码可见性判断（按符号表对象/C名直接取用）。
+    - 实现：`is_source_visible`对内置异常族类名改按`is_exception_namespace_imported()`
+      判定；声明位置（读符号表条目发生在命令流之前，导入定义还没构造）的引用先记账
+      （`_pending_exception_name_uses`），命令流执行完毕时由`check_exception_name_imports`
+      （compiler_vm在`check_module_global_order`之后调用）统一判定；声明重名探测
+      （`class TypeError`顶掉）不算引用（见`name_conflict_probe`）。
+    - 实测：未导入时`catch (ValueError e)`/`throw Exception(...)`/`class MyError extends
+      Exception`/限定名`viola.lang.exception.ValueError`都报"未导入"；导入后全部可用；
+      裸`catch { ... }`（不写类型名）不写任何异常类名，故未导入也照常可用。
+    - 不兼容改动：标准库与所有用例中"用异常类名却没导入"的文件都要补一行
+      `import viola.lang.exception;`（本轮改了`viola_libs/viola/util/functools.vla`、
+      `template/os_test`、`template/os_path_test`、`runtime_test_project`、
+      `unit_test/test/src/invariants_branches.vla`、两条负向用例）。
+
+ 2. **保留判据扩展到函数/变量/枚举/类型别名**（35二.3的答复"可以"）：
+    - 函数、模块级变量与内置异常族类名**共用同一个键空间**（`fn TypeError`在符号表里
+      就是键`TypeError`），改前会静默覆盖内置类名（实测改前`fn TypeError`之后，
+      本模块内`catch (TypeError e)`报`Type (int32) -> (int32) cannot be thrown`）。
+    - 现在它们与类/枚举/类型别名走同一套"保留/顶掉"判据：显式导入过
+      `viola.lang.exception`时报`Function TypeError can not be declared: the name is
+      already used by a class.`（变量为`Variable ...`），未显式导入时用户的声明顶掉它。
+    - 实现：`_check_shadowing_builtin_exception_name`（`_read_func_decl`的首个重载与
+      `_read_global_var_decl`登记之前调用）；`note_shadowed_exception_name`新增
+      `declared_kind`（报错文本按声明种类给出，枚举/别名同样得益）；变量的符号表条目
+      不带位置，报错位置退回"本模块显式导入viola.lang.exception"的那条导入语句。
+    - 实测：`scratch_M231/main/p6_fn_reserved_imp`（导入+`fn TypeError`）与
+      `p7_var_reserved_imp`（导入+`int32 TypeError = 7;`）报重名；
+      `scratch_M230/main/q5_fn_reserved`/`q6_var_reserved`（未导入）照旧顶掉。
+
+ 3. **类名/枚举名不能当值**（35五.7的答复"可以"，探索会话发现）：
+    - `Box b = Box;`、`take(Box)`、`r = Color;`这类"类型名出现在值位置"的写法原先
+      编译通过、生成的C把类名当表达式（`b = main$Box;`，C阶段报`unexpected type
+      name 'main$Box': expected expression`；枚举名更早，报`use of undeclared
+      identifier`）。现在在编译期报
+      `Type name 'Box' can not be used as a value: a class name is not an expression or
+      a statement (to call its constructor write 'Box(...)'; to use a static member write
+      'Box.member').`（枚举名的提示是`to use an enum member write 'Color.MEMBER'`）。
+    - 实现：`TypeRef.validate`/`ClassRef.validate`（expression.py）；类名作**接收者**
+      的两处（`Box.staticFn()`/`Box.staticProp`的AttrOp、构造调用`Box(...)`的CallOp）
+      显式跳过校验（那里是类型位置，不是值位置）。
+    - 实测：`scratch_M231/main/p10_class_as_value`（改前C阶段失败、改后编译期报错）；
+      `feature_matrix`/`interfaces`/`polymorphism`等模板PASS。
+
+ 4. **接口实现与虚方法改写的签名一致性**（35五.8的答复"可以"，并扩展到基类改写）：
+    - 规则：
+      (a) 实现接口的方法必须与接口声明的**虚形参表逐参数一致**（否则它落在另一个虚
+          槽位上、接口的槽位是NULL），返回类型也必须一致（否则调用点按接口声明的
+          类型读实现写下的结果）；
+      (b) 子类**改写**基类虚方法（同名且虚形参表相同，即填同一个槽位）时返回类型
+          也必须一致；继承接口的类重写该接口方法，同样受(a)约束。
+    - 允许的差异只有"实现返回对象子类"（对象在C层都是指针，与赋值处的子类转父类
+      同一判据）。形参表不同**不是改写**（是另一个虚槽位/重载，接口槽位仍由祖先的
+      实现填充），不报。泛型占位符未实例化时跳过（实例化后按具体类型检查）。
+    - 实测：`scratch_M231/main/p9_interface_bad`（接口返回类型不符）、`p18_override_mismatch`
+      （子类改写接口方法）、`p19_virtual_mismatch`（普通基类改写返回类型不符）三条
+      改前都在运行期崩溃（0xC0000005），改后在编译期报出；`interfaces`/`polymorphism`/
+      `runtime_check`/`keywords`/`feature_matrix`/`regression`各模板PASS。
+
+ 5. **`cpart sq`函数/方法的槽位旧值归还**（35二.6的答复"需要处理"）：
+    - 这类函数的函数体是C代码（`cpart sq f(...) -> (T) { ... }`），既不是原生函数、
+      也没有编译器生成的归还代码；原先调用点按"被调方归还"处理（判据只看
+      `is_native`），于是`r = cpartFn();`、`this.X = cpartFn();`、`a, b = cpartFn();`
+      这些"槽位二次写入"的形状两边都不归还，每轮净漏一份旧值。
+    - 实现：前端在符号表条目里给这类声明记`cbody`标记（跨模块调用时调用方只有条目
+      可用），后端`FunctionName.is_c_part_body`/`MethodName.is_c_part_body`读出；
+      `AssignStmt._value_returns_slot_to_callee`据此按"被调方不归还"处理，多目标解包
+      分支（原先完全不走F3）也逐目标借出/归还旧值。
+    - 实测：`scratch_M231/leak/p_cpart_ret`（try/finally两次写返回槽位，2000轮）：
+      改前存活堆净增259892B，改后3756B（等价Viola函数写的对照组3836B，均为噪声）；
+      生成的C里可见`$$_oldN = (*s); ... readWithCount(...); if ($$exc == NULL ||
+      (*s) != $$_oldN) { release }`。解包路径的形状见`p_unpack_native`。
+
+ 6. **数组字面量混合类型不再报"内部错误"**（探索会话发现的缺陷，见五.1）：
+    `int[] a = [1, "x"];`这类"首个元素是基本类型、后续元素不兼容"的写法改为报与
+    反向顺序同款的用户级错误`Array literal elements of types int32 and string have no
+    common parent class.`（原先抛`InternalCompilerException`）。
+
+ 7. **尾递归回跳守卫的专项断言**（35二.4的答复"可以"，探索会话新增）：
+    `template/tco_release`新增形状(16)-(19)与15条断言；配套的消融实验（把生成C里
+    的`if ($$exc == NULL)`守卫去掉再跑）证明：形状(18)（try/catch体内尾递归+实参
+    抛出）在没有守卫时会以未捕获异常退出，即该断言确实钉住了230五.17的既修缺陷；
+    形状(16)（try/finally）因finally自带语句层检查而不具判别性，模板注释已写明。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+ 1. 整体测试（viola → C → C编译器 → 运行）：`cd violac/whole_test && python
+    generate_test.py`（68个模板族×8＝544个模板工程 + `runtime_test_project`
+    ＝**545**），再按 `python scratch_runner.py --suite --shard=i/4 --O0`
+    （4分片并行、`VIOLA_RT_CACHE_TAG=m231f`）：**545 PASS / 0 FAIL**
+    （分片 **125 / 143 / 134 / 143**，日志 `scratch_M231/main/shardE{0,1,2,3}.log`）。
+    `CACHE_VERSION` 本轮递增到 `viola-0.1-alpha2-cache-34`。
+    （首轮跑板发现`stdlib_edge`全族8个变体因"嵌套命名空间条目误判"而失败，
+    见五.2；修好后重跑得到上述结果。）
+ 2. 负向测试：`python run_negative_test.py` → **177/177 PASS**
+    （170→177：主会话3条、会话3条、探索会话1条，见"附：本轮改动清单"）。
+ 3. 编译器单元测试：`python violac/unit_test/run_test.py` → **7/7 PASS**。
+ 4. 增量编译回归：`python run_incremental_test.py` → **PASS**（6模块，第二次编译跳过
+    已最新模块）。
+ 5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py` →
+    **279条声明、0 error**，`native_async.c新鲜度检查通过`（本轮未动运行库）。
+ 6. WSL（POSIX/glibc、gcc 15）端到端：模板 `visibility_0`、`exceptions_0`、
+    `tco_release_0`、`arg_owner_0`、`runtime_check_0`、`tuple_value_0`、`io_0` 与探针
+    `p3_excimport`、`p16a_catchbare`、`p20_fromimport`、`p21_qualified_imp`、
+    `p_cpart_ret`、`p_viola_ctl`、`p_unpack_native` —— **全部PASS**
+    （`p2_noimport`、`p9_interface_bad`、`p19_virtual_mismatch`按预期在编译期被拒）。
+ 7. WSL + LeakSanitizer（`scratch_M231/main/_evidence/asan_probe.sh`）：真实模板
+    `exceptions_0` 与探针 `p_cpart_ret`（231二.6的泄漏场景）**退出码0**
+    （LSan无泄漏上报），`p_cpart_ret`在glibc下打印`growth=0`；运行库12个C文件
+    ASan构建设有0条警告。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录231"）
+
+**已修**
+
+ 1. 【探索会话发现，已修·中高】**混合类型数组字面量报"内部错误，请上报"**：
+    `int[] a = [1, "x"];`（首个元素基本类型、后续元素不兼容）原先抛
+    `InternalCompilerException: ArrayRef element type mismatch`——同一字面量把顺序
+    反过来（`["x", 1]`）走的是类类型分支、报的是正常的
+    `Array literal elements of types ... have no common parent class.`。修法：
+    基本类型分支改抛同一条`CompilerException`（expression.py）。实测
+    `scratch_M231/explore/neg2/*`的九种形状（显式声明/推断/实参位置/返回槽位/
+    `any[]`/嵌套）都报用户级错误，兼容的基本类型混合（`[1, true]`、`[1, 1.5]`）不受影响；
+    新增负向用例`neg_mixed_array_literal.vla`。
+
+ 2. 【主会话发现，已修·高】**本模块命名空间是被导入模块的前缀时，内联进来的条目
+    被误判为本模块自己的声明**（`_item_is_foreign`按`startswith(命名空间+".")`
+    判断，`viola.lang`因而把`viola.lang.exception.*`的条目当成自己的）——这些条目的
+    返回类型解析成"未显式导入的内置异常类"，本轮新增的"须显式导入"检查于是误报：
+    `stdlib_edge`全族8个变体都报`Type Exception not found: it is declared in module
+    viola.lang.exception, which is not imported`（改前不报是因为异常类名无条件可见）。
+    修法：判据改成"最后一个点之前的部分**恰好**是本模块命名空间"
+    （`viola.os`/`viola.os.path`、`viola.lang`/`viola.lang.exception`同理）。
+    实测：`stdlib_edge_0..7`改后全部PASS。
+
+（本轮的语义变更与缺陷修复见"三"：异常族类名须显式导入、保留判据扩展、
+类名当值、接口/虚方法签名一致性、cpart旧值归还、尾递归断言。）
+
+**未修（按严重度排序）**
+
+ 3. 【探索会话发现，未修·中高】**浮点→整数转换（含隐式）在NaN/越界时是UB**
+    （见一.33与二.3）：实测同一份C在-O2下给出不可预测的值（`int64 j = (as int64)nan;`
+    每次运行不同），`--O0`（UBSan）下直接终止。属"先有行为"，本轮**未动**（口径待定，
+    见二.3）。
+ 4. 【探索会话发现，未修·低】**`catch (非异常类 e)`被接受**（见一.34与二.1）。
+ 5. 【探索会话发现，已更正手册·低】**字符串`* -1`的症状描述**：手册原写"长时间挂起"，
+    实测是立刻以OOM消息终止进程（行为本身仍是有意偏离，见一.35）。
+ 6. 【探索会话发现，已补手册·低】**类体内引用类自己**报`Type A not found`：手册
+    补了自引用一句（见一.36）。
+ 7. 【环境】`AppData\Local\zig`（6.2GB）与`Temp\nx11pzln`（4.5GB）未清理；
+    C:盘本轮空闲约50GB。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：
+  - 异常族类名须显式导入：`is_exception_namespace_imported`、
+    `_pending_exception_name_uses`/`_note_pending_exception_name_use`/
+    `check_exception_name_imports`、`name_conflict_probe`（声明重名探测不记引用账）、
+    `is_source_visible`按显式导入判定；`_lookup_symbol`失败分支补"来自哪个模块、
+    该导入什么"提示（`take_invisible_type_hit`，`__real_type_getter`开头清上次命中）。
+  - 保留判据扩展：`_check_shadowing_builtin_exception_name`（函数首个重载与模块级
+    变量登记前调用）；`note_shadowed_exception_name`新增`declared_kind`、
+    `_raise_shadowed_exception_errors`按种类与fallback位置报出。
+  - `cbody`标记：`FunctionName`/`MethodName`新增`is_c_part_body`（构造、属性、
+    `set_cls`/`rebuild`/`instantiation_full`透传），`_read_func_decl`/`_read_method_decl`
+    读`cbody`标记。
+  - `_item_is_foreign`判据改为"最后一个点之前的部分恰好是本模块命名空间"
+    （修嵌套命名空间的条目误判，见五.2）；读条目主体的查表（`_read_method_decl`的
+    `cls = self[cls_name]`）纳入`compiler_name_probe`（原`name_conflict_probe`，
+    已按两种用途改名并更新文档与调用点）。
+- backend/statement.py：`AssignStmt._value_returns_slot_to_callee`按
+  `is_c_part_body`判"被调方不归还"（解包分支跟随内层同步调用）；
+  多变量解包分支（`_inner_text`）新增逐目标旧值借出/归还。
+- backend/expression.py：`ArrayRef.add_value`基本类型分支的
+  InternalCompilerException→CompilerException；`TypeRef.validate`/`ClassRef.validate`
+  新增"类型名不能当值"（AttrOp/CallOp的接收者位置跳过）；
+  `_check_arg_types`接收者跳过。
+- backend/definition.py：`ClassDef._check_interface_implementations`与
+  `_check_virtual_overrides`（接口实现/继承接口改写/基类改写的签名一致性，
+  `_method_signature_types`/`_method_signature_text`/`_return_types_compatible`）。
+- frontend/global_parser.py：`cpart sq`函数/方法的符号表条目加`cbody`标记。
+- utils/file_marks.py：`CACHE_VERSION` → `viola-0.1-alpha2-cache-34`。
+
+标准库与用例
+- viola_libs/viola/util/functools.vla：补`import viola.lang.exception;`（231二.1起
+  异常族类名须显式导入）。
+- template/os_test、template/os_path_test、runtime_test_project/main.vla、
+  unit_test/test/src/invariants_branches.vla：同上补导入。
+- template/tco_release + template_runner/tco_release.py：形状(16)-(19)与"回跳守卫"
+  专项断言（见三.7），含消融实验脚本（`scratch_M231/main/guardoff.py`，未纳入版本控制）。
+- negative_tests：新增`neg_exception_name_without_import.vla`、
+  `neg_function_named_reserved_imported.vla`、`neg_variable_named_reserved_imported.vla`、
+  `neg_mixed_array_literal.vla`（主会话）与`neg_class_as_value.vla`、
+  `neg_interface_signature.vla`、`neg_virtual_override_rettype.vla`（会话）；
+  两条既有用例（neg_fn_arity_assign/neg_fn_rettype_assign）补异常导入。
+- manual_zh.md：新增"第231轮的口径变更"一节；"异常分族"一节改写（显式导入判据）；
+  "引入其他文件中的声明"补隐式导入的口径；`* -1`的症状描述更正；类体内自引用一句。
+
+探针（未纳入版本控制）：`violac/whole_test/scratch_M231/main/`（p1~p23：显式/隐式导入、
+声明位置、限定名、函数/变量保留、类名当值、接口与虚方法签名、裸catch、非异常类catch、
+数组字面量）、`scratch_M231/leak/`（p_cpart_ret、p_viola_ctl、p_unpack_native、
+p_cpart_old、tt_live计数）、`scratch_M231/explore/`（探索会话的CPython对照与编译器
+边界探针）、`scratch_M231/main/_evidence/`（WSL+ASan脚本）。
+
+────────────────────────────────────────────────────────────────────────────
+附：测试结果明细
+
+- 跑板：`violac/whole_test/scratch_M231/main/shardE{0,1,2,3}.log`（545 PASS / 0 FAIL，
+  分片125/143/134/143）、`generate.log`（模板生成，68族×8=544）。
+- 负向：177/177（本轮新增7条：`neg_exception_name_without_import`、
+  `neg_function_named_reserved_imported`、`neg_variable_named_reserved_imported`、
+  `neg_mixed_array_literal`、`neg_class_as_value`、`neg_interface_signature`、
+  `neg_virtual_override_rettype`；另有两条既有用例补了异常导入）。
+- 单元/增量/声明检查：见"四"的第3~5条（输出在会话记录里）。
+- WSL：模板7/7与探针7/7的PASS记录见"四"第6条；LSan证据在
+  `scratch_M231/main/_evidence/asan_scratch_wsl231/`（`*_asan.txt`为空、退出码0）。
+- 探针：`scratch_M231/main/`（p1~p23：显式/隐式导入、声明位置、限定名、函数/变量保留、
+  类名当值、接口与虚方法签名、裸catch、非异常类catch、数组字面量、非法转换）、
+  `scratch_M231/leak/`（p_cpart_ret、p_viola_ctl、p_unpack_native、p_cpart_old、tt_live计数）；
+  `scratch_M231/explore/`（探索会话的CPython对照与编译器边界探针，含`neg2/`的九种
+  数组字面量形状与`ce5`浮点转换探针）。
+- 环境：`AppData\Local\zig` 6.2GB、`Temp\nx11pzln` 4.5GB均未删；C:盘本轮运行前后
+  约56GB→47GB空闲（跑板产物在`test_compiled/scratch_m231f`，可随时删）。

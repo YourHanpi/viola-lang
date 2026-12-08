@@ -1,4 +1,4 @@
-// newapi269os 模板：第269轮 os.scandir/os.walk 的回归（见开发疑问记录269）。
+// newapi269os 模板：第269轮 os.scandir/os.walk 的回归（见.ai_changes/0.1/269）。
 //
 // 覆盖（8个变体只改变数值与文件名后缀）：
 //   (1) scandir 的 name/path/is_dir()/is_file()/is_symlink()；

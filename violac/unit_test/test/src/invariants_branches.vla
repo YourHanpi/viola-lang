@@ -3,7 +3,7 @@
 // 这里集中放置"在语句内部声明闭包"的写法：闭包的函数定义与捕获结构体定义要
 // 经BlockStmt.outer_text逐层上报到模块级，故这些写法会让各层语句的outer_text
 // 含实际内容——不变量检查正是要发现某一层漏报了子语句的外层文本
-// （见开发疑问记录199二.9：分支体与finally体曾经漏报，生成的C代码无法编译）。
+// （见.ai_changes/0.1/199二.9：分支体与finally体曾经漏报，生成的C代码无法编译）。
 from viola.io import *;
 import viola.lang.exception;
 

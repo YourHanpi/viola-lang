@@ -1,4 +1,4 @@
-// 泛型类的类型实参个数必须与声明一致（见开发疑问记录203一.10）：
+// 泛型类的类型实参个数必须与声明一致（见.ai_changes/0.1/203一.10）：
 // 多给的类型实参原先被静默丢弃（或抛IndexError），此处要求明确报错。
 // 期望报错：Class ... expects 2 type arguments, but 1 type argument given.
 from viola.io import *;

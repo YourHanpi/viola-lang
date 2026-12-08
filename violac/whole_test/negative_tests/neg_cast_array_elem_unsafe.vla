@@ -1,11 +1,11 @@
-// 数组成员是unsafe类时，数组转换必须保持不变（见开发疑问记录203一.12的答复）。
+// 数组成员是unsafe类时，数组转换必须保持不变（见.ai_changes/0.1/203一.12的答复）。
 // unsafe类的实例结构体没有$$vtable（不参与虚分派），运行期无从判断元素的真实
 // 类型，允许协变会按不匹配的元素类型解释内存（成员偏移不同）。0.1起数组实例
-// 自身有$$vtable（见开发疑问记录216），但203一.12对unsafe成员的口径是"必须
+// 自身有$$vtable（见.ai_changes/0.1/216），但203一.12对unsafe成员的口径是"必须
 // 不变"，故仍为编译期错误（见CastOp.__check_array_cast）。
 // 期望报错：Cannot cast ...UA[] to ...UB[]: the array element types must be identical unless they are classes whose runtime type is known
 // （析构不再由用户书写：成员释放与对象回收由编译器生成的尾部完成，
-//   `del(super)`已删除，见开发疑问记录216二.11）
+//   `del(super)`已删除，见.ai_changes/0.1/216二.11）
 unsafe class UA {
     uint32 marker;
 

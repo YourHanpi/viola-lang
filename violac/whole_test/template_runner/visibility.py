@@ -5,9 +5,9 @@ Usage:
 
 Generates: template_projects/visibility_<project_id>/ 下 main.vla、mid.vla、dep.vla
 
-覆盖（见 template/visibility/*.vla 的头部说明与开发疑问记录230二.3）：
+覆盖（见 template/visibility/*.vla 的头部说明与.ai_changes/0.1/230二.3）：
    - 传递依赖不可见：入口模块只导入mid，不导入dep；dep的函数/类虽然随mid的
-     符号表复制进来，但不参与入口模块的裸名解析（反例见开发疑问记录230五的记录与
+     符号表复制进来，但不参与入口模块的裸名解析（反例见.ai_changes/0.1/230五的记录与
      scratch_M230/main/t4_transitive，本模板只做正例）；
    - 保留类名按显式导入保留：入口模块未显式导入viola.lang.exception，故可以
      定义与内置异常族同名的`class TypeError`，本模块内该名字指本类。

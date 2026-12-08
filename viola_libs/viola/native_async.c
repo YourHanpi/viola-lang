@@ -1,8 +1,8 @@
 /* 本文件由build_tools/lib_tools/gen_async_wrappers.py生成，请勿手工修改。
  * 为原生（声明式）函数提供$async实现与相关的元组/数组结构体
- * （见开发疑问记录106）。含模块级函数与wrapper类类体内的方法
+ * （见.ai_changes/0.1/106）。含模块级函数与wrapper类类体内的方法
  * （viola.lang.string / viola.io.file / viola.os.Stat / viola.os.StatVFS，
- * 见开发疑问记录218二.4）。 */
+ * 见.ai_changes/0.1/218二.4）。 */
 #include "runtime.h"
 
 #ifndef _VIOLA_ARRAY_T_viola$lang$float64$$array

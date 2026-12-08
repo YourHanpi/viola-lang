@@ -1,6 +1,6 @@
 /* -*- coding: utf-8 -*-
  * viola.io文件读写的编码实现：编码名解析、UTF-8/UTF-16/单字节编码与
- * Windows代码页的双向转换、限长读取的增量解码状态；第269轮（开发疑问记录
+ * Windows代码页的双向转换、限长读取的增量解码状态；第269轮（.ai_changes/0.1/
  * 269二.9的答复"考虑使用操作系统库扩大可用的编码名"）起经操作系统库扩大
  * 编码名接受面——Windows侧用EnumSystemCodePagesW/GetCPInfoExW枚举系统
  * 代码页，POSIX侧用iconv（glibc的libc内置接口，链接无需-liconv）。
@@ -70,7 +70,7 @@ typedef struct ViolaEncodingAlias {
 } ViolaEncodingAlias;
 
 /* 别名表：全平台共有的内置编码（也并入第268轮string.c侧对utf-8/ascii/
-   latin-1的CPython常用别名，见开发疑问记录269三——两处共用同一份解析器，
+   latin-1的CPython常用别名，见.ai_changes/0.1/269三——两处共用同一份解析器，
    集合天然一致）。Windows代码页别名在下面单独列出（POSIX上这些名字必须
    走iconv或按LookupError处理，不能静默当成UTF-8）。 */
 static const ViolaEncodingAlias violaEncodingAliases[] = {
@@ -162,7 +162,7 @@ static const ViolaEncodingAlias violaEncodingWindowsAliases[] = {
     /* euc-jp/cp51932（270轮补：与POSIX侧的iconv别名表对齐——CPython的euc_jp
        在Windows对应系统代码页51932；未安装该代码页的系统上解析仍失败、
        按未知编码LookupError，与"已安装且可转换"的接受面口径一致，见
-       开发疑问记录270五） */
+       .ai_changes/0.1/270五） */
     {"euc-jp", VIOLA_ENCODING_FROM_CODEPAGE(51932)},
     {"eucjp", VIOLA_ENCODING_FROM_CODEPAGE(51932)},
     {"ujis", VIOLA_ENCODING_FROM_CODEPAGE(51932)},
@@ -174,7 +174,7 @@ static const ViolaEncodingAlias violaEncodingWindowsAliases[] = {
 #endif
 
 /* 数字形式的代码页名（cp<N>/windows-<N>/ms<N>/纯数字"936"，CPython别名含
-   纯数字写法如'936'/'1252'，见开发疑问记录269三）。成功返回1并写*cp。 */
+   纯数字写法如'936'/'1252'，见.ai_changes/0.1/269三）。成功返回1并写*cp。 */
 static int violaEncodingParseCodepageName(const char *name, unsigned int *cp) {
     const char *digits;
     unsigned long value = 0;
@@ -238,10 +238,10 @@ static int violaEncodingSpecialCodepage(unsigned int cp, viola$lang$uint32 *enco
 
 /* 探测转换：IsValidCodePage对UTF-32（12000/12001）这类代码页也返回TRUE，但
    MultiByteToWideChar实际不支持它们。接受一个代码页前先用"A"做一次往返
-   探测，探测不过的名字仍按未知编码处理（见开发疑问记录269三）。
+   探测，探测不过的名字仍按未知编码处理（见.ai_changes/0.1/269三）。
    UTF-7（65000）显式排除：Windows与glibc的UTF-7转换都与CPython的utf-7
    编码有出入（glibc实测编码器截断base64尾巴、往返丢字符），接受它会静默
-   产生坏数据，故两平台一致按未知编码处理（差异见开发疑问记录269五·O）。 */
+   产生坏数据，故两平台一致按未知编码处理（差异见.ai_changes/0.1/269五·O）。 */
 static int violaEncodingCodepageUsable(unsigned int cp) {
     wchar_t scratch[8];
     if (cp == 65000u) {
@@ -272,7 +272,7 @@ static BOOL CALLBACK violaEncodingCollectCodepage(LPWSTR name) {
 }
 
 /* 系统代码页枚举（一次性，append-only；CP_INSTALLED取不到时退回CP_SUPPORTED）。
-   第269轮用GetCPInfoExW的显示名扩大编码名接受面（开发疑问记录269二.9的答复）。 */
+   第269轮用GetCPInfoExW的显示名扩大编码名接受面（.ai_changes/0.1/269二.9的答复）。 */
 static void violaEncodingEnsureCodepageList(void) {
     pthread_mutex_lock(&violaEncodingCodepageLock);
     if (!violaEncodingCodepageListReady) {
@@ -370,7 +370,7 @@ static int violaEncodingCodepageByDisplayName(const char *query, unsigned int *c
                "japanese"这类通用词）可能被**多个**代码页的显示名产生，先
                收集全部命中、恰有一个时才接受：枚举序不再影响映射，歧义名
                一律按未知编码拒绝（CPython对这类名字同样抛LookupError）。
-               见开发疑问记录270五。 */
+               见.ai_changes/0.1/270五。 */
             if (found && violaEncodingCodepageUsable(candidate) &&
                 (matchCount == 0 || matchCp != candidate)) {
                 if (matchCount < 16u) {
@@ -395,7 +395,7 @@ static int violaEncodingCodepageByDisplayName(const char *query, unsigned int *c
    iconv不认识的编码名在open/string.encode处仍抛LookupError；认识的名字注册到
    append-only注册表（互斥锁保护append，条目不释放），编码id用0x20000标志+
    下标表示（见encoding.h）。注册表上限4096——实际用到的编码名屈指可数，溢出
-   按未知编码处理（记为开发疑问记录269五·O的已知限制）。 */
+   按未知编码处理（记为.ai_changes/0.1/269五·O的已知限制）。 */
 
 typedef struct ViolaEncodingIconvEntry {
     char *probe;      /* iconv_open用的名字 */
@@ -411,7 +411,7 @@ static pthread_mutex_t violaEncodingIconvLock = PTHREAD_MUTEX_INITIALIZER;
    本身探测）。只列CPython认识而glibc的iconv名字匹配宽松度不足以命中的写法，
    以及错误报文要对齐CPython规范名的写法；iconv直接认识的名字（如"shift-jis"
    本身）不必列出，走探测兜底。映射表与第268轮Windows静态别名表对齐同一批
-   编码族（见开发疑问记录269三）。 */
+   编码族（见.ai_changes/0.1/269三）。 */
 typedef struct ViolaEncodingIconvAlias {
     const char *alias;
     const char *probe;
@@ -447,7 +447,7 @@ static const ViolaEncodingIconvAlias violaEncodingIconvAliases[] = {
     {"big5-hkscs", "BIG5HKSCS", "big5hkscs"},
     /* shift_jis/cp932（CPython的cp932是Windows扩展表，glibc的SHIFT_JIS缺
        部分扩展字符——如0xff在cp932下解码为私用区字符——属已知限制，见
-       开发疑问记录269五·O） */
+       .ai_changes/0.1/269五·O） */
     {"shift-jis", "SHIFT_JIS", "shift_jis"},
     {"shiftjis", "SHIFT_JIS", "shift_jis"},
     {"sjis", "SJIS", "shift_jis"},
@@ -480,7 +480,7 @@ static const ViolaEncodingIconvAlias violaEncodingIconvAliases[] = {
     {"koi8-r", "KOI8-R", "koi8-r"},
     {"koi8-u", "KOI8-U", "koi8-u"},
     /* utf-32家族：glibc不认识utf-32-le/utf-32-be写法，探测名用UTF-32LE/
-       UTF-32BE（见开发疑问记录269三）。utf-32的BOM与字节序由iconv的
+       UTF-32BE（见.ai_changes/0.1/269三）。utf-32的BOM与字节序由iconv的
        UTF-32自行处理。 */
     {"utf-32", "UTF-32", "utf-32"},
     {"utf32", "UTF-32", "utf-32"},
@@ -498,7 +498,7 @@ static const ViolaEncodingIconvAlias violaEncodingIconvAliases[] = {
     {"macroman", "MACINTOSH", "mac-roman"},
     {"mac", "MACINTOSH", "mac-roman"},
     /* cp125x/windows-125x与DOS代码页：CPython里都是charmap编码，错误报文名
-       一律是'charmap'（见开发疑问记录269三的CPython差分口径） */
+       一律是'charmap'（见.ai_changes/0.1/269三的CPython差分口径） */
     {"cp1250", "CP1250", "charmap"},
     {"cp1251", "CP1251", "charmap"},
     {"cp1252", "CP1252", "charmap"},
@@ -673,7 +673,7 @@ int viola$io$encoding$fromName(const viola$lang$string *name,
 #ifdef _WIN32
         /* 任意已安装代码页（"broad codepage set"）：无效代码页号仍是未知编码；
            探测转换排除IsValidCodePage为TRUE但实际不可转换的代码页（如
-           UTF-32的12000/12001，见开发疑问记录269三） */
+           UTF-32的12000/12001，见.ai_changes/0.1/269三） */
         if (IsValidCodePage((UINT)cp) && violaEncodingCodepageUsable(cp)) {
             *encoding = VIOLA_ENCODING_FROM_CODEPAGE(cp);
             return 1;
@@ -707,7 +707,7 @@ int viola$io$encoding$fromName(const viola$lang$string *name,
 #endif
     }
 #ifdef _WIN32
-    /* 系统代码页显示名匹配（GetCPInfoExW，见开发疑问记录269二.9的答复）：
+    /* 系统代码页显示名匹配（GetCPInfoExW，见.ai_changes/0.1/269二.9的答复）：
        覆盖"932 (ANSI/OEM - Japanese Shift-JIS)"可匹配shift-jis、
        "28592 (ISO 8859-2 ...)"可匹配iso-8859-2等静态表未列的名字 */
     if (violaEncodingCodepageByDisplayName(normalized, &cp)) {
@@ -717,7 +717,7 @@ int viola$io$encoding$fromName(const viola$lang$string *name,
 #else
     /* POSIX兜底：静态别名表 → 原始名字的iconv探测（iconv的名字匹配宽松，
        gbk/shift-jis/big5/euc-kr/koi8-r/iso-8859-N等直接认识；不认识的
-       名字按未知编码处理，见开发疑问记录269三） */
+       名字按未知编码处理，见.ai_changes/0.1/269三） */
     {
         size_t a;
         for (a = 0; a < sizeof(violaEncodingIconvAliases) /
@@ -737,7 +737,7 @@ int viola$io$encoding$fromName(const viola$lang$string *name,
        黑名单：glibc的UTF-7实现与RFC 2152不符（编码器截断base64尾巴，实测
        "mixed A你"编码出"mixed A+T2"而不是"mixed A+T2A-"，往返丢字符），
        接受它会静默产生坏数据，故按未知编码处理（CPython有utf-7编码；差异
-       记为开发疑问记录269五·O的已知限制） */
+       记为.ai_changes/0.1/269五·O的已知限制） */
     if (strcmp(normalized, "utf-7") != 0 && strcmp(normalized, "utf7") != 0 &&
         strcmp(normalized, "unicode-1-1-utf-7") != 0 &&
         strcmp(normalized, "unicode-2-0-utf-7") != 0 &&
@@ -750,7 +750,7 @@ int viola$io$encoding$fromName(const viola$lang$string *name,
 
 /* 已知代码页的规范名（CPython的codec名）：未列出的按"cp<N>"给出。
    单字节代码页（cp125x/DOS/Mac等）在CPython里都是charmap编码，错误报文名
-   一律是'charmap'（见开发疑问记录269三的CPython差分口径）。 */
+   一律是'charmap'（见.ai_changes/0.1/269三的CPython差分口径）。 */
 static const char *violaEncodingKnownCodepageName(unsigned int cp) {
     switch (cp) {
     case 936:
@@ -1690,7 +1690,7 @@ static char *violaEncodingEncodeCodepage(unsigned int cp,
    每次转换新建iconv句柄、把暂存字节重新拼进输入，因而不保存跨调用的转换
    状态——对无状态编码（GBK/Big5/Shift_JIS/EUC/单字节代码页/UTF-7的每个
    字符等）完全正确；ISO-2022这类带转义状态的编码在跨边界限长读取下可能
-   不可靠（已知限制，见开发疑问记录269五·O）。 */
+   不可靠（已知限制，见.ai_changes/0.1/269五·O）。 */
 
 /* 报文原因短语的启发式：多字节编码（GB/Big5/Shift_JIS/EUC/UHC/UTF/ISO-2022/
    cp9xx/windows-9xx等）给CPython的"illegal multibyte sequence"（截断时给
@@ -1718,7 +1718,7 @@ static int violaEncodingIconvIsMultibyte(const char *probeName) {
    都返回0——非法序列由随后的正式解码报错。file对象的暂存区只能装8字节
    （uint64打包）：超过8字节的待续尾巴只可能来自转义序列编码的垃圾输入
    （UTF-7/GB18030的合法尾巴至多4字节），此时按0处理、让正式解码在末尾报
-   "incomplete multibyte sequence"，避免静默丢字节（见开发疑问记录269五·O）。 */
+   "incomplete multibyte sequence"，避免静默丢字节（见.ai_changes/0.1/269五·O）。 */
 static size_t violaEncodingIconvIncompleteTail(const char *probeName,
                                                const unsigned char *bytes,
                                                size_t length) {
@@ -1869,7 +1869,7 @@ static char *violaEncodingEncodeIconv(viola$lang$uint32 encoding,
     /* 输出上界：GB18030每码点4字节；UTF-7的"+XXX-"形式每码元至多6字节，
        按每码元6字节分配。270轮：额外+1给收尾的'\0'——iconv恰好填满缓冲
        （E2BIG且outLeft==0）时out[*outLength]会写到界外1字节（按每码元6字节
-       的上界实际不可达，防御性修复，见开发疑问记录270五） */
+       的上界实际不可达，防御性修复，见.ai_changes/0.1/270五） */
     out = (char *)viola$malloc(unitCount * 6u + 64u + 1u);
     in = inBuffer;
     inLeft = unitCount * 2u;
@@ -2102,14 +2102,14 @@ char *viola$io$encoding$encodeStream(
 
 /* ================= 一次性严格转换（string.encode/decode用） =================
 
-   与open的流式转换共用同一套编码id与编解码层（见开发疑问记录269三），差别
+   与open的流式转换共用同一套编码id与编解码层（见.ai_changes/0.1/269三），差别
    只在utf-8的错误口径：严格模式下非法字节/截断/过长编码/代理码点报错
    （decode）与孤立代理报错（encode），而不是surrogateescape逐字节保真。
    其余编码与流式final口径一致。 */
 
 /* 严格UTF-8序列解码：拒绝过长编码、代理区码点、超出U+10FFFF的码点、截断
    序列与非法续字节（CPython的strict错误处理器口径；自lang/string.c迁入，
-   使string.decode与open共用一份实现，见开发疑问记录269三）。成功返回1并
+   使string.decode与open共用一份实现，见.ai_changes/0.1/269三）。成功返回1并
    给出码点与消耗的字节数；失败返回0并给出原因文本（用于ValueError报文）。 */
 static int violaEncodingUtf8DecodeStrict(const unsigned char *s, size_t len,
                                          viola$lang$uint32 *codepoint,

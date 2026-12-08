@@ -1,5 +1,5 @@
 // Viola JSON库（第一期：纯标准库地基；第二期：普通类自动序列化——分别见
-// 开发疑问记录74.txt二.2的用户答复与77.txt第四项）。
+// .ai_changes/0.1/269.txt二.2的用户答复与272.txt第四项）。
 //
 // 命名空间：viola.util.json
 // 使用方法：
@@ -40,7 +40,7 @@
 //     （源码没有\uXXXX转义，孤立代理也无法经string.decode的UTF-8/latin-1
 //     路径构造，见json.c文件头）。
 //
-// 普通类自动序列化（第二期实现，见开发疑问记录77.txt第四项）：
+// 普通类自动序列化（第二期实现，见.ai_changes/0.1/272.txt第四项）：
 //   - 在类定义模块显式import本模块后，编译器为普通类生成内部$serialize/
 //     $deserialize，并提供toJsonValue()/fromJsonValue()入口；
 //   - 私有实例字段也参与，静态字段和编译器内部字段不参与；

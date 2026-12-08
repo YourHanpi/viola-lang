@@ -487,7 +487,7 @@ class TestParseSingleExpr(unittest.TestCase):
         self.assertTrue(any("BIT_AND_OP" in cmd for cmd in result))
 
     def test_parse_single_expr_bitwise_precedence(self):
-        """`&` > `^` > `|`（与手册/C 一致，见开发疑问记录263五·D10）。
+        """`&` > `^` > `|`（与手册/C 一致，见.ai_changes/0.1/263五·D10）。
 
         外层运算符先于内层生成（见_parse_bin_math_op），故外层命令在结果列表
         里的位置更靠前。逐一核对三种组合的两种书写顺序。
@@ -760,7 +760,7 @@ class TestParseType(unittest.TestCase):
         self.assertIsNotNone(result)
 
     def test_parse_empty_tuple_type(self):
-        """空元组类型`()`可解析（见开发疑问记录266二.3/二.5）。"""
+        """空元组类型`()`可解析（见.ai_changes/0.1/266二.3/二.5）。"""
         tokens = [
             _make_punct_token("(", "L_BRACKET", 1),
             _make_punct_token(")", "R_BRACKET", 2),
@@ -836,7 +836,7 @@ class TestParseArgList(unittest.TestCase):
 
 
 class TestArrayLiteralTrailingComma(unittest.TestCase):
-    """数组字面量的尾随逗号（开发疑问记录68二.7/B10）。
+    """数组字面量的尾随逗号（.ai_changes/0.1/68二.7/B10）。
 
     只有数组字面量`[1, 2,]`接受尾随逗号；空列表`[,]`、连续逗号`[1,,2]`与
     `[1,2,,]`仍是编译错误；索引列表`a[i,]`保持原行为（拒绝）。
@@ -953,7 +953,7 @@ class TestArrayLiteralTrailingComma(unittest.TestCase):
 
 
 class TestKeywordArgumentOrder(unittest.TestCase):
-    """位置实参不得跟在关键字实参之后（开发疑问记录68二.7/B17）。"""
+    """位置实参不得跟在关键字实参之后（.ai_changes/0.1/68二.7/B17）。"""
 
     def setUp(self):
         self.parser = ExprParser("/test/workspace")
@@ -1086,7 +1086,7 @@ class TestKeywordArgumentOrder(unittest.TestCase):
 
 
 class TestClosureLiteralOperandRejected(unittest.TestCase):
-    """表达式位置的闭包字面量一律拒绝（开发疑问记录68二.7/B9）。"""
+    """表达式位置的闭包字面量一律拒绝（.ai_changes/0.1/68二.7/B9）。"""
 
     def setUp(self):
         self.parser = ExprParser("/test/workspace")

@@ -1,4 +1,4 @@
-// "方法未找到"的报错文本里，实参类型要用源码形式（见开发疑问记录203二.5）：
+// "方法未找到"的报错文本里，实参类型要用源码形式（见.ai_changes/0.1/203二.5）：
 // 元组的类型名是编译器生成的内部写法（viola$collections$Tuple$...），
 // 原先按类型名查符号表会报出含内部名称的"Type Tuple.xxx not found"。
 // 报错实际为 Method not found: ...unknown((viola.lang.int32, viola.lang.string))，

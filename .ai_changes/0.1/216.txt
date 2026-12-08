@@ -1,0 +1,402 @@
+Viola 0.1 当前仍存在的开发疑问（第216条汇总）
+
+来源：215.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实，或在下注明）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-26（本轮自2026-09-26下午起）。
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录216"（即本文件）。
+本轮由多路会话并行工作（主会话 + 析构/栈展开、平台口径、探索性测试两路、
+全对象类型vtable、跨模块泛型 等子会话）。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接215.txt与本轮新记录）
+
+1. 【215.txt一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2，本轮未动）。
+2. 【215.txt一.2】线程相关、0.1已接受的语义（本轮未动）：(a)删到只剩主线程时队列里
+   未被领取的异步任务无人执行；(b)`retireIdleTopOne`刻意不释放退役线程对象；
+   (c)`reportPendingExceptions`的等待无上限。
+3. 【215.txt一.3】`tuple`/数组的其它类型检查缺口（开发疑问记录158的既有缺口）未动。
+4. 【215.txt一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发，未动。
+5. 【215.txt一.5】zig缓存命中时不回放C诊断、`zig cc`手工调用路径写法不一致报
+   `CacheCheckFailed`：环境备忘，未动。
+6. 【215.txt一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+7. 【215.txt一.7】跨模块类登记表的**只增不减**（删掉重写子类后仍保守不优化，直到工作区
+   缓存被清空）：本轮未动。
+8. 【215.txt一.8】"使用未赋值的变量"检查的**判据边界**：保持保守方向，本轮未动。
+9. 【215.txt一.9】**编译器的嵌套深度上限仍未消除**（写产物阶段的C栈预算，每层约2.9kB）：
+   用户答复"不启用`_prop()`、也不降上限"，本轮据此未动。手册"嵌套深度"一节里
+   "类型语法不经层数计数、只能由兜底拦下"的**过时表述本轮已更正**（215轮起类型语法
+   已参与计数：998~999层接受、1000层按层拒收）。
+10.【215.txt一.12】**数组字面量/数组类型的体积限制**（数百层嵌套数组撞clang的
+   `ran out of source locations`）：未做代码处理（手册已写明）。
+11.【215.txt一.13】"析构异常的异常文本带上句柄创建位置"仍搁置（本轮未动）。
+12.【本轮】`native_async.c`的**异步包装错误路径**仍是"清空槽位→`perror`→重装"的
+   自有协议（用户答复"可以先不改"）。**本轮补充**：该文件里"调用同步实现之后的
+   同步点"也仍是旧的"仅当自身槽位为空才采纳"口径（生成器模板），与同步调用点本轮
+   已改的"后抛优先合并"不一致——见"二"第3条。
+13.【本轮新记录】`unsafe`类的**局部变量**永不被析构：`UA u = UA();`退出作用域时不释放
+   （`unsafe`对象不参与引用计数，见191第4条；本轮实测约35字节/轮，改动前32字节/轮）。
+   `unsafe`实例作为`wrapper`成员时由编译器尾部**精确释放一次**（见"三"第2条）。
+   是否给它一个确定的释放时机——见"二"第1条。
+14.【本轮新记录】**表达式位置的函数类型仍不支持**：`f::<((int)->(int))>(...)`这类
+   写法前端能解析，但后端在类型实参位置不接受`FunctionTypeRef`，报
+   `InternalCompilerException: Internal exception occurred, please report this
+   exception.`（`FunctionTypeRef is not in expected types: ...`）。本轮修掉了它的
+   前身（前端发出的命令名笔误`SET_RETURN_TYPE`，见"五"第6条：此前直接以
+   `KeyError` 崩掉编译器），但"表达式位置写函数类型"这一功能本身仍未实现
+   （声明位置的函数类型、函数类型的泛型形参都正常）。见"二"第5条。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+1. 【主会话】**`unsafe`类局部变量的释放时机**（承一.13）：三种取法——(a)保持现状
+   （手册已写明"要回收就作为wrapper成员持有"，本轮实测该方式精确释放一次）；
+   (b)让局部`unsafe`变量在作用域结束时调用析构并回收（与"unsafe=用户手动管理内存"
+   的核心口径冲突，且有把用户自管的C互操作对象误纳入自动释放的风险）；
+   (c)退出作用域时只调用其析构、不回收（口径上"析构由编译器决定何时调用"最一致，
+   但`unsafe`对象的析构体里可能有用户自己的清理逻辑，调用时机从"从未"变成"作用域
+   末尾"仍是语义变化）。我倾向**(a)**（0.1内不动、写明即可）。是否认可？
+   ↑认可。
+2. 【主会话】**析构尾部的"虚分派转发"对wrapper/unsafe是否需要**：本轮把普通类那套
+   尾部（转发+释放成员+回收对象）原样给了wrapper/unsafe。转发前缀按`$$vtable`判断
+   "对象实际类型不是本类则转交"——wrapper/unsafe类在语言层**可以**有子类吗？若可以，
+   该前缀是必需的；若不可以（当前没有禁止），这段判断是空转。**要不要禁止
+   wrapper/unsafe 被继承**（或明确允许并保留转发）？（本轮未改，保持现状。）
+   ↑应当允许子类。
+3. 【主会话】**异步包装体的同步点是否也改成"后抛优先合并"**（承一.12）：改它要动
+   `build_tools/lib_tools/gen_async_wrappers.py` 的模板并重新生成`native_async.c`
+   （本轮已因vtable重新生成过一次，生成物与生成器逐字节一致这一性质得以保持）。
+   我倾向**下轮与"异步包装错误路径是否走`raise`"（215.txt一.14）一并决定**。
+   ↑可以。
+4. 【主会话】**运行库自身上报点的位置信息**（承215.txt二.6）：本轮按"路线B"给
+   **编译器生成的检查点**（空接收者）与所有`throw`抛出的异常加上了源位置
+   （见"三"第8条）。但**运行库内部**的上报点（`viola.os`/`viola.io`/`viola.math`/
+   `viola.string`的失败）仍不带位置——它们没有`.vla`源位置可用（只有C代码位置）。
+   是否下轮给它们加"上报点固定的C位置"（如`os.c:file.c的__FILE__/__LINE__`），
+   还是保持现状（只报失败文本）？我倾向**保持现状**（C位置对用户价值低）。
+   ↑保持现状即可。
+5. 【主会话】**表达式位置函数类型**（承一.14）：要不要下轮实现
+   `f::<((int)->(int))>(...)`（后端在类型实参/SET_TYPE位置接受`FunctionTypeRef`）？
+   现在它给的是"内部错误、请上报"这种面向开发者的文本。备选：前端在解析到
+   "表达式位置的函数类型"时直接给一句用户级错误（如`Function types are not
+   supported in this position`）。我倾向**至少做备选**（把内部错误变成用户级错误），
+   实现完整支持则视0.2的需求。
+   ↑函数类型泛型应当写作`f::<(int) -> (int)>`，考虑去掉外层括号。请在下轮实现。
+6. 【主会话】**`del`内置函数的去留**：`del(super)`移除后，`viola.lang.del`从源码
+   不可达（解析器只接受`del(super)`这一形式、其余`del(x)`报Unexpected token），
+   本轮把它的注释改成"保留的空操作"。要不要**删掉**`sq del(object _this) -> ();`
+   这个声明与实现（语言面上少一个函数），还是保留（避免动声明文件与重新生成
+   `native_async.c`）？我倾向**保留**并在手册不提它。
+   ↑建议保留。
+7. 【探索性测试会话】**`fn`体的丢弃告警有一类误报**：「在`fn`体内创建闭包并赋给
+   变量」被判为"语句被丢弃"并告警，但该语句**没有**被丢弃（生成的C里闭包创建代码
+   完整存在、运行结果正确）。根因是判据按**语句类别**（`OpStmt`/`ReturnStmt`）
+   而非"返回值是否真的被使用"。要不要修（需按变量依赖判定，改动面不小）？
+   我倾向**记录不动**（只是诊断可信度问题）。
+   ↑可以去掉由此引发的警告。
+8. 【探索性测试会话】**字符串的比较运算符**：`"a" < "b"`被拒（`viola.lang.string`
+   只声明了`__eq__`/`__ne__`）。手册未承诺字符串可比较，但与CPython不同。要不要
+   给`string`补`__lt__`/`__gt__`/`__le__`/`__ge__`（按码元序）？我倾向**下轮再定**。
+   ↑可以，但优先级低。
+9. 【探索性测试会话】**数组字面量的类型推断不看目标类型、且报错含内部名**：
+   `Named[] ns = [Thing(4), Both(5)]`（两个实现同一接口的不相关类）推断为`object[]`
+   后报`viola.lang.object[] cannot be assigned to main.Named[]`（类型名用了内部写法）。
+   拒绝本身安全（Java同样拒绝），但报错文本对用户不友好。要不要改进文本
+   （用源码名`object[]`）？我倾向**下轮改文本**（低成本）。
+   ↑改文本。
+10.【探索性测试会话】**展开路径上多个析构连续抛出时的兄弟对象**：`r07`型探针
+   （同作用域两个对象、先析构的那个抛出异常）在改动前后输出逐字节一致（rc=1，
+   异常越过main未捕获），但"后一个对象是否仍被析构"**没有取得直接证据**
+   （输出被未捕获异常吞掉）。要不要专门补一条探针（用文件日志而非stdout观测）
+   把这条语义钉住？我倾向**下轮补**（属"析构必达"的性质，值得有断言）。
+   ↑可以补。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+1. **调用点与析构的异常合并改为"后抛优先 + 上下文链"**（215.txt二.10的答复"可以"）：
+   新增共享生成器`symbol.sync_exc_text`，5个调用点（`definition.py:1555`的成员释放/
+   析构调用、`expression.py`的普通调用/实参求值后/async调用、`symbol.py`的异步包装体）
+   全部改走它。
+   **与答复里给的字面写法（`suppress(...)`+`release($$exc)`）的偏差**：字面写法实测
+   让`e10_dtor_leak`在展开路径以0xC0000005崩溃——槽位改指新异常后，`$$exc`那个名字
+   要么就是槽位原先那一份引用、要么是suppressed链持有的那一份，`suppress+release`
+   会把仍在链上的旧异常递减到0并析构。改为经运行库`raise`（"后抛优先+上下文链"的
+   统一入口）合并：先把槽位改回指向`$$exc`（**不改变任何计数**），再以槽位上那条为
+   `previous`上报新的主异常——语义与答复一致（后抛优先、旧的进suppressed链、不再
+   无条件赋值），只是路径不同。理由完整写在`sync_exc_text`的docstring里。
+2. **wrapper/unsafe类的析构改为编译器自动完成**（215.txt二.11的答复）：`DestructorDef`
+   对这两类生成与普通类同一套尾部（虚分派转发+释放非unsafe成员+`free(_this)`），
+   并**追加在用户书写的`__del__`体之后**；类未写`__del__`时由编译器补出
+   （原先是编译错误）；`__del__`是**原生声明**（分号、C实现，如`viola.io.file`）时
+   不生成，避免与运行库同名重复定义；**`del(super);`整体移除**（解析器报
+   `Unexpected token: super. del(super) has been removed: ...`）。
+   实测：wrapper/unsafe实例的每对象泄漏由32/32/120字节/轮降到**0**；
+   `unsafe`实例作wrapper成员时`dels: 1 → 2`（精确释放一次）；`e10_dtor_leak`的
+   展开路径由+239620字节降到-380/-516（堆反而缩小，原968字节是分配器高水位噪声）。
+3. **析构体在栈展开路径上完整执行**（215.txt二.12的答复，取"抑制析构体内语句尾的
+   `if ($$exc) goto`"这一取法）：`statement.py`新增`suppress_body_jump_marks`，
+   在`DestructorDef.finish`末尾移除析构体内语句的**体级**跳转标记（`try`体的标记
+   保留）；异步包装体（跳板）不动。实测`e14_dtor_body`的四条路径（正常/调用抛出/
+   throw/嵌套finally）现在都完整打印三条。
+4. **所有对象类型在偏移16处加`$$vtable`，动态转换范围大幅扩大**（215.txt二.9的答复
+   "请为每个对象类型都在相同位置加上vtable"）：`$refCount`(4)+填充(4)+`$parent`(8)
+   之后是`$$vtable`，指向该类型全局唯一的类型信息常量。覆盖：类/接口实例、
+   `string`、`slice`、`object`、数组（编译器生成的每种数组结构体 + 运行库手写的
+   `string[]`/`ptr[]`/`uint8[]`/`uint16[]`/`float64[]`）、元组、函数值、以及运行库
+   手写的对象（`io.file`、`os.Stat`/`StatVFS`、`_Request`）。运行期检查统一为
+   `viola$lang$convertibleTo(对象的$$vtable, &目标类型信息)`。
+   **仍不可判别**（编译期拒绝）：`cpart`类、`unsafe`类、`Pointer::<T>`/`ptr`、
+   泛型占位符、`io.file`/`_Request`（结构体由C侧创建、恒为NULL）。
+   数组转换四条规则见手册"类型转换"一节（新增"目标是可判别的类而源元素不是"时按
+   数组自身标签判的运行期路径）。**本轮自己引入又修掉的一处**：转换失败的收尾原先
+   会把错类型的临时对象赋给目标变量并按目标类型释放（堆破坏/0xC0000005），现在失败
+   分支里把临时量置NULL（`statement.py`的`__cast_check_fail_text`）。
+   **顺带发现并修掉一处真实漏改**：`math.c`的`float64[]`结构体少了该字段，
+   `hypot([3.0,4.0])`给出inf、`dist`误报长度不同。
+5. **平台口径更正（判据一律"以CPython 3.14.7的实现为准"，215.txt二.8/五.3的延续）**：
+   - 新增`os.truncate(path, length)`（两平台，错误形状逐条对齐：Windows 11/11行与
+     3.14.7相同；POSIX在WSL 3.14.4实测）与`os.path.isjunction`（3.12新增）。
+   - `os.path.islink`在Windows上改为CPython口径：**junction不是符号链接**
+     （bpo-37834；改前本库按`FILE_ATTRIBUTE_REPARSE_POINT`判定、junction给true——
+     是"两个错误互相抵消"后的恒false）。
+   - Windows `realpath`复刻`ntpath.realpath`（非strict）：`normpath`→`'nul'`→拼cwd→
+     `GetFinalPathNameByHandleW`→按`allowed_winerror`逐段剥离→去`\\?\`；实测33/34行
+     与3.14.7逐字相同（唯一不同行是"相对路径"行，两次运行cwd不同）。
+   - Windows `stat`/`lstat`改句柄路线（`st_dev`=卷序列号、`st_ino`=文件索引低64位、
+     `ctime`=创建时间、**目录`st_size`取句柄（非0）**、只读位、com/exe/bat/cmd补执行位、
+     `lstat`区分符号链接与junction）：与CPython基准逐行对照**差异0行**（23个夹具条目）。
+   - POSIX `realpath`由直接调`realpath(3)`改为移植`posixpath.realpath`（非strict）：
+     `ENOTDIR`/`ELOOP`/`ENAMETOOLONG`都吞掉，对照20/20行与3.14.4逐字相同。
+     **实现期间自查修掉一处**：相对链接目标必须相对**链接所在目录**解析。
+   - 有意偏离（写明在`os.vla`/手册）：Windows不实现8.3短名还原与`strict=True`；
+     POSIX对"链接目标越展开越长"设512次上限（CPython不设）。
+6. **平台口径的长期防错工具**（215.txt二.8的答复"可以"）：新增
+   `build_tools/lib_tools/check_platform_conformance.py`——枚举本机CPython的
+   `os`/`os.path`真实属性表并与`os.vla`/`os/path.vla`的声明**双向**对照，差异分
+   "已写明的刻意偏离"（脚本内带理由的表，只打印）与"可疑"（FAIL+退出码1）；
+   接进单元测试（`violac/unit_test/src/test_platform_conformance.py`，
+   `run_test.py`按`src/test_*.py`自动发现）。两平台均通过；可疑样例的演示
+   （临时改副本、已md5核对还原）能报出`os.path.isjunction [CPython有/本库没有]`。
+7. **`fn`体丢弃副作用的醒目提示**（215.txt二.3的答复）：手册"函数的声明与定义"一节
+   在`sq`/`fn`关键字说明之后加了醒目提示块（"`fn`会连同副作用一起丢弃"、
+   连调用本身都不发生），并改写详述段的开头一句；`UnreachableWarning`的文本与
+   "编译结束汇总"机制不变。
+8. **运行期异常的位置信息**（215.txt二.6的答复"如有可能，可以考虑直接插入throw语句"）：
+   本轮**按"给编译器会调用的上报入口加位置参数"这条路线落地**（与答复里"直接插入
+   throw语句"相比改动面小得多、也不必复刻"构造期间临时清空listener槽位"那套处理；
+   用户可见效果相同——异常文本带位置）。实现：异常对象在末尾新增
+   `const char *$file`与`viola$lang$uint32 $line`（`runtime.h`的结构体与编译器内置
+   镜像`symbol.py`的`ExceptionTypeName`两处同步、顺序一致），构造路径置NULL/0；
+   `what()`在消息之后追加`\n\tat <源文件> line <行号>`（`$line == 0`时不追加），
+   被抑制链上每条异常**各带自己的位置行**；`ThrowStmt`（用户`throw`与转换失败的
+   `(as T)`）写入编译期已知的源位置（`$file`为**静态C字符串**，零分配、不参与引用
+   计数）；空接收者检查把位置随两个新形参交给`viola$lang$exception$nullReceiverError`。
+   位置只在"首次抛出"时写入（重抛保留首次抛出点）。
+   **运行库自身的上报点**（`viola.os`/`viola.io`/`viola.math`/`viola.string`的失败、
+   数组越界、切片步长为0等）**不带位置**，文本与改动前逐字节相同——它们没有`.vla`
+   源位置可用，见"二"第4条。
+   **由此产生的口径变化**：异常文本不再是"仅消息"，**整串比较异常文本的断言会失效**
+   （本仓库模板里15处`==`改为`startsWith`/`find`，另在`template/runtime_check`新增
+   1条"位置行存在"的断言）；手册已写明"比较异常文本请用前缀/子串"。
+   遗留：位置行里的文件名是**绝对路径**（`src_info.path`本就如此，长且随机器变化）；
+   `locationString()`用512字节栈缓冲，超长路径会截断该行（只影响这一行文本）。
+
+（本节其余条目见"五"的缺陷修正清单。）
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果（明细见文末"附：测试结果明细"）
+
+1. 整体测试（viola → C → C编译器 → 运行）：`cd violac/whole_test && python generate_test.py`
+   （**63**个模板族×8＝**504**个模板工程 + `runtime_test_project`＝**505**），再按
+   `python scratch_runner.py --suite --shard=i/4`（4分片并行、运行库对象缓存预热、`--O0`）：
+   **505/505 PASS、0 FAIL**（分片 118/133/124/130）。
+2. 负向测试：`python run_negative_test.py` → **99/99 PASS**（215轮96条 + 本轮新增
+   `neg_del_super`、`neg_unknown_attribute`、`neg_cast_file_source_no_type_info`、
+   `neg_cast_file_target_no_type_info`、`neg_cast_request_target_no_type_info`
+   − 删除2条转为运行期断言的`neg_cast_source/target_no_type_info`）。
+3. 编译器单元测试：`python violac/unit_test/run_test.py` → **7/7 PASS**（含新增的
+   平台口径核对工具用例）。
+4. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py` →
+   通过（**159**条声明，0 error）。
+5. 增量编译回归：`python run_incremental_test.py` → PASS（含"cross-module generic class"
+   一项，正是本轮跨模块泛型修复的增量路径）。
+6. 静态零告警：运行库12个C文件在 Windows（`zig cc -Wall -Wextra -O2`）与 WSL
+   （`gcc 15 -std=gnu99 -Wall -Wextra -O2`）下各编译一次，均**0告警0错误**。
+7. WSL（POSIX/glibc）端到端：`hello_world_0`/`io_0`/`runtime_check_0`/`os_test_0`/
+   `destructors_0`/`stdlib_matrix_0`/`operators_0` 在 `VIOLA_CC=gcc` 下 **7/7 PASS**
+   （`concurrency_hunt` 族本身含Windows专用cpart代码，按设计仅Windows可跑）。
+8. 平台口径核对工具：`check_platform_conformance.py` 在 Windows 与 WSL 上均退出0
+   （可疑样例的演示见"三"第6条）。
+
+**一次真实的口径变化与随之的断言调整**（见"三"第8条）：`what()` 追加位置行后，整串比较
+异常文本的断言会失效。本轮把 3 个模板族里 15 处整串比较改为前缀/子串比较
+（`edge_cases` 4处、`feature_matrix` 10处、`concurrency_hunt` 3处长度判据），并在
+`runtime_check` 新增1条"位置行存在"的断言；其余族（io/exceptions/stdlib_matrix/
+stdlib_full/strings_hunt/regression/os_test/…）的断言**一处未改**仍全绿——这条口径变化
+已写进手册。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录216"）
+
+1. **【第二路探索性测试】泛型体内"无初值声明"让编译器崩溃**：`int64 v;`（无初值）出现在
+   泛型函数/泛型类方法体里时，`DeclStmt.instantiation` 对 `_var_value`（只有带初值才有）
+   无判空 → `AttributeError: 'NoneType' object has no attribute 'instantiation'`、
+   rc=1、用户拿到Python回溯（见"一"第14条同族的另一处）。修法：判空。
+2. **【第二路】泛型体内"静态转换"崩溃**：同一 AttributeError 形制（`CastOp.instantiation`
+   对 `_throw_stmt` 无判空，而静态转换恒为 None——该字段只由动态转换建立）。修法：判空。
+   同族无守卫点（`ThrowStmt`/`CatchStmt`/`TryStmt`/`FinallyStmt`）经 AST 扫描与探针
+   核对**实测不可达**，本轮未改。
+3. **【第二路】单元组目标接收多个返回值生成编不过的C**：`(int64,int64) p = pair2();`
+   （pair2 返回两个值）编译通过，但生成的C只传1个返回指针、被调方按2个形参写
+   → `too few arguments to function call, expected 3, have 2`。根因：`_is_whole_tuple_assign`
+   只按类型判断（"一个元组值"与"多个返回值"的类型完全相同），不区分表达式的种类。
+   修法：新增 `CallOp.declared_return_count` 与 `_is_multi_value_call`，多返回值调用
+   走解包分支报 `Too few targets for unpacking: ...`（与手册"目标数必须等于返回值数"
+   一致）；**函数返回单个元组值**（`-> ((int64,int64) r)`）与元组变量赋值不受影响。
+4. **【第二路】跨模块泛型实例化被拒**（`Array::<Holder>`，Holder 定义在**调用方模块**）：
+   报 `main.Holder is not defined.`，且位置落在**定义方**文件
+   （`viola_libs/viola/util/array.vla`）。两层根因：(1) Viola层——实例在定义方模块生成，
+   定义方符号表按C名查"调用方限定的类名"查不到（登记键规则与查表规则不一致）；
+   (2) C层——实例代码要访问调用方类的成员与析构函数，而完整定义/方法声明只出现在
+   调用方模块头文件的 import 条件块内，定义方也不能 import 调用方（循环import）。
+   修法：登记键规则对齐；把"类型实参所属的外部模块"记在本模块符号表上，定义方 .c
+   顶部按 `$__all__` 引入该模块头文件（`project.py`，**只在需要时输出**，其余工程的
+   产物与改动前逐字节相同）。实测：`Array::<Holder>`、`Array::<Box::<Holder>>`（嵌套）、
+   实参类在第三个模块、调用方在子目录四种形状全部编过并跑出正确值。
+5. **【第一路】未知属性访问在赋值/初始化语境下崩编译器**：`int v = h.vlaue;` →
+   `TypeError: 'NoneType' object is not iterable`（`symbol.py` 的 `find_methods` 迭代
+   了 None）。根因：`AttrOp.validate` 把**恒为 None** 的 `_arg_types`/`_kwarg_types`
+   传进 `contains_method`（同文件另一处调用已有同样的兜底）。修法：判空；
+   负向用例 `neg_unknown_attribute.vla` 随之由"崩溃"变为"报 `Unknown attribute`"。
+6. **【第一路探索性测试 + 主会话】表达式位置的函数类型崩编译器**：前端发出
+   `CALL SET_RETURN_TYPE`（**单数**），而后端注册的是 `SET_RETURN_TYPES`（复数）
+   → `KeyError: 'SET_RETURN_TYPE'`。修法：前端命令名改成复数（token流变化，故
+   `CACHE_VERSION` 一并升级）。**遗留**：命令名修好后，后端在"类型实参/SET_TYPE位置"
+   仍不接受 `FunctionTypeRef`（报 `InternalCompilerException: ... FunctionTypeRef is
+   not in expected types: ...`）——"表达式位置写函数类型"这一功能本身仍未实现，
+   见"一"第14条与"二"第5条。
+7. **【第一路】泛型方法自身的类型参数被错绑成类的类型参数**：
+   `public fn take::<U>(Box::<U> b) -> (U r)` 生成的C里把 `Box::<string>` 写成了
+   `Box::<int32>`（C编译器报 incompatible pointer types、或 `Method not found:
+   main.Box::<viola.lang.int32>.__new__(viola.lang.string)`）。根因：
+   `ClassName.instantiation` 的"伪实例→本次实例化的目标类"捷径**无条件**返回目标类，
+   丢弃了刚替换出的实参。修法：只有"目标类的实参经本次替换后与本次实参逐个相等"
+   才走捷径，否则按新实参实例化。
+8. **【第一路】数组的默认 `toString()` 与"数组→`ptr`形参"被拒**：
+   `int[].toString()`、`takePtr(int[])` 报 `... cannot be converted to viola.lang.ptr.`。
+   根因：`ArrayTypeName.convertible_to` 重写时漏了父类的 `ptr` 规则（而数组的默认
+   `toString` 正是经"以 `ptr` 形参接收对象"实现的）。修法：补该规则。
+9. **【第一路】元素为不相关类的嵌套数组字面量被拒**：
+   `object[][] rows = [[Cat(1)], [Dog(2)]];` 报"没有公共父类"。根因：`ArrayRef.add_value`
+   只按 `shared_parent` 统一，而**数组类型**的 `$parent` 是 None。修法：两侧都是数组时
+   按元素类型递归统一（统一不出来退回 `object`），与 `[Cat(1), Dog(2)]` 统一为
+   `object` 同一口径。
+10.**【vtable会话，本轮自己引入又修掉】**转换失败的收尾把**错类型**的临时对象赋给目标
+   变量、并按目标类型的析构释放它 → 堆破坏/0xC0000005（探针：源元素类型不符的数组
+   向下转换）。修法：`statement.py` 的 `__cast_check_fail_text`——失败分支里抛出后把
+   临时量置 NULL，后续赋值与释放都看到 NULL（既不释放错类型对象也不泄漏）。
+11.**【vtable会话，本轮发现的既有漏改】**`math.c` 的 `float64[]` 数组结构体少了
+   `$$vtable` 字段：该结构体被按"新布局"解释时 `size` 读到别的字段 →
+   `hypot([3.0,4.0])` 给出 `inf`、`dist` 误报"长度不同"。补字段后恢复。
+12.**【平台口径会话，本轮自己引入又修掉】**POSIX `realpath` 的相对链接目标必须相对
+   **链接所在目录**解析（改前20个形状里19个与CPython一致，修后20/20逐字相同）。
+13.**【平台口径会话 + 主会话】新增函数缺异步桥**：`viola.os.truncate` 与
+   `os.path.isjunction` 加进声明文件后，`native_async.c` 里没有它们的 `$async` 包装
+   （异步调用会 undefined symbol、链接失败）。主会话按生成器头注释里的命令重新生成
+   `native_async.c`（产物与生成器输出逐字节一致这一性质保持）。
+14.**【第二路，诊断误报，本轮未修】**`fn`体内"创建闭包并赋值"被判为"语句被丢弃"并
+   告警，但该语句**没有**被丢弃（生成的C里闭包创建代码完整、运行结果正确）。根因：
+   判据按语句类别（`OpStmt`/`ReturnStmt`）而非"返回值是否真的被使用"。见"二"第7条。
+15.**【主会话，既有口径与实现不符，本轮改手册】**`finally`**体自身**的尾调用不做
+   尾递归优化（实测1×10^6层耗尽线程栈、退出码0xC00000FD），而手册称"`try`/`finally`
+   内的递归同样享受该优化"——本轮在手册"return语句"一节补了该例外（`finally`体自身内
+   的自递归按普通递归执行；`try`体/`catch`子句内的回跳仍逐层经过 finally）。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/statement.py：新增 `sync_exc_text` 的调用点（5处，走 `symbol.sync_exc_text`）；
+  `DestructorDef` 对 wrapper/unsafe 生成尾部并在 `finish` 里**追加到用户体之后**；
+  `suppress_body_jump_marks`（析构体内语句不再因在飞异常提前跳出）；
+  删除 `DelSuperStmt` 与 `DestructorDecl` 的旧口径；`cast_type_is_discriminable` 重写、
+  `__cast_check_fail_text`（失败时临时量置NULL）；`CastOp.instantiation` 判空；
+  `_is_whole_tuple_assign`/`_is_multi_value_call`（多返回值调用不走整体元组赋值）。
+- backend/expression.py：`CallOp.declared_return_count`；`merged_array_element_type`
+  （嵌套数组字面量按元素递归统一）；`_wrap_null_receiver_check` 的判空与位置参数；
+  各分配点写 `$$vtable`；`_throw_stmt` 判空。
+- backend/symbol.py：`SUPPRESS_EXC_FUNC`/`RAISE_EXC_FUNC`/`sync_exc_text`；
+  `ClassName.instantiation` 的泛型实参判据修正；`ArrayTypeName.convertible_to` 补 `ptr`；
+  数组/元组结构体与类型信息常量的布局统一；`ExceptionTypeName` 的内置镜像加
+  `$file`/`$line`；跨模块泛型实例化的登记键与"类型实参所属模块"记录。
+- backend/definition.py：`DestructorDef`（wrapper/unsafe 自动回收）、`SqDef` 的异步包装
+  同步点、类定义的 `__del__` 生成规则。
+- backend/project.py：argv 数组写 `$$vtable`；定义方 .c 按需 `#include` 调用方模块头文件。
+- backend/compiler_vm.py：删除已死的 `DEL_SUPER` 分发项。
+- frontend/global_parser.py：`del(super);` 报明确的移除说明。
+- frontend/expression_parser.py：`SET_RETURN_TYPE` → `SET_RETURN_TYPES`（笔误）。
+- utils/file_marks.py：`CACHE_VERSION` → `viola-0.1-alpha2-cache-16`。
+
+运行库（viola_libs）
+- runtime.h/runtime.c：所有对象结构体在偏移16处加 `$$vtable`；新增 4 个 `ArrayTypeInfo`
+  常量；`convertibleTo` 按 `$kind` 判别；异常结构体加 `$file`/`$line`；
+  `viola$lang$del` 的注释更新。
+- lang/exception.c：`what()` 追加位置行；`nullReceiverError` 加"文件+行号"参数；
+  新异常结构体的字段初始化。
+- lang/string.h、lang/string.c：数组结构体与新布局；各创建点写类型信息。
+- io/file.c、io/print.c、math.c、os.c、os/path.c、stat.c、lang/global_resource_manager.h：
+  对象结构体加 `$$vtable` 与各创建点写入（含 `math.c` 的真实漏改）。
+- os.vla、os/path.vla：`truncate`/`isjunction` 的声明与平台清单注释更新（215段的更正）。
+- native_async.c：按生成器重新生成（vtable 布局 + 新函数的 $async 包装）。
+- io.vla、lang.vla：析构口径与 `del` 的注释更新。
+
+工具与测试
+- build_tools/lib_tools/gen_async_wrappers.py：三处硬编码布局跟进新布局。
+- build_tools/lib_tools/check_platform_conformance.py（新）：CPython 属性表与本库声明的
+  双向对照（带"已写明的刻意偏离"表），可疑项 FAIL + 退出码1。
+- violac/unit_test/src/test_platform_conformance.py（新）：把该工具接进单元测试跑板。
+- template/destructors（新族，8变体）：析构体完整执行、wrapper/unsafe 自动回收、
+  析构抛出的异常成为主异常。
+- template/{keywords,refcount,regression,type_info,edge_cases,feature_matrix}：去掉
+  `del(super)`并加"xy"观测断言；template/polymorphism、template/arrays：转换断言；
+  template/{os_test,os_path_test,stat_test}：平台口径断言；template/runtime_check：位置
+  与 `RuntimeException` 断言。
+- negative_tests：新增 `neg_del_super.vla`、`neg_unknown_attribute.vla`、
+  `neg_cast_file_source_no_type_info.vla`、`neg_cast_file_target_no_type_info.vla`、
+  `neg_cast_request_target_no_type_info.vla`；删除 `neg_cast_source_no_type_info.vla`、
+  `neg_cast_target_no_type_info.vla`（它们转为 template/polymorphism 的运行期断言）；
+  其余 `neg_cast_*` 只更新注释。
+
+手册与文档
+- manual_zh.md：新增"口径变更"第七节；`(as T)`、`unsafe与wrapper`、字符串`is*`族、
+  运算符（bool/UBSan）、`return`（finally尾调用例外）、`viola.os`/`viola.os.path`
+  （truncate/isjunction/islink/realpath/stat）、`fn`的副作用提示、类的成员前向引用等。
+- versions_dev_plan_zh.md：wrapper 的析构口径更正。
+
+────────────────────────────────────────────────────────────────────────────
+附：测试结果明细
+
+1. **整体测试**：`python generate_test.py`（63族×8＝504个模板工程）+ 4个分片
+   （`VIOLA_RT_CACHE_TAG=main216`、`--O0`、运行库对象缓存预热）：
+   分片 **118/133/124/130**，合计 **505/505 PASS、0 FAIL**（= 504个模板工程 +
+   `runtime_test_project`）。日志：`scratch_M216/final2_{0,1,2,3}.log`。
+   （首跑有 16 个失败，全部是"`what()` 追加位置行"打破的整串比较断言——修完断言后
+   全绿；两族的复跑与最终全量跑各一轮，无 flake。）
+2. **负向测试**：99/99 PASS（单跑，无并发会话）。
+3. **编译器单元测试**：7/7 PASS。
+4. **运行库声明一致性**：159条声明、0 error。
+5. **静态零告警**：12/12（Windows zig cc）、12/12（WSL gcc 15）。
+6. **WSL 端到端**：7个族 PASS。
+7. **增量编译**：PASS。
+8. **逐缺陷探针**（子会话各自的证据目录，均 gitignored）：析构/栈展开
+   `scratch_unwind216/__evidence__/**`（e10/e11/e13/e14 的前后对照与堆探针数字）、
+   平台口径 `scratch_plat216/**`（CPython 与本库的逐行对照、conformance 工具的
+   PASS/FAIL 样例）、vtable 与转换 `scratch_vt216/**`（探针 a/b/e/f/g/h，含
+   `offsetof(...,$$vtable)==16` 与 `$kind` 断言、异步数组/元组实参解包）、位置信息
+   `scratch_pos216/**`（22/22 断言、`--O0` 与 `-O2` 输出逐字节相同）、跨模块泛型
+   `scratch_hunt2/p1..p10`、两路探索性测试的探针与负向用例。
+9. **磁盘**：本轮各子会话的探针产物合计约 1.5GB（`test_compiled/scratch_*216*`），
+   已随会话保留（其中巨型探针 `scratch_ne216` 之类没有产生）；`test_compiled/` 下
+   前几轮的陈旧目录（`scratch_fe214` 等）仍未清理。

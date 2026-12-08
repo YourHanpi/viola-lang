@@ -1,6 +1,6 @@
 // 跨模块泛型模板继承（`class GX::<T> extends lib_items.GB::<T>`）与
 // 跨模块枚举项访问（`import lib_items; lib_items.Color.GREEN` /
-// `from lib_items import Color`）的回归模板（开发疑问记录248二.13/二.14）。
+// `from lib_items import Color`）的回归模板（.ai_changes/0.1/248二.13/二.14）。
 // 8个变体只改变数值，断言集合不变；任一断言失败即 exit(1)。
 from viola.io import *;
 from viola.os import exit;
@@ -23,7 +23,7 @@ class GX::<T> extends lib_items.GB::<T> {
     }
 }
 
-// 继承**具体泛型实例**（同一父类的另一种写法，开发疑问记录248二.4）
+// 继承**具体泛型实例**（同一父类的另一种写法，.ai_changes/0.1/248二.4）
 class IntBox extends lib_items.GB::<int32> {
     public sq __new__(int32 v) -> (this) {
         super = lib_items.GB::<int32>(v);
@@ -43,13 +43,13 @@ sq check(bool condition, string label) -> () {
 
 // 跨模块泛型实例的静态属性/默认值初始化读取定义方模块的模块级async变量：
 // 实例由本模块发起，初始化文本在定义方（lib_items）的初始化末尾求值，
-// 等待须前置（开发疑问记录250二.1）。本模块的模块级语句在 lib_items 的
+// 等待须前置（.ai_changes/0.1/250二.1）。本模块的模块级语句在 lib_items 的
 // 初始化之后执行，故读到的是已取回的值。
 int32 xmStatic${PID} = lib_items.GB::<int32>.S;
 int32 xmDefault${PID} = lib_items.GB::<int32>.withDefault();
 int32 xmGenDefault${PID} = lib_items.xmGen${PID}::<int32>();
 
-// 模块级构造**导入模块**的类/泛型实例（第258轮修复的误报，见开发疑问记录
+// 模块级构造**导入模块**的类/泛型实例（第258轮修复的误报，见.ai_changes/0.1/
 // 258五·258.6）：导入类的初始化由被导入模块的__global__先完成，不能按
 // 本模块的源码行号判定"声明在后"。
 lib_items.XmPlain${PID} xmPlainObj${PID}(${GV});
@@ -79,7 +79,7 @@ sq main() -> () {
           "cross-module generic default parameter waits for module-level async");
     check(xmGenDefault${PID} == ${GV},
           "cross-module generic function default parameter waits for module-level async");
-    // 模块级构造导入模块的普通类/泛型实例（第258轮修复的误报，见开发疑问记录
+    // 模块级构造导入模块的普通类/泛型实例（第258轮修复的误报，见.ai_changes/0.1/
     // 258五·258.6）：两类对象都在本模块的__global__里构造，值来自被导入模块
     // 已完成的初始化。
     check(xmPlainObj${PID}.get() == ${GV}, "module-level construction of an imported class");

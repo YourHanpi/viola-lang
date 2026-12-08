@@ -1,4 +1,4 @@
-// stdlib_edge —— 标准库边界探针模板（0.1，见开发疑问记录206）
+// stdlib_edge —— 标准库边界探针模板（0.1，见.ai_changes/0.1/206）
 //
 // 目的：把本轮对标准库做的"穷尽式边界对照"固化成可重复运行的断言。与
 // stdlib_matrix（覆盖面矩阵）互补：本模板只放**边界与容易实现错**的取值，
@@ -16,7 +16,7 @@
 //      从用例池里抽取若干条注入（每个变体抽不同的子集，8个变体合起来覆盖全池）。
 // 断言失败时打印FAILED并以非零退出码结束。
 //
-// 已修缺陷（本轮，见开发疑问记录207）：接收者为空串时，split/rsplit在
+// 已修缺陷（本轮，见.ai_changes/0.1/207）：接收者为空串时，split/rsplit在
 // viola_libs/viola/lang/string.c 里曾做"NULL数据指针 + 0"的指针算术（未定义
 // 行为，--O0下以0xC000001D中止）；现已由subString助手统一规避，`--O0`亦通过。
 //
@@ -119,7 +119,7 @@ sq ckf(string label, float64 actual, float64 expected, float64 tol) -> () {
     }
 }
 
-// 逐元素比较（递归版：语言没有while语句，见开发疑问记录206）
+// 逐元素比较（递归版：语言没有while语句，见.ai_changes/0.1/206）
 fn allBytesEqFrom(uint8[] a, uint8[] b, size_t i) -> (bool r) {
     if (i >= a.length()) {
         r = true;
@@ -266,7 +266,7 @@ sq structuralCases() -> () {
     cki("[手册] io.write的CRLF逐字节保留(2)", (as int64)crlf[2], 10);
 
     // ---- O_EXCL：文件已存在时抛可捕获异常 ----
-    // （os.open失败自开发疑问记录213二.5起抛异常，不再返回-1——0.1的既有口径
+    // （os.open失败自.ai_changes/0.1/213二.5起抛异常，不再返回-1——0.1的既有口径
     // 已被用户明确要求统一为抛出；异常文本给"函数名+动作+路径+strerror原因"）
     try {
         int32 excl = viola.os.open(path3, viola.os.O_CREAT | viola.os.O_EXCL | viola.os.O_WRONLY, 0o644);
@@ -290,7 +290,7 @@ sq structuralCases() -> () {
     ckb("[实测] fstat与stat的st_ino一致", s3.st_ino == s1.st_ino, true);
     ckb("[实测] fstat与stat的st_size一致", s3.st_size == s1.st_size, true);
     viola.os.close(sfd);
-    // 不存在的路径：os.stat 抛可捕获异常（见开发疑问记录209二.6；CPython 抛
+    // 不存在的路径：os.stat 抛可捕获异常（见.ai_changes/0.1/209二.6；CPython 抛
     // FileNotFoundError），异常文本里含该路径与 strerror 给出的原因
     string missingPath = dir + "/nope_${PID}.txt";
     try {

@@ -1,4 +1,4 @@
-// 自由函数不许写abstract（68.txt二.7/B20的答复，开发疑问记录264）。
+// 自由函数不许写abstract（263.txt二.7/B20的答复，.ai_changes/0.1/264）。
 // 期望报错：'abstract' is not allowed on a free function
 abstract fn f() -> () {
 }

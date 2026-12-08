@@ -8,7 +8,7 @@ import viola.util.control_flow;
 import viola.util.array;
 import viola.util.functools;
 import viola.math;
-// Viola 0.1 标准库综合测试模板（开发疑问记录199）
+// Viola 0.1 标准库综合测试模板（.ai_changes/0.1/199）
 // 覆盖：函数值的类型信息与运行期检查、多catch子句、嵌套try的异常传播、
 //       默认参数、尾递归中的异步等待、泛型包装类（Array::<T>）的虚分派、
 //       string/array/math/os.path/control_flow/functools的常用接口
@@ -104,7 +104,7 @@ sq main() -> () {
     check(sumFn(data = numbers, count = 4) == 10, "keyword call of a function value");
 
     // 2. 数组形参的运行期类型检查（运行库的argumentTypeError按TypeError上报，
-    //    见开发疑问记录228二.1）
+    //    见.ai_changes/0.1/228二.1）
     try {
         string[] wrong = ["a"];
         int32 bad = sumFn(data = wrong, count = 1);

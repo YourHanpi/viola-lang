@@ -1,4 +1,4 @@
-// 调用点校验实参类型（见开发疑问记录196二.3）：
+// 调用点校验实参类型（见.ai_changes/0.1/196二.3）：
 // 期望报错：Argument 1 (s) of ...: int32 cannot be converted to string.
 from viola.io import *;
 

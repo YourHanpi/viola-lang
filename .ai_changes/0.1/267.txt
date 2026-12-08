@@ -1,0 +1,473 @@
+Viola 0.1 当前仍存在的开发疑问（第267条汇总）
+
+来源：266.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实或评估——
+  二.1 "如果可能，考虑同时支持空元组的数据槽"：**本轮已实现**（`Box::<()>`/
+        `Box::<void>`数据槽、泛型函数体内T局部量、泛型返回槽），见三.1；
+  二.2 "确认"（void成员/元素直接成员调用返回`"()"`）：无代码改动，维持，
+        并补齐了空元组值的相等口径（见三.3）；
+  二.3 "可以接受"（实参个数不足且无默认值的方法位置空字面量仍报
+        `Method not found`）：无代码改动；
+  二.4 "可以"（import行诊断按文本+位置去重）：**本轮已实现**，见三.8；
+  二.5 "确认"（空返回组函数类型）：无代码改动；
+  二.6 "可以"（类头错误恢复的已知边界）：无代码改动；
+  二.7 "考虑支持`()`类型变量"：**本轮已实现**，见三.1/三.2；
+  二.8 "可以"（realpath的8.3短名覆盖）：本轮用真实8.3目录项实测，与CPython
+        逐字一致（见三.10、四.9）；
+  二.9 "可以"（`os.path.splitdrive`/`os.replace`纳入API面）：**本轮已实现**，
+        见三.7；
+  二.10/二.11（无锁队列、编译期别名分析与RC下沉）：维持0.2项（266.txt二.13/
+        二.14的分析不变）；
+  二.12 "应该足够，如果不够再补加即可"（测试面）：本轮新增regress267模板族
+        （8变体、28条断言）、6个负向用例与3条单元用例，见附。
+汇总日期：2026-11-27（本地 master 提交：4beb55b；仅本地，未推送远程）。
+本轮改动清单见文末"附"；带语义决定的改动见"三"；本轮探索与覆盖测试发现
+的缺陷清单见"五"，代码注释中指向该清单的引用写作"开发疑问记录267五·D1"等。
+（探针目录 scratch_* 均不入库：开发疑问记录/、violac/whole_test/scratch_*/
+都在 .gitignore 里。）
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接 266.txt 一与本轮新记录）
+
+266.txt 一的条目中，本轮**状态有变化**的是：
+  - T31 void/`()`与泛型实例化的边界：`()`作数据变量类型已放开（71二.7），
+    泛型数据槽`Box::<void>`/`Box::<()>`、`fn f::<T>(){ T x; }`的两种实例都
+    合法（71二.1的答复）；`auto`从值推断`()`（含元组成员写作void、泛型返回槽
+    实例化成void）也合法，只有"没有返回值的调用"仍拒绝。`()`作**形参**与
+    **具名返回项**仍拒绝（沿265/266的判据），见二.2。
+  - T32 void成员/元素的直接成员调用：确认，无代码改动；另补齐零成员元组的
+    相等口径（NULL槽位与`()`字面量相等），见三.3与二.3。
+  - T33 方法位置空字面量的定向文案：可以接受，无代码改动。
+  - T34 import行诊断重复：**本轮已去重**（同一文本的ERROR级诊断每进程只打印
+    一次），见三.8。
+  - T35 空返回组的函数类型：确认，无代码改动。
+  - T36 类头错误恢复的边界：可以，维持已知边界。
+  - T37 void的非对称：`void`仍不能作数据变量类型（`void[]`/`(void,int32)`
+    等复合位置合法，`()`变量合法）——有意保留。
+  - T38 realpath的8.3短名：本轮用真实8.3目录项验证（`LONGDI~1`→长名、
+    带尾分量），与CPython逐字一致；`_findfirstfile`分支本身仍未单独触发，
+    但可观察行为已覆盖。
+  - T39 `os.path.splitdrive`/`os.replace`缺失：已补齐（含`$async`包装），
+    见三.7。
+  - T40 探针证据：保留在scratch_M267（不入库）。
+
+其余条目原样保留（细节见266.txt 一，及其转引的70/69/68/67/66/65/64/63/62/61/
+60/59/58/57/56/55/249.txt 一）：
+  - 38一.1 viola.io.open 的 encoding 未生效（0.2）。
+  - 38一.2 线程退役对象不释放；等待有代做、停滞诊断与有界阻塞。
+  - 38一.5/38一.26 异步变量必须被取用，否则进程退出时挂起（不加诊断）。
+  - 38一.6 跨模块类登记表只增不减。
+  - 38一.7 "使用未赋值变量"检查路径不敏感（219.txt二.8"可以不做"）。
+  - 38一.8 编译器嵌套深度上限（写产物阶段 C 栈预算）。
+  - 38一.9 数组字面量/数组类型体积限制（手册已写明）。
+  - 38一.10 析构异常文本带句柄创建位置：搁置。
+  - 38一.11 unsafe 类局部变量永不析构（216.txt二.1"认可"）。
+  - 38一.12 函数类型外套括号的两种写法不支持（不兼容改动）。
+  - 38一.13 _heapwalk 统计 CRT 活堆字节不可用：测量备忘。
+  - 38一.15 type_is_fully_concrete(None) 返回 True（文档已说明）。
+  - 38一.16 尾递归析构体按 216 口径（suppress_body_jump_marks）。
+  - 38一.17 析构体重抛进入时那条异常时多持有一份引用。
+  - 38一.18 标准库 API 面清单：0.2（本轮补了splitdrive/replace，见二.6）。
+  - 38一.19 viola.stat 在 Windows 上组/其他权限位等于用户位。
+  - 38一.20 构造函数的隐式成员槽位清理范围未逐一构造用例。
+  - 38一.21 接口元素/ptr 元素的元组 toString：维持明确报错。
+  - 38一.24 锁"持有者存活但无取得时刻"的 mtime 兜底。
+  - 38一.25 异步捕获闭包 UAF 已修；"具名函数直接调用改按结构体传递需加持有"备忘。
+  - 38一.29 路径字符串仍按 WTF-8（toCharString），print/perror 已按 surrogateescape。
+  - 38一.30 math.min/max 相等（含 ±0）时返回第二个。
+  - 38一.32 viola_libs/ 曾在 227.txt 时段整目录消失（原因未定位；近几轮未再发生）。
+  - 38一.33/34/35 Windows reparse 三条与 cpart sq 提前 return 缺口。
+  - 38一.36 默认形参值在模块初始化期急切物化（232.txt二.2"暂不需要"改）。
+  - 38一.38 折叠期不可判定的浮点常量转换保持运行期助手。
+  - 38一.40 cpart 手写 C 转换不受检查。
+  - 38一.43 NUL 路径文本按 Windows CPython 的 embedded null character。
+  - 38一.47/41一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41一.44 fn 函数体内的子句体仍是按需执行的块。
+  - 41一.45 a[i] == v; 等运算符表达式语句被接受（238.txt二.4"不需要"警告）。
+  - 41二 NULL 数组的失败口径与 NULL 分隔符同空串口径：维持。
+  - 42一 主线程卡在不经过收敛点的长 cpart 调用时，工作线程资源请求仍等待。
+  - 新·243 具名元组的复合元素类型仍不可写（46二.7(b)"暂时不需要"）。
+  - 47一.30 函数值/方法值调用不补默认值（到 0.2）。
+  - 47一.42 差分电池缺口：真符号链接、POSIX 系统级逐项 CPython 对照、
+    os.scandir/walk/environ/cpu_count 等 0.2 面。
+  - 47一.43 函数值 $managed 覆盖不到"按关键字传的接口/具体类静态类型实参"。
+  - 47一.44 深度嵌套类型的编译代价超线性（深度 200 约 38s、400 约 197s，247
+    口径）；2MB 字符串字面量、约 1e4 项拼接、98KB 单个类未重测。
+  - 47二.8 viola_libs/viola/runtime.h 的 ClassTypeInfo.$flags 新增常量须同步置位。
+  - 新·246 isUnsafeManagedObject/function$isManaged 移入 runtime.h 后
+    check_runtime_decls.py 不再提示这两个名字。
+  - 新·246 实参物化范围：纯变量读也物化（51二.1"接受现状"）。
+  - 新·246 函数值/闭包调用实参物化按值自身类型声明临时量（51二.2"暂时不需要"）。
+  - 新·246 _struct_arg_temps 按表达式身份（id()）作键（51二.4"未来再改"）。
+  - 新·246 fn 体间接写 unsafe 成员仍允许（手册已写明）。
+  - 新·247 增量编译保守化（52三.17，未改）。
+  - 新·247 生成 C 的闭包清理块 `if ($$exc) goto $$cleanup;` 可能跳过局部量初始化
+    （52二.10"可以按后者处理"，仍未修）。
+  - 新·249 三个及以上通配来源的歧义报文只点名两个（用户答复"暂时不需要"）。
+  - 新·249 同一类不能实现同一泛型接口的两个"仅返回类型不同"的实例（重载规则）。
+  - 新·249 __get_parent_class 对未解析的点分父类名报 Unexpected character .
+    （预存在）；__get_interface 已归一为 $ 后按类型解析；两者口径可统一。
+  - 新·249 运行库 viola$threads$currentThreadId 不在 .vla 声明面（检查提示类）。
+  - 新·249 -DVIOLA_FLOAT_INT_CONVERT_CHECK=0 时成员转换的写回守卫仍生成。
+  - 新·249 模块级单条长左结合表达式链的编译代价超线性（24 项>90s、32 项>120s）；
+    250 未重测，留给 0.2。
+  - 新·250 traceback 计数器优化未实施（二.9"确认"）。
+  - 新·252 泛型参数遮蔽导入名时，作值使用的报错文本显示内部限定名（预存在）。
+  - 新·252 闭包写外层局部量的报错位置：部分形状指向闭包定义处而不是赋值处。
+  - 新·252 模块级前向调用的静态判据会拒绝永不执行的分支里的调用（保守性记录）。
+  - 新·254·A（59二.4）前向调用数据流仍未覆盖：函数值存入对象成员/数组后经
+    obj.f(...)/fs[i](...) 调用、经导入模块/方法回调（0.2）；另有 5 个相邻漏报形状。
+  - 新·254·B cpart 字段映射与用户原始 C 声明的交互：256 按接收者静态类型收窄、
+    257 确认口径（三.6），仍有"接收者类型不可知/被 C 局部量遮蔽"的边界（62二·3）。
+  - 新·254·C 返回槽位的"路径敏感"填充检查未做（0.2）。
+  - 新·255·B 前向调用数据流的 5 个漏报形状（D7-D11，未修，归 0.2）。
+  - 新·255·C `async string s = f();`（f 只返回 string）不在声明处串行化：维持现状。
+  - 新·255·D 跨模块泛型类用导入方模块定义的类型作类型实参（0.2 按(a)处理）。
+  - 新·255·F 对象更新块缺 } 且其后还有语句时仍报裸的 Unexpected EOF。
+  - 新·255·G functools.reduce 小 reduceSize 的时间复杂度（0.2 分块合并）。
+  - 新·255·H 标准库 API 面缺口（0.2 尽可能全部纳入；本轮补splitdrive/replace，
+    其余见二.6）。
+  - 新·256·B cpart 字段宏"接收者类型不可知/被 C 局部量遮蔽"边界：已知边界。
+  - 新·256·D 空元组解包：按 IndexError 处理（256 三.10）；确认。
+  - 新·258·A 线程所有权的残留口径：由"代为执行"回答，残余见 65 二·1..二·5。
+  - 新·258·B unsafe 成员赋值不 retain：维持（63 二·3 的答复(a)）。
+  - 新·258·C cpart 类/固定布局类不跟踪所有权：维持。
+  - 新·258·D 跨线程释放时析构体的方法调用：在所有者线程执行，所有者不可用
+    时就地执行（见 65 二·5）。
+  - 新·258·E 原始 C 与静态方法里的字段写入不受检查：维持。
+  - 新·259·B 接口变量重新赋值不归还旧值（预存在，见 65 五·259.7）。
+  - 新·259·C 抽象方法的空 C 体（预存在）——**本轮收窄了一处**：泛型抽象方法
+    经接口/抽象静态类型调用现在编译期拒绝（见三.5），其余抽象方法仍由编译器
+    生成空体/虚分派处理。
+  - 新·260·F1 删除等待取活干默认关闭（确认，维持）。
+  - 新·262·P1/T1/T2/T3、263 T4/T5/T6、263 T8/T9、264 T10–T20：
+    265/266 的处置见 70/266.txt 一开头；本轮无状态变化。
+  - 本轮新记录（观察/待定）：
+    T41 没有返回值的调用的**表达式位置**口径：实参、元组/数组字面量元素、
+        对象更新成员值、接收者、`==`操作数仍按"转换为空元组值NULL"使用
+        （`(void,int32) t = (nov(),7)`的既有口径），而声明/赋值/静态属性初值
+        拒绝。是否统一？见二.1。
+    T42 `()` 作形参/具名返回项仍拒（`fn f(() x)`、`-> (() r)`），而数据变量与
+        泛型实例（T=()）合法——书写来源不同导致的不对称。见二.2。
+    T43 零成员元组的相等：NULL槽位与`()`字面量恒相等（本轮实现）；非空元组
+        NULL与非NULL仍不相等。见二.3。
+    T44 泛型抽象方法经接口/抽象静态类型调用：本轮改为编译期拒绝（改前静默
+        零值）。真正的泛型虚分派是否需要（较大特性）？见二.4。
+    T45 方法重载+关键字实参：按"位置+关键字覆盖个数"优先不依赖默认值的
+        重载（与自由函数一致）。见二.5。
+    T46 `os.replace` 的Windows共享冲突映射（winerror 32/33→EACCES）与
+        `os.path.splitdrive` 的静态类型接口（string[]）已落地；8.3短名实测
+        覆盖。见二.6/二.7。
+    T47 `() x = [];`（数组字面量到空元组）与 `()[] xs = ();` 的报错仍沿用
+        通用的"元素类型未指定/需要解包标记"文案，按建议改写并不能修正类型
+        错误。低优先，见二.8。
+    T48 本轮探针证据保留在 scratch_M267（agAdv267 253个、agExpl267 62个、
+        agStd267 22个、其余probes）；均不入库。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1.【低·口径】**没有返回值的调用在表达式位置**：本轮把"调用没有值可存"的
+    判据用在声明（`auto x = nov();`、`() x = nov();`）、变量赋值
+    （`x = nov();`）与静态属性初值（`public static () s = nov();`）上；但下列
+    位置仍被接受，并按空元组值NULL处理：实参（`make::<()>(nov())`、
+    `Box::<()> b(nov())`）、元组/数组字面量元素（`(nov(), 7)`、`[nov()]`，
+    266二.6已写明）、对象更新的成员/元素值（`c => { .v = nov(); }`）、方法
+    接收者（`nov().toString()`）、`==`/`!=`操作数（`nov() == ()`现为true）。
+    这是"转换位置允许、数据槽拒绝"的口径，是否维持？若要统一，倾向哪一侧：
+    (a) 维持现状；(b) 只保留元组/数组字面量元素（文档化口径），其余表达式
+    位置也拒绝；(c) 数据槽也允许（把调用当语句执行、槽位写NULL，
+    `() x = nov();`合法）。
+    ↑我倾向于(c)。
+ 2.【低·口径】**`()`作形参/具名返回项**：`()`已是合法的数据变量类型，但
+    `fn f(() x)`报`void cannot be used as a parameter type.`、
+    `-> (() r)`报`void cannot be used as a return item type ...`；同一形状经
+    泛型实例（`fn f::<T>(T x)`的`f::<()>()`、`-> (T r)`的T=()）却合法。
+    是否放开`()`（只拒写出的`void`）作形参与具名返回项，让"书写来源"规则
+    贯穿全部位置？
+    ↑可以放开，`void`也可以放开——这不是关键字，只是`()`的别名。
+ 3.【低·口径】**零成员元组的相等**：本轮使NULL槽位（如`((),int32)`的`t[0]`）
+    与`()`字面量互相相等（`==`true、`!=`false），与"NULL是空元组、渲染为
+    `"()"`"的既有口径一致；非空元组的NULL仍只与NULL相等。确认这个口径？
+    ↑确认。
+ 4.【低·诊断/特性】**泛型抽象方法经接口/抽象类静态类型调用**：泛型方法没有
+    虚表槽位、按静态类型调用；接口/抽象类里的泛型方法声明没有函数体，改前
+    实例化出空体并静默返回零值（字符串空串、数值0、对象NULL）。本轮在调用点
+    拒绝：`Method <类型>.<名> is abstract and generic: ...`，要求经具体类类型
+    调用或给抽象声明写函数体。确认按"拒绝"处理，还是未来为泛型方法引入真正的
+    虚分派（较大特性）？
+    ↑可以未来引入真正的虚分派。如果有必要，可以加一层编译期的IR。
+ 5.【低·诊断】**带关键字实参的方法重载**：`c.pick(1, y = 5)`原先按位置实参
+    个数选中单形参重载、随后报`Function pick has no argument named y.`（同名
+    自由函数正常）。本轮改为：带关键字实参时走符号表查找，并优先"位置+关键字
+    覆盖的形参个数"与声明个数相等的重载（与find_functions的arity_matches同一
+    规则），`c.pick(x = 3)`选单形参重载、`c.pick(1, y = 5)`选双形参重载。
+    确认？
+    ↑确认。
+ 6.【低·API面】**标准库API面**：本轮补齐`os.path.splitdrive`（与
+    ntpath.splitdrive逐项一致，3320项形状0差异）与`os.replace`（37项行为
+    矩阵与CPython一致；Windows共享冲突winerror 32/33现映射为EACCES→
+    PermissionError）。剩余0.2缺口沿用：encoding、scandir/walk/environ/
+    getpid/cpu_count/relpath、io.file的seek/tell/truncate/flush/close/
+    readline/readlines/writelines、string的capitalize/title/center/casefold/
+    encode/decode/format/partition/translate/removeprefix与start/end参数、
+    math的copysign/isclose/fsum/isqrt/cbrt/exp2/expm1/nextafter/ulp、无
+    序列化模块。下一轮优先补哪些？
+    ↑encoding/environ/get_pid/cpu_count/relpath、io.file的seek/tell/flush/close/readline/readlines/writelines、
+    string的encode/decode/removeprefix、math的isclose/isqrt/exp2；序列化模块可以稍后，考虑利用编译的中间代码实现。
+    另外，`string.format`的签名计划为`fn format(string template, string[] args, dict::<string, string> kwargs) -> (string result);`或者
+    `fn format(string template, Any[] args, dict::<string, Any> kwargs) -> (string result);`。为此需要实现哈希表，主要包括两个类型：
+    `class dict::<K, V>`和`class set::<E>`。
+    因此，前面所列出的那些应当首先实现，其次是哈希表和`string.format`，再次是你列出的剩余项目，最后是序列化模块。
+ 7.【低·测试】**realpath的8.3短名**：本轮用真实8.3目录项（`LONGDI~1`）实测：
+    短名到长名的展开与带尾分量的形状与CPython 3.14.7逐字一致（`_findfirstfile`
+    分支本身仍未单独构造触发）。是否还需要为它加一条正式的8.3覆盖？
+    ↑可以。
+ 8.【低·诊断】`() x = [];`报`Element type not specified: the empty array
+    literal can not be converted to () (write the array type explicitly, e.g.
+    int32[] a = [];).`；`()[] xs = ();`报`Unpacking one value of tuple type ()
+    requires the explicit unpack marker '*' ...`——两处按建议改写都不能修正
+    类型错误。是否要在这两个位置按"数组字面量/空元组值不能初始化该类型"给
+    定向文案？
+    ↑可以。
+ 9.【低·观察】**类头错误恢复的已知边界**（71二.6）与**静态属性初值切片**
+    （本轮已修，见三.9）：畸形类没有类体且没写分号时，后续模块级更新式的
+    `{...}`仍可能被当类体吞掉（文件已报错）。是否有需要收紧？
+    ↑尽可能收紧，如果难以实现则维持现状。
+10.【低·0.2】无锁任务队列、编译期别名分析与RC下沉：评估见266.txt二.13/
+    二.14，本轮无进展。是否仍是0.2？
+    ↑可以。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **`()` 作数据变量类型**（71二.7的答复"考虑支持`()`类型变量"、
+    71二.1的答复"考虑同时支持空元组的数据槽"）：
+    - 判据按**书写来源**：`void`拼写的数据变量（`void x;`、`public void v;`、
+      `using V = void; V x;`）仍拒绝；`()`拼写（`() x;`、`using E = (); E e;`、
+      `public () v;`、`public static () s = ();`）合法。实现为
+      TupleTypeName 的 written_void 标记（类型解析处按字符串`void`置位，
+      别名解析到void时保留；相等比较仍按C名，标记不进入符号表缓存）。
+    - `()`变量的行为：可用`()`字面量初始化（`() x = ();`）、从元组成员
+      （`((),int32)`的`t[0]`）或另一个`()`变量整体赋值、参与`==`/`!=`、
+      `toString()`为`"()"`、`()[]`数组toString为`"[(), ()]"`；字段/静态字段/
+      模块级变量/嵌套块/多声明/闭包捕获/异步等待均可用。
+    - 泛型数据槽：`Box::<()>`与`Box::<void>`的`T value`、构造形参/返回槽、
+      `fn f::<T>(){ T x; }`的`f::<()>()`/`f::<void>()`、泛型继承
+      （`class E extends Holder::<()>`）都合法；实例化不重建声明、不经过
+      数据变量判据。
+ 2. **没有返回值的调用不能作数据槽初值**：声明（`auto x = nov();`、
+    `() x = nov();`、`auto _ = nov();`、`() _ = nov();`）、变量赋值
+    （`x = nov();`）与静态属性初值（`public static () s = nov();`）在编译期
+    拒绝，文案为"Can not initialize/assign ... returns no values (void) ..."。
+    判据按被调方**声明的返回值个数**（0即无值），不看静态类型（`()`与
+    `void`同型）；下标读取（ItemOp）与括号/解包标记对判据透明。
+    **auto推断改为按值**：`auto x = t[0]`（元组成员写作void）、
+    `auto x = make::<void>()`（泛型返回槽）等真值都合法；改前按推断出的类型
+    标记复查，同一形状因"成员写作void还是()"而结论不同（见五·H1相邻）。
+    表达式位置的口径见二.1。
+ 3. **零成员元组的相等**：`==`/`!=`的生成实现对零成员元组恒为相等/不等
+    （不再区分NULL槽位与`()`字面量）；非空元组的NULL口径不变。同时
+    `CallOp.text`对"单个返回项类型为`()`的调用"给出返回槽位而不是NULL
+    （`make::<()>(()) == ()`改前恒false）。
+ 4. **诊断**：`void`作数据变量的文案改为
+    `void cannot be used as a variable type (a data variable can not have type
+    void; write '()' if you mean the empty tuple value type).`；前端对
+    `void x;`在声明处直接给出该文案（改前是`Expected comma. Unexpected
+    token: x`）；`auto x = ();`的建议改为`() tup = ();`；赋值处的
+    `Cannot unpacking an empty tuple.`改为"Can not assign ... returns no
+    values (void) ..."。
+ 5. **泛型抽象方法经接口/抽象类静态类型调用→编译期拒绝**：见五·E2。
+    经具体类类型调用（含实现类重写）不受影响；非泛型抽象方法仍走虚分派。
+ 6. **方法重载+关键字实参**：见五·E3；带关键字实参时不再走"按位置实参个数"
+    的快速匹配，符号表查找后优先形参个数=位置+关键字覆盖个数的候选（依赖
+    默认值的候选在后）。
+ 7. **`os.path.splitdrive` / `os.replace`**（71二.9）：见五·D2的说明；
+    `splitdrive`纯字符串、与ntpath.splitdrive同口径；`replace`目标存在时静默
+    替换（Windows MoveFileExW+MOVEFILE_REPLACE_EXISTING、POSIX rename(2)），
+    失败抛可捕获异常；`native_async.c`已重新生成，`check_platform_conformance`
+    的0.2清单已更新。
+ 8. **import行诊断去重**（71二.4）：同一文本（含源文件与行列）的ERROR级诊断
+    在同一编译进程内只打印一次（`LoggerController.is_duplicate_error`）；
+    警告与CRITICAL不去重，内部异常堆栈仍完整写日志。
+ 9. **静态属性初值切片错位修复**（预存在缺陷，见五·D1）：表达式解析原按
+    RAW在命令流中的**出现顺序**配对切片，而类的静态属性命令统一排在方法命令
+    之前；"写在方法之后的静态属性初值"因而被解析成方法体里的表达式。改为按
+    RAW自带的切片下标取；RAW的源位置也改为取切片首记号（改前可能指到切片之后
+    的记号，如类体`}`）。合法程序`public static int32 s = 5;`写在带参数构造
+    函数之后时改前报`Name n0 is not defined.`，现正常。
+10. **CACHE_VERSION → viola-0.1-alpha2-cache-70**（前端接受/拒绝、表达式切片
+    解析、重载选择、生成C的相等语义均有改动）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+1. 单元：`python violac/unit_test/run_test.py` → **8/8 PASS**（共373条：
+   test_lexer 88、test_expression_parser 76、test_global_parser 115、
+   test_compiler_vm 76、test_cache_lock 7、test_class_type_info_layout 5、
+   test_debug_invariants 2、test_platform_conformance 4）。新增4条
+   （global_parser 3、expression_parser 1）。
+2. 声明一致性：`build_tools/lib_tools/check_runtime_decls.py` 通过（284条
+   声明、native_async 新鲜、ClassTypeInfo 布局13处/8字段）；平台一致性
+   `check_platform_conformance.py` 通过（splitdrive/replace已从0.2清单移除）。
+3. 负向：**345/345 PASS**（新增7个用例、删除1个已合法用例、更新3个文案，
+   见附）。
+4. 增量：PASS（含跨模块数组toString/异步包装元组/元组相等/多目标VAR/
+   符号表VAR记录头带位置各路径）。
+5. 编译冒烟：对全部79个模板族的`*_0`工程做只编译扫描（两批：69+10）
+   **79/79 通过，0 CompilerException、0 Python回溯**（含多模块工程用
+   `main.vla`/族名文件为入口）。
+6. 整体套件（633工程 = 632 template_projects（79族×8，含新族regress267
+   + runtime_test_project；8分片，tag M267suite，--O0，日志
+   scratch_M267/suite/shard0..7.log）：**633/633 PASS，0 FAIL，0 flake**；
+   分片明细 77/80/75/86/66/88/86/75（合计633）。23:05→00:52（约107分钟，
+   期间并发跑负向345项与WSL ASan电池，并按已PASS列表清理过两批工程输出）。
+7. WSL gcc 15.2 e2e（14工程：regress267_0..2、runtime_test_project、
+   imports_0、generics_0、classes_0、exceptions_0、async_dispatch_0、
+   cpart_scope_0、tuple_value_0、arrays_0、strings_0、comments_0；tag
+   wsl267e2e）：**14/14 PASS**（E2E-RC=0；工程副本放在scratch_wsl267/，
+   避免与Windows套件共用同一源目录的缓存）。注：这批在E1-E3等最后
+   几处修复**之前**运行；这些修复只影响新语义/新诊断与绑定名，e2e集的
+   14个工程不涉及（regress267的最终版本由ASan那批覆盖）。
+8. WSL ASan/LSan（同一批14工程，`VIOLA_CC="gcc -fsanitize=address"`，tag
+   wsl267asan，`ASAN_OPTIONS=detect_leaks=1:exitcode=99`）：**14/14 CLEAN**
+   （ASAN-RC=0；含最终版regress267的`()`变量/字段/字面量/数组/泛型数据槽
+   分配释放路径，零泄漏、零越界）。
+9. CPython 差分子会话（agStd267）：`os.path.splitdrive` 3320项形状
+   （298结构化+12非ASCII+10长路径+3000随机）**0差异**（含`\\?\C:`、
+   `\\?\UNC\srv\share\x`、混合分隔符、`😀:\x`等；本地CPython的C加速器
+   按UTF-16码元切分，Viola一致）；`os.replace` 37项行为矩阵修复后与
+   CPython一致（修复前两项共享冲突形状报裸OSError，见D2）；路径函数
+   回归1490次调用（normpath/dirname/basename/splitext/split/isabs/
+   abspath/join/commonprefix/commonpath）**0差异**（commonpath的13项
+   "驱动器不同"按既有文档口径返回空串）；async包装
+   （`async string[] d = splitdrive(...)`、`async os.replace(...)`、
+   失败经等待点进入catch、丢弃结果）4/4 PASS。
+10. 对抗探针（agAdv267）：250个探针执行（175 PASS、74个按预期拒绝、
+   1个基础设施缓存读竞态），发现H1/H2与H4/H5；复跑转绿。
+11. 探索探针（agExpl267）：62个探针（约50个运行断言），发现E1/E2/E3；
+    复跑转绿。其余类别（泛型/接口/cpart/异步/数值/字符串/数组/元组/
+    更新式/函数值/畸形输入/自引用）明确报告无新缺陷。
+12. 8.3短名：用真实8.3目录项（`...\LONGDI~1`→长名、带尾分量）实测，
+    与CPython 3.14.7逐字一致（71二.8的覆盖缺口）。
+13. 本轮复核：对D1/D2/E1-E3/H1/H2/H4/H5的复现探针逐一复跑（当前代码），
+    确认修复；新增回归测试（负向7、模板28断言、单元4条）全部通过。
+
+上述结果之外的探针与证据（不入库）：
+scratch_M267/{agAdv267,agExpl267,agStd267,probes}、$CLAUDE_JOB_DIR/tmp/
+{wsl267_*,neg267*,sweep267*}。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索与覆盖测试发现的缺陷清单（编号 267.x 与 D/H/E）
+
+**已修（编译器/运行库）**
+ D1【高·合法程序被拒绝，本轮发现】静态属性初值切片错位：见三.9。HEAD上同样
+    复现（`public static int32 s = 5;`写在带参数构造函数之后→
+    `Name n0 is not defined.`）；探针p36_static_plain，修复后regress267有断言。
+ D2【中·CPython对齐，差分测试发现】Windows共享冲突未映射：
+    ERROR_SHARING_VIOLATION(32)/ERROR_LOCK_VIOLATION(33) 落到EIO，
+    `os.replace`/`os.rename`对"源文件仍被打开"抛裸OSError；CPython给
+    PermissionError(errno 13, winerror 32)。补齐后`os.replace` 37项行为矩阵
+    与CPython一致。
+ E1【高·合法程序生成C链接失败，探索发现】裸C名绑定把首尾字符相同的标识符
+    当字符串引号剥掉：`fn inc(...) = cpart sq abc_a;`绑到`bc_`（undefined
+    symbol；两字符`aa`剥成空串；若截断名恰好存在还会静默调错C函数）。修复：
+    只在STRING记号上剥引号。探针agExpl267/bind_cname，regress267有断言。
+ E2【高·静默错误结果，探索发现】泛型方法经接口/抽象类静态类型调用生成空体、
+    返回零值（字符串空串/数值0/对象NULL，实现从未执行）。修复：调用点拒绝
+    （`Method ... is abstract and generic ...`）；负向用例
+    neg_iface_generic_abstract。经具体类类型调用正常。
+ E3【中·合法程序被拒绝，探索发现】方法重载+关键字实参：`c.pick(1, y = 5)`
+    按位置个数选中单形参重载后报"没有形参y"（自由函数正常）。修复：
+    带关键字实参时走符号表查找并优先arity精确的候选；探针okw1..okw5/ovl_adv，
+    regress267有断言。
+ H1【高·错误运行结果/相等语义，对抗探针发现】
+    (a) 单个返回项类型为`()`的泛型调用作为值渲染成NULL（丢返回槽）：
+        `make::<()>(()) == ()`恒false；修复见三.3。
+    (b) 零成员元组NULL槽位与`()`字面量不相等（`t[0] == ()`false）；
+        修复见三.3。探针l18/k21/k30/h06，regress267有断言。
+ H2【中·非法程序被接受，对抗探针发现】静态属性初值可以是没有返回值的调用
+    （`public static () s = nov();`改前编译并生成`s = NULL`）。修复：与声明
+    同口径拒绝；负向用例neg_static_void_init。
+ H4【低·诊断，对抗探针发现】`auto x = ();`的建议写成`() tup = (1, "a");`
+    （照做仍编不过）。修复：空元组字面量建议`() tup = ();`。
+ H5【低·诊断，对抗探针发现】`x = nov();`报不合语法的`Cannot unpacking an
+    empty tuple.`。修复：改为"Can not assign ... returns no values (void)
+    ..."；负向用例neg_assign_void_call。
+
+**观察/记录（不修/待定）**
+ O1【低】`() x = [];`与`()[] xs = ();`的诊断仍为通用的"元素类型未指定/
+    需要解包标记"，按建议改写不能修正类型错误（见二.8）。
+ O2【低】没有返回值的调用在表达式位置仍按空元组值NULL使用（实参/字面量元素/
+    对象更新值/接收者/相等操作数），与数据槽的拒绝口径不同（见二.1）。
+ O3【低】`()`作形参/具名返回项仍拒绝，而数据变量与泛型实例合法（见二.2）。
+ O4【低】接口/抽象类的**非泛型**抽象方法仍由编译器生成空体（既有口径），
+    调用经虚分派到实现；本轮只收窄了泛型方法这一处。
+ O5【低】对抗探针j20_global_alias_empty_arr的编译报"cannot read the symbol
+    table ... delete the cache directory"——三个scratch_runner批次并发时的
+    缓存读竞态（基础设施），复跑未再现为语言错误。
+ O6【低】cpart class的成员体语言在文档中未定义（写成C类型会被按Viola成员
+    解析报`Type int32_t not found`）；不作为缺陷记录。
+ O7【低】原有0.2项与已知边界（二.6/二.10/二.11）不变。
+ O8【低】泛型体内把**元组字面量**赋给类型参数槽（`T x = ();`、`T x; x = ();`）
+    仍在模板期按"元组字面量到非元组目标需要显式解包标记"拒绝，实例化T=()时
+    本可合法（`fn probe::<T>(){ T x; r = 7; }`这种只声明不经字面量初始化的
+    形状可用；`fn make::<T>() -> (T r){ T x; r = x; }`也可用）。这是"元组
+    字面量到泛型静态类型"的既有通用限制（与`T x = (1,2)`同形），归0.2。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：
+    TupleTypeName.written_void标记与check_void_variable_type收窄（三.1）；
+    零成员元组相等实现（三.3）；方法查找的arity优先（三.6/E3）；
+    接口/抽象泛型方法调用的拒绝（三.5/E2）。
+- backend/statement.py：
+    is_void_call_expression（移入expression.py）在声明/赋值处的使用（三.2）；
+    auto推断不再按void标记复查（三.2）；赋值处文案（H5）。
+- backend/expression.py：
+    is_void_call_expression；CallOp.text对"单个空元组返回项"取返回槽（H1a）；
+    auto_tuple_literal_error的空元组建议（H4）。
+- backend/compiler_vm.py：ADD_STATIC_PROP的void调用拒绝（H2）。
+- frontend/expression_parser.py：RAW按自身切片下标配对表达式（三.9/D1）。
+- frontend/global_parser.py：
+    __starts_with_tuple_decl接受裸`() a;`（三.1）；
+    _parse_type_name_list对写出的void作数据变量的定向报错（三.4）；
+    _add_parsing_slice的RAW位置取切片首记号（三.9）；
+    _parse_native_binding只在STRING记号上剥引号（E1）。
+- utils/logger.py：ERROR级同文本诊断去重（三.8）。
+- utils/file_marks.py：CACHE_VERSION → viola-0.1-alpha2-cache-70。
+
+运行库（viola_libs）
+- viola/os.vla、viola/os.c：`replace`入口/处理器（Windows MoveFileExW、
+  POSIX rename）；errnoFromWindowsError补32/33→EACCES（三.7/D2）。
+- viola/os/path.vla、viola/os/path.c：`splitdrive`（复用splitRoot）。
+- viola/native_async.c：重新生成（284条声明）。
+
+构建工具
+- build_tools/lib_tools/check_platform_conformance.py：从0.2清单移除
+  replace/splitdrive（三.7）。
+
+手册与语法文档
+- manual_zh.md：void一节（`()`数据变量、书写来源、无返回值调用、泛型数据槽）；
+  os.path/os.replace说明；新增"第267轮的口径变更"小节（含D1/D2/E1-E3/H1-H5）。
+- grammar_zh.md：B5更新、B27新增267边界。
+
+测试与模板
+- negative_tests：新增7个用例——neg_void_var_plain、neg_void_field_plain、
+  neg_void_global_plain、neg_empty_tuple_void_init、neg_assign_void_call、
+  neg_static_void_init、neg_iface_generic_abstract；
+  删除neg_void_var_empty_tuple_alias（`using E = (); E x;`已合法）；
+  更新neg_auto_void_var/neg_auto_void_discard/neg_sq_call_as_value的期望文案。
+- template/regress267 + template_runner/regress267.py：新模板族（8变体，
+  28条断言）——`()`变量/字段/静态/别名/赋值/toString/相等、泛型数据槽与
+  返回槽、auto按值推断、裸C名绑定、方法重载+关键字、splitdrive、replace。
+- unit_test：test_global_parser新增3条（裸`() a;`形状、void声明文案、
+  `()`声明接受）；test_expression_parser新增1条（RAW按切片下标配对）。
+
+探针与证据（不入库）
+- 开发疑问记录/267.txt 与 scratch_* 之外的一次性证据：scratch_M267/
+  {agAdv267,agExpl267,agStd267,probes}（对抗/探索/CPython差分探针）。
+
+提交
+- 本轮提交：4beb55b（仅本地 master，未推送远程）。

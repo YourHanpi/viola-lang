@@ -1,4 +1,4 @@
-// 类不支持多重继承（68.txt二.7/B19的答复，开发疑问记录264）。
+// 类不支持多重继承（263.txt二.7/B19的答复，.ai_changes/0.1/264）。
 // 期望报错：Classes cannot extend multiple parent classes.
 class A {
 }

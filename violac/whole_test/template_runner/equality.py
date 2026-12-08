@@ -5,7 +5,7 @@ Usage:
 
 Generates: template_projects/equality_<project_id>/equality.vla
 
-覆盖见 template/equality/equality.vla 的头部说明与开发疑问记录261二.3。
+覆盖见 template/equality/equality.vla 的头部说明与.ai_changes/0.1/261二.3。
 8个变体只改变数值与名字后缀（检查项集合不变）；每个断言失败即 exit(1)。
 反例放在 negative_tests/neg_array_eq_*.vla（由run_negative_test.py跑）。
 

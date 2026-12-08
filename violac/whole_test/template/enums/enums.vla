@@ -15,7 +15,7 @@ enum ${ENUM_2} {
     ${ITEM_6}
 }
 
-// 后置枚举项的静态初始化（开发疑问记录254五·255.6）：下面三处都在枚举
+// 后置枚举项的静态初始化（.ai_changes/0.1/254五·255.6）：下面三处都在枚举
 // ${ENUM_3}的声明**之前**求值，但引用的成员是字面量，必须读到值而不是0。
 // 覆盖模块级初值、类静态属性初值、默认形参值，以及另一个枚举的成员初值。
 int32 enumEarlyVar = (as int32)${ENUM_3}.${LATE_ITEM_2};
@@ -39,7 +39,7 @@ enum ${ENUM_4} {
     ${DEP_ITEM} = ${ENUM_3}.${LATE_ITEM_1}
 }
 
-// 取值表达式里含函数调用（开发疑问记录257五·D3）：按**值**渲染、调用拿到
+// 取值表达式里含函数调用（.ai_changes/0.1/257五·D3）：按**值**渲染、调用拿到
 // 返回值目标。改前生成的C是`f(...); A = NULL;`，成员恒为零值。
 sq enumValueHash(int32 a) -> (int32 r) {
     r = (a * 31 + 7) % 1000;
@@ -95,7 +95,7 @@ sq main() -> () {
         print("enum-arg-FAIL");
     }
 
-    // 枚举实参按基于类型参与重载排序（见开发疑问记录237二.5）：ENUM_1默认为
+    // 枚举实参按基于类型参与重载排序（见.ai_changes/0.1/237二.5）：ENUM_1默认为
     // int32基于类型，故int32/int64两个重载之间应选中int32（原先报
     // "Ambiguous call"）
     if (pickByBase(${ENUM_1}.${ITEM_3}) == "int32") {
@@ -110,7 +110,7 @@ sq main() -> () {
         print("enum-ne-FAIL");
     }
 
-    // 关键字实参参与方法重载的精确匹配（见开发疑问记录238一.46）：改前
+    // 关键字实参参与方法重载的精确匹配（见.ai_changes/0.1/238一.46）：改前
     // `pk.pickValue(v = ...)`无论实参是否枚举都报Ambiguous method call
     Picker pk = Picker();
     if (pk.pickValue(v = ${ENUM_1}.${ITEM_1}) == "int32") {
@@ -134,7 +134,7 @@ sq main() -> () {
         print("enum-mix-overload-FAIL");
     }
 
-    // 同枚举之间的位运算/算术照旧可用，枚举与整数的运算照旧可用（见开发疑问记录
+    // 同枚举之间的位运算/算术照旧可用，枚举与整数的运算照旧可用（见.ai_changes/0.1/
     // 245二.5的答复"可以拒绝"：只有**不同**枚举之间才拒绝，负向用例
     // neg_enum_cross_arith/neg_enum_cross_compare钉住拒绝的两族）
     if ((${ENUM_1}.${ITEM_1} | ${ENUM_1}.${ITEM_2}) == 1) {
@@ -154,7 +154,7 @@ sq main() -> () {
         print("enum-shift-FAIL");
     }
 
-    // 声明在后的枚举成员在各初始化期的取值（开发疑问记录254五·255.6）
+    // 声明在后的枚举成员在各初始化期的取值（.ai_changes/0.1/254五·255.6）
     if (enumEarlyVar == ${LATE_BASE} + 1) {
         print("enum-late-modinit-ok");
     } else {
@@ -177,7 +177,7 @@ sq main() -> () {
         print("enum-late-dep-FAIL");
     }
 
-    // 取值表达式里的函数调用按值接收（开发疑问记录257五·D3）：
+    // 取值表达式里的函数调用按值接收（.ai_changes/0.1/257五·D3）：
     // (3*31+7)%1000=100、(4*31+7+5)=136、(5*31+7)=162、(6*31+7)-1=192；
     // 类型转换后的操作数（(as int32) 7）同样是合法取值（258轮起）
     if (Computed.FIRST == 100 && Computed.SECOND == 136 && Computed.THIRD == 162
@@ -192,7 +192,7 @@ fn asInt(${ENUM_1} value) -> (int result) {
     result = value;
 }
 
-// 枚举实参按基于类型参与重载排序的重载对（见开发疑问记录237二.5）
+// 枚举实参按基于类型参与重载排序的重载对（见.ai_changes/0.1/237二.5）
 fn pickByBase(int32 value) -> (string result) {
     result = "int32";
 }
@@ -201,7 +201,7 @@ fn pickByBase(int64 value) -> (string result) {
     result = "int64";
 }
 
-// 关键字实参 + 方法重载的精确匹配（见开发疑问记录238一.46）：位置实参与关键字
+// 关键字实参 + 方法重载的精确匹配（见.ai_changes/0.1/238一.46）：位置实参与关键字
 // 实参都按"逐名相同"排序，枚举实参按基于类型参与第二层
 class Picker {
     public sq __new__() -> (this) {

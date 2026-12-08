@@ -15,7 +15,7 @@ import os
 from typing import Optional
 
 
-# 标识符字符的判定（见开发疑问记录205，即10.txt二.3的答复"允许BMP字符、非BMP报错"）。
+# 标识符字符的判定（见.ai_changes/0.1/205，即205.txt二.3的答复"允许BMP字符、非BMP报错"）。
 #
 # C99 6.4.2.1允许标识符中出现非ASCII字符，但只限附录D（由ISO 10646-1:1993派生）
 # 列出的那些；集合之外的字符由C编译器直接报硬错误——clang在-std=c99/-std=gnu99下
@@ -79,7 +79,7 @@ _C99_IDENTIFIER_LETTER_BOUNDS: tuple[int, ...] = tuple(r[0] for r in _C99_IDENTI
 
 def _is_c99_identifier_letter(char: str) -> bool:
     """
-    判断非ASCII字符能否出现在C标识符中（C99附录D集合的BMP部分，见开发疑问记录205）。
+    判断非ASCII字符能否出现在C标识符中（C99附录D集合的BMP部分，见.ai_changes/0.1/205）。
     :param char: 待判定的字符。
     :return: 该字符的码点在C99集合内时为True；非BMP字符一律为False。
     """
@@ -103,7 +103,7 @@ def _is_identifier_start(char: str) -> bool:
 
 def _is_letter_token(char: str) -> bool:
     """
-    判断字符是否应带上"LETTER"记号类型（见开发疑问记录205）。
+    判断字符是否应带上"LETTER"记号类型（见.ai_changes/0.1/205）。
 
     与_is_identifier_start的区别是下划线：下划线同样能开始/续接标识符（状态机
     以字面字符"_"建转移，不依赖LETTER），但按既有约定**不带**LETTER类型
@@ -122,7 +122,7 @@ def _is_bad_identifier_char(char: str) -> bool:
     ——这类字符不能作标识符（C编译器会拒绝），也不能作数字字面量的一部分。
     若沿用Python的宽判定放行，它们或者被写进C标识符后由C编译器报错，或者因
     状态机没有对应转移而在lex()里被当作空白静默丢弃（`int x = 𝟎;`会变成
-    `int x = ;`），故一律在此报错（见开发疑问记录205）。
+    `int x = ;`），故一律在此报错（见.ai_changes/0.1/205）。
     :param char: 待判定的字符。
     :return: 需要报错时为True。
     """
@@ -133,7 +133,7 @@ def _is_bad_identifier_char(char: str) -> bool:
 
 def _bad_identifier_char_message(char: str) -> str:
     """
-    构造"C层标识符不允许该字符"的报错文本（见开发疑问记录205）。
+    构造"C层标识符不允许该字符"的报错文本（见.ai_changes/0.1/205）。
 
     只按码点描述字符本身（形如U+1D54F），不把字符原样写进消息：非BMP字符无法用
     本机locale（简体中文Windows下为GBK）的编码写出，消息一旦含它就会在日志输出
@@ -151,7 +151,7 @@ def _bad_identifier_char_message(char: str) -> str:
 
 def _visible_char(char: str) -> str:
     """
-    把要写进诊断文本的字符渲染成"看得见"的形式（见开发疑问记录221二.12(a)）。
+    把要写进诊断文本的字符渲染成"看得见"的形式（见.ai_changes/0.1/221二.12(a)）。
 
     原先直接把字符原样插进消息：字符是换行符时，消息末尾的它看不见——用户读到的是
     `Unexpected character ` 后跟一个空行，看不出究竟是哪个字符不对；这条诊断还被拆
@@ -167,7 +167,7 @@ def _visible_char(char: str) -> str:
     return char.encode("unicode_escape").decode("ascii")
 
 
-# 整数字面量后缀的白名单（见grammar_zh.md附录B14与开发疑问记录68二.7的答复）：
+# 整数字面量后缀的白名单（见grammar_zh.md附录B14与.ai_changes/0.1/68二.7的答复）：
 # 手册写的后缀正则`^[ui](8|16|32|64)?$`只允许这十种写法、且只允许小写。
 _VALID_UNSIGNED_INTEGER_SUFFIXES: frozenset[str] = frozenset({"u", "u8", "u16", "u32", "u64"})
 _VALID_SIGNED_INTEGER_SUFFIXES: frozenset[str] = frozenset({"i", "i8", "i16", "i32", "i64"})
@@ -210,7 +210,7 @@ class Lexer(FSM):
         self._end_col: int = 1
         self._logger = Logger(f"Lexer[0]")
         self._is_error: bool = False
-        # cpart区域跟踪（见开发疑问记录222二.5）：cpart体内的C代码里`$`/`` ` ``/`#`
+        # cpart区域跟踪（见.ai_changes/0.1/222二.5）：cpart体内的C代码里`$`/`` ` ``/`#`
         # 以及任何本语言不认识的字符都按普通字符并入记号（由解析器按原文拼回C代码），
         # cpart体外则一律报错。词法器是整文件一趟分词、解析器随后消费记号，故"当前
         # 是否在cpart体内"只能由词法器自己在记号序列上判出来（见_update_c_part_state）
@@ -241,7 +241,7 @@ class Lexer(FSM):
         except OSError:
             # 源文件不存在/不可读（含"把目录当文件用"）：按普通编译错误报出，而不是
             # 让FileNotFoundError/PermissionError以Python堆栈的形态冲出去
-            # （见开发疑问记录212二.13与五.26）。入口文件在main.py已先检查，
+            # （见.ai_changes/0.1/212二.13与五.26）。入口文件在main.py已先检查，
             # 这里是"编译途中源文件消失"（并发删除、同工作区的另一次编译、
             # --clear-cache）与其它调用方的兜底：置_is_error使lex_with_writer
             # 按词法失败返回FAILURE，进入既有的编译错误报告路径
@@ -253,7 +253,7 @@ class Lexer(FSM):
             # 源文件不是合法的<encoding>文本（含非法UTF-8字节、UTF-16的BOM、
             # 截断的多字节序列、代理对编码等）：与"文件不存在"同一处置——
             # Python的UnicodeDecodeError原先以裸堆栈冲出去（无CompilerException、
-            # 无源码位置，只有codecs的报错文本，见开发疑问记录245五·F2的探测：
+            # 无源码位置，只有codecs的报错文本，见.ai_changes/0.1/245五·F2的探测：
             # 单字节0xFF的源文件即触发），现在报出带位置与字节偏移的编译错误，
             # 位置取该文件本身（编译入口逐层深入，报错点就是坏文件）
             start: int = error.start if error.start is not None else 0
@@ -278,7 +278,7 @@ class Lexer(FSM):
             # 当前字符所在处，下面的自增才让它越过当前字符。刷出记号时需要的正是
             # "当前字符所在处"——它是上一个记号的结束位置（不含当前字符），也是
             # 新记号的起点（含当前字符）；原先直接用自增后的_end_*当这两个值，于是
-            # 每个记号的起点列与终点列都比真实位置大1（见开发疑问记录221(e)）。
+            # 每个记号的起点列与终点列都比真实位置大1（见.ai_changes/0.1/221(e)）。
             char_line: int = self._end_line
             char_col: int = self._end_col
             char: str = text[current_loc]
@@ -295,7 +295,7 @@ class Lexer(FSM):
             # 的行继续与C代码里的`\`——`\`开始的是`\{`/`\}`转义记号，下一个字符不是
             # 花括号时状态机转移失败，而报错分支原先没有询问_is_unknown_char_allowed
             # （它只挂在"刷出待定记号后重试"的路径上，见下方），于是体内合法的C文本
-            # 被报成`Unexpected character`（见开发疑问记录222二.5与D3的a05/a39）。
+            # 被报成`Unexpected character`（见.ai_changes/0.1/222二.5与D3的a05/a39）。
             # 放行的语义与其它体内字符一致：当前字符并入记号文本（`\`已在char_buf里），
             # 状态机放弃这个未完成的记号、回到起始状态继续（见本条件之后的公共尾部）。
             allowed: bool = next_state is None and self._current.output is None and \
@@ -309,7 +309,7 @@ class Lexer(FSM):
                 if _is_bad_identifier_char(char):
                     # 标识符里不能用的字符（非BMP字符、C99不接受的BMP字母/数字）：
                     # 在词法阶段直接报错，而不是让它进入C标识符、由C编译器报
-                    # "unexpected character"（见开发疑问记录205）。字符串字面量与
+                    # "unexpected character"（见.ai_changes/0.1/205）。字符串字面量与
                     # 注释中的同类字符不受影响——状态机在字符串/注释状态下一律接受
                     # CHAR，不会走到这里。
                     self._report_bad_identifier_char(char, text_lines)
@@ -337,7 +337,7 @@ class Lexer(FSM):
                     # 短字符串状态没有换行转移，改前落到下面的"Unexpected
                     # character \n"（看不见的字符，也看不出是字符串没写完）。
                     # 与文件末尾的同类形状统一按"未收尾的字符串"报出（B15，
-                    # 见开发疑问记录265五·D45）；位置取记号起点到出错字符之前。
+                    # 见.ai_changes/0.1/265五·D45）；位置取记号起点到出错字符之前。
                     # 与数字分支同样不置lex_error：当前字符（换行）随后按空白
                     # 正常开始新记号。
                     self._src_info.set_loc(self._start_line, self._start_col, char_line, char_col)
@@ -351,7 +351,7 @@ class Lexer(FSM):
                     self._is_error = True
                 elif self._current.output is None:
                     # 字符按"看得见"的形式写进消息：换行等不可见字符原先会让消息出现
-                    # 看不见的尾巴（见_visible_char与开发疑问记录221二.12(a)）
+                    # 看不见的尾巴（见_visible_char与.ai_changes/0.1/221二.12(a)）
                     self._logger.error(str(CompilerException(f"Unexpected character {_visible_char(char)}",
                                                              self._src_info.copy())))
                     current_loc, char = Lexer._skip_error_token(text, current_loc)
@@ -362,7 +362,7 @@ class Lexer(FSM):
                     # 形如`1.toString()`：数字后的点号被状态机读作浮点字面量的一部分
                     # （1.），但点号之后不是数字（否则状态机会继续读入）而是标识符，
                     # 故此处把`1`与`.`拆成整数与点号两个记号，使整数/浮点字面量之后
-                    # 可以直接接成员访问（见开发疑问记录175(b)）
+                    # 可以直接接成员访问（见.ai_changes/0.1/175(b)）
                     tokens.append(Token("".join(char_buf[:-1]), ["INT32"], self._src_info.copy()))
                     tokens.append(Token(".", ["DOT"], self._src_info.copy()))
                 else:
@@ -383,7 +383,7 @@ class Lexer(FSM):
                         # 第二个字面量带raw前缀（`"a"r"b"`、`r"a"r"b"`）：前缀与
                         # 引号之间没有空白，同样属于"无空白相邻的字符串字面量"。
                         # 原先只看紧随的字符是不是引号，r开头的这一形状漏过、
-                        # 两个串被表达式层拼成一个（见开发疑问记录264五·D31）。
+                        # 两个串被表达式层拼成一个（见.ai_changes/0.1/264五·D31）。
                         next_char: str = ""
                         if 0 <= char_line - 1 < len(text_lines):
                             line_text: str = text_lines[char_line - 1]
@@ -411,9 +411,9 @@ class Lexer(FSM):
                     # 前面的记号已经刷出、状态机回到起始状态，当前字符仍无法开始任何
                     # 记号：它不属于本语言（`$`、`` ` ``、`#`以及其余状态图没有转移的
                     # 字符）。原先这种字符被并入随后的空白记号、解析器跳过，于是
-                    # `int32 x$ = 1;`编译通过（见开发疑问记录222二.5）。现在在词法
+                    # `int32 x$ = 1;`编译通过（见.ai_changes/0.1/222二.5）。现在在词法
                     # 阶段报出，位置取该字符自身（与_report_bad_identifier_char同一
-                    # 口径，见开发疑问记录221(f)的列号约定）。
+                    # 口径，见.ai_changes/0.1/221(f)的列号约定）。
                     self._report_unexpected_char(char, char_line, char_col, text_lines)
                     current_loc, char = Lexer._skip_error_token(text, current_loc)
                     tokens.append(Token("", ["_ERROR"], self._src_info.copy()))
@@ -422,7 +422,7 @@ class Lexer(FSM):
                 # 空白记号也要补设位置：原先直接沿用_src_info（上一个记号刷出时的
                 # 位置，文件开头的空白记号因此带着VIOLA_INIT的0:0），列号无从核对；
                 # 现在与其它记号同一口径：起点是空白串首字符、终点是当前字符所在处
-                # （见开发疑问记录221(e)）
+                # （见.ai_changes/0.1/221(e)）
                 self._src_info.set_loc(self._start_line, self._start_col, char_line, char_col)
                 tokens.append(Token("".join(char_buf), ["_BLANK"], self._src_info.copy()))
                 self._start_line = char_line
@@ -443,7 +443,7 @@ class Lexer(FSM):
             # 静默通过。原先两种写法都零诊断：停在"块注释内部"状态（comment2，
             # 无输出）时文件末尾的注释文本被直接丢弃，停在comment3（刚读到`*`）
             # 时注释以_COMMENT记号写出、被语法层当作普通注释跳过——后者把本该
-            # 终止块的`}`一并吞掉，解析器随即在记号耗尽处越界（见开发疑问记录
+            # 终止块的`}`一并吞掉，解析器随即在记号耗尽处越界（见.ai_changes/0.1/
             # 220）。位置取该注释的起点（_start_line/_start_col，见下方报错
             # 约定与"Unexpected character"同一口径）。
             self._src_info.set_loc(self._start_line, self._start_col, self._end_line, self._end_col)
@@ -472,7 +472,7 @@ class Lexer(FSM):
             # 文件末尾没有换行符时，刷新最后一个记号（如孤立的"}"）。位置要在这里
             # 补设：正常路径的最后一次set_loc发生在"上一个记号刷出时"，沿用_src_info
             # 会带上陈旧（文件只有一个记号时是VIOLA_INIT的0:0）的行列，报错因此指到
-            # 毫不相干的位置（见开发疑问记录221(e)与(d)）。终点的口径与其它记号一致：
+            # 毫不相干的位置（见.ai_changes/0.1/221(e)与(d)）。终点的口径与其它记号一致：
             # 循环末尾的_end_*已经停在最后一个字符之后
             self._src_info.set_loc(self._start_line, self._start_col, self._end_line, self._end_col)
             if 0 <= self._start_line - 1 < len(text_lines):
@@ -487,7 +487,7 @@ class Lexer(FSM):
         return tokens
 
     def _update_c_part_state(self, next_state: Optional[StateNode]) -> None:
-        """按刚转移到的状态更新"当前是否在cpart体内"（见开发疑问记录222二.5）。
+        """按刚转移到的状态更新"当前是否在cpart体内"（见.ai_changes/0.1/222二.5）。
 
         词法器是整文件一趟分词、解析器随后消费记号，故cpart体的范围只能由词法器
         自己在记号序列上判出来。判据是记号层面的（与解析器拼回cpart原文的口径
@@ -502,7 +502,7 @@ class Lexer(FSM):
           不带体，也不该把体之后的Viola代码拖进"体内"。原先无条件登记，体内的这个
           词残留到体结束之后，下一个`{`（如紧跟其后的`sq main() -> () { ... }`的
           函数体）就被当成cpart体的起点，整个函数体按cpart原文处理、其中的
-          `$`/`` ` ``/`#`被静默放行（见开发疑问记录222二.5与D1）；深度归零时再
+          `$`/`` ` ``/`#`被静默放行（见.ai_changes/0.1/222二.5与D1）；深度归零时再
           清一次登记，作为同一陷阱的兜底；
         - 体按花括号深度配对，深度归零的`}`结束；`\\{`/`\\}`是独立记号
           （ESCAPED_CURLY_BRACKET），不计入深度，与解析器一致；
@@ -545,7 +545,7 @@ class Lexer(FSM):
     def _is_unknown_char_allowed(self, char: str, line: int, col: int, text_lines: list[str]) -> bool:
         """判断"状态图里没有转移的字符"是否放行（不报错）。
 
-        两处放行（见开发疑问记录222二.5）；lex()在两处失败路径上询问本判据：
+        两处放行（见.ai_changes/0.1/222二.5）；lex()在两处失败路径上询问本判据：
         未完成记号（`\\`的转义状态、字符串等没有输出的中间状态）转移失败时（见
         D3的`#define`行继续），以及起始状态下转移失败时（刷出待定记号后重试的
         路径，见D1）：
@@ -584,7 +584,7 @@ class Lexer(FSM):
         return rest[len("include"):].lstrip()[:1] in ("<", '"')
 
     def _report_unexpected_char(self, char: str, line: int, col: int, text_lines: list[str]) -> None:
-        """报告"起始状态下无法识别的字符"（见开发疑问记录222二.5）。
+        """报告"起始状态下无法识别的字符"（见.ai_changes/0.1/222二.5）。
 
         消息与既有的"Unexpected character"一致（不可见字符按_visible_char转义），
         位置取该字符自身——[_end_col-1, _end_col]在本分支里正是它的起止列，与
@@ -647,7 +647,7 @@ class Lexer(FSM):
             "Adjacent string literals must be separated by whitespace", self._src_info.copy())))
 
     def _check_integer_literal_suffix(self, text: str, output: str, text_lines: list[str]) -> bool:
-        """校验整数字面量的类型后缀（见grammar_zh.md附录B14与68.txt二.7的答复）。
+        """校验整数字面量的类型后缀（见grammar_zh.md附录B14与263.txt二.7的答复）。
 
         手册的后缀正则`^[ui](8|16|32|64)?$`只允许`u`/`i`（小写）加可选的
         8/16/32/64；词法器原先照单全收`1u123`、`1u128`、`1U`、`1I32`，以及手册里
@@ -690,7 +690,7 @@ class Lexer(FSM):
         return True
 
     def _report_bad_identifier_char(self, char: str, text_lines: list[str]) -> None:
-        """报告"该字符不能用在标识符里"（见开发疑问记录205）。
+        """报告"该字符不能用在标识符里"（见.ai_changes/0.1/205）。
 
         位置取该字符自身——进入本函数时`_end_col`已越过当前字符，故它占
         [_end_col-1, _end_col]；源码文本改设为其所在行，使回溯里的插入符指向它
@@ -733,7 +733,7 @@ class Lexer(FSM):
         file_path = os.path.abspath(file_path)
         cache_path = get_cache_path(self._workspace, file_path)
         # 取锁走utils.cache_io.acquire_file_lock：并发编译时另一个进程的--clear-cache
-        # 会让建锁文件目录这一瞬抛FileExistsError并中止整次编译（见开发疑问记录211五.16）
+        # 会让建锁文件目录这一瞬抛FileExistsError并中止整次编译（见.ai_changes/0.1/211五.16）
         if not acquire_file_lock(cache_path):
             # 该文件正在被其他线程处理，重新入队等待
             return TaskResult(TaskResultState.DELAYED, [["violac", "lex", file_path]])
@@ -741,7 +741,7 @@ class Lexer(FSM):
             # 跳过条件与增量编译的其它跳过点同一判据：记号缓存必须比源文件新
             # （见global_parser._cache_is_fresh）。本判据此前形同虚设——调度方
             # （global_parser.parse_from_file）只在记号缓存不存在时才安排lex任务，
-            # 源文件改动后根本不会走到这里（见开发疑问记录210主会话报告）
+            # 源文件改动后根本不会走到这里（见.ai_changes/0.1/210主会话报告）
             fresh: bool = False
             if os.path.exists(file_path) and os.path.exists(cache_path + TOKEN_POSTFIX):
                 try:
@@ -752,22 +752,22 @@ class Lexer(FSM):
                     fresh = src_mtime < cache_mtime
                     if fresh:
                         # 被导入模块的声明面变化不改变本模块源文件的mtime：记号缓存
-                        # 还必须不早于"依赖源文件时间戳"（见开发疑问记录247五·D1）
+                        # 还必须不早于"依赖源文件时间戳"（见.ai_changes/0.1/247五·D1）
                         fresh = cache_mtime >= dependency_source_stamp(cache_path)
                     if fresh:
                         # 时间戳精度内的同长改写也必须使旧记号缓存失效
-                        # （开发疑问记录271·D2）。
+                        # （.ai_changes/0.1/271·D2）。
                         fresh = cache_matches_dependency_sources(cache_path + TOKEN_POSTFIX)
                 except OSError:
                     # 记号缓存/源文件在"检查存在"与"取mtime"之间被并发进程删掉
-                    # （同一工作区上的另一次编译、--clear-cache，见开发疑问记录211五.16）：
+                    # （同一工作区上的另一次编译、--clear-cache，见.ai_changes/0.1/211五.16）：
                     # 按"缓存不可用"处理（下面走真正的词法），而不是让FileNotFoundError
                     # 以内部错误打断整次编译
                     fresh = False
             if fresh:
                 # 记号缓存已是最新：不再重新词法。但必须继续安排本模块的parse任务：
                 # 本分支的调用方是"解析器读到不可用的记号缓存、重新安排lex任务"的
-                # 重建路径（见global_parser.parse_from_file与开发疑问记录211五.16），
+                # 重建路径（见global_parser.parse_from_file与.ai_changes/0.1/211五.16），
                 # 此处若不续上parse任务，任务链到此为止、模块被静默丢掉——实测
                 # 注掉一次记号缓存读取后整次编译"成功"却只写出一份空__main__.c，
                 # 各模块的.c/.h连产物都没有
@@ -795,7 +795,7 @@ class Lexer(FSM):
         确认它是标识符的首字符）。此时"1."应拆分为整数1与点号。
         """
         if len(char_buf) < 2 or char_buf[-1] != "." or char_buf[-2] not in _ASCII_DIGITS:
-            # 只认ASCII数字：非ASCII数字已不再被状态机当作DIGIT（见开发疑问记录205）
+            # 只认ASCII数字：非ASCII数字已不再被状态机当作DIGIT（见.ai_changes/0.1/205）
             return False
         return _is_identifier_start(char)
 
@@ -812,12 +812,12 @@ class Lexer(FSM):
             type_list.append("OCT_DIGIT")
         if char in _ASCII_DIGITS:
             # 只认ASCII数字：Python的str.isdigit()对全角数字、上标数字、其它文种的
-            # 数字都返回真，会把它们当作数字字面量的一部分（见开发疑问记录205）
+            # 数字都返回真，会把它们当作数字字面量的一部分（见.ai_changes/0.1/205）
             if char != "0":
                 type_list.append("DIGIT_NO_ZERO")
             type_list.append("DIGIT")
         if _is_letter_token(char):
-            # ASCII字母与C99允许的BMP字母（见开发疑问记录205）；非BMP字符与
+            # ASCII字母与C99允许的BMP字母（见.ai_changes/0.1/205）；非BMP字符与
             # C99不接受的BMP字母不给LETTER，由lex()报错而不是写进C标识符。
             # 下划线不带LETTER（既有约定，见_is_letter_token）
             type_list.append(f"CHAR_{char.upper()}")
@@ -959,7 +959,7 @@ class Lexer(FSM):
         # 块注释在`*/`处即结束：此状态不接任何字符（原先接了CHAR→自身），否则
         # `*/`之后同一行余下的内容会被一并吞进注释记号，如
         # `int x = 1; /* 注释 */ int y = 2;`里的`int y = 2;`被静默丢弃
-        # （见开发疑问记录207五.6）。记号在下一个字符无法转移时按output输出，
+        # （见.ai_changes/0.1/207五.6）。记号在下一个字符无法转移时按output输出，
         # 故注释文本仍是完整的`/* ... */`。
         multi_lines_comment4.set_output("_COMMENT")
         return div_op
@@ -1081,7 +1081,7 @@ class Lexer(FSM):
             current.add_transfer("_", identifier_state)
         # r 前缀原始字符串（不做转义处理）。双引号与单引号各用一条状态链：
         # 原先两者共用一个raw_body状态、`"`与`'`都能收尾，于是 r"a'b" 会在
-        # 单引号处提前结束（见开发疑问记录204五）
+        # 单引号处提前结束（见.ai_changes/0.1/204五）
         r_state = first.transfer(Token("r", ["r"]))
         if r_state is not None:
             for quote in ("\"", "\'"):
@@ -1158,7 +1158,7 @@ class Lexer(FSM):
         zero_state.add_transfer("CHAR_B", bin_state)
         zero_state.add_transfer("CHAR_O", oct_state)
         # 与int_state/hex_state/oct_state/bin_state保持一致：0u16、0i64等后缀（此前缺失
-        # 会把"0u16"切成INT32的0加标识符u16并报语法错，见开发疑问记录204五）
+        # 会把"0u16"切成INT32的0加标识符u16并报语法错，见.ai_changes/0.1/204五）
         zero_state.add_transfer("CHAR_U", unsigned_state)
         zero_state.add_transfer("CHAR_I", signed_state)
         zero_state.add_transfer("CHAR_S", size_state1)
@@ -1186,7 +1186,7 @@ class Lexer(FSM):
         _mark_incomplete(size_state1, "number")
         exponential_state2.add_transfer("DIGIT", exponential_state2)
         exponential_state2.add_transfer("CHAR_F", float_state)
-        # 指数形式的长双精度后缀`1e3l`/`1E3L`（见开发疑问记录254五·255.9）：
+        # 指数形式的长双精度后缀`1e3l`/`1E3L`（见.ai_changes/0.1/254五·255.9）：
         # 小数形式`1.5l`已由double_float_state接受，指数形式原先只接受F，
         # `1e3l`被拆成`1e3`与标识符`l`
         exponential_state2.add_transfer("CHAR_L", long_float_state)
@@ -1244,7 +1244,7 @@ class Lexer(FSM):
         generic_start1.add_transfer("<", generic_start2)
         colon.set_output("COLON")
         # 两个冒号后不跟"<"时不是泛型起始，而是"省略的切片中段"（如s[a::c]，
-        # 见开发疑问记录206一.5(b)）。原先此状态没有输出，整个`::`被判为
+        # 见.ai_changes/0.1/206一.5(b)）。原先此状态没有输出，整个`::`被判为
         # "Unexpected character"而无法写出该切片；现输出SCOPE，由解析器在方括号
         # 内拆成两个COLON（见global_parser的_expand_scope_tokens），方括号外的
         # SCOPE仍按"Unexpected token"报错

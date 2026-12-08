@@ -38,7 +38,7 @@ from typing import Optional
 def _template_instantiation(f):
     """把SqDef的实例化入口包进"模板代码实例化"作用域（见symbol.template_instantiation_scope）。
 
-    作用域内的类型解析不把"未展开的泛型实例壳"就地补齐（见开发疑问记录240五/D1）：
+    作用域内的类型解析不把"未展开的泛型实例壳"就地补齐（见.ai_changes/0.1/240五/D1）：
     模板代码里的类型引用只是提及，补齐会让更深一层的方法体再要求再深一层。
     """
 
@@ -50,7 +50,7 @@ def _template_instantiation(f):
     return wrapper
 
 TYPE_INFO_T: str = "viola$dynamic$ClassTypeInfo"
-# 取"当前线程身份令牌"的运行库入口（见开发疑问记录258二·1的答复与
+# 取"当前线程身份令牌"的运行库入口（见.ai_changes/0.1/258二·1的答复与
 # threads.h的viola$threads$currentThreadToken）：wrapper/unsafe类实例在构造时
 # 把令牌写进$ownerThread，方法入口比较它与当前线程的令牌（见
 # symbol.is_owner_tracked_class与SqDef._ownership_guard_text）。
@@ -58,11 +58,11 @@ THREAD_TOKEN_FUNC: str = "viola$threads$currentThreadToken"
 # 类型信息基类型：ClassTypeInfo的公共前缀（见runtime.h）。
 # $parent与接口条目的$interface字段在运行库中的声明类型是基类型指针，
 # 而取地址得到的是ClassTypeInfo指针，故生成侧补显式转换（与runtime.c的做法一致，
-# 见开发疑问记录205六）
+# 见.ai_changes/0.1/205六）
 BASE_TYPE_INFO_T: str = "viola$dynamic$TypeInfo"
-# 接口条目类型（见runtime.h与开发疑问记录170(c)）
+# 接口条目类型（见runtime.h与.ai_changes/0.1/170(c)）
 INTERFACE_ENTRY_T: str = "viola$dynamic$InterfaceEntry"
-# 虚方法槽位类型（同步实现与异步包装各一个函数指针，见开发疑问记录161）
+# 虚方法槽位类型（同步实现与异步包装各一个函数指针，见.ai_changes/0.1/161）
 VFUNC_SLOT_T: str = "viola$dynamic$VFuncSlot"
 # 引用计数字段与其原子类型：结构体布局中的$refCount以系统原子变量表示
 # （见runtime.h"原子引用计数"与versions_dev_plan_zh.md"漏洞修复"）
@@ -73,16 +73,16 @@ REFCOUNT_DEC_FUNC: str = "viola$lang$refcount_dec"
 
 
 def _wrapper_layout_asserts(cls: ClassName, properties: list) -> list[str]:
-    """为wrapper类生成结构体布局的编译期断言（见开发疑问记录197二.6）。
+    """为wrapper类生成结构体布局的编译期断言（见.ai_changes/0.1/197二.6）。
 
     wrapper类的结构体定义有两份——运行库头文件runtime.h与编译器生成的头文件
-    （见开发疑问记录113），二者靠同一个include guard二选一：谁先被包含就以谁
+    （见.ai_changes/0.1/113），二者靠同一个include guard二选一：谁先被包含就以谁
     为准。字段不同步（如运行库改了字段而.vla声明未同步）时不会有任何报错，
     而是按错误的偏移读写。下面按.vla声明逐字段断言"该成员存在且C类型与声明
     一致"，并断言相邻字段的声明顺序与C结构体一致，使不同步在编译期即失败。
 
     仅对wrapper类生成：其余类的结构体定义由编译器自己产出，断言恒真。
-    这些断言是调试设施（见开发疑问记录197二.6），不想要时可以删除本函数调用。
+    这些断言是调试设施（见.ai_changes/0.1/197二.6），不想要时可以删除本函数调用。
     """
     if not cls.is_wrapper:
         return []
@@ -91,7 +91,7 @@ def _wrapper_layout_asserts(cls: ClassName, properties: list) -> list[str]:
         if prop.is_static:
             continue
         # $refCount在C结构体中是原子类型（见runtime.h"原子引用计数"）；断言里的
-        # 字段名要与结构体定义一致，用c_self_name（见开发疑问记录209二.7）
+        # 字段名要与结构体定义一致，用c_self_name（见.ai_changes/0.1/209二.7）
         field_type: str = REFCOUNT_T if prop.self_name == REFCOUNT_FIELD_NAME else \
             prop.type.c_calling_name
         fields.append((prop.c_self_name, field_type))
@@ -129,7 +129,7 @@ def rename_define_text(self_name: str, name: str) -> str:
     这里用`#undef`显式表达"此处就是重新定义"，而不是改变谁覆盖谁：`#undef`
     紧跟`#define`，两者之间没有其它代码，覆盖关系与原先完全一致；对未定义过的
     名字`#undef`是空操作，也不产生诊断。生成代码的可见行为不变，只是不再用
-    "重定义告警"来表达一件有意为之的事（见开发疑问记录206二.9(c)）。
+    "重定义告警"来表达一件有意为之的事（见.ai_changes/0.1/206二.9(c)）。
 
     类静态属性（`self_name_with_class`，形如`HasArea0.KIND0`）的映射名带点号，
     无法作C宏名：`#define A.B C`按预处理规则是"定义A为`.B C`"，把上一条
@@ -139,13 +139,13 @@ def rename_define_text(self_name: str, name: str) -> str:
     cpart按`A.B`书写时，C里需要A是类型/对象名、B是独立宏，两条映射各管一半。
     故对非法宏名（只可能是带点号的这一类，全库共9条）直接不发映射：既不
     #undef也不#define，其余映射（含类名映射本身）保持原样，生成代码的可见
-    行为不变（见开发疑问记录206二.9(c)）。
+    行为不变（见.ai_changes/0.1/206二.9(c)）。
 
     **C关键字名不发映射**（第279轮）：`#define void main$void`会把C关键字
     `void`本身改写成标识符，头文件里**其后**的`void f(...)`声明全部损坏
     （实测`unknown type name 'main$void'`）。这类源名不可能有宏映射，cpart
     里引用该符号时直接写C名（如`main$void`）——与其它"宏无法两全"的场合同一
-    口径（见开发疑问记录279）。
+    口径（见.ai_changes/0.1/279）。
     """
     if self_name in symbol_module.C_KEYWORDS:
         return ""
@@ -159,7 +159,7 @@ def is_valid_macro_name(text: str) -> bool:
 
     `$`是GCC/clang的扩展字符（生成代码的C名大量使用），故允许。手写扫描而不是
     正则：自举（用Viola自身重写编译器）时正则较难实现，用户要求编译器源码不使用
-    `re`模块（见开发疑问记录229一.31）。
+    `re`模块（见.ai_changes/0.1/229一.31）。
     """
     if text == "":
         return False
@@ -176,13 +176,13 @@ def c99_static_assert(name: str, condition: str) -> str:
     """生成C99可移植的编译期断言：条件为假时声明负长度的数组类型，编译失败。
 
     C11的_Static_assert在C99下只是编译器的扩展（-std=c99 -pedantic即告警），
-    故改用C99的写法（见开发疑问记录199二.6）。条件为假时编译器报"数组长度为
+    故改用C99的写法（见.ai_changes/0.1/199二.6）。条件为假时编译器报"数组长度为
     负"，断言名（由调用方拼入被检查的内容）即出现在该报错中。
     """
     return f"typedef char {sanitize_c_identifier(name)}[({condition}) ? 1 : -1];"
 
 
-# 函数入口处记下的A栈（回溯标记栈）深度与退出时的归还（见开发疑问记录207五.2）：
+# 函数入口处记下的A栈（回溯标记栈）深度与退出时的归还（见.ai_changes/0.1/207五.2）：
 # 语句的调试标记在"执行前压栈、执行后弹栈"，但语句因异常而跳转时弹栈被跳过，
 # 只有紧邻跳转目标的那一条被补齐（见Statement.text与块清理路径的补弹）。异常若
 # 在本函数内被catch捕获（或经传播槽位跳出本函数），此后就不再经过任何补弹点：
@@ -248,7 +248,7 @@ class Definition(CompilingItem, ABC):
     def module_init_used_variables(self) -> set[VariableName]:
         """获取本定义的模块初始化文本在求值时读取的变量。
 
-        模块级async的首次使用等待（开发疑问记录249二.1）要插到**任何**在模块
+        模块级async的首次使用等待（.ai_changes/0.1/249二.1）要插到**任何**在模块
         初始化期读取该变量的初始化文本之前：类静态属性、方法/函数默认参数
         （它们由本类的global_init_text在源码位置求值）都算。默认无此类求值。
         """
@@ -256,7 +256,7 @@ class Definition(CompilingItem, ABC):
 
     @property
     def module_init_expressions(self) -> list[Expression]:
-        """获取本定义在模块初始化期求值的表达式（开发疑问记录250二.8）。
+        """获取本定义在模块初始化期求值的表达式（.ai_changes/0.1/250二.8）。
 
         模块级async的"间接读取"分析（SourceFile._transitive_reads）要沿这些
         表达式的调用点下探：静态属性初值、默认形参值里调用的函数/方法体读取
@@ -290,7 +290,7 @@ class Definition(CompilingItem, ABC):
 
         全局初始化函数与普通sq共用函数体拼装（见SqDef._source），其差异只有
         "无返回值槽位、无尾递归、无异步包装体"以及"模块级变量不在本函数退出处
-        释放"（见开发疑问记录199二.5）。
+        释放"（见.ai_changes/0.1/199二.5）。
         """
         return False
 
@@ -335,12 +335,12 @@ class ConstDef(Definition):
     def global_init_head_text(self) -> Optional[str]:
         """获取模块级语句的临时变量声明文本（由__global__函数体开头统一输出）。
 
-        这些声明原先随语句的初始化文本一起输出（见开发疑问记录202二.8）。模块级
+        这些声明原先随语句的初始化文本一起输出（见.ai_changes/0.1/202二.8）。模块级
         语句的异常分发是`if ($$exc) goto <语句末标签>;`——前一条语句抛出时，后续
         语句**连同其头部的C声明与置空初始化**一起被跳过；而模块级async的等待点
         渲染在函数体末尾（add_tail_body_text），要读监听器/调用结构体/返回元组
         这些局部量。声明被跳过时那些量是栈上的垃圾值：等待会解引用野指针
-        （实测0xC0000005）或在未入队的监听器上死等（开发疑问记录248的探索缺陷
+        （实测0xC0000005）或在未入队的监听器上死等（.ai_changes/0.1/248的探索缺陷
         F1）。故把头部声明提升到函数体开头（SourceFile.finish经add_front_body_text
         输出，位于全部模块级语句之前、异常分发之前），声明无条件执行、按NULL
         初始化；语句本身只保留求值与赋值。
@@ -348,7 +348,7 @@ class ConstDef(Definition):
         if isinstance(self._define_stmt, CStmt):
             return None
         # 模块级的非声明语句（如`print("x");`）没有声明语句的value_head_text
-        # （见开发疑问记录202二.8）：其临时变量声明由语句自身的head_text给出
+        # （见.ai_changes/0.1/202二.8）：其临时变量声明由语句自身的head_text给出
         head_text: Optional[str] = getattr(self._define_stmt, "value_head_text", None)
         if head_text is None:
             head_text = self._define_stmt.head_text
@@ -361,7 +361,7 @@ class ConstDef(Definition):
         模块级变量的存储定义写在文件作用域（见outer_text），
         此处只保留初值表达式所需的赋值语句（临时变量声明单独提升到函数体
         开头，见global_init_head_text），否则局部声明会遮蔽文件作用域的全局
-        定义（见开发疑问记录167）。
+        定义（见.ai_changes/0.1/167）。
         模块级`cpart { ... }`语句（C代码片段）全部插入文件作用域（见outer_text），
         没有任何初始化语句需要放进__global__。
         """
@@ -394,7 +394,7 @@ class ConstDef(Definition):
         模块级语句在`finish`时就做一次常量折叠：`global_init_text`由
         `Definition.add_def`在定义完成**之后**立刻读取（早于`Project.optimize`），
         而折叠可能改变表达式的文本形态（如`[] == []`/`[].toString()`折叠为
-        字面量，见开发疑问记录263）。不先折叠，渲染空数组字面量会去取不存在的
+        字面量，见.ai_changes/0.1/263）。不先折叠，渲染空数组字面量会去取不存在的
         元素类型而报`Element type not specified`。`Project.optimize`随后仍会
         再优化一次（二次折叠是幂等的）。
         """
@@ -429,20 +429,20 @@ class ConstDef(Definition):
 
         带初值的模块级变量在文件作用域给出存储定义：头文件中生成的是extern声明，
         若定义只写在__global__函数体内，则它只是该函数的局部变量，文件作用域上
-        没有定义，链接时报undefined reference（见开发疑问记录167）。
+        没有定义，链接时报undefined reference（见.ai_changes/0.1/167）。
 
         无初值的模块级声明生成的是C的暂定定义，与运行库中的定义按C的共同符号
         合并规则合并（如viola.os的STDIN/STDOUT_FILENO与O_*常量、viola.stat的
         S_*常量：存储与初值由运行库提供）。gcc 10起默认-fno-common、暂定定义不再
-        合并，故构建命令需带-fcommon，见开发疑问记录167。
+        合并，故构建命令需带-fcommon，见.ai_changes/0.1/167。
         """
         # 无初值且本模块从未赋值的模块级变量只是"声明"：其存储由其他翻译单元
         # 提供（典型情形是运行库的C实现，如viola.os的STDIN_FILENO与O_*常量、
         # viola.stat的S_*常量），生成extern声明即可，不与那份定义冲突；
         # 其余情形（有初值，或本模块给它赋过值）由本模块提供存储，生成定义
-        # （见开发疑问记录168）
+        # （见.ai_changes/0.1/168）
         # 模块级的非声明语句（如`print("x");`）没有初值、也不声明任何模块级
-        # 变量：存储定义部分为空（见开发疑问记录202二.8）
+        # 变量：存储定义部分为空（见.ai_changes/0.1/202二.8）
         has_initial_value: bool = getattr(self._define_stmt, "has_initial_value", False)
         global_vars: list[VariableName] = [
             var for var in getattr(self._define_stmt, "new_variables_ordered", []) if var.is_global
@@ -468,7 +468,7 @@ class ConstDef(Definition):
         模块级的`try`语句：紧随其后的catch/finally子句由后续的SET_STMT命令
         送到此处，按函数体内语句块的聚合方式附加到已设置的try语句上
         （见BlockStmt.add_stmt与_validate_try_catch_mode；模块级语句不经过
-        语句块，故在此重复该判定，见开发疑问记录202二.8）。
+        语句块，故在此重复该判定，见.ai_changes/0.1/202二.8）。
         """
         if isinstance(stmt, CondStmt) and stmt.cond_kw != _CondKw.IF:
             if not isinstance(self._define_stmt, IfStmt):
@@ -490,7 +490,7 @@ class ConstDef(Definition):
         self._define_stmt = stmt
         self._define_stmt.set_as_const_def()
         if not isinstance(stmt, DeclStmt):
-            # 模块级的非声明语句（模块级语句，见开发疑问记录202二.8）不属于任何
+            # 模块级的非声明语句（模块级语句，见.ai_changes/0.1/202二.8）不属于任何
             # 语句块，没有块的清理标签可跳转，故移除调试标记与异常跳转
             # （与GlobalDef.add_stmt对CStmt的处理一致）
             stmt.remove_mark()
@@ -547,7 +547,7 @@ class SqDef(Definition):
                     方法的声明类型以接收者（类名）开头，而定义侧命令流里的
                     arg_types**不含**接收者；不剥掉时逐位置比较恒因长度不符而
                     失败，于是重载泛型方法的第二个声明会按第一个声明的泛型参数
-                    名登记，报`Name V is not defined.`（见开发疑问记录256五·D1）。
+                    名登记，报`Name V is not defined.`（见.ai_changes/0.1/256五·D1）。
                     """
                     declared: list[TypeName] = list(candidate.type.args)
                     if isinstance(candidate, MethodName) and not candidate.is_static:
@@ -621,14 +621,14 @@ class SqDef(Definition):
                     raise CompilerException(f"Name {arg_type} is not defined.", src_info)
                 if not isinstance(arg_type, TypeName):
                     raise CompilerException(f"Argument {arg_type} is not a type.", src_info)
-                # 第268轮起空元组可以作形参类型（72.txt二.2）：`unit`与`()`
+                # 第268轮起空元组可以作形参类型（267.txt二.2）：`unit`与`()`
                 # 都是普通的值类型（第279轮起类型名是unit），闭包与具名函数
                 # 同一口径。
                 arg_types_decl.append(arg_type)
             if decl is None:
                 # 泛型参数的注册须覆盖到此处：按（名称, 形参类型）查找方法声明时
                 # 同样要解析形参类型名，若泛型参数已注销则报"Type U not found"
-                # （带自身泛型参数的方法因而完全不可用，见开发疑问记录199二.8）
+                # （带自身泛型参数的方法因而完全不可用，见.ai_changes/0.1/199二.8）
                 # 但方法所属类名可能与一个方法泛型参数同名。形参类型已解析成
                 # GenericArgument对象，不再需要该临时名字绑定；查`Node.method`时先
                 # 恢复类Node绑定，避免类键被刚注册的GenericArgument遮蔽（探针
@@ -657,11 +657,11 @@ class SqDef(Definition):
             raise CompilerException(f"Name {name} is not a function.", src_info)
         self._self_name: str = decl.self_name
         self._decl = decl if isinstance(decl, FunctionName) else decl.as_function()
-        # 第268轮起空元组可以作有名返回项类型（72.txt二.2）：单个返回项的
+        # 第268轮起空元组可以作有名返回项类型（267.txt二.2）：单个返回项的
         # 空元组是真实的返回槽，`-> ()`仍是"没有返回值"的独立写法。
         self._is_native: bool = self._decl.is_native
         # 本模块的文件作用域`cpart { ... }`里若以 static 定义了本绑定函数的C名，
-        # 头文件不再为它输出同步原型（见开发疑问记录247五·D9 与
+        # 头文件不再为它输出同步原型（见.ai_changes/0.1/247五·D9 与
         # SourceFile.write里的探测）：C里"先声明非 static、后定义 static"是
         # 链接属性冲突（error: static declaration ... follows non-static
         # declaration）；static 定义本身已在本模块的 .c 里、且先于各函数定义
@@ -690,12 +690,12 @@ class SqDef(Definition):
         self._outer_variables.update(dict(map(lambda x: (x, VariableState.ASSIGNED), self._args)))
         self._body: BlockStmt = BlockStmt(src_info, self._symbol_table, var_states)
         # 本函数的局部变量名登记表：函数体作用域与代码块作用域之间不得有同名
-        # 局部变量（见FunctionScopeNames与开发疑问记录199二.7）
+        # 局部变量（见FunctionScopeNames与.ai_changes/0.1/199二.7）
         self._body.set_function_scope_names(FunctionScopeNames())
         # finish之后再收集到的函数体代码文本（见add_extra_body_text）
         self._extra_body_texts: list[str] = []
         # 渲染在函数体**最末尾**的文本（在_extra_body_texts之后）：模块级
-        # async变量的等待点（见add_tail_body_text与开发疑问记录248二.1）
+        # async变量的等待点（见add_tail_body_text与.ai_changes/0.1/248二.1）
         self._tail_body_texts: list[str] = []
         # 同上，但渲染在函数体**开头**（第一条语句之前）：目前只用于跨模块泛型
         # 实例的$$vtable初始化——它必须先于模块级语句执行（见add_extra_body_text）
@@ -719,11 +719,11 @@ class SqDef(Definition):
             self._symbol_table.add(arg, arg.name, None)
 
     def _check_duplicate_parameter_names(self) -> None:
-        """检查形参表与返回列表里的名字是否有重复（见开发疑问记录210二.2）。
+        """检查形参表与返回列表里的名字是否有重复（见.ai_changes/0.1/210二.2）。
 
         形参在C层是普通形参、返回值槽位在C层是指针形参，两者同名会生成
         `redefinition of parameter`，C编译器直接拒绝；形参之间同名（`int a, int a`）
-        同理。用户答复（开发疑问记录210二.2）是"局部变量与返回变量重名一律按
+        同理。用户答复（.ai_changes/0.1/210二.2）是"局部变量与返回变量重名一律按
         重复声明同一变量报错"，形参是与局部变量同一回事，故在此拒绝，不再让它
         走到生成阶段（改前这两种写法都生成不出可编译的C）。
 
@@ -765,7 +765,7 @@ class SqDef(Definition):
             供各块判断"返回值复制"能否输出。
 
         等待位于函数体内各代码块中创建的全部监听器（含嵌套块），按监听器名
-        排序使输出确定（见开发疑问记录117）。尚未等待过的监听器才真正等待，
+        排序使输出确定（见.ai_changes/0.1/117）。尚未等待过的监听器才真正等待，
         判断在文本内部（调用结构体是否为NULL），故此处无需区分是否已等待。
         """
         texts: dict[str, str] = {}
@@ -794,7 +794,7 @@ class SqDef(Definition):
         self._check_return_stmts()
         self._check_unassigned_reads()
         self._check_member_assignments()
-        # 闭包auto返回槽的回填（第276轮，见开发疑问记录81）：体内首次赋值已把
+        # 闭包auto返回槽的回填（第276轮，见.ai_changes/0.1/81）：体内首次赋值已把
         # auto槽位推断为具体类型（见AssignStmt.finish），签名里的auto在此替换为
         # 推断结果，使闭包值类型、C签名与异步包装一致。筛选按**签名侧**
         # （decl.ret_types）的AutoTypeName：槽位自身的type已随赋值被resolve改写，
@@ -817,7 +817,7 @@ class SqDef(Definition):
                 if isinstance(ret.type, DeferredTypeName):
                     # 槽位推断到"待定类型"（来自模板上推迟的重载调用，且各候选
                     # 返回表不一致，见CallOp.return_type的推迟分支）：无法在模板
-                    # 上生成C签名。给出可行的写法（第279轮审计，开发疑问记录84）。
+                    # 上生成C签名。给出可行的写法（第279轮审计，.ai_changes/0.1/84）。
                     raise CompilerException(
                         "The auto return slot of this closure can not be resolved at template "
                         "time: its value comes from an overloaded call whose candidates return "
@@ -833,14 +833,14 @@ class SqDef(Definition):
                 self._method_decl.cls.is_generic or self._method_decl.is_generic)):
             # 原生函数的实现由运行库提供，不生成同步函数体与异步包装体；
             # 泛型类的方法与泛型方法：泛型参数未实例化，异步包装体推迟到实例化
-            # 时构建（泛型方法见开发疑问记录210二.12）
+            # 时构建（泛型方法见.ai_changes/0.1/210二.12）
             self._async_body = None
         else:
             self._async_body = self._get_async_body()
         self._var_states.pop_scope()
         if not self._is_native and not self.is_global_init:
             # 尾递归优化（0.1起）：尾递归调用转换为goto循环。
-            # 多返回值（len(self._rets) > 1）同样在此检测（见开发疑问记录240）：
+            # 多返回值（len(self._rets) > 1）同样在此检测（见.ai_changes/0.1/240）：
             # 判据落在语句侧——赋值目标须恰为本函数的返回槽位、且顺序与声明一致
             # （见statement._tco_targets_transfer_return_values），否则语句的
             # check_tail_recursive不采用转换结果，这里照旧按普通递归渲染。
@@ -848,7 +848,7 @@ class SqDef(Definition):
                 # fn的按需执行体经依赖排序后渲染，"尾调用是顺序执行体里最后一条
                 # 语句"的判据不适用：排序之前无从得知实际渲染顺序（本方法执行时
                 # 函数体的语句尚未排序，_stmt仍为空），故此处只登记，由
-                # FnBlockStmt在排序之后按实际渲染顺序检测并转换（见开发疑问记录209）
+                # FnBlockStmt在排序之后按实际渲染顺序检测并转换（见.ai_changes/0.1/209）
                 self._body.enable_tail_recursive(self._decl.name)
             elif len(getattr(self._body, "_stmt", [])) > 0:
                 self._body = self._body.check_tail_recursive(self._decl.name)
@@ -890,7 +890,7 @@ class SqDef(Definition):
         if self._method_decl is not None and self._method_decl.is_abstract:
             # 抽象方法（接口里的无体方法`fn area() -> (double result);`与抽象类里的
             # `public abstract fn area() -> (double result);`）在声明处没有函数体
-            # （开发疑问记录220三的补丁）：其实现由实现类提供，声明处不存在隐式
+            # （.ai_changes/0.1/220三的补丁）：其实现由实现类提供，声明处不存在隐式
             # 返回。这类声明前端会同时记下"native"与"abstract"，而符号表按
             # "abstract优先于native"定is_native（见symbol的_read_method_decl），
             # 上面那条原生豁免拦不住它们，故按抽象方法单独豁免。
@@ -913,13 +913,13 @@ class SqDef(Definition):
         # 的赋值状态看不见它。判据与_check_unassigned_reads放过cpart里写过的变量
         # 相同（见_mentioned_in_c_part）：体里提到过该返回槽位名即视为已赋值，不再
         # 判其状态。普通函数体里的`cpart { *r = 5; }`同样按此放过——那段C确实写了
-        # 槽位，编译器只能以"提到过"为判据（见开发疑问记录220；同一判据在
-        # _check_unassigned_reads里的同款保守取舍见开发疑问记录213二.3）。
+        # 槽位，编译器只能以"提到过"为判据（见.ai_changes/0.1/220；同一判据在
+        # _check_unassigned_reads里的同款保守取舍见.ai_changes/0.1/213二.3）。
         c_part_texts: list[str] = self._c_part_texts()
         # `cpart sq`的函数体（符号表条目里的`cbody`标记，见FunctionName.is_c_part_body）：
         # 整段是用户手写的C、**没有编译器生成的写回**，返回槽位只能由那段C写入，
         # 故判据比"提到过"强一档——必须**写到**（`*r = ...;`，见_written_in_c_part与
-        # 开发疑问记录232二.2）。否则调用点（按"被调方不归还"处理，见
+        # .ai_changes/0.1/232二.2）。否则调用点（按"被调方不归还"处理，见
         # AssignStmt._value_returns_slot_to_callee）会在调用后归还槽位**旧值**，
         # 而槽位此刻仍指向那个旧值，归还后悬空（后续读取或析构二次释放）。
         # 普通函数体（含体内的`cpart { ... }`块）仍按"提到过"放过：那里的返回槽位
@@ -943,17 +943,17 @@ class SqDef(Definition):
                     f"when returning.", self._src_info)
 
     def _check_member_assignments(self) -> None:
-        """检查构造函数之外的函数体对对象成员的赋值（见开发疑问记录199二.9、224二.4）。
+        """检查构造函数之外的函数体对对象成员的赋值（见.ai_changes/0.1/199二.9、224二.4）。
 
         `this.成员 = 值;`的C目标是`_thisObj->成员`，而`_thisObj`只存在于构造
         函数中（其余函数的接收者是`_this`）：在方法体、析构函数或闭包体中生成
         的目标引用未声明的标识符，编出的C无法编译（原先不报错）。非unsafe成员
         的赋值因而只允许出现在构造函数中；unsafe成员允许在方法与析构函数中
-        赋值（其内存由用户管理，见开发疑问记录202二.1），此时目标的接收者改写
+        赋值（其内存由用户管理，见.ai_changes/0.1/202二.1），此时目标的接收者改写
         为`_this`。构造函数体不检查：其语句还会被父类构造初始化函数再渲染一次，
         两处都以构造函数的接收者书写。
 
-        **fn函数的函数体要单独走一遍**（见开发疑问记录224二.4）：fn体按"只保留
+        **fn函数的函数体要单独走一遍**（见.ai_changes/0.1/224二.4）：fn体按"只保留
         返回值计算所需的语句"排序（FnBlockStmt），`this.成员 = 值;`这类语句在
         排序阶段被整条丢弃、连一条警告都没有——同一条语句写在sq方法里是编译错误，
         在fn方法里却静默消失（五H4）。fn体的语句在finish之前存放在_stmt_set里
@@ -968,7 +968,7 @@ class SqDef(Definition):
                 stmt.check_member_assignment()
 
     def _check_unassigned_reads(self) -> None:
-        """检查函数体内"读取了从未被赋值的局部变量"（见开发疑问记录213二.3）。
+        """检查函数体内"读取了从未被赋值的局部变量"（见.ai_changes/0.1/213二.3）。
 
         背景：`C c;`（声明一个类对象变量、没有构造）之后调用它的方法会按NULL解
         引用崩溃（Windows实测rc=0xC0000005）；`int32 x; print(x.toString());`则
@@ -987,7 +987,7 @@ class SqDef(Definition):
         读集合取各语句的`used_variables`（其并集是真实的读集合的超集，多报只会
         让判据更保守）；写集合取各语句`variables_states`里状态为已赋值（含异步
         赋值）的变量。被`cpart`文本提到过的变量一律不报：`cpart`是用户手写的C，
-        可以在C层面赋值（见开发疑问记录210二.5的同一取舍）；全局变量与丢弃变量
+        可以在C层面赋值（见.ai_changes/0.1/210二.5的同一取舍）；全局变量与丢弃变量
         也不报（全局的赋值可能落在别的模块的初始化体里，本函数体看不到）。
         """
         if self._is_native or self._body is None:
@@ -995,7 +995,7 @@ class SqDef(Definition):
         reads: set[VariableName] = set()
         declared: set[VariableName] = set()
         assigned: set[VariableName] = set()
-        # 报错位置取**读取处**（与重复赋值指向本次赋值处同一口径，见开发疑问记录
+        # 报错位置取**读取处**（与重复赋值指向本次赋值处同一口径，见.ai_changes/0.1/
         # 211五/213二.3）：容器语句（if/try等）的used_variables含体内语句的读，
         # 故优先取最内层的叶子语句（先到者优先），没有叶子时退回容器语句
         any_read_sites: dict[VariableName, SourceInfo] = {}
@@ -1013,7 +1013,7 @@ class SqDef(Definition):
                 # 编译器为块结构生成的语句（变量释放、mark、尾递归回跳等）不算
                 # "源码读取"：`Processor obj1_0;`这种"声明了但没有构造"的对象变量
                 # 会被块末的释放语句引用（递减计数），那是编译器自己的动作、不是
-                # 用户读取（否则每个"只声明不用"的对象变量都误报，见开发疑问记录
+                # 用户读取（否则每个"只声明不用"的对象变量都误报，见.ai_changes/0.1/
                 # 213五.3）。
                 used: set[VariableName] = stmt.used_variables
                 reads.update(used)
@@ -1128,7 +1128,7 @@ class SqDef(Definition):
             # 同一模块内重载的多个函数其导入名相同（都是"模块$源码名"），
             # 守卫同名时第二个及以后的重载其声明被宏屏蔽——其它模块调用
             # 非首个重载时只有隐式声明（clang/C99报"call to undeclared
-            # function"，见开发疑问记录200）。导入条件（上面的_VIOLA_IMPORT_*）
+            # function"，见.ai_changes/0.1/200）。导入条件（上面的_VIOLA_IMPORT_*）
             # 仍按导入名给出，它对应导入方定义的宏。
             f"#ifndef _VIOLA_H_{self._decl.name}",
             f"#define _VIOLA_H_{self._decl.name}",
@@ -1150,8 +1150,8 @@ class SqDef(Definition):
         （from X import forEach → _VIOLA_IMPORT_X$forEach），而实例名带有重载序号
         与实例序号（forEach$_1$_0），只按实例名给条件会使实例的声明在导入方被宏
         屏蔽——跨模块调用泛型函数时调用点只有隐式声明（clang/C99报"call to
-        undeclared function"，此前仅同模块调用正常，见开发疑问记录204五）。
-        守卫（_VIOLA_H_*）仍按实例的C名给出，各实例互不屏蔽（见开发疑问记录196二.4）。
+        undeclared function"，此前仅同模块调用正常，见.ai_changes/0.1/204五）。
+        守卫（_VIOLA_H_*）仍按实例的C名给出，各实例互不屏蔽（见.ai_changes/0.1/196二.4）。
         """
         if self._template_import_name is None:
             return f"_VIOLA_IMPORT_{self._import_name}"
@@ -1162,13 +1162,13 @@ class SqDef(Definition):
         """获取函数在头文件中未经包装的声明文本（不含条件编译）。"""
         self._decl: FunctionName
         # 异步包装函数的声明：原生函数的$async实现由运行库提供
-        # （见build_tools/lib_tools/gen_async_wrappers.py与开发疑问记录106）
+        # （见build_tools/lib_tools/gen_async_wrappers.py与.ai_changes/0.1/106）
         # AsyncFuncName.as_declare()自带结尾分号（其声明含返回元组），
         # 再补一个会生成"…);;"（-pedantic下报-Wextra-semi）
         text: list[str] = []
         if not self._suppress_sync_header_decl:
             # 绑定的C实现在本模块的cpart块里以 static 定义时不出同步原型（见上
-            # 与开发疑问记录247五·D9）；$async包装体的原型保留（其实现由运行库
+            # 与.ai_changes/0.1/247五·D9）；$async包装体的原型保留（其实现由运行库
             # 或用户另行提供，与同步 static 定义不冲突）
             text.append(self._decl.as_declare() + ";")
         text.append(self._decl.as_async().as_declare())
@@ -1182,14 +1182,14 @@ class SqDef(Definition):
         与ClassName.add_method递增_method_overload_times的顺序一致：按模板类
         方法表的插入顺序统计同名方法。实例化类的同名方法序号与之相同
         （见ClassName.instantiation_full），故实例化时用同一序号取名
-        （见开发疑问记录170(b)）。
+        （见.ai_changes/0.1/170(b)）。
 
         inherited_parent为真时（父类是泛型类，其方法改为直接引用父类实例的实现、
         不按子类取名，见ClassName.instantiation_full）：模板方法表中继承自父类的
         副本不占用子类的重载序号，统计时须排除。原先一律统计，使子类重写的方法
         在定义处取到比调用点大1的序号（如定义处为TwiceBox__0$describe$_0$_0$_1，
         调用点与虚函数表用TwiceBox__0$describe$_0$_0$_0），链接时报未定义符号
-        （见开发疑问记录197）。
+        （见.ai_changes/0.1/197）。
         """
         template_cls: ClassName = self._method_decl.cls
         bare_name: str = self._method_decl.bare_name
@@ -1209,13 +1209,13 @@ class SqDef(Definition):
     def instantiation(self, cls_decl: ClassName, type_args: dict[GenericArgument, TypeName]) -> "SqDef":
         """将函数作为类方法进行泛型实例化。"""
         new_sq = deepcopy(self)
-        # 默认值表达式里"按需分配"的临时量按实例重新取名（见开发疑问记录247五·D3）
+        # 默认值表达式里"按需分配"的临时量按实例重新取名（见.ai_changes/0.1/247五·D3）
         new_sq._isolate_default_value_temporaries()
         type_args_tuple: tuple[TypeName, ...] = tuple(map(lambda x: type_args[x], cls_decl.generic_args))
         inst_cls = self._symbol_table.get_generic_cls_instance(cls_decl, type_args_tuple)
         # set_cls的序号必须是该方法在模板类中的真实重载序号：原先恒传0，使同名重载
         # 方法（如Array::<T>的切片版__getitem__）的实例化函数名与调用点的名字不一致
-        # （调用点按实例化类的真实序号取名），链接时报未定义符号（见开发疑问记录170(b)）
+        # （调用点按实例化类的真实序号取名），链接时报未定义符号（见.ai_changes/0.1/170(b)）
         # 父类被实例化（泛型父类）时继承来的方法不按子类取名，序号统计须与之一致
         inherited_parent: bool = inst_cls.parent is not cls_decl.parent
         new_sq._method_decl = self._method_decl.set_cls(
@@ -1230,18 +1230,18 @@ class SqDef(Definition):
             new_sq._body = new_sq._body.instantiation(type_args_with_cls)
             # 默认值表达式同样按实例类型实例化：否则其中的`Box::<T>`在渲染时
             # 以伪实参另建一个未生成的实例（见_instantiate_default_value_expressions
-            # 与开发疑问记录265五·D46）。与函数体同在try内：默认值需要"未展开的
+            # 与.ai_changes/0.1/265五·D46）。与函数体同在try内：默认值需要"未展开的
             # 泛型实例壳"成员时，同样按本实例方法摘除（见except分支）。
             new_sq._instantiate_default_value_expressions(type_args_with_cls)
             # 参数与返回值变量的类型同样需要实例化（供清理代码等使用）；
             # 类方法路径原先遗漏，导致方法体内引用泛型类自身实例的返回值在清理代码中
-            # 仍使用伪实例名（如Box__0$__del__$_0），链接失败（见开发疑问记录102）
+            # 仍使用伪实例名（如Box__0$__del__$_0），链接失败（见.ai_changes/0.1/102）
             new_sq._args = [a.instantiation(a.name, type_args_with_cls) for a in new_sq._args]
             new_sq._rets = [r.instantiation(r.name, type_args_with_cls) for r in new_sq._rets]
             new_sq._body._new_variables = [v.instantiation(v.name, type_args_with_cls)
                                            for v in new_sq._body._new_variables]
             # 以文本形式生成的、依赖类成员类型的代码需按实例化的类重建（析构函数的
-            # 成员释放代码，见开发疑问记录111）
+            # 成员释放代码，见.ai_changes/0.1/111）
             new_sq.rebuild_for_class(inst_cls)
             new_sq._tail_recursive_after_instantiation()
             # 异步包装体在finish时以原泛型参数类型构建，实例化后需用具体类型重建
@@ -1255,14 +1255,14 @@ class SqDef(Definition):
         return new_sq
 
     def _tail_recursive_after_instantiation(self) -> None:
-        """泛型实例化后按实例名重新做一次fn尾递归检测（见开发疑问记录209）。
+        """泛型实例化后按实例名重新做一次fn尾递归检测（见.ai_changes/0.1/209）。
 
         泛型函数模板体内的自递归调用解析到的是伪实例（C名带$pseudo后缀），与
         模板自身的C名不一致，故模板finish时的检测（SqDef.finish里登记）一律
         不成立；实例化后的函数体里该调用已换成与实例同名的函数名，此处再登记
         一次即可转换（fn体已排序，登记时立即检测，见FnBlockStmt.
         enable_tail_recursive）。sq函数体按同一判据就地重做一次检测（见本方法
-        后半段与开发疑问记录210二.8）：模板上的检测因伪实例名不成立，实例化后
+        后半段与.ai_changes/0.1/210二.8）：模板上的检测因伪实例名不成立，实例化后
         的自调用已换成与实例同名的函数名，此时SqDef.finish里那套判据才成立。
         """
         if self._is_native or self.is_global_init:
@@ -1292,7 +1292,7 @@ class SqDef(Definition):
         """按实例化后的类重建以文本形式生成的代码。
 
         默认无操作：只有代码文本中直接内嵌了类成员类型名称的定义需要重建
-        （析构函数的成员释放代码，见开发疑问记录111）。
+        （析构函数的成员释放代码，见.ai_changes/0.1/111）。
         """
 
     def instantiation_full_all(self) -> list["SqDef"]:
@@ -1308,13 +1308,13 @@ class SqDef(Definition):
         泛型函数的各实例是同一模板的副本，若仍按模板名生成守卫，同一模块内的
         多个实例会共用同名守卫（`#ifndef _VIOLA_H_<模块>$<模板名>`），第二个
         及以后的实例其声明被宏屏蔽——调用点因而只有隐式声明（gcc仅告警，
-        clang/C99报错；见开发疑问记录196二.4）。实例名含实例序号，按它生成即可
+        clang/C99报错；见.ai_changes/0.1/196二.4）。实例名含实例序号，按它生成即可
         区分。
 
         template_import_name: 泛型函数实例的模板导入宏名。导入方按模板的源码名
             定义导入宏（from X import forEach → _VIOLA_IMPORT_X$forEach），而实例
             名带重载序号与实例序号（forEach$_1$_0），故实例的声明还要接受模板名
-            的导入条件（见_import_condition与开发疑问记录204五）；非泛型函数的
+            的导入条件（见_import_condition与.ai_changes/0.1/204五）；非泛型函数的
             实例（闭包等）不涉及跨模块按名导入，为None。
         """
         module_name: str = "$".join(map(lambda x: x.name, self._namespace))
@@ -1327,7 +1327,7 @@ class SqDef(Definition):
         if not self._decl.type.is_generic:
             raise CompilerException("Function is not generic.", self._src_info)
         new_sq = deepcopy(self)
-        # 默认值表达式里"按需分配"的临时量按实例重新取名（见开发疑问记录247五·D3）
+        # 默认值表达式里"按需分配"的临时量按实例重新取名（见.ai_changes/0.1/247五·D3）
         new_sq._isolate_default_value_temporaries()
         # 模板的导入宏名要在替换_decl之前取：实例名含序号，而导入方按模板的源码名
         # 定义导入宏（见_refresh_import_name）
@@ -1338,7 +1338,7 @@ class SqDef(Definition):
             type_args
         )
         # 默认值表达式同样按实例类型实例化（见_instantiate_default_value_expressions
-        # 与开发疑问记录265五·D46）
+        # 与.ai_changes/0.1/265五·D46）
         new_sq._instantiate_default_value_expressions(type_args)
         new_sq._refresh_import_name(template_import_name)
         # 参数与返回值变量的类型同样需要实例化（供清理代码等使用）
@@ -1356,7 +1356,7 @@ class SqDef(Definition):
     @_template_instantiation
     def instantiation_generic_method(self, method_decl: MethodName, template_cls: ClassName,
                                      type_args: dict[GenericArgument, TypeName]) -> "SqDef":
-        """将泛型方法实例化为具体方法（带自身泛型参数的方法，见开发疑问记录210二.12）。
+        """将泛型方法实例化为具体方法（带自身泛型参数的方法，见.ai_changes/0.1/210二.12）。
 
         method_decl: 实例化后的方法声明（C名与类型已由ClassName.get_generic_method
             按实例序号确定，其cls为实例化后的所属类）；
@@ -1364,7 +1364,7 @@ class SqDef(Definition):
         type_args: 从类型形参到类型实参的字典（含所属类的泛型参数与方法的泛型参数）。
         """
         new_sq: SqDef = deepcopy(self)
-        # 默认值表达式里"按需分配"的临时量按实例重新取名（见开发疑问记录247五·D3）
+        # 默认值表达式里"按需分配"的临时量按实例重新取名（见.ai_changes/0.1/247五·D3）
         new_sq._isolate_default_value_temporaries()
         new_sq._method_decl = method_decl
         new_sq._decl = method_decl.as_function()
@@ -1376,7 +1376,7 @@ class SqDef(Definition):
         new_sq._rets = [r.instantiation(r.name, type_args_with_cls) for r in new_sq._rets]
         new_sq._body = new_sq._body.instantiation(type_args_with_cls)
         # 默认值表达式同样按实例类型实例化（见_instantiate_default_value_expressions
-        # 与开发疑问记录265五·D46）
+        # 与.ai_changes/0.1/265五·D46）
         new_sq._instantiate_default_value_expressions(type_args_with_cls)
         # 语句块的新变量列表同样需要实例化（供清理代码使用）
         new_sq._body._new_variables = [v.instantiation(v.name, type_args_with_cls)
@@ -1398,7 +1398,7 @@ class SqDef(Definition):
 
         泛型函数体内的闭包属于此类：它没有自己的类型参数，但其参数、返回值与
         函数体中可以出现外层函数的泛型参数（如`auto f = sq(T[] x) -> (T[] r)
-        {...};`，见开发疑问记录193第4条的排查测试）。实例化外层函数时同样要按
+        {...};`，见.ai_changes/0.1/193第4条的排查测试）。实例化外层函数时同样要按
         实参替换这些类型，否则闭包体内的T会以占位类型进入生成的C代码。原先
         此处直接走instantiation_full_by_dict而报"Function is not generic."，
         泛型函数体内的闭包一律无法编译。
@@ -1408,11 +1408,11 @@ class SqDef(Definition):
         实参仍含泛型参数时（伪实例，其代码不输出）加"$pseudo"后缀。
         """
         new_sq: SqDef = deepcopy(self)
-        # 默认值表达式里"按需分配"的临时量按实例重新取名（见开发疑问记录247五·D3）
+        # 默认值表达式里"按需分配"的临时量按实例重新取名（见.ai_changes/0.1/247五·D3）
         new_sq._isolate_default_value_temporaries()
         new_sq._decl = new_sq._decl.instantiation(self._closure_instance_name(type_args), type_args)
         # 默认值表达式同样按外层实参实例化（见_instantiate_default_value_expressions
-        # 与开发疑问记录265五·D46）
+        # 与.ai_changes/0.1/265五·D46）
         new_sq._instantiate_default_value_expressions(type_args)
         new_sq._refresh_import_name()
         # 参数与返回值变量的类型同样需要实例化（供清理代码等使用）
@@ -1457,7 +1457,7 @@ class SqDef(Definition):
         """获取本定义是否为泛型方法（方法自身声明了泛型参数）。
 
         SqDef.is_generic对泛型类的所有方法都为真（其类型带有该类的泛型参数），
-        故不能用它判断泛型方法（见开发疑问记录102）。泛型方法按方法自身的类型
+        故不能用它判断泛型方法（见.ai_changes/0.1/102）。泛型方法按方法自身的类型
         实参实例化，在所属类的定义中不直接输出（见ClassDef._generic_method_defs）。
         """
         return self._method_decl is not None and self._method_decl.is_generic
@@ -1478,7 +1478,7 @@ class SqDef(Definition):
         return self._decl.name
 
     def _cleanup_variables(self, body_text: Optional[str] = None) -> list[VariableName]:
-        """获取函数退出时统一释放的变量（见开发疑问记录191第1条）。
+        """获取函数退出时统一释放的变量（见.ai_changes/0.1/191第1条）。
 
         除new_variables_ordered（本块内首次赋值的块外变量）外，还包含本函数体
         各语句直接声明的对象变量、以及它们经head_text声明的临时变量：这些变量
@@ -1486,9 +1486,9 @@ class SqDef(Definition):
         进入"最后一次使用"的释放点，只分配不释放。
 
         范围内只取本块直接声明的变量（body_statements会沿不引入C作用域的嵌套块
-        展开，从而越过函数体的包装块，见开发疑问记录196）：它们的C声明位于函数体
+        展开，从而越过函数体的包装块，见.ai_changes/0.1/196）：它们的C声明位于函数体
         自己的C块内，在本块末尾的清理标签处仍在作用域内；引入C作用域的嵌套块内
-        声明的变量由该块自行释放，不在此列（见开发疑问记录115）。返回值槽位不在
+        声明的变量由该块自行释放，不在此列（见.ai_changes/0.1/115）。返回值槽位不在
         此列——其所有权随返回值交给调用方；unsafe变量由用户手动管理内存，同样
         排除。
 
@@ -1496,7 +1496,7 @@ class SqDef(Definition):
             可能在表达式树中存在多个等价的对象（如toString的转换调用与原文的
             属性访问调用并存），只有被真正渲染到函数体中的那个其声明才会出现在
             body_text里；未渲染者的临时变量在清理处引用会生成未声明的变量
-            （见开发疑问记录196）。
+            （见.ai_changes/0.1/196）。
         """
         result: list[VariableName] = list(self._body.new_variables_ordered)
         seen: set[VariableName] = set(result)
@@ -1522,7 +1522,7 @@ class SqDef(Definition):
                 if body_text is not None and not _contains_c_identifier(body_text, var.name):
                     # 该变量的声明不在本函数体中（未被渲染的等价表达式对象）；
                     # 按完整标识符判断，子串判断会把`$$_N`误认为已在`$$_NN`中出现
-                    # （见开发疑问记录204五）
+                    # （见.ai_changes/0.1/204五）
                     continue
                 result.append(var)
         return result
@@ -1533,7 +1533,7 @@ class SqDef(Definition):
         return self
 
     def _c_part_texts(self) -> list[str]:
-        """收集本函数体内用户`cpart`块的原始文本（见开发疑问记录210二.5）。
+        """收集本函数体内用户`cpart`块的原始文本（见.ai_changes/0.1/210二.5）。
 
         常量折叠会把"只在cpart文本里被读写"的局部变量整个消解掉（声明与赋值
         都不输出），而cpart是用户手写的C文本、编译器插不进任何替代，被消解的
@@ -1566,7 +1566,7 @@ class SqDef(Definition):
         # 这些是文件作用域的静态包装/适配函数：同样含隐式`listener`形参，函数值/
         # 闭包的捕获释放还按裸名调用`free($$p)`。模块里有同名类/模块级变量/导入名
         # 时，文件作用域的改名宏会把两者改写掉（捕获释放被改成对整型变量的调用，
-        # 实测`int32 free` + 绑定方法值/闭包，见开发疑问记录260五·A2的续例）。
+        # 实测`int32 free` + 绑定方法值/闭包，见.ai_changes/0.1/260五·A2的续例）。
         # 与函数定义同一保护（见_macro_guarded_source）：隐式形参与库函数名
         # 无条件列入，用户形参/局部量在这里不出现，列入也不影响输出。
         return self._macro_guarded_source("\n".join(results))
@@ -1591,7 +1591,7 @@ class SqDef(Definition):
         # （_arg_names）、默认形参表（default_params的键）都是C名，本函数的调用点
         # 给出的却是**源码名**（见global_parser的SET_DEFAULT_PARAM命令）。故先过
         # 同一改名再查表，否则`fn g(int long = 5)`会误报"Parameter 'long' is not
-        # a default parameter."（内部错误，见开发疑问记录220转来的agPseudo报告）。
+        # a default parameter."（内部错误，见.ai_changes/0.1/220转来的agPseudo报告）。
         # 报错文本仍用源码名：改名是C层的事，不该出现在给用户的消息里。
         source_name: str = param_name
         param_name = mangle_bare_c_name(param_name)
@@ -1604,7 +1604,7 @@ class SqDef(Definition):
         # 默认值里的"重载名占位"（`fn f(int32 x, (int32) -> (uint64) g = h)`的h）
         # 按形参的**声明类型**解析（第279轮审计补）：默认值的命令流里只有值、
         # 没有"赋值目标"，占位原先无人解析，随后的 used_variables 检查/渲染
-        # 就按"重载名不能当值用"报错（开发疑问记录83二.7的收口）。声明侧存储
+        # 就按"重载名不能当值用"报错（.ai_changes/0.1/83二.7的收口）。声明侧存储
         # 变量的类型就是形参声明类型；泛型函数的默认值在模板上解不出，由
         # _instantiate_default_value_expressions在实例化后按具体类型再解。
         # 必须放在下面任何一处取用默认值之前（DeferredOverloadRef的接口一律
@@ -1624,7 +1624,7 @@ class SqDef(Definition):
         # 那里形参在C里也没有名字可用：引用同一形参表里的形参会生成引用未声明
         # 标识符的C代码；若模块里恰好有同名全局变量，则那个引用会静默改读全局
         # 变量（实测 f(5)=504 而非按 a=5 求值的506），两种结果都不是语言语义
-        # （见开发疑问记录205）。故编译期拒绝，而不把默认值求值推迟到函数入口：
+        # （见.ai_changes/0.1/205）。故编译期拒绝，而不把默认值求值推迟到函数入口：
         # 后者要让调用约定同时承载"按位传入默认值"与"入口处求值"两种形态（实参与
         # 形参的对应、默认值之间的求值顺序、默认值引用自身等都要另行规定）。
         # 只按形参名匹配：形参对象是LocalVariableName且名即源码名，模块级全局变量
@@ -1641,7 +1641,7 @@ class SqDef(Definition):
                     f"before the function body is entered, where parameters are not bound yet.",
                     default_value.src_info)
         # 默认值里的**模块级变量读取**同样参与"模块级变量先用后声明"检查
-        # （见开发疑问记录221二.14）：默认值的求值位置是模块初始化文本
+        # （见.ai_changes/0.1/221二.14）：默认值的求值位置是模块初始化文本
         # （见_get_default_params_init，经global_init_text渲染进模块的__global__），
         # 与模块级语句一样按源码顺序求值，读到声明在后的模块级变量时读到的还是
         # 零值——实测`class Helper { fn c(int x = a) ... }`（a声明在类之后）
@@ -1675,13 +1675,13 @@ class SqDef(Definition):
         含闭包捕获的外层变量（_body.used_variables并入_used_outer_variables）：
         捕获变量由闭包体读取，必须计入本定义的读取集合，否则外层函数体的依赖
         排序（FnBlockStmt._sort_stmt）会把捕获变量的声明语句当作"结果无人使用"
-        而丢弃，生成的C代码引用未声明的变量（见开发疑问记录194末尾第2条）。
+        而丢弃，生成的C代码引用未声明的变量（见.ai_changes/0.1/194末尾第2条）。
         """
         return self._body.used_variables - set(self._args)
 
     @property
     def module_init_used_variables(self) -> set[VariableName]:
-        """获取默认形参值在模块初始化期读取的变量（开发疑问记录249二.1）。
+        """获取默认形参值在模块初始化期读取的变量（.ai_changes/0.1/249二.1）。
 
         默认值由_get_default_params_init渲染进模块的`__global__`（源码位置），
         它在求值时读取的模块级变量（例如模块级async变量）必须先等到值就绪；
@@ -1695,12 +1695,12 @@ class SqDef(Definition):
 
     @property
     def module_init_expressions(self) -> list[Expression]:
-        """获取默认形参值表达式（开发疑问记录250二.8的间接读取分析）。"""
+        """获取默认形参值表达式（.ai_changes/0.1/250二.8的间接读取分析）。"""
         return list(self._default_params.values())
 
     def _instantiate_default_value_expressions(
             self, type_args: dict[GenericArgument, TypeName]) -> None:
-        """按实例的具体类型实例化默认值表达式本身（见开发疑问记录265五·D46）。
+        """按实例的具体类型实例化默认值表达式本身（见.ai_changes/0.1/265五·D46）。
 
         泛型定义的默认值表达式`Box::<T>()`在模板上引用类型形参T；各实例化路径
         原先只实例化了`_decl`（含默认形参**存储**的类型）、形参/返回值与函数体，
@@ -1719,14 +1719,14 @@ class SqDef(Definition):
             # 默认值里的"重载名占位"在模板上解不出时（形参类型含泛型参数，
             # 如`fn f::<T>(T x, (T) -> (uint64) g = h)`），此处按**实例化后**
             # 的形参声明类型再解一次（第279轮审计补；与set_default_param的
-            # 模板期解析同一机制，见开发疑问记录84）。
+            # 模板期解析同一机制，见.ai_changes/0.1/84）。
             declared_storage: VariableName = self._decl.default_params[k]
             _resolve_deferred_value_overloads(v, [declared_storage])
             resolved[k] = v.instantiation(type_args)
         self._default_params = resolved
 
     def _isolate_default_value_temporaries(self) -> None:
-        """泛型实例化后清空默认值表达式里按需分配的临时量缓存（见开发疑问记录
+        """泛型实例化后清空默认值表达式里按需分配的临时量缓存（见.ai_changes/0.1/
         247五·D3 与 _reset_default_expression_lazy_names）。
 
         必须在实例化副本上、首次渲染之前调用：这样每个实例渲染默认值外层定义
@@ -1749,7 +1749,7 @@ class SqDef(Definition):
     def _get_default_params_init(self) -> str:
         """获取函数的默认参数初始化文本。
 
-        每个形参的初始化整段包在一对花括号里（见开发疑问记录247五·D3）：泛型
+        每个形参的初始化整段包在一对花括号里（见.ai_changes/0.1/247五·D3）：泛型
         实例化是 deepcopy 模板定义，默认值表达式里的临时量C名（StringLiteral/
         数组/元组字面量在构造时、含调用的默认值在首次渲染时从符号表计数器取的
         字符串）随副本原样保留；同一模块的两个实例把各自的初始化都渲染进同一个
@@ -1759,7 +1759,7 @@ class SqDef(Definition):
         临时量的所有权/释放口径不变（这些初始化文本不登记按变量释放）。
         """
         if self._decl.type.is_generic:
-            # 泛型**模板**的默认值不渲染（开发疑问记录261五·D4）：模板定义在
+            # 泛型**模板**的默认值不渲染（.ai_changes/0.1/261五·D4）：模板定义在
             # 模块完成时被剥离，其默认值存储不生成，各实例按实例化后的形参类型
             # 各自渲染。原先模板也渲染一次，默认值里的空数组字面量按模板形参
             # `T[]` 推断，随后请求`T$$array`的析构函数——编译器以
@@ -1770,7 +1770,7 @@ class SqDef(Definition):
         for k in self._decl.default_params:
             target: VariableName = self._decl.default_params[k]
             default_value: Expression = self._default_params[k]
-            # 默认值的类型适配（见开发疑问记录247五·D3附带缺陷）：数组/元组字面量
+            # 默认值的类型适配（见.ai_changes/0.1/247五·D3附带缺陷）：数组/元组字面量
             # 按形参的**声明类型**改写元素/成员，非字面量的数组/元组值按目标类型
             # 逐元素/逐成员转换——与普通调用点的CallOp同一口径。改前只做浮点→整型
             # 助手，`fn g::<T>(T x, uint8[] data = [1, 2])`的默认值把int32[]字面量
@@ -1782,7 +1782,7 @@ class SqDef(Definition):
             default_value = convert_array_argument(default_value, target.type, self._symbol_table)
             # 默认值同样在add_def时就渲染（早于Project.optimize）：先折叠一次，
             # 使`[] == []`/`[].toString()`等形状按字面量输出（见ConstDef.finish
-            # 与开发疑问记录263）。折叠结果是新对象，写回默认参数表
+            # 与.ai_changes/0.1/263）。折叠结果是新对象，写回默认参数表
             optimized_default: Expression = default_value.optimize()
             if optimized_default is not default_value:
                 self._default_params[k] = optimized_default
@@ -1800,7 +1800,7 @@ class SqDef(Definition):
             # 默认值的物化是模块全局初始化里的一次赋值（`$$default$<形参> = <值>`）：
             # 目标变量的类型是形参的**声明类型**，而被调方（或表达式）给出的是
             # float64等来源类型。被调方返回float64、形参声明为int时，原先按C隐式
-            # 转换直接赋值——NaN/越界是UB（-O0下zig直接panic，见开发疑问记录232三）。
+            # 转换直接赋值——NaN/越界是UB（-O0下zig直接panic，见.ai_changes/0.1/232三）。
             # 故与其它注入点同一处理：浮点->整型走运行期检查助手（常量可判定时
             # float_int_convert_text按编译错误报出），语句末尾的异常同步由
             # CStmt._exc_sync_text按助手名前缀补出。
@@ -1815,7 +1815,7 @@ class SqDef(Definition):
         """向函数体**最末尾**追加一段代码文本（在add_extra_body_text之后）。
 
         模块初始化函数用它放置模块级async变量的等待点：等待必须在模块级语句
-        全部执行之后（开发疑问记录248二.1的答复"定义在该模块初始化的最后"），
+        全部执行之后（.ai_changes/0.1/248二.1的答复"定义在该模块初始化的最后"），
         而_extra_body_texts在Project的不动点迭代里还会继续追加（跨模块泛型实例
         的静态属性/默认值初始化），故两者分开存放、本表最后渲染。
         """
@@ -1823,7 +1823,7 @@ class SqDef(Definition):
             self._tail_body_texts.append(text)
 
     def add_extra_body_text(self, text: str) -> None:
-        """向同步函数体末尾追加一段代码文本（见开发疑问记录197二.9的同类问题）。
+        """向同步函数体末尾追加一段代码文本（见.ai_changes/0.1/197二.9的同类问题）。
 
         模块的__global__在SourceFile.finish时即已生成并冻结，而跨模块泛型实例的
         初始化文本要到Project级的不动点迭代（refresh_generic_instances）才产生：
@@ -1842,7 +1842,7 @@ class SqDef(Definition):
         实例的$$vtable初始化必须**先于**模块级语句执行——模块级语句可以直接构造
         该实例并调用其方法（`Box::<int> box(4); int v = box.get();`写在模块级），
         按$vfunc分派会读到尚未初始化的（全NULL的）虚函数表而崩溃（实测
-        `applying zero offset to null pointer`，见开发疑问记录219五）。
+        `applying zero offset to null pointer`，见.ai_changes/0.1/219五）。
         类静态属性与函数默认值的初始化文本仍留在末尾（add_extra_body_text）：
         它们读到的是模块级变量**定值之后**的值，挪到开头会改变求值结果。
 
@@ -1861,14 +1861,14 @@ class SqDef(Definition):
         状态分发给函数体内除函数体块自身以外的各语句（见TempHoistContext）：
         嵌套块渲染时据此把临时变量的声明交给函数体作用域输出。每次渲染都新建
         并在渲染结束后清除：同一批语句会被另一个函数（父类构造初始化函数）
-        再渲染一次，残留的状态会让声明落到错误的函数里（见开发疑问记录197）。
+        再渲染一次，残留的状态会让声明落到错误的函数里（见.ai_changes/0.1/197）。
 
         尾递归函数的提升是为了让"循环回跳清理"能释放嵌套块内声明的对象
-        （goto跳过了这些块的末尾，见开发疑问记录197二.4）；普通函数同样需要
+        （goto跳过了这些块的末尾，见.ai_changes/0.1/197二.4）；普通函数同样需要
         分发：块内临时变量的声明原本就地输出在函数体中间，其前面的语句一旦发生
         异常跳转（`if ($$exc) goto $$N;`），跳转就跃过这些声明与初值，而函数
         退出处的统一释放仍引用它们，读到未初始化的栈值（clang的
-        -Wsometimes-uninitialized据此告警，见开发疑问记录209）。两种情形都由
+        -Wsometimes-uninitialized据此告警，见.ai_changes/0.1/209）。两种情形都由
         嵌套块把声明交给函数头输出（见BlockStmt._inner_text）。
         """
         hoist: TempHoistContext = TempHoistContext()
@@ -1953,7 +1953,7 @@ class SqDef(Definition):
         文件作用域（SqDef.outer_text），而模块头文件里的改名宏
         （`#define M main$M`，M是模块级类/全局）在文件作用域是生效的——
         用形参名作字段会被宏改写，而函数体内（宏保护区内）的同名标识符指向
-        形参，两边对不上（`no member named 'M'`，见开发疑问记录259五·2）。
+        形参，两边对不上（`no member named 'M'`，见.ai_changes/0.1/259五·2）。
         位置名含`$`，用户标识符与改名宏都不可能与之相同。
         """
         decl: FunctionName = self._decl
@@ -1967,7 +1967,7 @@ class SqDef(Definition):
     def _delegation_support_text(self) -> str:
         """获取方法入口"代为执行"所需的文件作用域辅助文本（不适用时空串）。
 
-        跨线程调用不再拒绝，而是把整个调用转交给所有者线程（开发疑问记录
+        跨线程调用不再拒绝，而是把整个调用转交给所有者线程（.ai_changes
         63二·1的答复(c)与259三.1）：方法入口在**调用方线程**上把形参（含返回
         槽位指针）复制进一个栈上的实参结构体，再经viola$threads$delegateCall
         提交给所有者线程并阻塞等待。适配函数（本函数生成的thunk）在所有者线程
@@ -2008,7 +2008,7 @@ class SqDef(Definition):
     def _ownership_guard_text(self) -> str:
         """获取wrapper/unsafe类方法入口的"线程所有权"处理文本（不适用时空串）。
 
-        依据开发疑问记录258二·1与63二·1的答复（对象绑定到创建它的线程、方法
+        依据.ai_changes/0.1/258二·1与63二·1的答复（对象绑定到创建它的线程、方法
         必须由该线程完成）：实例方法在**入口**比较对象记录的创建线程令牌
         （$ownerThread，由构造函数写入）与当前线程的令牌。不同则**把整个调用
         委托给所有者线程执行并阻塞等待**（actor式代为执行，见259三.1）——
@@ -2070,7 +2070,7 @@ class SqDef(Definition):
         GlobalDef（模块的全局初始化函数）与普通sq共用本方法：二者的差异只有
         "无返回值槽位、无尾递归、无异步包装体"，以及"模块级变量不在本函数退出处
         释放"（见is_global_init）。原先GlobalDef自行拼装函数体，同一个改动要在
-        两处各做一次（见开发疑问记录199二.5）。
+        两处各做一次（见.ai_changes/0.1/199二.5）。
 
         :param name_override: 非None时以该名字渲染本函数（形参表不变）。析构函数
             用它把"体"渲染进`$__del__super`链，见DestructorDef。
@@ -2095,9 +2095,9 @@ class SqDef(Definition):
             define_name = define_name[:-1] + ", void *$$capture)"
         # 嵌套块（源码`{}`块、if/try各分支体）内声明的调用结果临时变量，其C声明
         # 位于该嵌套C块内：函数末尾的统一释放引用不到它们，尾递归函数的循环回跳
-        # 又跳过了这些块的末尾，故每轮迭代泄漏一次（见开发疑问记录196第4条c）。
+        # 又跳过了这些块的末尾，故每轮迭代泄漏一次（见.ai_changes/0.1/196第4条c）。
         # 渲染函数体前把提升状态分发给体内各语句，由嵌套块交出声明文本与被释放的
-        # 变量（见TempHoistContext与开发疑问记录197一.3）
+        # 变量（见TempHoistContext与.ai_changes/0.1/197一.3）
         hoist: TempHoistContext = self._setup_temp_hoist()
         try:
             # 函数体文本先生成，函数级统一释放据其过滤临时变量（见_cleanup_variables）
@@ -2105,7 +2105,7 @@ class SqDef(Definition):
         finally:
             # 提升状态只对本次渲染有效：同一批语句还会被父类构造初始化函数
             # （super_init_source）再渲染一次，残留的状态会让那次渲染的声明
-            # 落到本次的文本里（见开发疑问记录197）
+            # 落到本次的文本里（见.ai_changes/0.1/197）
             self._clear_temp_hoist()
         hoisted_head_text: str = "\n".join(hoist.head_texts)
         rendered_text: str = body_text if hoisted_head_text == "" else hoisted_head_text + "\n" + body_text
@@ -2114,16 +2114,16 @@ class SqDef(Definition):
         # 提升是为了让循环回跳能释放它们（见TempHoistContext）。不并入函数退出处的
         # 统一释放——它们的释放点仍在各自块内，函数退出处再加一份会改变既有代码的
         # 释放时机（实测在异常路径上会重复释放已交给listener的对象，
-        # 见开发疑问记录197一.3）。
+        # 见.ai_changes/0.1/197一.3）。
         loop_cleanup_vars: list[VariableName] = list(cleanup_vars)
         for var in hoist.variables:
             # 与_cleanup_variables同样按已渲染的文本过滤：未被渲染的等价表达式
             # 对象其变量没有C声明，在此引用会生成未声明的标识符。判据同样是
-            # "完整标识符出现"（见开发疑问记录204五）
+            # "完整标识符出现"（见.ai_changes/0.1/204五）
             if var in loop_cleanup_vars or not _contains_c_identifier(rendered_text, var.name):
                 continue
             loop_cleanup_vars.append(var)
-        # 尾递归函数：对象形参槽位自持一份（见开发疑问记录204五）。
+        # 尾递归函数：对象形参槽位自持一份（见.ai_changes/0.1/204五）。
         # 形参本是借用的（调用点不retain、被调方不释放），但尾递归把调用变成了
         # 循环回跳，而回跳处要"释放槽位旧份额、retain新份额"（见
         # TailRecursiveCall.front_text）：槽位必须始终持有一份，否则回跳处的
@@ -2139,13 +2139,13 @@ class SqDef(Definition):
             ]
             cleanup_vars = cleanup_vars + tail_object_params
         # 尾递归函数的循环入口标签：标签与空语句的拼写由label_text统一给出
-        # （见其说明与开发疑问记录206二.9(c)）
+        # （见其说明与.ai_changes/0.1/206二.9(c)）
         head_text: str = self._body.head_text or ""
         if self._body.tail_recursive_mark is not None:
             # 循环入口标签与"记下A栈深度"的语句。记深度是为了补上被跳过的弹栈：
             # 循环回跳越过若干语句的弹栈，每轮迭代因此在A栈（回溯标记栈）上多
             # 留下若干标记，长循环持续增长（实测每轮3个，100万轮后由3涨到
-            # 3000008，见开发疑问记录203）；循环回跳清理据此弹回入口深度。
+            # 3000008，见.ai_changes/0.1/203）；循环回跳清理据此弹回入口深度。
             # 记深度位于循环入口标签之后，每轮迭代都会重新执行；由于清理已把
             # 深度恢复为记下的值，重新记下的值与上一轮相同
             depth_stmt: str = (f"\n\tviola$lang$uint32 {TAIL_DEPTH_VAR} = "
@@ -2159,7 +2159,7 @@ class SqDef(Definition):
                 label_text(self._body.tail_recursive_mark[:-1]) + depth_stmt
         if is_global_init:
             # 模块的全局初始化函数：无返回值槽位、无尾递归，模块级变量的存储
-            # 属于模块（见_constants与开发疑问记录167），不在本函数退出处释放。
+            # 属于模块（见_constants与.ai_changes/0.1/167），不在本函数退出处释放。
             # 函数体只有C语句，头文本与提升声明恒为空，故空项直接跳过
             # （与改动前的输出一致）
             # 宏保护与普通sq同一口径（见_macro_guarded_source）：模块头文件里
@@ -2167,7 +2167,7 @@ class SqDef(Definition):
             # 文件后这些宏对紧随其后的`__global__`定义同样生效——模块级变量
             # 恰叫`listener`时，隐式形参`Listener *listener`被改写成
             # `main$listener`（与同名全局量类型冲突，C报"assigning to
-            # 'Listener *' from 'int'"，见开发疑问记录260五·A2的续例）。
+            # 'Listener *' from 'int'"，见.ai_changes/0.1/260五·A2的续例）。
             # 本函数没有用户形参/局部量（候选表为空），保护表来自隐式形参。
             return self._macro_guarded_source("\n".join([
                 define_name + " {",
@@ -2209,26 +2209,26 @@ class SqDef(Definition):
             # 统一释放外，还需一份"循环回跳清理"——尾递归调用先跳到该处释放
             # 本轮声明的对象，再由该处跳回函数体开头；直接跳回开头会让每轮
             # 迭代声明的对象全部泄漏，而return语句跳转的$$cleanup位于其后，
-            # 不会经过这里（见开发疑问记录196第4条c）
+            # 不会经过这里（见.ai_changes/0.1/196第4条c）
             sync_text += [
                 f"\tgoto {FUNCTION_CLEANUP_LABEL};",
                 label_text(self._body.tail_recursive_mark[:-1] + TAIL_RECURSIVE_CLEANUP_SUFFIX),
                 # 本函数尚未等待的监听器在此等待：循环回跳跳过了其后的等待语句，
-                # 异步任务的监听器与调用结构体每轮会泄漏一次（见开发疑问记录
+                # 异步任务的监听器与调用结构体每轮会泄漏一次（见.ai_changes/0.1/
                 # 199二.1）。等待须位于释放之前——异步任务可能仍在使用本轮的
                 # 局部对象
                 *self._loop_listener_wait_texts(hoist.visible_names),
                 CleanupBlock(self._src_info, self._symbol_table, self._var_states,
                              loop_cleanup_vars, jump_label=None).text,
                 # 把A栈（回溯标记栈）弹回循环入口的深度：本轮迭代中被跳过的
-                # 弹栈在此补齐（见TAIL_DEPTH_VAR与开发疑问记录203）
+                # 弹栈在此补齐（见TAIL_DEPTH_VAR与.ai_changes/0.1/203）
                 f"\twhile ({STACK_A_SIZE_FUNC}(listener->currentThreadId) > {TAIL_DEPTH_VAR})"
                 f" {{ {STACK_A_POP_FUNC}(listener->currentThreadId); }}",
                 # 回跳之前再查一次在飞异常：本段（监听器等待与返回值取回、局部量
                 # 释放）里的转换失败或析构上报若被忽略，回跳会照常执行下一轮的
                 # 第一条语句（乃至重新入队一个任务），异常要到下一轮某条语句末尾
                 # 才被取出——实测"取回转换失败"与"析构在回跳清理里抛出"两种形状
-                # 都因此多跑一轮、同一条错误报两次（主+suppressed，见开发疑问记录
+                # 都因此多跑一轮、同一条错误报两次（主+suppressed，见.ai_changes/0.1/
                 # 234五）。跳到函数级清理标签与正常退出同路（等待/释放都有守卫，
                 # 重复执行为空操作）
                 f"\tif ($$exc) goto {FUNCTION_CLEANUP_LABEL};",
@@ -2254,7 +2254,7 @@ class SqDef(Definition):
         return self._macro_guarded_source("\n".join(text))
 
     def _macro_protected_names(self) -> list[tuple[str, str]]:
-        """获取本函数的C文本需要按重命名宏保护的名字（开发疑问记录253二.4）。
+        """获取本函数的C文本需要按重命名宏保护的名字（.ai_changes/0.1/253二.4）。
 
         形参、返回值槽位与函数体内声明的局部量在C里用**裸源码名**（嵌套块的
         唯一名与C关键字改名含`$`，不会与宏同名）。导入的类/模块级常量与本模块
@@ -2263,7 +2263,7 @@ class SqDef(Definition):
         因而被宏改写，进而遮蔽函数体内对`helper$Foo`类型的引用（C报"must use
         'struct' tag..."）。
 
-        用户答复（57.txt二.4）"将`$`视为特殊字符处理"：源码标识符不允许`$`
+        用户答复（252.txt二.4）"将`$`视为特殊字符处理"：源码标识符不允许`$`
         （词法已拒绝），故宏名恒为无`$`的裸名；这里找出与宏同名的、C名恰好
         等于源码名的局部量，在函数文本外`#undef`它们、文本后按目标C名恢复。
 
@@ -2307,7 +2307,7 @@ class SqDef(Definition):
         # 变量恰叫`free`时，文件作用域的`#define free main$free`会把**生成的
         # 清理/复制代码**里的`free($$N)`改写成对用户的整型变量取调用（C报
         # "called object type 'int' is not a function"，实测`int32 free` + wrapper
-        # 局部量，见开发疑问记录260五·A2的续例）；`pow`/`fmod`/`memcpy`/`memset`
+        # 局部量，见.ai_changes/0.1/260五·A2的续例）；`pow`/`fmod`/`memcpy`/`memset`
         # 分别用于浮点运算、对象副本与数组构造。用户变量的C名已带`$c`、不受宏
         # 影响（见mangle_bare_c_name），但**生成代码的裸调用**受，故这几个名字
         # 不能靠上面的候选循环，须无条件列出。
@@ -2347,7 +2347,7 @@ class SqDef(Definition):
             frame_depth_record_text(),
             # 异步任务开始执行时压入B栈（记录发起线程与目标线程），
             # 结束时退栈；退栈放在$$cleanup标签之后，使正常返回与异常
-            # 跳转两条路径都恰好退栈一次（见开发疑问记录87）
+            # 跳转两条路径都恰好退栈一次（见.ai_changes/0.1/87）
             f"\t{STACK_B_PUSH_FUNC}(listener->currentThreadId);",
             self._async_body.text,
             label_text(FUNCTION_CLEANUP_LABEL),
@@ -2366,7 +2366,7 @@ class SqDef(Definition):
             closure_args_tuple: TupleTypeName = TupleTypeName(self._src_info, self._decl.arg_types + [VOID_PTR])
             closure_rets_tuple: TupleTypeName = TupleTypeName(self._src_info, self._decl.ret_types)
             # 元组形参用含$的内部名：用户形参可能就叫params/returns
-            # （见AsyncFuncName._tuple_define_name与开发疑问记录260五·A3）
+            # （见AsyncFuncName._tuple_define_name与.ai_changes/0.1/260五·A3）
             return f"void {self._decl.name}$async({closure_args_tuple.c_calling_name} $$params, " \
                    f"{closure_rets_tuple.c_calling_name} $$returns, {LISTENER_T} *listener)"
         return self._decl.as_async().as_define_name()
@@ -2385,14 +2385,14 @@ class SqDef(Definition):
             async_arg_names = self._decl.arg_names
         arg_tuple_name: TupleTypeName = TupleTypeName(self._src_info, async_arg_types)
         ret_tuple_name: TupleTypeName = TupleTypeName(self._src_info, self._decl.ret_types)
-        # 元组形参用含$的内部名，避免遮蔽用户形参（见开发疑问记录260五·A3）
+        # 元组形参用含$的内部名，避免遮蔽用户形参（见.ai_changes/0.1/260五·A3）
         arg_unpack_expr: UnpackExpr = UnpackExpr(self._src_info, self._symbol_table,
                                                  VariableRef(self._src_info, self._symbol_table, LocalVariableName(
                                                      self._src_info, "$$params", arg_tuple_name
                                                  )))
         # 实参元组由调用方持有（等待之后才释放），本包装体只借用其成员：
         # 取用时不计数、退出时也不释放。计数会使包装体多持有一份而永不释放
-        # （包装体不生成任何释放语句），对象因此从不回收（见开发疑问记录193）
+        # （包装体不生成任何释放语句），对象因此从不回收（见.ai_changes/0.1/193）
         arg_unpack_expr.set_borrow_members()
         arg_unpack_stmt: DeclStmt = DeclStmt(self._src_info, self._symbol_table, self._var_states, self._namespace)
         arg_unpack_stmt.set_var_value(arg_unpack_expr)
@@ -2428,8 +2428,8 @@ class SqDef(Definition):
             sync_call_params_text += ", $$capture"
         # 同步调用后刷新本包装体的异常缓存：被调函数抛出且未捕获的异常
         # 记录在其listener中，需要刷新才能被下方的catch感知，进而记入
-        # 本任务的listener供调用方取回（见开发疑问记录84）。合并口径与同步
-        # 调用点一致（见symbol.sync_exc_text与开发疑问记录216二.10）
+        # 本任务的listener供调用方取回（见.ai_changes/0.1/84）。合并口径与同步
+        # 调用点一致（见symbol.sync_exc_text与.ai_changes/0.1/216二.10）
         sync_call_text: str = f"\t{self._decl.name}({sync_call_params_text});\n" \
                               + symbol_module.sync_exc_text("\t")
         # 将返回值写回返回元组，供调用方在waitListener之后取回
@@ -2440,7 +2440,7 @@ class SqDef(Definition):
         ]
         try_stmt: TryStmt = TryStmt(self._src_info, self._symbol_table, self._var_states)
         try_inner: CStmt = CStmt(self._src_info, self._symbol_table, self._var_states)
-        # 编译器生成的语句（见statement._GENERATED_STMT_TYPES与开发疑问记录209）：
+        # 编译器生成的语句（见statement._GENERATED_STMT_TYPES与.ai_changes/0.1/209）：
         # 按CStmt类型一律跳过已取消，生成语句须自行置位
         try_inner._is_generated = True
         # 解包语句的临时变量（params/returns元组指针）声明在head_text中，需一并输出。
@@ -2469,16 +2469,16 @@ class SqDef(Definition):
         catch_stmt.set_except_decl(catch_var)
         catch_inner: BlockStmt = BlockStmt(self._src_info, self._symbol_table, self._var_states)
         # 原先在此处perror(exc.what())向stderr报告，再把异常交回等待方；等待方
-        # 取回后交给catch块，被catch者因而被报告两次（见开发疑问记录197一.4）。
+        # 取回后交给catch块，被catch者因而被报告两次（见.ai_changes/0.1/197一.4）。
         # "异常被处理"指最终被catch块捕获，故不预先打印：未被任何catch块捕获的
         # 异常由程序入口（__main__.c）在取回后报告。
         catch_inner_assign: CStmt = CStmt(self._src_info, self._symbol_table, self._var_states)
-        # 编译器生成的语句（见开发疑问记录209）
+        # 编译器生成的语句（见.ai_changes/0.1/209）
         catch_inner_assign._is_generated = True
         # 交给等待方的那一次持有：捕获（CatchStmt）把$$exc持有的那一次计数转给了
         # exc，收尾释放归还的正是它；此处把异常重新发布到listener->exception供
         # waitListener取回，是另一次持有，故先retain——否则收尾释放会把仍在
-        # listener->exception上的对象析构掉，等待方取回悬垂指针（见开发疑问记录206一）。
+        # listener->exception上的对象析构掉，等待方取回悬垂指针（见.ai_changes/0.1/206一）。
         catch_inner_assign.set_text(retain_text("exc") + "\nlistener->exception = exc;")
         catch_inner.add_stmt(catch_inner_assign)
         catch_inner.finish()
@@ -2516,7 +2516,7 @@ def _walk_statements_with_pending(root: Statement):
     与_walk_statements同一做法，区别是递归时连instance字段里装着的
     set/frozenset/tuple/dict也一并展开：fn函数体（FnBlockStmt）把排序**前**的
     原始语句放在_stmt_set（一个set）里，排序后丢弃的语句只在那里还找得到
-    （见_check_member_assignments与开发疑问记录224二.4）。
+    （见_check_member_assignments与.ai_changes/0.1/224二.4）。
     """
     stack: list[Statement] = [root]
     seen: set[int] = set()
@@ -2536,7 +2536,7 @@ def _walk_statements_with_pending(root: Statement):
 
 
 def _static_prop_has_c_definition(prop: VariableName) -> bool:
-    """判断静态属性是否生成C存储、extern与初始化代码（见开发疑问记录242二.7(c)）。
+    """判断静态属性是否生成C存储、extern与初始化代码（见.ai_changes/0.1/242二.7(c)）。
 
     类型不是"完全具体"（**递归**判据，见symbol.type_is_fully_concrete_deep）的
     静态属性不生成：自嵌套泛型族更深层的实例（"未展开的泛型实例壳"，见
@@ -2558,7 +2558,7 @@ def _member_release_texts(this_name: str, cls: ClassName, src_info: SourceInfo,
     析构函数（DestructorDef._member_free_text）与构造函数失败清理
     （ConstructorDef._failure_cleanup_text）共用本函数，使**"哪些成员被释放"
     只有一处口径**：构造失败清理必须释放析构函数会释放的那一批成员，多一个
-    会双重释放，少一个会泄漏（见开发疑问记录220一.19的答复）。
+    会双重释放，少一个会泄漏（见.ai_changes/0.1/220一.19的答复）。
 
     :param this_name: 指向实例的C表达式（析构函数为`_this`，构造失败清理为`_thisObj`）。
     :param indent: 每条语句的基础缩进（析构入口为两个制表符，构造失败清理为一个）。
@@ -2566,14 +2566,14 @@ def _member_release_texts(this_name: str, cls: ClassName, src_info: SourceInfo,
     释放实例属性（含继承自父类的，见ordered_properties）：静态属性是模块级
     全局变量，不是结构体成员。析构经$$vtable按对象的实际类型分派（虚析构），
     每个对象只会执行最派生类的析构函数一次，故此处释放整条继承链上的成员
-    不会重复释放（见开发疑问记录170(a)）。
+    不会重复释放（见.ai_changes/0.1/170(a)）。
     unsafe成员不参与引用计数：其内存由用户手动管理（手册"unsafe与wrapper"），
-    故既不retain也不release（见开发疑问记录191第4条）。
+    故既不retain也不release（见.ai_changes/0.1/191第4条）。
     """
     properties_to_free: list[VariableName] = list(
         filter(lambda y: y.is_object and not y.is_static and not y.is_unsafe
                # 不产生C定义的泛型类型做成员时没有析构实现（见symbol.
-               # GenericTable.get_cls_instance与开发疑问记录240五/D1）：包括
+               # GenericTable.get_cls_instance与.ai_changes/0.1/240五/D1）：包括
                # "未展开的泛型实例壳"（自嵌套泛型族的更深层实例），以及伪实例
                # （Box::<T>）与实参含伪实例的实例（模板成员`Box::<Box::<T>>`
                # 在模板类自己的析构里就是这种类型，见type_is_fully_concrete_deep）。
@@ -2587,14 +2587,14 @@ def _member_release_texts(this_name: str, cls: ClassName, src_info: SourceInfo,
     free_texts: list[str] = []
     for x in properties_to_free:
         # 类结构体的成员名为属性的c_self_name（与结构体字段定义一致，成员名
-        # 与C关键字同名时加了后缀，见开发疑问记录209二.7），访问时需要通过
+        # 与C关键字同名时加了后缀，见.ai_changes/0.1/209二.7），访问时需要通过
         # 实例指针
         prop_var: LocalVariableName = LocalVariableName(
             src_info, f"{this_name}->{x.c_self_name}", x.type
         )
         # 成员的静态类型可能是成员对象实际类型的基类：释放时调用静态类型的
         # 析构函数，由其按对象的$$vtable转交实际类型的析构函数（虚析构，
-        # 见开发疑问记录170(a)），故此处无需分派
+        # 见.ai_changes/0.1/170(a)），故此处无需分派
         attr_op: AttrOp = AttrOp(src_info, symbol_table)
         attr_op.set_attr("__del__")
         attr_op.set_caller(VariableRef(src_info, symbol_table, prop_var))
@@ -2605,9 +2605,9 @@ def _member_release_texts(this_name: str, cls: ClassName, src_info: SourceInfo,
             # 结构体指针，元组的C层表示是按元素类型单态化的结构体（其方法表里
             # 只有编译器生成的析构，见_get_tuple_del_method）。按`成员.__del__()`
             # 构造调用会在方法解析处失败：函数值报"Variable to get attribute is
-            # not a class type"（见开发疑问记录200），元组报"Method not found:
+            # not a class type"（见.ai_changes/0.1/200），元组报"Method not found:
             # (…).__del__()"（元组类型的C名含点号与元素类型名，无法作为类名解析，
-            # 见开发疑问记录204五）。释放统一走destructor_name给出的固定入口：
+            # 见.ai_changes/0.1/204五）。释放统一走destructor_name给出的固定入口：
             # 函数值经运行库释放，元组经viola$collections$Tuple$__del__转交其
             # $del成员指向的、按元素类型单态化的析构函数——与元组局部变量的
             # 释放同一做法（见statement.py的DeferredReleaseStmt）
@@ -2646,9 +2646,9 @@ class ConstructorDef(SqDef):
         :param cls_name: 类名。
         :param arg_types: 参数类型列表。
         :param is_default: 本构造函数是否为编译器为"无自定义__new__且无动态属性"
-            的类补的默认构造函数（见开发疑问记录196二.3）：此时若无动态属性的
+            的类补的默认构造函数（见.ai_changes/0.1/196二.3）：此时若无动态属性的
             父类的构造函数可以无实参调用，则隐式调用它以触发其副作用
-            （见开发疑问记录197二.3(b)）。
+            （见.ai_changes/0.1/197二.3(b)）。
         """
         super().__init__(src_info, symbol_table, var_states, namespace, f"{cls_name}.__new__", arg_types)
         self._is_default_ctor: bool = is_default
@@ -2676,12 +2676,12 @@ class ConstructorDef(SqDef):
             # 原生构造函数（声明文件中声明的内置类构造）由运行库实现，
             # 不生成分配与vtable初始化代码
             this_alloc_stmt: CStmt = CStmt(src_info, self._symbol_table, self._var_states)
-            # 编译器生成的语句（见开发疑问记录209）
+            # 编译器生成的语句（见.ai_changes/0.1/209）
             this_alloc_stmt._is_generated = True
             # 使用viola$calloc清零：未被构造函数赋值的成员（尤其是继承自父类、
             # 子类__new__未设置的成员，如Exception.message）保持NULL/0，
-            # 避免后续读取未初始化内存（见开发疑问记录84/91）。
-            # 分配失败时报错后崩溃（见开发疑问记录206）：原先直接调用C的calloc
+            # 避免后续读取未初始化内存（见.ai_changes/0.1/84/91）。
+            # 分配失败时报错后崩溃（见.ai_changes/0.1/206）：原先直接调用C的calloc
             # 且不判NULL，失败时下一个成员写入就是空指针写
             this_alloc_stmt.set_text(
                 f"{cls.c_calling_name} {self._this_var.name} = "
@@ -2690,9 +2690,9 @@ class ConstructorDef(SqDef):
             self._alloc_stmt = this_alloc_stmt
             # 初始化实例的TypeInfo指针，供异常捕获与动态类型转换使用
             this_vtable_stmt: CStmt = CStmt(src_info, self._symbol_table, self._var_states)
-            # 编译器生成的语句（见开发疑问记录209）
+            # 编译器生成的语句（见.ai_changes/0.1/209）
             this_vtable_stmt._is_generated = True
-            # wrapper/unsafe类实例记录创建线程的令牌（见开发疑问记录258二·1
+            # wrapper/unsafe类实例记录创建线程的令牌（见.ai_changes/0.1/258二·1
             # 的答复与symbol.is_owner_tracked_class）：对象由创建它的线程持有，
             # 方法入口据此拒绝跨线程调用（见SqDef._ownership_guard_text）。
             # 只写在**入口构造函数**（本语句不进入super_init_source，见那里的
@@ -2707,7 +2707,7 @@ class ConstructorDef(SqDef):
             self.add_stmt(this_vtable_stmt)
             self._vtable_stmt = this_vtable_stmt
             # 用户写的构造函数：父类的构造函数由编译器生成时可以自动调用它
-            # （见开发疑问记录202一.3）。语句紧跟在vtable初始化之后、用户体
+            # （见.ai_changes/0.1/202一.3）。语句紧跟在vtable初始化之后、用户体
             # 之前，使父类成员先于用户体被初始化
             if not self._is_default_ctor:
                 self._has_auto_super = self._auto_super_call()
@@ -2723,7 +2723,7 @@ class ConstructorDef(SqDef):
     def _auto_super_call(self) -> bool:
         """尝试为父类构造由编译器生成的父类自动插入父类构造调用。
 
-        依据开发疑问记录202一.3的答复：用户写的构造函数在"能自动调用时自动
+        依据.ai_changes/0.1/202一.3的答复：用户写的构造函数在"能自动调用时自动
         调用，但要求父类的构造函数必须由编译器生成"；父类的构造函数由用户
         自行定义时仍要求显式书写`super = 父类名(...);`（见_check_super_call）。
 
@@ -2738,7 +2738,7 @@ class ConstructorDef(SqDef):
         if super_call_text is None:
             return False
         super_call_stmt: CStmt = CStmt(self._src_info, self._symbol_table, self._var_states)
-        # 编译器生成的语句（见开发疑问记录209）
+        # 编译器生成的语句（见.ai_changes/0.1/209）
         super_call_stmt._is_generated = True
         super_call_stmt.set_text(super_call_text)
         self.add_stmt(super_call_stmt)
@@ -2748,9 +2748,9 @@ class ConstructorDef(SqDef):
         """获取默认构造函数隐式调用父类构造的语句文本（无需调用时返回None）。
 
         编译器补的默认构造函数原先只分配对象并初始化成员：父类成员由calloc
-        清零，父类构造函数若有副作用则不会执行（见开发疑问记录196二.3(b)）。
+        清零，父类构造函数若有副作用则不会执行（见.ai_changes/0.1/196二.3(b)）。
 
-        allow_dynamic_properties 区分两个调用方（见开发疑问记录247五·D6）：
+        allow_dynamic_properties 区分两个调用方（见.ai_changes/0.1/247五·D6）：
         - 用户自己写的构造函数经 _auto_super_call 自动插入：按手册"类继承"，
           仅当父类构造由编译器补出、且父类没有动态属性、形参全部有默认值时才
           自动调用，故此处保持缺省 False；
@@ -2780,7 +2780,7 @@ class ConstructorDef(SqDef):
             #   文本会引用不存在的符号。
             # 泛型类的**具体实例**（如`class IntBox extends Box::<int>`，其
             # 类型实参已全部具体化）的C名与成员类型都已确定，与普通父类同等
-            # 处理（见开发疑问记录203二.1）。父类是泛型类的模板时子类自身也
+            # 处理（见.ai_changes/0.1/203二.1）。父类是泛型类的模板时子类自身也
             # 必然是模板或非法声明，故此处不必再看cls.is_generic
             return None
         # 编译器内部字段（$refCount/$parent/$$vtable等）以$开头，用户标识符不含$，
@@ -2798,7 +2798,7 @@ class ConstructorDef(SqDef):
         if len(ctor.arg_names) > 0:
             # 有形参的父类构造：仅当其形参全部有默认值时才能隐式调用，实参取用
             # 父类的 $default$<形参名> 全局变量（其extern声明由父类生成在头文件中，
-            # 见ClassDef.header_no_wrap，故跨模块也可用，见开发疑问记录199一.3）
+            # 见ClassDef.header_no_wrap，故跨模块也可用，见.ai_changes/0.1/199一.3）
             if any(name not in ctor.default_params for name in ctor.arg_names):
                 return None
             args_text: str = ", ".join(map(
@@ -2808,7 +2808,7 @@ class ConstructorDef(SqDef):
         super_new_name: str = ctor.name.replace("$__new__", SUPER_NEW_SUFFIX, 1)
         # 调用点取回异常（见symbol.sync_exc_text）：父类构造失败时本构造必须
         # 立刻感知——否则后续语句照常执行、末尾的写回也照常发生，未构造完成的
-        # 对象被交给调用方，其析构函数在这个半成品上运行（见开发疑问记录220一.19）。
+        # 对象被交给调用方，其析构函数在这个半成品上运行（见.ai_changes/0.1/220一.19）。
         # 用户显式书写的`super = 父类名(...);`由语句侧生成同样的取回（见
         # statement.py的AssignStmt，其内容不在本文件）
         return "\n".join([
@@ -2822,7 +2822,7 @@ class ConstructorDef(SqDef):
 
         供类定义在头文件中生成它们的extern声明（见ClassDef.header_no_wrap）：
         其他模块的子类的默认构造函数隐式调用本构造时要取用这些全局变量
-        （见_implicit_super_call_text与开发疑问记录199一.3）。
+        （见_implicit_super_call_text与.ai_changes/0.1/199一.3）。
         """
         return [self._decl.default_params[name].type_name_pair_calling
                 for name in self._decl.arg_names if name in self._decl.default_params]
@@ -2836,7 +2836,7 @@ class ConstructorDef(SqDef):
         构造时既不报错也不提示，父类构造的副作用被静默跳过——父类成员不被初始化
         （如继承Exception的子类不调用基类构造时，what()只能给出空消息，
         见viola_libs/viola/lang/exception.c），父类构造中登记的监听器也不会执行
-        （见开发疑问记录199一.3的答复"应当报错"）。
+        （见.ai_changes/0.1/199一.3的答复"应当报错"）。
 
         是否要求调用以"父类声明了构造函数"为准（父类的方法表中有__new__，含编译器
         补的默认构造函数）：父类没有构造函数（如抽象类、object）时无需调用。
@@ -2863,17 +2863,17 @@ class ConstructorDef(SqDef):
 
         写回之后登记"构造失败清理"（见_failure_cleanup_text）：构造函数退出时
         若对象还没有交给调用方且仍有异常在传播，则释放已初始化的成员并回收
-        半成品对象（见开发疑问记录220一.19）。
+        半成品对象（见.ai_changes/0.1/220一.19）。
         """
         if not self._is_native:
             if self._is_default_ctor:
                 # 隐式调用父类构造：位于写回之前，父类构造失败时this不被写回。
-                # 编译器补的默认构造不受"父类无动态属性"限制（见开发疑问记录247五·D6）
+                # 编译器补的默认构造不受"父类无动态属性"限制（见.ai_changes/0.1/247五·D6）
                 super_call_text: Optional[str] = self._implicit_super_call_text(
                     allow_dynamic_properties=True)
                 if super_call_text is not None:
                     super_call_stmt: CStmt = CStmt(self._src_info, self._symbol_table, self._var_states)
-                    # 编译器生成的语句（见开发疑问记录209）
+                    # 编译器生成的语句（见.ai_changes/0.1/209）
                     super_call_stmt._is_generated = True
                     super_call_stmt.set_text(super_call_text)
                     self.add_stmt(super_call_stmt)
@@ -2882,7 +2882,7 @@ class ConstructorDef(SqDef):
                 # （见_auto_super_call），否则必须显式调用（见_check_super_call）
                 self._check_super_call()
             write_back_stmt: CStmt = CStmt(self._src_info, self._symbol_table, self._var_states)
-            # 编译器生成的语句（见开发疑问记录209）
+            # 编译器生成的语句（见.ai_changes/0.1/209）
             write_back_stmt._is_generated = True
             write_back_stmt.set_text(self._write_back_text())
             self.add_stmt(write_back_stmt)
@@ -2911,7 +2911,7 @@ class ConstructorDef(SqDef):
            读到（实测首版用`int $$_ctorDone = 0;`标志：`$$_ctorDone`未初始化即被
            构造失败清理读，同一个探针里部分类释放、部分类泄漏）。
 
-        2. **归还槽位旧值**（F3口径，见开发疑问记录220一.18/二.1）：调用方的
+        2. **归还槽位旧值**（F3口径，见.ai_changes/0.1/220一.18/二.1）：调用方的
            槽位可能已经持有值——最常见的是构造函数体里的成员赋值
            `this.p = P(i);`：成员槽位就是`*_this`，第二次赋值会覆盖前一个对象。
            写回语句原先直接覆盖，被覆盖的对象每一轮泄漏一个（实测
@@ -2967,7 +2967,7 @@ class ConstructorDef(SqDef):
         对象本身）。
 
         释放**哪些**成员由_member_release_texts给出（与析构函数同一判据，见
-        开发疑问记录220一.19的答复）：多释放一个会双重释放，少释放一个会泄漏。
+        .ai_changes/0.1/220一.19的答复）：多释放一个会双重释放，少释放一个会泄漏。
         用户的__del__体**不执行**（C++口径：构造未完成的对象不跑它自己的析构），
         故这里不调用析构入口、只做"释放成员+回收对象"这一段。
 
@@ -3005,7 +3005,7 @@ class ConstructorDef(SqDef):
 
         与DestructorDef._set_chain_tail_texts同一做法：文本渲染在函数体末尾的
         add_extra_body_text里，其内容内嵌成员类型名（泛型实例化后才是具体类型，
-        见开发疑问记录111），故按"移旧加新"重建。
+        见.ai_changes/0.1/111），故按"移旧加新"重建。
         """
         if self._failure_cleanup != "":
             self._extra_body_texts = [t for t in self._extra_body_texts
@@ -3029,12 +3029,12 @@ class ConstructorDef(SqDef):
         **泛型类模板**为所属类，而模板的父类是"类型实参仍为泛型参数"的伪实例，
         其构造函数的C名与实例化后的父类不同（实测：子类实例调用
         `Box0__1$__new__super...`，而实例化后的父类定义为`Box0__0$__new__...`，
-        链接报未定义的函数，见开发疑问记录197）。实例化后按实际类更新，
+        链接报未定义的函数，见.ai_changes/0.1/197）。实例化后按实际类更新，
         使父类构造解析到实例化后的父类。
 
         以文本形式生成的两段代码同样内嵌类信息，按实例化后的类重建：
         - 写回语句（槽位旧值的C局部量声明用实例类的C名，模板上是伪实例名）；
-        - 构造失败清理（成员类型名，见_refresh_failure_cleanup与开发疑问记录111）。
+        - 构造失败清理（成员类型名，见_refresh_failure_cleanup与.ai_changes/0.1/111）。
         """
         super().rebuild_for_class(cls)
         for stmt in _walk_statements(self._body):
@@ -3060,7 +3060,7 @@ class ConstructorDef(SqDef):
         if self._is_native or self._alloc_stmt is None:
             return None
         # 头文件里的原型不写形参名（与FunctionName.as_declare同一理由，
-        # 见开发疑问记录253二.4）：同名导入类的映射宏会把形参名改写为C类型名，
+        # 见.ai_changes/0.1/253二.4）：同名导入类的映射宏会把形参名改写为C类型名，
         # 遮蔽同一原型/函数体内对该类型的引用
         return f"void {self.super_init_name}({self._super_init_params_text(False)});"
 
@@ -3088,7 +3088,7 @@ class ConstructorDef(SqDef):
 
         供子类以`super = 父类名(...)`调用：与__new__的区别是不分配对象、
         不设置vtable、不写回_this，直接在调用方已分配并已设置子类vtable的
-        对象上执行本类构造体，从而初始化父类成员（见开发疑问记录107）。
+        对象上执行本类构造体，从而初始化父类成员（见.ai_changes/0.1/107）。
         """
         if self._is_native or self._alloc_stmt is None:
             return None
@@ -3098,10 +3098,10 @@ class ConstructorDef(SqDef):
         # 函数级统一释放同样按"本函数体实际渲染出的文本"过滤（见_cleanup_variables）：
         # 本函数体是构造体的子集（去掉分配/vtable/写回三条语句），其它语句的临时
         # 变量（如函数值包装体、调用结果临时变量）的声明不在本函数体里，不加过滤
-        # 会为它们生成引用未声明标识符的释放代码（见开发疑问记录208）
+        # 会为它们生成引用未声明标识符的释放代码（见.ai_changes/0.1/208）
         # body_stmts是本函数体实际输出的语句（下面按它们渲染）；_body是BlockStmt、
         # 其head_text恒为None，此前这里拼上`self._body.head_text or ""`是死代码
-        # （见开发疑问记录235与39.txt二.4）：体语句的头声明由各语句自己输出，
+        # （见.ai_changes/0.1/235与234.txt二.4）：体语句的头声明由各语句自己输出，
         # 若哪天_body._stmt直接持有语句、其头声明会被静默丢弃——那时代码读取的
         # 语句对象就是body_stmts里的同一批，头声明同样由stmt.text输出，仍然成立
         super_body_text: str = "\n".join(
@@ -3111,7 +3111,7 @@ class ConstructorDef(SqDef):
                                     self._cleanup_variables(super_body_text)).text
         # _body.head_text同样是死代码（_body是BlockStmt、其head_text恒为None，
         # 见上）：体语句的头声明由包裹它们的嵌套块自己输出。
-        # 形参/局部量与构造函数体相同，同样要加宏保护（开发疑问记录253二.4）
+        # 形参/局部量与构造函数体相同，同样要加宏保护（.ai_changes/0.1/253二.4）
         return self._macro_guarded_source("\n".join(filter(lambda line: line != "", [
             f"void {self.super_init_name}({self._super_init_params_text()}) {{",
             f"\t{EXCEPTION_T_NAME} *$$exc = listener->exception;",
@@ -3119,7 +3119,7 @@ class ConstructorDef(SqDef):
             "\n".join(map(lambda stmt: stmt.text, body_stmts)),
             cleanup,
             # 与其它函数体同一处理：退出前把本函数遗留的A栈标记弹回入口深度
-            # （见frame_depth_restore_text与开发疑问记录207五.2）
+            # （见frame_depth_restore_text与.ai_changes/0.1/207五.2）
             frame_depth_restore_text(),
             "}"
         ])))
@@ -3129,20 +3129,20 @@ class ConstructorDef(SqDef):
         new_def = super().instantiation(cls_decl, type_args)
         inst_cls: TypeName = new_def._decl.type.returns[0]
         this_alloc_stmt = CStmt(new_def._src_info, new_def._symbol_table, new_def._var_states)
-        # 编译器生成的语句（见开发疑问记录209）
+        # 编译器生成的语句（见.ai_changes/0.1/209）
         this_alloc_stmt._is_generated = True
         # 常量实参的泛型类实例走这里（不经过__new__的分配语句）：同样走运行库的
-        # 分配函数，分配失败时报错后崩溃（见开发疑问记录206）。清零与不实例化的
+        # 分配函数，分配失败时报错后崩溃（见.ai_changes/0.1/206）。清零与不实例化的
         # 路径一致（viola$calloc）：构造失败清理（见_failure_cleanup_text）要读
         # 半成品对象的成员槽位，未赋值的成员必须是NULL，否则会按野指针递减与
-        # 解引用（见开发疑问记录220一.19）
+        # 解引用（见.ai_changes/0.1/220一.19）
         this_alloc_stmt.set_text(
             f"{inst_cls.c_calling_name} {new_def._this_var.name} = "
             f"({inst_cls.c_calling_name})viola$calloc(1, sizeof({inst_cls.c_alloc_name}));")
         this_vtable_stmt = CStmt(new_def._src_info, new_def._symbol_table, new_def._var_states)
-        # 编译器生成的语句（见开发疑问记录209）
+        # 编译器生成的语句（见.ai_changes/0.1/209）
         this_vtable_stmt._is_generated = True
-        # 创建线程令牌随实例类重建（见开发疑问记录258二·1与is_owner_tracked_class）
+        # 创建线程令牌随实例类重建（见.ai_changes/0.1/258二·1与is_owner_tracked_class）
         owner_line: str = f"\n{new_def._this_var.name}->{OWNER_THREAD_FIELD_NAME} = " \
                           f"{THREAD_TOKEN_FUNC}();" if is_owner_tracked_class(inst_cls) else ""
         this_vtable_stmt.set_text(
@@ -3161,7 +3161,7 @@ class ConstructorDef(SqDef):
 class DestructorDef(SqDef):
     """析构函数定义，用于释放类的实例资源。
 
-    每个类的析构由**两个**C函数承担（C++口径，见开发疑问记录218二.5）：
+    每个类的析构由**两个**C函数承担（C++口径，见.ai_changes/0.1/218二.5）：
 
     - `$__del__super`链：只含本类的体（用户书写的`__del__`体、或未书写时的空体），
       末尾转交父类的链（与构造侧的`$__new__super`同一套机制）。入口按继承链逐级
@@ -3208,7 +3208,7 @@ class DestructorDef(SqDef):
             # viola.io.file、viola.lang.string，以`;`给出、C侧实现）其成员释放与
             # 对象回收由运行库负责，编译器再生成同名函数会与运行库的实现重名
             # （wrapper类的__del__经ClassName.add_method命名为
-            # 类名$__del__$_0，与运行库的C函数同名，见开发疑问记录216二.11(d)）
+            # 类名$__del__$_0，与运行库的C函数同名，见.ai_changes/0.1/216二.11(d)）
             return
         self._entry_text = self._entry_body_text(cls)
 
@@ -3230,7 +3230,7 @@ class DestructorDef(SqDef):
     def _entry_body_text(self, cls: ClassName) -> str:
         """生成入口函数的体：转发前缀 + 自持一份计数 + 链调用 + 成员释放与对象回收。
 
-        入口在体运行期间**自持一份计数**（见开发疑问记录220四）：析构入口被调用时
+        入口在体运行期间**自持一份计数**（见.ai_changes/0.1/220四）：析构入口被调用时
         对象的计数已经是0（正是"减到0"才调用的它），体内任何"临时增删一对计数"的
         操作在减回0时都会再次触发本入口。尾递归的方法在入口处自持其对象形参、并在
         退出处归还（见SqDef._source的tail_object_params）正是这样一对：析构体调用
@@ -3441,7 +3441,7 @@ class DestructorDef(SqDef):
 
         wrapper类与unsafe类的体在"CALL FINISH"之前填好。链函数的末尾接上"转交
         父类链"的调用（见_set_chain_tail_texts；用户未书写__del__时体为空，链函数
-        只含该转交调用，见开发疑问记录216二.11(a)(b)(c)）。
+        只含该转交调用，见.ai_changes/0.1/216二.11(a)(b)(c)）。
         """
         super().finish()
         if self._entry_text == "":
@@ -3478,7 +3478,7 @@ class DestructorDef(SqDef):
         "转交父类链"是**析构必达**的尾部：体抛出异常时也要执行——父类的体与
         （经父类体转交的）更上层父类的体不能因为子类的体抛出而跳过。原先它是体
         里的最后一条语句（体抛出时其前一条语句尾的`if ($$exc) goto <清理>;`会
-        跳过它，见开发疑问记录219六的探针x1b_parent），故移到清理路径之外。
+        跳过它，见.ai_changes/0.1/219六的探针x1b_parent），故移到清理路径之外。
 
         合并文本排在父类链之后：父类链自己（或未捕获的）异常同样按"后抛优先"
         合并（见_exception_guard_merge_text）。
@@ -3552,7 +3552,7 @@ class DestructorDef(SqDef):
         静态类型调用Base的析构函数；本前缀据对象的$$vtable判断其实际类型，不同则
         经虚析构入口$del转交实际类型的析构函数，使派生类的成员也被释放。
         实际类型的析构函数（$$vtable即本类的TypeInfo）不会再次转发，故每个对象
-        只会执行最派生类的析构函数一次（见开发疑问记录170(a)）。
+        只会执行最派生类的析构函数一次（见.ai_changes/0.1/170(a)）。
 
         $$vtable为NULL的对象（运行库的原生类等未参与虚分派者）沿用本类析构。
         """
@@ -3576,11 +3576,11 @@ class DestructorDef(SqDef):
 
         泛型类的方法体在实例化后由SqDef.instantiation重建，但本段代码是
         在构造时以文本形式生成的，成员类型中的泛型参数不会随之替换
-        （如Array::<T>的成员T$$array会残留为T$$array，见开发疑问记录111），
+        （如Array::<T>的成员T$$array会残留为T$$array，见.ai_changes/0.1/111），
         故实例化时以实例化后的类重新生成本文本（rebuild_for_class）。
 
         "哪些成员被释放"的判据在_member_release_texts里（与构造失败清理共用，
-        见开发疑问记录220一.19）。
+        见.ai_changes/0.1/220一.19）。
         """
         free_texts: list[str] = _member_release_texts(
             self._this_var.name, cls, self._src_info, self._symbol_table, "\t\t")
@@ -3602,7 +3602,7 @@ class DestructorDef(SqDef):
         return "\n".join(free_text)
 
     def _suppressed_chain_release_texts(self, cls: ClassName) -> list[str]:
-        """获取释放"被抑制的异常链"的语句文本（仅异常子类，见开发疑问记录229五.7）。
+        """获取释放"被抑制的异常链"的语句文本（仅异常子类，见.ai_changes/0.1/229五.7）。
 
         只有继承自运行时异常基类`Exception`的类才有这条链（`$suppressedNext`由
         运行库的异常构造与`suppress`/`raise`/`raiseWithContext`写入，且链上的异常
@@ -3610,9 +3610,9 @@ class DestructorDef(SqDef):
         而**编译器生成的**异常子类析构走的是本段代码——改前只释放`message`就
         `free`，挂在用户异常子类上的上下文连同其message一起泄漏（WSL+LSan实测
         72B/次；本轮catch体内throw的上下文链使这条路径变得常见，见
-        开发疑问记录229一.34/五.7）。
+        .ai_changes/0.1/229一.34/五.7）。
         非异常类返回空列表。对象的C类型是子类而函数按基类指针取（布局镜像，
-        见开发疑问记录228），故补一个显式C转换——gcc 14+对隐式赋值是错误。
+        见.ai_changes/0.1/228），故补一个显式C转换——gcc 14+对隐式赋值是错误。
         """
         parent: Optional[ClassName] = cls.parent
         seen: set[int] = set()
@@ -3620,7 +3620,7 @@ class DestructorDef(SqDef):
             if parent is symbol_module.ExceptionTypeName:
                 # listener一并传入：链上用户异常子类的析构要经它转交实际类型
                 # （成员释放与用户__del__），改前只传对象、NULL路径跳过转发
-                # （开发疑问记录247五·1）
+                # （.ai_changes/0.1/247五·1）
                 return [f"\t\t{symbol_module.RELEASE_SUPPRESSED_CHAIN_FUNC}("
                         f"({symbol_module.EXCEPTION_T} *){self._this_var.name}, listener);"]
             seen.add(id(parent))
@@ -3721,7 +3721,7 @@ class CppSqDef(CPartSqDef):
 
 def module_async_wait_text(listener_restores: list[tuple[str, list[str], list[str], list[str]]],
                            guard_with_exc: bool = False) -> str:
-    """生成"等待模块级async任务"的C文本（开发疑问记录248二.1、249二.1/二.7）。
+    """生成"等待模块级async任务"的C文本（.ai_changes/0.1/248二.1、249二.1/二.7）。
 
     模块级`async int64 V = slow(5);`原先只入队、没有任何等待点：模块初始化函数
     （__global__）返回后V仍是0，任务异常也无人取回。248轮为它定义等待点；249轮
@@ -3749,7 +3749,7 @@ def module_async_wait_text(listener_restores: list[tuple[str, list[str], list[st
     `$$_executed`标志）为条件：调用没执行（实参求值失败、未入队，等待文本
     不执行、标志保持0）时模块变量保留旧值；执行了则照常复制，任务失败也
     复制其返回元组里已有的值（含部分返回值），与同步调用抛出后槽位保留
-    被调方已写值的口径一致（开发疑问记录253二.2回退了251的"整体不写"，
+    被调方已写值的口径一致（.ai_changes/0.1/253二.2回退了251的"整体不写"，
     值是否可信由任务异常照常传播保证）。元组释放（releases）不受影响，始终
     执行。等待前后槽位上本就持有异常的情形不影响该判据（标志只看调用是否
     执行）。
@@ -3849,7 +3849,7 @@ def _method_signature_types(method: MethodName) -> list[TypeName]:
 
 
 def _reset_default_expression_lazy_names(expr: Optional[Expression], seen: set[int]) -> None:
-    """清空默认值表达式里"按需分配"的临时量缓存（见开发疑问记录247五·D3）。
+    """清空默认值表达式里"按需分配"的临时量缓存（见.ai_changes/0.1/247五·D3）。
 
     StringLiteral/数组/元组字面量的临时量名是构造期从计数器取的固定字符串，
     由 _get_default_params_init 的分花括号作用域按实例隔离；而**函数名/方法名
@@ -3896,7 +3896,7 @@ def _return_types_compatible(impl: MethodName, declared: MethodName,
     调用点按**声明处**（接口或父类）的签名取返回值（返回槽位、结构体布局都按
     声明的类型给出），实现方法的返回类型因此必须与声明一致；否则写入的布局与
     读出的布局不同（如实现返回int32而声明string：调用点把整数当对象指针解引用，
-    实测0xC0000005，见开发疑问记录35五.B）。
+    实测0xC0000005，见.ai_changes/0.1/35五.B）。
 
     唯一允许的差异是"实现返回子类/实现接口的类"（对象在C层都是指针，
     与赋值处的子类转父类同一判据，见TypeName.convertible_to）——原先这种写法
@@ -4709,7 +4709,7 @@ class ClassDef(Definition):
         # 泛型方法（方法自身声明了泛型参数）的模板：按方法自身名登记。这类方法
         # 按方法自身的类型实参实例化，不在本类的定义中输出——其各实例是独立的
         # 函数（见_instantiate_generic_method），故与_methods分开存放
-        # （见开发疑问记录210二.12）
+        # （见.ai_changes/0.1/210二.12）
         self._generic_method_defs: dict[str, SqDef] = {}
         self._static_properties: dict[PropertyVariableName, Expression] = {}
         module_name: str = "$".join(map(lambda x: x.name, self._namespace))
@@ -4717,7 +4717,7 @@ class ClassDef(Definition):
         self._import_all: str = module_name + "$__all__"
         self._import_module: str = module_name + "$__module__"
         # wrapper类与unsafe类不再要求用户实现__del__：未书写时由编译器生成
-        # （见下方"为每个类自动生成默认析构函数"与开发疑问记录216二.11(c)）。
+        # （见下方"为每个类自动生成默认析构函数"与.ai_changes/0.1/216二.11(c)）。
         # 用户书写的__del__照常保留，编译器把"释放非unsafe成员+回收对象"的尾部
         # 追加在其体之后（见DestructorDef.finish）；书写的__del__是原生声明
         # （`;`，如运行库的viola.io.file、viola.lang.string）时尾部由其C实现
@@ -4728,8 +4728,8 @@ class ClassDef(Definition):
         has_own_del: bool = any(
             m_name == "__del__" and not m.is_auto_generated_destructor
             for (m_name, _), m in self._decl.methods.items())
-        # 接口实现的签名检查与虚方法重写的返回类型检查（见开发疑问记录35五.B）；
-        # 抽象类方法槽位是否被具体类实现（见开发疑问记录247五·D1）
+        # 接口实现的签名检查与虚方法重写的返回类型检查（见.ai_changes/0.1/35五.B）；
+        # 抽象类方法槽位是否被具体类实现（见.ai_changes/0.1/247五·D1）
         if not self._decl.is_interface:
             self._check_interface_implementations()
             self._check_virtual_overrides()
@@ -4739,7 +4739,7 @@ class ClassDef(Definition):
         # 原生绑定类的类型结构体与析构均由运行库提供，不生成任何C代码；
         # wrapper类与unsafe类：用户书写了__del__时由该定义（尾部由
         # DestructorDef.finish追加在其体之后），未书写时生成"只含成员释放与回收"
-        # 的实现——否则引用计数归零时无处释放成员、无处回收对象（见开发疑问记录216
+        # 的实现——否则引用计数归零时无处释放成员、无处回收对象（见.ai_changes/0.1/216
         # 二.11(c)）。**析构方法本身**（名字与符号表登记）由符号表读取处统一补出
         # （见symbol._read_class_decl：普通类与未写__del__的wrapper/unsafe类），
         # 此处只生成C实现
@@ -4767,7 +4767,7 @@ class ClassDef(Definition):
         self._is_finished: bool = False
         self._is_from_generic: bool = False
         # "被引用类型补齐定义"的附加导入条件（见header与
-        # set_extra_guard_conditions，开发疑问记录226二.8）：本模块内的类若把它
+        # set_extra_guard_conditions，.ai_changes/0.1/226二.8）：本模块内的类若把它
         # 作为成员类型/方法签名类型，那个类被按名导入时本类的结构体定义也要一起输出
         self._extra_guard_conditions: list[str] = []
         # noinspection PyTypeChecker
@@ -4776,7 +4776,7 @@ class ClassDef(Definition):
             self._symbol_table.add(arg, arg.name, None)
 
     def _check_abstract_implementations(self) -> None:
-        """具体类必须实现继承链上的全部抽象方法（见开发疑问记录247五·D1）。
+        """具体类必须实现继承链上的全部抽象方法（见.ai_changes/0.1/247五·D1）。
 
         与 _check_interface_implementations 同一口径：抽象方法占一个虚方法槽位
         （ClassName.virtual_slots），具体类未实现时该槽位在生成的 `$$vfunc` 里是
@@ -4824,7 +4824,7 @@ class ClassDef(Definition):
     def _check_interface_implementations(self) -> None:
         """校验本类对接口方法的实现：方法要占接口的虚方法槽位，且返回类型一致。
 
-        见开发疑问记录35五.B。原先只看"有没有同名且非抽象的方法"：实现方法返回
+        见.ai_changes/0.1/35五.B。原先只看"有没有同名且非抽象的方法"：实现方法返回
         int32而接口声明string（或返回类型换成任何布局不同的类型）静默通过——
         经接口调用时调用点按**接口**的签名取结果（返回槽位、结构体布局都按接口
         声明给出），实现却按自己的类型写入，实测运行期崩溃（0xC0000005）。
@@ -4844,7 +4844,7 @@ class ClassDef(Definition):
         """
         name: str = self._self_name
         # 具体类必须为它（或其祖先）实现的**全部**接口方法提供实现——接口继承
-        # 来的父接口同样在内（见开发疑问记录261五·D5）：原先只有"直接impl的
+        # 来的父接口同样在内（见.ai_changes/0.1/261五·D5）：原先只有"直接impl的
         # 接口"才报，`class Impl impl C`（`interface C extends A, B`）漏写`b()`
         # 被静默接受，经`B`调用时运行库按"C可转换为B"选中C的槽位数组、执行了
         # 别的下标（实测`B b = c; b.b()`打印了`a()`的值）。抽象类可以把这些
@@ -4916,7 +4916,7 @@ class ClassDef(Definition):
                         f"time); the return type must match the interface's.", self._src_info)
 
     def _check_virtual_overrides(self) -> None:
-        """校验重写父类虚方法的返回类型（见开发疑问记录35五.B）。
+        """校验重写父类虚方法的返回类型（见.ai_changes/0.1/35五.B）。
 
         虚方法槽位身份为（方法名, 不含接收者的形参类型名）：子类中身份相同的
         方法**填充的是父类的那一个槽位**，而按父类（静态类型）书写的调用点用的是
@@ -4962,7 +4962,7 @@ class ClassDef(Definition):
         if method.is_generic_method:
             # 泛型方法：模板按"裸方法名+自身泛型参数个数"登记（与实例化请求中的
             # 标记同名，见GenericMethodMarker.method_key_of），不在类的定义中
-            # 输出（见_generic_method_defs与开发疑问记录210二.12）
+            # 输出（见_generic_method_defs与.ai_changes/0.1/210二.12）
             key: str = GenericMethodMarker.method_key_of(
                 method._method_decl.bare_name, len(method._method_decl.own_generic_args))
             if key in self._generic_method_defs:
@@ -5012,7 +5012,7 @@ class ClassDef(Definition):
         return not self._is_native and not self._is_from_generic and not self._decl.export
 
     def set_extra_guard_conditions(self, conditions: list[str]) -> None:
-        """设置本类头文件块的附加导入条件（见header与开发疑问记录226二.8）。
+        """设置本类头文件块的附加导入条件（见header与.ai_changes/0.1/226二.8）。
 
         条件由SourceFile.write按本模块的类引用关系算出（见project.py的
         _apply_nested_type_guards）：形如`_VIOLA_IMPORT_<模块>$<引用者>`。
@@ -5035,10 +5035,10 @@ class ClassDef(Definition):
             return ""
         # 虚方法槽位数组：由virtual_slot_impl按槽位给出同步实现与异步包装，
         # 子类重写的方法占用父类的同一槽位，从而实现按对象实际类型的分派
-        # （见开发疑问记录161）
+        # （见.ai_changes/0.1/161）
         vfunc_text: str = self._vfunc_array_name if self._vfunc_array_text != "" else "NULL"
         vfunc_assign: list[str] = []
-        # 虚析构入口（见开发疑问记录170(a)）
+        # 虚析构入口（见.ai_changes/0.1/170(a)）
         delete_entry_text: list[str] = self._delete_entry_text
         if self._parent_vtable_name == "NULL" or \
                 (self._decl.parent is not None and self._decl.parent.is_generic):
@@ -5046,19 +5046,19 @@ class ClassDef(Definition):
             parent_vtable_ref: str = "NULL"
         else:
             # 父虚函数表是ClassTypeInfo，而$parent字段的声明类型是TypeInfo基类型，
-            # 故取地址后转换（见开发疑问记录205六）
+            # 故取地址后转换（见.ai_changes/0.1/205六）
             parent_vtable_ref = f"({BASE_TYPE_INFO_T} *)&{self._parent_vtable_name}"
         result: list[str] = [
             f"{self._vtable_name}.$parent = {parent_vtable_ref};",
             f"{self._vtable_name}.vfunc = {vfunc_text};",
             *vfunc_assign,
             *delete_entry_text,
-            # 类名：未定义toString的类由其默认转换返回（见开发疑问记录175(b)）
+            # 类名：未定义toString的类由其默认转换返回（见.ai_changes/0.1/175(b)）
             f"{self._vtable_name}.$name = \"{self._decl.raw_name}\";",
-            # 接口实现表：接口类型的接收者据此分派（见开发疑问记录170(c)）
+            # 接口实现表：接口类型的接收者据此分派（见.ai_changes/0.1/170(c)）
             f"{self._vtable_name}.$interfaces = "
             f"{self._interface_table_name if self._interface_table_text != '' else 'NULL'};",
-            # 动态克隆入口（见_clone_text与开发疑问记录253二.8）：运行库手写
+            # 动态克隆入口（见_clone_text与.ai_changes/0.1/253二.8）：运行库手写
             # 布局的类（异常族）保持NULL，调用方退回按静态类型复制
             f"{self._vtable_name}.$clone = "
             f"{(f'(void *)&{self._clone_func_name}') if self._clone_supported else 'NULL'};",
@@ -5081,7 +5081,7 @@ class ClassDef(Definition):
 
     @property
     def _clone_text(self) -> str:
-        """获取本类"按实际类分配并逐成员复制"的C实现（开发疑问记录253二.8(b)）。
+        """获取本类"按实际类分配并逐成员复制"的C实现（.ai_changes/0.1/253二.8(b)）。
 
         对象更新式`obj => { ... }`的源对象静态类型可能是基类/接口：原先按静态
         类型`malloc(sizeof(基类))`并逐成员复制，却把源对象的**动态vtable**一并
@@ -5133,7 +5133,7 @@ class ClassDef(Definition):
                 continue
             # 静态属性初值在add_def时就要渲染（早于Project.optimize）：先折叠
             # 一次，使`[] == []`/`[].toString()`等形状按字面量输出（见
-            # ConstDef.finish与开发疑问记录263）。折叠结果是新对象，写回表内
+            # ConstDef.finish与.ai_changes/0.1/263）。折叠结果是新对象，写回表内
             # 供后续（如ClassDef.optimize）复用
             optimized: Expression = value.optimize()
             if optimized is not value:
@@ -5153,7 +5153,7 @@ class ClassDef(Definition):
         # __global__（同一个C函数），而同一泛型模板的各实例初值是同一表达式对象的
         # 多份拷贝，其临时变量同名（如`viola$lang$empty$$array *$$_1`）——不划分
         # 作用域时同一函数里重复声明同名局部变量，C层报redefinition
-        # （见开发疑问记录242二.7(c)）
+        # （见.ai_changes/0.1/242二.7(c)）
         return "\n".join([
             "{", *static_props_global_text, "}", *methods_global_text
         ])
@@ -5168,7 +5168,7 @@ class ClassDef(Definition):
         """获取类初始化文本（静态属性、方法默认值）在模块初始化期读取的变量。
 
         这些文本由本类的global_init_text在源码位置求值（见statics_init_text），
-        模块级async的首次使用等待据此插到它们之前（开发疑问记录249二.1/五·D2）。
+        模块级async的首次使用等待据此插到它们之前（.ai_changes/0.1/249二.1/五·D2）。
         """
         result: set[VariableName] = set()
         for value in self._static_properties.values():
@@ -5179,7 +5179,7 @@ class ClassDef(Definition):
 
     @property
     def module_init_expressions(self) -> list[Expression]:
-        """获取静态属性初值与方法默认值的表达式（开发疑问记录250二.8）。
+        """获取静态属性初值与方法默认值的表达式（.ai_changes/0.1/250二.8）。
 
         这些表达式在模块初始化期求值；其中调用的函数/方法体读取模块级async
         变量时，等待要先于这段初始化文本（与module_init_used_variables的
@@ -5199,7 +5199,7 @@ class ClassDef(Definition):
 
     @property
     def _delete_entry_text(self) -> list[str]:
-        """获取虚函数表中析构入口的初始化文本（见开发疑问记录170(a)）。
+        """获取虚函数表中析构入口的初始化文本（见.ai_changes/0.1/170(a)）。
 
         以基类类型持有派生类对象时，释放代码经此按对象的实际类型调用析构函数；
         泛型类模板本身不生成C代码，故不设置（泛型实例不参与虚分派）。
@@ -5227,7 +5227,7 @@ class ClassDef(Definition):
             return self.header_no_wrap
         method_headers_list: list[str] = list(map(lambda x: x.header_no_wrap, self._methods.values()))
         # 附加导入条件：本模块内把它用作成员/方法签名类型的类被按名导入时，本类
-        # 也要输出（见extra_guard_conditions与开发疑问记录226二.8）。只加在**外层**
+        # 也要输出（见extra_guard_conditions与.ai_changes/0.1/226二.8）。只加在**外层**
         # 守卫上：内层（重命名宏）仍按真正的按名导入给出
         extra_condition: str = "".join(f" || {c}" for c in self._extra_guard_conditions)
         result: list[str] = [
@@ -5260,7 +5260,7 @@ class ClassDef(Definition):
         properties_text: str = "\n".join(
             map(
                 # 字段名用c_self_name：成员名与C关键字同名时（如`public int64 double;`）
-                # 直接写self_name编不出合法C（见开发疑问记录209二.7）；命中引用计数
+                # 直接写self_name编不出合法C（见.ai_changes/0.1/209二.7）；命中引用计数
                 # 字段的判断仍按源码名（$refCount不带$以外的字符，c_self_name与之相同）
                 lambda x: f"\t{REFCOUNT_T if x.self_name == REFCOUNT_FIELD_NAME else x.type.c_calling_name}"
                           f" {x.c_self_name};",
@@ -5270,10 +5270,10 @@ class ClassDef(Definition):
         # 结构体定义带include guard：wrapper类（如viola.os的Stat/StatVFS、
         # viola.io的file）的“正式”定义位于运行库头文件（runtime.h）中，
         # 供运行库翻译单元与生成代码共用；本TU已包含runtime.h时跳过此处定义，
-        # 避免重复定义（见开发疑问记录113）
+        # 避免重复定义（见.ai_changes/0.1/113）
         # 结构体定义与前置于其前的前置声明分开（见class_type_def_guard_prefix）：
         # C99不允许重复typedef，而本类类型在各模块头文件中已多次前置声明
-        # （见开发疑问记录197一.7）
+        # （见.ai_changes/0.1/197一.7）
         struct_def: list[str] = [
             class_info_text,
             *class_type_def_guard_prefix(self._decl.name),
@@ -5290,7 +5290,7 @@ class ClassDef(Definition):
         )
         # 抽象类原先额外输出一个按抽象方法生成的虚函数表结构体typedef
         # （<类名>$$vfunc），该typedef从未被任何地方使用，且其名称与
-        # 虚方法槽位数组（见_vfunc_array_text）冲突，故不再输出（见开发疑问记录161）
+        # 虚方法槽位数组（见_vfunc_array_text）冲突，故不再输出（见.ai_changes/0.1/161）
         result_def: list[str] = struct_def
         result_def.append(static_props_text)
         methods_def: list[str] = list(map(lambda x: x.header_no_wrap, self._methods.values()))
@@ -5301,7 +5301,7 @@ class ClassDef(Definition):
         # 本类各构造函数"带默认值的形参"的全局变量声明：其存储定义在定义本类的
         # 模块中（见SqDef.outer_text），其他模块的子类的默认构造函数隐式调用
         # 本类构造时要取用它们（见ConstructorDef._implicit_super_call_text与
-        # 开发疑问记录199一.3），故在头文件中给出extern声明。带include guard的
+        # .ai_changes/0.1/199一.3），故在头文件中给出extern声明。带include guard的
         # 代码可以出现在所有模块的头文件中，故用固定名称的保护宏
         default_param_decls: list[str] = []
         for method in self._methods.values():
@@ -5325,7 +5325,7 @@ class ClassDef(Definition):
 
         类型实参的首个元素为GenericMethodMarker时，本请求是"泛型方法的实例化"
         （泛型方法没有独立的模块级定义可供驱动，其请求登记在所属类的请求通道上，
-        见GenericMethodMarker与开发疑问记录210二.12），返回的是方法的实例；
+        见GenericMethodMarker与.ai_changes/0.1/210二.12），返回的是方法的实例；
         否则按泛型类实例化，返回类的实例。
         """
         if len(type_args) > 0 and isinstance(type_args[0], GenericMethodMarker):
@@ -5340,7 +5340,7 @@ class ClassDef(Definition):
             if new_cls._decl.parent != Object else "NULL"
         type_args_dict: dict[GenericArgument, TypeName] = dict(zip(self._decl.generic_args, type_args))
         # 方法体需要"未展开的泛型实例壳"的成员时（自嵌套泛型族的更深一层，见
-        # symbol.GenericTable.get_cls_instance与开发疑问记录240五/D1），该方法在本
+        # symbol.GenericTable.get_cls_instance与.ai_changes/0.1/240五/D1），该方法在本
         # 实例上不生成实现：更深层的实例不会展开（否则编译不终止），其成员表按
         # UninstantiatedGenericInstanceException报出。该实例未被使用到的方法因而
         # 无需该层的C定义；用户代码真的调用它时，对壳的成员查找会给出明确报错，
@@ -5374,7 +5374,7 @@ class ClassDef(Definition):
                 )
         new_cls._methods = new_methods
         # 静态属性的初值同样随类型实参替换，并改挂到**实例自己的**属性对象上
-        # （实例的属性表由instantiation_full重建，见开发疑问记录242二.7(c)）：
+        # （实例的属性表由instantiation_full重建，见.ai_changes/0.1/242二.7(c)）：
         # 初值里按声明类型推断出的类型（空数组字面量的元素类型）与临时变量都随之
         # 换成实例的具体类型。原先初值沿用的是模板的表达式对象、也不做替换，
         # 实例的存储类型已按实参换成Box__N$$array而初值仍按模板的类型生成
@@ -5392,7 +5392,7 @@ class ClassDef(Definition):
 
     def _instantiate_generic_method(self, marker: GenericMethodMarker,
                                     args: tuple[TypeName, ...]) -> "SqDef":
-        """按泛型方法的实例化请求生成方法实例（见开发疑问记录210二.12）。
+        """按泛型方法的实例化请求生成方法实例（见.ai_changes/0.1/210二.12）。
 
         marker: 请求中的方法标记（给出模板类与模板方法的自身名）；
         args: 类型实参，"所在类的实参 + 方法自身的实参"（所在类不是泛型类时前者为空）。
@@ -5443,7 +5443,7 @@ class ClassDef(Definition):
         if not self._decl.is_generic:
             # 非泛型类本身没有"实例"，但含泛型方法的类也要由本定义发出：
             # 其C定义（结构体、虚函数表、普通方法）必须照常输出，
-            # 故把它自己列在首位（见开发疑问记录210二.12）
+            # 故把它自己列在首位（见.ai_changes/0.1/210二.12）
             return [self, *instances]
         return instances
 
@@ -5472,7 +5472,7 @@ class ClassDef(Definition):
 
     @property
     def _is_unsafe_managed_class(self) -> bool:
-        """获取本类的实例是否按"wrapper/unsafe类对象"参与async串行化（见开发疑问记录245二.9）。
+        """获取本类的实例是否按"wrapper/unsafe类对象"参与async串行化（见.ai_changes/0.1/245二.9）。
 
         判据与静态判据（expression._is_wrapper_or_unsafe_class）同一口径：类自身
         以`wrapper`/`unsafe`声明、或绑定到编译器内置的wrapper类（is_source_wrapper，
@@ -5516,15 +5516,15 @@ class ClassDef(Definition):
             return None
         # 类的类型信息（ClassTypeInfo）全局变量定义：$kind与$flags在定义处给出，
         # 其余字段在__global__中初始化（$parent、vfunc、$del、$name、$interfaces，
-        # 字段顺序见runtime.h与开发疑问记录199二.3）。$flags在定义处给出是因为
+        # 字段顺序见runtime.h与.ai_changes/0.1/199二.3）。$flags在定义处给出是因为
         # 它是编译期常量（见_is_unsafe_managed_class），且只写一次避免
-        # -Wmissing-field-initializers（见开发疑问记录245二.9）
+        # -Wmissing-field-initializers（见.ai_changes/0.1/245二.9）
         kind_text: str = "VIOLA_TYPE_KIND_INTERFACE" if self._decl.is_interface else "VIOLA_TYPE_KIND_CLASS"
         flags_text: str = "VIOLA_CLASS_FLAG_UNSAFE_MANAGED" \
             if self._is_unsafe_managed_class else "0"
         if is_owner_tracked_class(self._decl):
             # $flags高位编码$ownerThread字段的偏移/8（见runtime.h的
-            # VIOLA_CLASS_FLAG_OWNER_OFFSET_SHIFT与开发疑问记录258五·258.2）：
+            # VIOLA_CLASS_FLAG_OWNER_OFFSET_SHIFT与.ai_changes/0.1/258五·258.2）：
             # 定义在普通基类上的方法入口据此在运行期判断动态类型是否受管并
             # 找到该字段。offsetof是编译期常量（C99的整数常量表达式，gcc/
             # clang/zig cc均支持用于静态初始化）。
@@ -5569,7 +5569,7 @@ class ClassDef(Definition):
         接口不在继承链上（一个类可实现多个接口），故接口的实现单独成表：
         每个接口一个槽位数组（下标由接口自身的方法顺序决定，因而同一个接口在
         所有实现类中下标一致），再由接口条目表把"接口 -> 槽位数组"列出。
-        接口类型的接收者据此分派（见开发疑问记录170(c)）。
+        接口类型的接收者据此分派（见.ai_changes/0.1/170(c)）。
         原生类与泛型类模板不生成（泛型实例不参与虚分派）。
         """
         if self._is_native or self._decl.is_generic:
@@ -5584,7 +5584,7 @@ class ClassDef(Definition):
             impls = self._decl.interface_slots(interface)
             if len(slots) == 0:
                 # $interface字段的声明类型是TypeInfo基类型，故取地址后转换
-                # （见开发疑问记录205六）
+                # （见.ai_changes/0.1/205六）
                 entries.append(f"\t{{({BASE_TYPE_INFO_T} *)&{interface.vtable_name}, NULL}}")
                 continue
             slot_lines: list[str] = []
@@ -5618,7 +5618,7 @@ class ClassDef(Definition):
 
     @property
     def _vfunc_array_text(self) -> str:
-        """获取虚方法槽位数组的定义文本（文件作用域，见开发疑问记录161）。
+        """获取虚方法槽位数组的定义文本（文件作用域，见.ai_changes/0.1/161）。
 
         槽位下标与父类一致，因此子类的数组可直接引用父类的实现（未重写时）
         或自身的重写实现；抽象方法没有实现，对应槽位为NULL，由实现它的子类
@@ -5670,7 +5670,7 @@ class CPartImportDef(Definition):
         """
         super().__init__(src_info, symbol_table)
         if include_path.strip() == "":
-            # 前端已拒绝`import cpart ;`（见开发疑问记录265五·D42）；这里兜底
+            # 前端已拒绝`import cpart ;`（见.ai_changes/0.1/265五·D42）；这里兜底
             # 缓存/其它来源产生的空载荷，避免生成`#include `或Python回溯。
             raise CompilerException(
                 "Expected a C include after 'import cpart' (write the header name as "
@@ -5721,7 +5721,7 @@ class FromImportDef(Definition):
         :param root_path: 项目根路径。
         :param module_path: 模块路径（用户书写的形式，点号分隔）。
         :param def_name: 导入的符号名列表。
-        :param implicit: 是否是编译器注入的导入（见开发疑问记录230二.3）：
+        :param implicit: 是否是编译器注入的导入（见.ai_changes/0.1/230二.3）：
             隐式导入不登记源码可见性——用户没有要求看见那个模块的名字。
         """
         super().__init__(src_info, symbol_table)
@@ -5741,7 +5741,7 @@ class FromImportDef(Definition):
         symbol_table.mark_source_imported_namespace(module_path, implicit)
         if not implicit:
             # 显式 `from 模块 import 名字`：记下名字与模块，供使用点报
-            # "该模块没有这个符号"（见开发疑问记录247五·D12）。通配/模块导入
+            # "该模块没有这个符号"（见.ai_changes/0.1/247五·D12）。通配/模块导入
             # 不登记具体名字。
             for def_name in self._def_name:
                 if def_name in ("__all__", "__module__", "*"):
@@ -5868,13 +5868,13 @@ class Closure(Expression):
         """
         arg_names: list[str] = self._sq_def._decl.arg_names
         # 分配一律走运行库的viola$malloc/viola$mallocArray：分配失败时报错后崩溃，
-        # 不再是不判NULL的空指针写（见开发疑问记录206）
+        # 不再是不判NULL的空指针写（见.ai_changes/0.1/206）
         arg_names_setting: list[str] = [
             f"{self._var_name}->argNames = "
             f"(viola$lang$string$$array *)viola$malloc(sizeof(viola$lang$string$$array));",
             f"{self._var_name}->argNames->$refCount = 1;",
             f"{self._var_name}->argNames->$parent = NULL;",
-            # 运行期类型信息（偏移16，见开发疑问记录216）：argNames是string[]，
+            # 运行期类型信息（偏移16，见.ai_changes/0.1/216）：argNames是string[]，
             # 指向运行库提供的viola$lang$string$$array$$tag（常量定义在runtime.c）
             f"{self._var_name}->argNames->$$vtable = "
             f"(viola$lang$ptr)&viola$lang$string$$array$$tag;",
@@ -5886,11 +5886,11 @@ class Closure(Expression):
             # 表里写**源码名**（demangle_c_keyword的还原）：关键字实参的运行期
             # 匹配与"unexpected keyword argument 'x'"的报文都用这张表/调用点给的
             # 同一个字符串，两边一起按源码名写才既匹配得上、又不在报文里露出
-            # `pow$c`这样的内部改名（见开发疑问记录243五·6，探针agExpl243B/err08）
+            # `pow$c`这样的内部改名（见.ai_changes/0.1/243五·6，探针agExpl243B/err08）
             arg_names_setting.append(
                 f"{self._var_name}->argNames->data[{i}] = "
                 f"viola$lang$string$fromCharString(\"{symbol_module.demangle_c_keyword(n)}\");")
-        # 形参类型表：与argNames平行、等长（见开发疑问记录197一.3）
+        # 形参类型表：与argNames平行、等长（见.ai_changes/0.1/197一.3）
         arg_names_setting.extend(function_arg_types_setting_text(
             self._var_name, self._sq_def._decl.arg_types, self._symbol_table))
         result: list[str] = [
@@ -5898,7 +5898,7 @@ class Closure(Expression):
             f"{self._var_name} = ({FUNCTION_T} *)viola$malloc(sizeof({FUNCTION_T}));",
             f"{self._var_name}->$refCount = 1;",
             f"{self._var_name}->$parent = NULL;",
-            # 所有对象类型的$$vtable都在同一位移（见开发疑问记录216二.9）：闭包指向
+            # 所有对象类型的$$vtable都在同一位移（见.ai_changes/0.1/216二.9）：闭包指向
             # 本闭包类型的FunctionTypeInfo，使"(as 某函数类型)闭包值"能在运行期判出
             f"{self._var_name}->$$vtable = (viola$lang$ptr)"
             f"{runtime_type_tag_expression(self._sq_def.type, self._symbol_table)};",
@@ -5911,7 +5911,7 @@ class Closure(Expression):
             # 闭包值本身不携带wrapper/unsafe类对象（捕获的是普通变量/接收者，
             # 通过它调用的方法由被调方的判据各自覆盖——见
             # CallOp._managed_function_check_indices）；恒假使"普通闭包经形参
-            # 传入的调用"保持真异步（见开发疑问记录245二.9的补充）
+            # 传入的调用"保持真异步（见.ai_changes/0.1/245二.9的补充）
             f"{self._var_name}->$managed = 0;",
             *arg_names_setting
         ]
@@ -5948,7 +5948,7 @@ class Closure(Expression):
         # （见BlockStmt.rebuild_for_instantiation）
         new_expr._sq_def._body.rebuild_for_instantiation(type_args)
         # 闭包的C名（捕获结构体`<名>$Capture`、捕获变量`<名>$$capture`、析构函数
-        # `<名>$capture$del$<类型>`）按实例重新取号（见开发疑问记录223）。
+        # `<名>$capture$del$<类型>`）按实例重新取号（见.ai_changes/0.1/223）。
         # 原先只对析构函数名加了捕获变量的类型后缀，结构体名与捕获变量名沿用了
         # **模板**的号：同一泛型函数按两个不同类型实参实例化时，两份捕获结构体
         # 同名而成员类型不同（实测`redefinition of '$$_3$Capture'`，C编译器报错）；
@@ -5981,7 +5981,7 @@ class Closure(Expression):
         """闭包表达式的临时变量（Function结构体）不被语句块释放。
 
         创建它的槽位即成为唯一持有者：赋值处不再retain（否则只增不减而泄漏），
-        语句块在槽位的最后一次使用处释放（见开发疑问记录195）。
+        语句块在槽位的最后一次使用处释放（见.ai_changes/0.1/195）。
         """
         return True
 
@@ -6002,7 +6002,7 @@ class Closure(Expression):
 
     def substitute(self, expr: dict[VariableName, "Expression"],
                    memo: Optional[dict[int, "Expression"]] = None) -> "Expression":
-        """闭包不参与常量替换（见_substitute_enter与开发疑问记录209）。
+        """闭包不参与常量替换（见_substitute_enter与.ai_changes/0.1/209）。
 
         记忆表照常登记自身：闭包是替换的叶子，登记后同一源对象再次进入时直接
         命中，结果与本次相同。
@@ -6038,7 +6038,7 @@ def _declared_type_args(func: FunctionName) -> int:
     """统计函数声明所声明的类型参数个数（非泛型函数为0）。
 
     泛型函数可以重载（如forEach::<T>与forEach::<T,U>以类型参数个数区分），
-    调用点据实参个数选择匹配的声明（见GenericCall.finish与开发疑问记录204五）。
+    调用点据实参个数选择匹配的声明（见GenericCall.finish与.ai_changes/0.1/204五）。
     非泛型函数的generic_args_str可能为空表或含空串的列表（见SqDef.__init__），
     故按非空项计数。
     """
@@ -6074,7 +6074,7 @@ class GenericCall(CompilingItem):
         if isinstance(self._generic_symbol, VariableRef):
             func = self._generic_symbol.var
             if not isinstance(func, FunctionName):
-                # 名按用户视角给出（见开发疑问记录221二.8）：`{func}`取的是NamedSymbol的
+                # 名按用户视角给出（见.ai_changes/0.1/221二.8）：`{func}`取的是NamedSymbol的
                 # __str__（即raw_name），带重载序号、显式C名的原生函数还带`$`
                 raise CompilerException(
                     f"{symbol_module.display_function_name(func, self._symbol_table)} is not a "
@@ -6116,7 +6116,7 @@ class GenericCall(CompilingItem):
             # 方法类型实参共同决定目标方法。此处不能走as_method()——它要求
             # AttrOp带有实参类型（_arg_types），而泛型调用的AttrOp在`::<...>`
             # 之前就已完成，参数类型要等CallOp绑定后才可用
-            # （见开发疑问记录210二.12）
+            # （见.ai_changes/0.1/210二.12）
             caller_type: Optional[TypeName] = self._generic_symbol.caller.return_type
             if not isinstance(caller_type, ClassName):
                 raise CompilerException("Variable to get attribute is not a class type", self._src_info)
@@ -6164,7 +6164,7 @@ class GenericCall(CompilingItem):
 
 
 def _enum_constant_text_of(expr: Expression, seen: set[tuple[int, str]]) -> Optional[str]:
-    """尝试把枚举成员的初值表达式写成C静态初始化文本（见开发疑问记录254五·255.6）。
+    """尝试把枚举成员的初值表达式写成C静态初始化文本（见.ai_changes/0.1/254五·255.6）。
 
     只接受两类：整数字面量本身；读取另一个**可静态初始化**的枚举成员
     （`enum A { X = Mood.SAD }`且SAD是字面量）。其余表达式（函数调用、一般
@@ -6172,7 +6172,7 @@ def _enum_constant_text_of(expr: Expression, seen: set[tuple[int, str]]) -> Opti
     C的静态初始化器允许常量表达式，但表达式文本可能引用全局变量（不是
     常量表达式），保守地只处理上面两类。
     """
-    # 括号透明：`A = (3)`与`A = 3`同义（见开发疑问记录264五·D36）
+    # 括号透明：`A = (3)`与`A = 3`同义（见.ai_changes/0.1/264五·D36）
     while isinstance(expr, BracketsOp):
         expr = expr.inner_expression
     if isinstance(expr, IntegerLiteral):
@@ -6192,7 +6192,7 @@ def _enum_constant_text_of(expr: Expression, seen: set[tuple[int, str]]) -> Opti
     if isinstance(expr, CastOp):
         # 整数基本类型之间的静态转换（`(as int32)Color.RED`、`(as int32)3`）：
         # C的静态初始化器允许对常量做算术转换，文本即`(<类型>)(<值>)`
-        # （见开发疑问记录264五·D36）。浮点→整型走运行期检查助手，动态
+        # （见.ai_changes/0.1/264五·D36）。浮点→整型走运行期检查助手，动态
         # 转换有运行期检查，均不在此列。
         target: Optional[symbol_module.TypeName] = expr.return_type
         if not getattr(expr, "_is_dynamic_cast", False) \
@@ -6242,7 +6242,7 @@ class EnumDef(Definition):
         self._based_type: TypeName = self._decl.based_type
         self._enum: list[tuple[GlobalVariableName, Expression]] = []
         module_name: str = "$".join(map(lambda x: x.name, self._namespace))
-        # 模块名留作头文件导入判据的`$__module__`一项（见header与开发疑问记录
+        # 模块名留作头文件导入判据的`$__module__`一项（见header与.ai_changes/0.1/
         # 247五·D3附带的"跨模块枚举项经import模块访问"缺陷）
         self._module_name: str = module_name
         self._import_name: str = module_name + "$" + name
@@ -6253,13 +6253,13 @@ class EnumDef(Definition):
         """添加枚举值，包含名称和初始值表达式。
 
         成员按“枚举类型的属性”登记（C名称为<模块>$<枚举>$<成员>），
-        使用处（如Color.RED）由AttrOp按静态属性的方式解析（见开发疑问记录160）。
+        使用处（如Color.RED）由AttrOp按静态属性的方式解析（见.ai_changes/0.1/160）。
         """
         if any(existing.self_name == name for existing, _ in self._enum):
             # 同一枚举里重复的项名（`enum E { A, A }`）：EnumName.add_property 对
             # "同名同C名"的重复登记是幂等的（符号表读取与ADD_ENUM两条路径本就会
-            # 各登记一次，见开发疑问记录236五·D2），故真正的源码重复要在这里
-            # 按"重复声明即错误"拒绝（见开发疑问记录247五·D12）。
+            # 各登记一次，见.ai_changes/0.1/236五·D2），故真正的源码重复要在这里
+            # 按"重复声明即错误"拒绝（见.ai_changes/0.1/247五·D12）。
             raise CompilerException(
                 f"Enum item {name} already exists.", self._src_info)
         if not expr.return_type.convertible_to(self._based_type, self._symbol_table.symbols):
@@ -6274,13 +6274,13 @@ class EnumDef(Definition):
         # 初值表达式留给静态初始化解析（见_resolve_enum_constant与
         # EnumDef.outer_text/global_init_text）：字面量成员不再在__global__里
         # 赋值，避免模块级初值/默认形参/静态属性/其它枚举成员在声明位置之前
-        # 读到零值（开发疑问记录254五·255.6）
+        # 读到零值（.ai_changes/0.1/254五·255.6）
         self._decl.set_constant_expression(name, expr)
 
     def finish(self) -> None:
         """完成枚举定义。
 
-        与ConstDef.finish同理（见开发疑问记录264五·D29）：`global_init_text`由
+        与ConstDef.finish同理（见.ai_changes/0.1/264五·D29）：`global_init_text`由
         Definition.add_def在定义完成之后立刻读取（早于Project.optimize），而
         折叠会改变表达式的文本形态——`enum E { B = ([] == [] ? 3 : 4); }`、
         `enum E { C = (as int32)[].length() + 5; }`里的空数组字面量若不先折叠，
@@ -6300,9 +6300,9 @@ class EnumDef(Definition):
         能写成C静态初始化器的成员（字面量与字面量成员的引用）已在outer_text
         给出初值，这里不再赋值——静态初始化在任何__global__代码之前完成，
         模块级初值/静态属性/默认形参/其它枚举成员都按源码语义读到值
-        （见开发疑问记录254五·255.6）；其余成员仍按源码顺序在此赋值。
+        （见.ai_changes/0.1/254五·255.6）；其余成员仍按源码顺序在此赋值。
 
-        读取前先折叠一次（见开发疑问记录264五·D29）：`Definition.add_def`在
+        读取前先折叠一次（见.ai_changes/0.1/264五·D29）：`Definition.add_def`在
         定义完成时立刻读取本属性（早于Project.optimize），枚举没有FINISH命令、
         finish里的优化不会执行；`enum E { B = ([] == [] ? 3 : 4); }`的空数组
         字面量若不先折叠，初值文本会引用未定义的空数组C类型。
@@ -6318,7 +6318,7 @@ class EnumDef(Definition):
             # 取值表达式按**值**渲染：内含的调用要拿到返回值目标（见
             # CallOp._ensure_lazy_ret，由head_text触发）。原先只读front_text/
             # text，函数调用被当成语句输出、返回值得不到接收，`A = f()`生成的C
-            # 是`f(...); A = NULL;`（成员恒为零值；见开发疑问记录257五·D3）。
+            # 是`f(...); A = NULL;`（成员恒为零值；见.ai_changes/0.1/257五·D3）。
             # head_text（惰性返回临时量的声明）须先于front_text输出
             if expr.head_text is not None:
                 head_text.append(expr.head_text)
@@ -6334,7 +6334,7 @@ class EnumDef(Definition):
         """获取枚举在头文件中的声明文本。"""
         self._decl: EnumName
         # `import 模块;`后写`模块.枚举名.成员`同样要看到成员声明：与类/模块级常量
-        # 的头文件判据一致，补上`$__module__`一项（见开发疑问记录247五·D3附带缺陷：
+        # 的头文件判据一致，补上`$__module__`一项（见.ai_changes/0.1/247五·D3附带缺陷：
         # 改前`import lib; lib.Color.GREEN`生成的C引用未声明的lib$Color$GREEN）。
         result: list[str] = [
             f"#if _VIOLA_IMPORT_{self._import_name} || _VIOLA_IMPORT_{self._import_all} "
@@ -6364,7 +6364,7 @@ class EnumDef(Definition):
             optimized: Expression = value.optimize()
             self._enum[i] = (name, optimized)
             # 常量折叠可能把`1 + 1`变成整数字面量：更新表达式并清空静态初始化
-            # 文本缓存，使outer_text按优化后的形状判断（见开发疑问记录254
+            # 文本缓存，使outer_text按优化后的形状判断（见.ai_changes/0.1/254
             # 五·255.6）
             self._decl.set_constant_expression(name.self_name, optimized)
         self._decl.clear_constant_texts()
@@ -6375,8 +6375,8 @@ class EnumDef(Definition):
         """获取枚举的外层代码文本（含各成员的文件作用域存储定义）。
 
         与模块级变量同理：成员的存储必须在文件作用域给出，否则头文件的extern
-        声明找不到定义（见开发疑问记录167、160）。可静态初始化的成员把初值
-        直接写在存储定义上（见开发疑问记录254五·255.6）：C的静态初始化在任何
+        声明找不到定义（见.ai_changes/0.1/167、160）。可静态初始化的成员把初值
+        直接写在存储定义上（见.ai_changes/0.1/254五·255.6）：C的静态初始化在任何
         __global__代码之前完成，声明在后的枚举项因而不会在模块级初值/静态属性/
         默认形参/其它枚举成员里被读成零值。
         """

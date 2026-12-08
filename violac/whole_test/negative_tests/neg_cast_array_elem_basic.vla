@@ -1,10 +1,10 @@
-// 数组成员是基本数据类型时，数组转换必须保持不变（见开发疑问记录203一.12的
+// 数组成员是基本数据类型时，数组转换必须保持不变（见.ai_changes/0.1/203一.12的
 // 答复：只有"数组成员不是unsafe或者cpart class"才允许协变）。元素类型不同
 // （int64与int32的C表示不同），目标元素不是"可判别的类"（基本数据类型的值本身
 // 是裸数据、不带类型信息），转换永远不可能成功——放行会按目标元素类型重新解释
 // 源数组的内存（每个元素读到相邻元素的半个值），故仍给出编译期错误（0.1起数组
 // 实例自身有$$vtable，但"按数组自身类型信息检查"只覆盖目标元素是可判别的类的
-// 情形，见CastOp.__check_array_cast与开发疑问记录216）。
+// 情形，见CastOp.__check_array_cast与.ai_changes/0.1/216）。
 // 期望报错：Cannot cast int64[] to int32[]: the array element types must be identical unless they are classes whose runtime type is known
 sq main() -> () {
     int64[] wide = [1, 2];

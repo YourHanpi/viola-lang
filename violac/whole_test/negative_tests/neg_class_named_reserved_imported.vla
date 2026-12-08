@@ -1,5 +1,5 @@
 // 内置异常族类名（Exception与各子类）在**显式导入viola.lang.exception**的
-// 模块里仍然保留：用户不能声明同名类（见开发疑问记录230一.31与二.3的答复——
+// 模块里仍然保留：用户不能声明同名类（见.ai_changes/0.1/230一.31与二.3的答复——
 // 保留判据从"总是保留"改为"本模块源码显式导入过viola.lang.exception"）。
 // 未显式导入时可以定义同名类（正例见template/imports的保留名一节）。
 // 期望报错：Class TypeError can not be declared: the name is already used by a class.

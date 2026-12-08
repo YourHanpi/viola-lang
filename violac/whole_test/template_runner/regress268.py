@@ -1,4 +1,4 @@
-"""第268轮新语义的回归模板填充器（见开发疑问记录268三与72.txt二）。
+"""第268轮新语义的回归模板填充器（见.ai_changes/0.1/268三与267.txt二）。
 
 Usage:
     python regress268.py <project_id>

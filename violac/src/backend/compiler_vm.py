@@ -61,11 +61,11 @@ class CompilerVM:
         self._var_state_table: symbol.VariableStateTable = symbol.VariableStateTable()
         self._stack: list[CompilingItem] = []
         # `函数类型 f = 重载名;`声明里在初始值表达式之前登记的目标函数类型
-        # （见__call_set_decl_func_type与开发疑问记录240二.3）：重载名没有无类型的
+        # （见__call_set_decl_func_type与.ai_changes/0.1/240二.3）：重载名没有无类型的
         # 默认查找键，只有结合声明的函数类型才解析得出被引用的是哪个重载
         self._decl_type_stack: list[symbol.TypeName] = []
         # 当前执行到的命令流及其行下标：实参位置上的重载名要等到**被调方引用**
-        # 入栈后才能按声明形参类型解析（见开发疑问记录45二.10），而前端命令流里
+        # 入栈后才能按声明形参类型解析（见.ai_changes/0.1/45二.10），而前端命令流里
         # 实参先于被调方——只有向前看一条命令才能区分"此刻解析的是被调方引用
         # 还是某项实参"（见__is_callee_position）
         self._cmd_lines: list[str] = []
@@ -85,7 +85,7 @@ class CompilerVM:
                                       self._var_state_table.assigned_variables, cmd[0], " ".join(cmd[1:]).split("%"))),
             "CLASS": lambda cmd: self.__make_class(cmd),
             # 空载荷（`MAKE DEF CPART_IMPORT `）没有cmd[0]（前端第265轮起已拒绝，
-            # 见开发疑问记录265五·D42）：传空串让CPartImportDef报普通编译错误，
+            # 见.ai_changes/0.1/265五·D42）：传空串让CPartImportDef报普通编译错误，
             # 而不是以IndexError崩出Python回溯。
             "CPART_IMPORT": lambda cmd: self.__make(definition.CPartImportDef(
                 self._src_info, self._symbol_table, cmd[0] if len(cmd) > 0 else "")),
@@ -93,7 +93,7 @@ class CompilerVM:
                 definition.FromImportDef(self._src_info, self._symbol_table, workspace, cmd[0], cmd[1:])),
             # 隐式导入（编译器注入，见frontend/global_parser.__load_implicit_import）
             # 在命令尾部带$implicit标记：它登记源码可见性，但不构成"保留类名"的
-            # 判据（见开发疑问记录230二.3）
+            # 判据（见.ai_changes/0.1/230二.3）
             "IMPORT": lambda cmd: self.__make(
                 project.ImportDef(self._src_info, self._symbol_table, workspace, cmd[0], len(cmd) > 1)),
             "ENUM": lambda cmd: self.__make(
@@ -118,7 +118,7 @@ class CompilerVM:
             # （形如Box::<(int, string)>的类型实参）。前端早已发出该命令
             # （expression_parser的MAKE EXPR TUPLE_TYPE_REF），后端此前没有
             # 对应条目，故元组作类型实参时抛KeyError: 'TUPLE_TYPE_REF'
-            # （见开发疑问记录207五.3）
+            # （见.ai_changes/0.1/207五.3）
             "TUPLE_TYPE_REF": lambda cmd: self.__make(
                 expression.TupleTypeRef(self._src_info, self._symbol_table)),
             "AUTO_TYPE_REF": lambda cmd: self.__make(expression.AutoTypeRef(self._src_info, self._symbol_table)),
@@ -286,7 +286,7 @@ class CompilerVM:
             except CompilerException as e:
                 # 重放模块记录（replay_module_record）同样要读符号表缓存，抛出的
                 # 语义错误的处理与下面外层try的注释所述一致：旧版本编译器写下的
-                # 缓存被新版本读到时正是走这条路（见开发疑问记录222一.38）
+                # 缓存被新版本读到时正是走这条路（见.ai_changes/0.1/222一.38）
                 self._report_compiler_error(e)
                 return TaskResult(TaskResultState.FAILURE)
         if not CompilerVM._cache_is_fresh(cache_path + SYMBOL_TABLE_POSTFIX, src_path) or \
@@ -295,12 +295,12 @@ class CompilerVM:
             # 原先只检查这两个缓存文件在不在：源文件改动后（本模块由导入它的模块
             # 安排run-vm任务，自身没有走解析链）这里会拿着旧符号表与旧命令流编译，
             # 还写出一个时间戳很新的产物，此后便一直被当作最新跳过
-            # （见开发疑问记录210主会话报告）
+            # （见.ai_changes/0.1/210主会话报告）
             self._logger.debug(f"Required: {cache_path + SYMBOL_TABLE_POSTFIX}")
             self._logger.debug(f"Required: {cache_path + COMMAND_POSTFIX}")
             return TaskResult(TaskResultState.DELAYED, [["violac", "parse", src_path]])
         if not set_file_lock(cache_path):
-            # 取锁失败：先看是不是"持有者已被强杀留下的陈旧锁"（见开发疑问记录
+            # 取锁失败：先看是不是"持有者已被强杀留下的陈旧锁"（见.ai_changes/0.1/
             # 222二.7——原先这种锁会让该模块在"占用→重新入队"之间无限重排、
             # 编译永不结束且日志狂刷）。接管成功后重试一次取锁。
             stale_reason: Optional[str] = break_stale_file_lock(cache_path)
@@ -317,7 +317,7 @@ class CompilerVM:
                 return TaskResult(TaskResultState.SUCCESS, [["violac", "add-make", output_path]])
             # 符号表/命令流仍可能在"判据成立"与"读取"之间消失或读不出来
             # （同一工作区上的并发编译进程、--clear-cache正在清空缓存目录，
-            # 见开发疑问记录211五.16）：按"缓存未命中"重新解析该模块，
+            # 见.ai_changes/0.1/211五.16）：按"缓存未命中"重新解析该模块，
             # 而不是让FileNotFoundError以内部错误打断整次编译
             symbol_table: Optional[symbol.SymbolTable] = CompilerVM._read_symbol_table_or_none(
                 cache_path + SYMBOL_TABLE_POSTFIX)
@@ -331,7 +331,7 @@ class CompilerVM:
                 # 内容为空也算"不可用"：0字节的命令流一定是残片，执行空文本等于
                 # 把模块的声明静默丢掉（产物里少掉类型标签，编译却报成功）。
                 # 表达式解析器"已解析过表达式"的mtime短路（parse_expr_to_file）
-                # 不读内容，这里是在此之前真正的兜底（见开发疑问记录211五.16）
+                # 不读内容，这里是在此之前真正的兜底（见.ai_changes/0.1/211五.16）
                 return self._retry_after_cache_miss("run-vm-command", cache_path + COMMAND_POSTFIX,
                                                     src_path,
                                                     f"Cannot read the command stream of {src_path}; "
@@ -346,7 +346,7 @@ class CompilerVM:
                 self._symbol_table.namespace
             ))
             # 本模块编译期间登记到全局注册表的复合类型与泛型实例化请求归属本模块，
-            # 与其产物一同写入注册记录（见开发疑问记录200二.7）
+            # 与其产物一同写入注册记录（见.ai_changes/0.1/200二.7）
             symbol.begin_module_registration(cache_path)
             try:
                 try:
@@ -358,7 +358,7 @@ class CompilerVM:
                     self._symbol_table.check_module_global_order()
                     # 异常族类名"须显式导入viola.lang.exception"的判定：声明期的
                     # 引用在命令流执行完毕后才判得了（导入定义此刻已构造，
-                    # 见SymbolTable.check_exception_name_imports与开发疑问记录231二.1）
+                    # 见SymbolTable.check_exception_name_imports与.ai_changes/0.1/231二.1）
                     self._symbol_table.check_exception_name_imports()
                     src_file = self.get()
                 except CompilerException as e:
@@ -384,7 +384,7 @@ class CompilerVM:
                     data.append(["violac", "run-vm", import_src])
             return TaskResult(TaskResultState.SUCCESS, data)
         except CompilerException as e:
-            # 读符号表缓存时抛出的语义错误（见开发疑问记录222一.38）：
+            # 读符号表缓存时抛出的语义错误（见.ai_changes/0.1/222一.38）：
             # SymbolTable.read_from在**读取**缓存条目时就做一部分语义判定
             # （普通类不得重写__del__、类型别名指向未知类型、类/方法重名等），
             # 而它在本方法的内层try（只包住命令流执行）之外。原先这类错误
@@ -403,7 +403,7 @@ class CompilerVM:
 
         符号表是文本缓存，读者与写者分属不同进程/线程时（并发编译、
         --clear-cache）文件可能在"检查存在"与"读取"之间消失，或内容不完整
-        （见开发疑问记录211五.16）。此处把这类失败统一收敛为None，
+        （见.ai_changes/0.1/211五.16）。此处把这类失败统一收敛为None，
         由调用方重新解析该模块，而不是以内部错误打断整次编译。
         :param symbol_table_path: 符号表缓存文件路径（含后缀）。
         :return: 符号表对象；缓存不可用时返回None。
@@ -415,7 +415,7 @@ class CompilerVM:
         except (OSError, UnicodeError, ValueError, IndexError):
             # 部分写入/被截断的符号表：同样按缓存未命中处理。
             # 不含KeyError：那是"内容可读但重放签名的实例化过程出错"，属于
-            # 编译器缺陷（见开发疑问记录240五/D3），按缓存未命中处理会引导
+            # 编译器缺陷（见.ai_changes/0.1/240五/D3），按缓存未命中处理会引导
             # 用户删缓存并给出错误建议，还会把缺陷掩盖成"缓存不可读"
             return None
 
@@ -426,7 +426,7 @@ class CompilerVM:
         重建次数超过上限（见utils.cache_io.note_cache_rebuild_attempt）说明该缓存
         始终写不出/读不到：此时报出真正的错误正文并让本次编译失败，而不是在
         "重建→又读不到"之间无限循环，也不是只留一句
-        "[CRITICAL] Critical error occurred. Stop."（见开发疑问记录211五.16）。
+        "[CRITICAL] Critical error occurred. Stop."（见.ai_changes/0.1/211五.16）。
         :param phase: 阶段名（重建计数用）。
         :param cache_file_path: 读不到的缓存文件路径（含后缀）。
         :param src_path: 该缓存的源文件路径。
@@ -440,7 +440,7 @@ class CompilerVM:
         return TaskResult(TaskResultState.DELAYED, [["violac", "parse", src_path]])
 
     def _report_compiler_error(self, exc: CompilerException) -> None:
-        """报告一个编译错误（见开发疑问记录210二.1）。
+        """报告一个编译错误（见.ai_changes/0.1/210二.1）。
 
         编译错误的控制台输出与日志正文都只给错误正文，不再附带Python traceback：
         本路径原先直接记录format_exc()，错误正文只出现在整段堆栈的最后一行，
@@ -460,7 +460,7 @@ class CompilerVM:
         if isinstance(exc, InternalCompilerException):
             self._logger.log_to_file(LogLevel.ERROR, format_exc())
             # 内部异常的堆栈只在日志文件里（见上），故给出一条提示，让用户知道
-            # 上报时该附哪个文件（见开发疑问记录211五第24条）。
+            # 上报时该附哪个文件（见.ai_changes/0.1/211五第24条）。
             log_path: str = LOGGER_CONTROLLER.log_file_path
             if log_path != "":
                 self._logger.error(
@@ -469,7 +469,7 @@ class CompilerVM:
 
     @staticmethod
     def _fill_src_text(exc: CompilerException) -> None:
-        """诊断缺少源码行时，按需从源文件补上报错位置所在的那一行（见开发疑问记录222二.6）。
+        """诊断缺少源码行时，按需从源文件补上报错位置所在的那一行（见.ai_changes/0.1/222二.6）。
 
         221轮给前端加了同样的补齐（global_parser._fill_src_text），但后端诊断走的是
         另一条打印路径（_report_compiler_error），插入符上方仍是空行：后端的
@@ -510,7 +510,7 @@ class CompilerVM:
         lines: list[str] = cmd.split("\n")
         # 记下命令流与当前位置，供__is_callee_position向前看一条命令：
         # 被调方引用的后面是CALL SET_FUNC，实参引用的后面是CALL ADD_ARG
-        # （见开发疑问记录45二.10）
+        # （见.ai_changes/0.1/45二.10）
         self._cmd_lines = lines
         for i, line in enumerate(lines):
             self._line_index = i
@@ -520,7 +520,7 @@ class CompilerVM:
         """获取栈底的源文件对象，完成写入并返回。
 
         写出受项目对象的写出开关控制：两趟编译的第一趟（发现趟）只登记实例化
-        请求与复合类型，不写出产物（见开发疑问记录200一.2）。
+        请求与复合类型，不写出产物（见.ai_changes/0.1/200一.2）。
         """
         # noinspection PyTypeChecker
         src_file: project.SourceFile = self._stack[0]
@@ -534,7 +534,7 @@ class CompilerVM:
 
         被跳过的模块不再编译，它在编译时登记到全局注册表的复合类型与泛型实例化
         请求便不再发生：定义方模块看不到它发起的实例化（实例不会生成），元组/
-        数组类型的实现也不会进入__main__.c（见开发疑问记录200二.7）。故按其注册
+        数组类型的实现也不会进入__main__.c（见.ai_changes/0.1/200二.7）。故按其注册
         记录重新登记一遍（见symbol.replay_module_record），并把它登记进主入口文件。
         :param src_path: 源文件路径。
         :param cache_path: 模块的缓存路径（不含后缀）。
@@ -546,7 +546,7 @@ class CompilerVM:
                                                          cache_path + SYMBOL_TABLE_POSTFIX)
         except (OSError, UnicodeError, ValueError, IndexError, KeyError):
             # 记录或符号表在"判据成立"与"读取"之间消失/读不出来（并发编译、
-            # --clear-cache，见开发疑问记录211五.16）：本模块这次不跳过，
+            # --clear-cache，见.ai_changes/0.1/211五.16）：本模块这次不跳过，
             # 重新排队编译一次（有界重试，不会"跳过失败→编译→又被跳过"地循环）
             self._logger.debug(f"Module record of {src_path} is not readable, compiling it again")
             return self._retry_after_cache_miss("skip-record", cache_path + MODULE_RECORD_POSTFIX, src_path,
@@ -557,7 +557,7 @@ class CompilerVM:
             # not be reported as a completed skip (the incremental test runner checks it).
             self._logger.debug(f"Skipped: {src_path}")
             # 跳过的模块同样要进入__main__.c的全局初始化调用与头文件引入
-            # （__main__.c每次编译都重新生成，见开发疑问记录200二.7）
+            # （__main__.c每次编译都重新生成，见.ai_changes/0.1/200二.7）
             self._project.add_skipped_module(src_path)
             return TaskResult(TaskResultState.SUCCESS, [["violac", "add-make", output_path]])
         # 记录里的某些类型在其模块中已解析不了（如模块改动了导入）：不重新编译
@@ -573,7 +573,7 @@ class CompilerVM:
         except symbol.UninstantiatedGenericInstanceException as exc:
             # 未展开的泛型实例壳（自嵌套泛型族的更深层，见symbol.get_cls_instance）
             # 的成员查找只报在自己类型的声明位置（见ClassName._ensure_instantiated
-            # 与开发疑问记录46二.1）：用户需要的是"哪一处表达式用了它"。命令边界
+            # 与.ai_changes/0.1/46二.1）：用户需要的是"哪一处表达式用了它"。命令边界
             # 是唯一知道"当前命令出自源码哪里"的地方（见_set_info），故在这里把
             # 位置补上（见attach_consumer_position）。异常若在更深处被处理掉
             # （如definition.ClassDef.instantiation据此跳过相关方法），根本不会
@@ -603,7 +603,7 @@ class CompilerVM:
             cache_mtime: float = os.path.getmtime(cache_path)
         except OSError:
             # 缓存文件在"检查存在"与"取mtime"之间被并发进程删掉（同一工作区上的
-            # 另一次编译、--clear-cache，见开发疑问记录211五.16）：按"缓存不可用"
+            # 另一次编译、--clear-cache，见.ai_changes/0.1/211五.16）：按"缓存不可用"
             # 处理，退化为重建，而不是让FileNotFoundError以内部错误打断整次编译
             # （前端侧的同名判据见global_parser._cache_is_fresh，两处改动一致）
             return False
@@ -613,7 +613,7 @@ class CompilerVM:
             # 源文件不见了：沿用原有语义（缓存可用，由compile报出Source file not found）
             return True
         # 被导入模块的声明面变化不改变本模块源文件的mtime：再与"依赖源文件时间戳"
-        # 比较（见utils.compiler_fingerprint.dependency_source_stamp与开发疑问记录
+        # 比较（见utils.compiler_fingerprint.dependency_source_stamp与.ai_changes/0.1/
         # 247五·D1）。保守起见，工作区/运行库任一.vla更新即让本缓存过期。
         try:
             dependency_mtime: float = dependency_source_stamp(cache_path)
@@ -626,12 +626,12 @@ class CompilerVM:
     def _check_skip(src_path: str, dst_path: str, cache_path: str) -> bool:
         """检查是否需要跳过编译（若目标头文件比源文件更新则跳过）。
 
-        跳过还要求该模块的注册记录存在且本进程允许跳过（见开发疑问记录200二.7）：
+        跳过还要求该模块的注册记录存在且本进程允许跳过（见.ai_changes/0.1/200二.7）：
         被跳过的模块只能靠记录恢复它登记过的复合类型与泛型实例化请求。记录不存在
         （产物由改动前的编译器写下，或缓存被清空）时必须重新编译一次以写下记录；
         序号表不可用时不得跳过任何模块（见symbol.is_module_skippable）。
 
-        记录的**编译器指纹**还必须与当前编译器一致（见开发疑问记录211五.17(A)）：
+        记录的**编译器指纹**还必须与当前编译器一致（见.ai_changes/0.1/211五.17(A)）：
         编译器源码改动后，旧产物（由旧编译器写下）与当前编译器并不一致，跳过它
         就等于让同一工程里的一部分模块按新编译器重新生成、另一部分沿用旧产物。
         不一致（含改动前的编译器写下的旧格式记录，它没有指纹行）时不跳过，
@@ -654,7 +654,7 @@ class CompilerVM:
             return False
         # 判据同_cache_is_fresh：产物必须比源文件新才可跳过。
         # 产物/源文件同样可能在"检查存在"与"取mtime"之间消失（并发编译的
-        # --clear-output、--clear-cache，见开发疑问记录211五.16）：取不到mtime时
+        # --clear-output、--clear-cache，见.ai_changes/0.1/211五.16）：取不到mtime时
         # 按"不可跳过"处理（重新编译一次），而不是以内部错误打断整次编译
         try:
             dst_mtime: float = os.path.getmtime(dst_path + ".h")
@@ -662,7 +662,7 @@ class CompilerVM:
         except OSError:
             return False
         # 与_cache_is_fresh同理：被导入模块的声明面变化不改变本模块源文件的mtime，
-        # 故跳过判据必须同时看依赖源文件时间戳（见开发疑问记录247五·D1）。
+        # 故跳过判据必须同时看依赖源文件时间戳（见.ai_changes/0.1/247五·D1）。
         try:
             dependency_mtime: float = dependency_source_stamp(cache_path)
         except OSError:
@@ -676,7 +676,7 @@ class CompilerVM:
         # 只去行首缩进与行尾ASCII空白：默认空白集合（str.strip()）会把全角空格
         # U+3000、制表符等一并去掉，而STRING_LITERAL的载荷就是字面量原文
         # （ASCII空格与换行已由前端转义为\s/\n，故只可能有其它空白字符），
-        # 于是"　"（仅一个U+3000）会被削成空串、长度变成0（见开发疑问记录204五）。
+        # 于是"　"（仅一个U+3000）会被削成空串、长度变成0（见.ai_changes/0.1/204五）。
         # 行尾不能去空格：定义类命令合法地以空格结尾（如"MAKE DEF SQ input "）。
         cmd = cmd.lstrip(" \t").rstrip(" \r\n")
         if not cmd:
@@ -801,7 +801,7 @@ class CompilerVM:
         if isinstance(static_value.return_type, symbol.TupleTypeName) \
                 and len(static_value.return_type.types) == 0 \
                 and expression.is_void_call_expression(static_value):
-            # 72.txt二.1答复(c)：静态属性也是数据槽——声明类型能容纳空元组
+            # 267.txt二.1答复(c)：静态属性也是数据槽——声明类型能容纳空元组
             # （`public static () s = nov();`）时允许，把调用当语句执行、
             # 槽位写NULL；其余目标类型仍拒绝（写进去会被C按错误的类型重解释）。
             prop_type = declared_prop.type if declared_prop is not None else None
@@ -813,7 +813,7 @@ class CompilerVM:
                     "or declare the static property with type '()').",
                     static_value.src_info)
         if declared_prop is not None:
-            # 初值按**声明的类型**推断数组字面量的元素类型（见开发疑问记录242
+            # 初值按**声明的类型**推断数组字面量的元素类型（见.ai_changes/0.1/242
             # 二.7(c)）：`static public Box::<T>[] sibs = [];`的空字面量此前没有
             # 任何地方给出期望类型，元素类型保持"空数组"占位（viola$lang$empty），
             # 而该占位类型不注册C定义（见register_array_type），生成的C里临时变量
@@ -824,7 +824,7 @@ class CompilerVM:
             # 替换（见ClassDef.instantiation）。
             # 第264轮补：与变量声明/赋值同一入口做**值适配**（括号透明、数组/元组
             # 字面量推断、非数组目标上的空字面量报错）——原先只调推断，`static ptr
-            # p = [];` 直接生成未定义的空数组C类型（见开发疑问记录264五·D35）。
+            # p = [];` 直接生成未定义的空数组C类型（见.ai_changes/0.1/264五·D35）。
             # 先按目标推断（convert_array_value对元素类型相同的字面量直接原样
             # 返回，不负责推断），再做逐元素/逐成员适配。
             # 字典/集合字面量按声明的属性类型展开（0.2，与变量声明同一口径）；
@@ -896,14 +896,14 @@ class CompilerVM:
         # noinspection PyUnresolvedReferences
         self._stack[-1].add_var_name(cmd)
         # 目标名已入栈：值里的"重载名占位"（`f = ov;`，值的命令先于目标名，
-        # 见__make_variable_ref）此刻可按目标的声明类型解析（见开发疑问记录45二.11
+        # 见__make_variable_ref）此刻可按目标的声明类型解析（见.ai_changes/0.1/45二.11
         # 与statement.AssignStmt.resolve_deferred_value_overloads）
         self._stack[-1].resolve_deferred_value_overloads()
 
     def __call_as_async(self) -> None:
         """将栈顶语句转换为异步版本。
 
-        unsafe类方法体内的`async`记号一律忽略（55.txt二.4的答复）：这类类的
+        unsafe类方法体内的`async`记号一律忽略（250.txt二.4的答复）：这类类的
         实例由用户手动管理内存（不参与引用计数、析构也由用户负责），把语句
         交给工作线程执行会读写与`this`相关的非安全状态（至少是可变字段的写），
         存在泄漏/野指针/线程竞态风险；答复给出的更保守方案（整个unsafe类方法
@@ -929,14 +929,14 @@ class CompilerVM:
             # 表达式位置的函数类型（如泛型实参写`f::<(int) -> (int)>(...)`）：
             # 前端_parse_type在`->`分支末尾会发一条CALL FINISH完成FunctionTypeRef，
             # 而它原先不在本清单里，于是以"FunctionTypeRef is not in expected types"
-            # 崩掉编译器（见开发疑问记录217二.5）
+            # 崩掉编译器（见.ai_changes/0.1/217二.5）
             expression.FunctionTypeRef
         ])
         # noinspection PyUnresolvedReferences
         self._stack[-1].finish()
         if isinstance(self._stack[-1], statement.CStmt):
             # 用户`cpart`块里定义的C函数名：登记下来，供"从Viola表达式里调用
-            # cpart里的C函数"给指向性报错（见开发疑问记录211二.6）。finish之后
+            # cpart里的C函数"给指向性报错（见.ai_changes/0.1/211二.6）。finish之后
             # c_part_text才有值（finish把本语句标记为cpart，见CStmt.finish）。
             c_part_text: Optional[str] = self._stack[-1].c_part_text
             if c_part_text is not None:
@@ -1088,18 +1088,18 @@ class CompilerVM:
         self.__pop()
 
     def __check_module_forward_call(self, callee: expression.Expression) -> None:
-        """拒绝"模块级语句调用本模块之后才声明的函数"（见开发疑问记录252二.5）。
+        """拒绝"模块级语句调用本模块之后才声明的函数"（见.ai_changes/0.1/252二.5）。
 
         模块级语句在`__global__`中按源码顺序执行，而函数的默认形参初始化文本
         插在**声明所在位置**（250口径）：模块级语句调用"声明在本处之后"的函数
-        时，被调方读到的是默认参数存储的零值（55.txt二.10的场景）。用户答复
-        （56.txt二.5）"考虑禁止模块级的前向调用"，故在调用处给出定向报错。
+        时，被调方读到的是默认参数存储的零值（250.txt二.10的场景）。用户答复
+        （251-196.txt二.5）"考虑禁止模块级的前向调用"，故在调用处给出定向报错。
 
         只检查**直接**调用（本方法在SET_FUNC处、且最内层定义项是模块级语句的
         ConstDef或类静态初值的ClassDef）：函数体里的调用（最内层定义项是
         SqDef/FnDef）不受影响，它们发生在模块初始化之后或按调用时状态执行。
         间接前向调用（模块级语句调用的本模块函数体内再调用更晚声明的函数）
-        不在此判据内，见开发疑问记录252二.5的记录。
+        不在此判据内，见.ai_changes/0.1/252二.5的记录。
 
         导入函数的声明在别的源文件（路径不同）或原生函数，按源码顺序本就
         不参与本模块初始化，不检查。
@@ -1143,13 +1143,13 @@ class CompilerVM:
     def __check_module_forward_member_call(self, call: expression.CallOp) -> None:
         """拒绝模块级初始化期对"声明在本处之后"的类的构造/静态方法调用。
 
-        开发疑问记录253二.1(a)（用户答复"可以按(a)(b)进行"）：上一轮的直接
+        .ai_changes/0.1/253二.1(a)（用户答复"可以按(a)(b)进行"）：上一轮的直接
         前向调用判据只覆盖自由函数，本轮推广到**类构造（`C(...)`，即`__new__`）
         与静态方法（`C.m(...)`）**。判据用**类的声明行号**（不是方法的声明
         行号）：调用点所在模块级事件（模块级语句/类静态初值）的源码行号小于
         该类在本文件中的声明行号时拒绝——模块级语句按源码顺序执行，调用时该
         类的静态成员（虚函数表、静态属性）与方法默认值尚未初始化（见
-        开发疑问记录252二.5对同一时序的说明）。
+        .ai_changes/0.1/252二.5对同一时序的说明）。
 
         本方法在`set_func`**之后**运行：构造调用在`set_func`里才绑定到
         `__new__`的`MethodName`，静态方法的`MethodName`也在那里解析；被调方
@@ -1179,7 +1179,7 @@ class CompilerVM:
         if getattr(cls_decl, "is_foreign", False):
             # 导入模块声明的类：初始化在导入模块的__global__里已完成；且它的
             # src_info指向**本模块**的共享SourceInfo（行号会被后续条目覆盖），
-            # 按行号比较会误报（开发疑问记录258五·258.6）
+            # 按行号比较会误报（.ai_changes/0.1/258五·258.6）
             return
         decl_info: Optional[SourceInfo] = getattr(cls_decl, "src_info", None)
         if decl_info is None:
@@ -1260,7 +1260,7 @@ class CompilerVM:
         if isinstance(self._stack[-2], definition.ConstDef) and \
                 isinstance(self._stack[-1], statement.DeclStmt):
             # 模块级声明语句：登记它声明的模块级变量，供"模块级变量先用后声明"
-            # 检查判定声明与读取的先后（见开发疑问记录219二.1）。此处是该语句
+            # 检查判定声明与读取的先后（见.ai_changes/0.1/219二.1）。此处是该语句
             # 的最后一条命令，其表达式里的读取已经全部登记完毕。
             # 嵌套块内声明的变量是局部变量（add_var按作用域级别判定），
             # 不在该表里出现，故不会被误登记为模块级变量。
@@ -1320,7 +1320,7 @@ class CompilerVM:
 
     def __resolve_overload_by_function_type(
             self, var_name: str, declared: symbol.FunctionTypeName) -> Optional[symbol.FunctionName]:
-        """按声明处写出的函数类型从同名重载中选出唯一相符的一个（见开发疑问记录240二.3）。
+        """按声明处写出的函数类型从同名重载中选出唯一相符的一个（见.ai_changes/0.1/240二.3）。
 
         `(int32) -> (int32) f = ov;`的初始值要按声明的类型选出重载：先以声明的
         参数类型走一次常规重载解析（与调用点同一套规则、同一可见性过滤），再要求
@@ -1378,8 +1378,8 @@ class CompilerVM:
         """创建构造函数的定义并添加新的作用域。
 
         命令中的!DEFAULT标记编译器为"无自定义__new__且无动态属性"的类补的
-        默认构造函数（见开发疑问记录196二.3），后端据此判断能否隐式调用父类的
-        构造函数（见开发疑问记录197二.3(b)）。
+        默认构造函数（见.ai_changes/0.1/196二.3），后端据此判断能否隐式调用父类的
+        构造函数（见.ai_changes/0.1/197二.3(b)）。
         """
         self._exec_mode_stack.append(_ExecMode.SQ)
         self._scope_count_stack.append(_ScopeCount.INC)
@@ -1457,7 +1457,7 @@ class CompilerVM:
         arg_types: list[str] = arg_items[::2]
         arg_names: list[str] = arg_items[1::2]
         ret_items: list[str] = ret_part.split("%") if ret_part else []
-        # auto返回类型（闭包的auto返回槽，第276轮见开发疑问记录81）：类型对象直接
+        # auto返回类型（闭包的auto返回槽，第276轮见.ai_changes/0.1/81）：类型对象直接
         # 取AutoTypeName占位，函数体完成后由SqDef.finish按体内首次赋值的表达式
         # 类型回填签名；具名函数与闭包外的auto仍按符号表查找（报未定义）。
         ret_types: list[TypeName] = [
@@ -1476,7 +1476,7 @@ class CompilerVM:
         """创建变量声明语句。
 
         本语句的所属函数由当前栈顶（尚未压栈，即本语句的父级编译项）沿父级链
-        向上确定，其局部变量名登记表交给声明语句（见开发疑问记录199二.7）：
+        向上确定，其局部变量名登记表交给声明语句（见.ai_changes/0.1/199二.7）：
         函数体作用域与代码块作用域之间不得有同名局部变量。
         """
         parent: Optional[CompilingItem] = self._stack[-1] if len(self._stack) > 0 else None
@@ -1490,9 +1490,9 @@ class CompilerVM:
         """创建语句块（普通块或函数块）并添加新的作用域。
 
         introduces_c_scope为真表示本块在C层输出`do { ... } while(0);`：块内声明的
-        变量在块外（含函数级统一释放处）不可见（见开发疑问记录196）。
+        变量在块外（含函数级统一释放处）不可见（见.ai_changes/0.1/196）。
         declarations_nested为真表示本块的花括号由所属语句输出（if/try等分支体），
-        块内声明的变量同样在块外不可见（见开发疑问记录197二.3）。
+        块内声明的变量同样在块外不可见（见.ai_changes/0.1/197二.3）。
         """
         self._exec_mode_stack.append(self._exec_mode_stack[-1])
         self._scope_count_stack.append(_ScopeCount.INC)
@@ -1523,7 +1523,7 @@ class CompilerVM:
         `\s`里的s是否表示空格取决于这个反斜杠有没有被转义，拆开看就会错。
         原先对整条载荷做str.replace("\s", " ")，任何"反斜杠+s"都被换成空格：
         "C:\\src"的长度虽是6，第4个码元却是空格而非s（应为115）；r"a\sb"
-        的第3个码元同样成了32（见开发疑问记录204五）。
+        的第3个码元同样成了32（见.ai_changes/0.1/204五）。
         未识别的转义（如载荷末尾孤立的反斜杠）原样保留。
 
         :param payload: 前端编码后的字面量载荷。
@@ -1551,7 +1551,7 @@ class CompilerVM:
 
     def __undefined_name_error(self, var_name: str, cause: Optional[CompilerException] = None) \
             -> CompilerException:
-        """构造"表达式里的名字未定义"的编译错误（见开发疑问记录218二.4a）。
+        """构造"表达式里的名字未定义"的编译错误（见.ai_changes/0.1/218二.4a）。
 
         表达式位置的未声明标识符（写错变量名、把cpart里的C函数当Viola函数调用等）
         此前复用符号表查找失败的那条`Type <名> not found`，看起来像"类型找不到"；
@@ -1564,13 +1564,13 @@ class CompilerVM:
         ambiguous: Optional[CompilerException] = \
             self._symbol_table.ambiguous_bare_name_error(var_name)
         if ambiguous is not None:
-            # 裸名由两个通配导入导出、且没有内层绑定可遮蔽（开发疑问记录
+            # 裸名由两个通配导入导出、且没有内层绑定可遮蔽（.ai_changes
             # 249二.12）：报"名字歧义"而不是"名字未定义"
             return ambiguous
         from_import_module: Optional[str] = self._symbol_table.from_import_name_hint(var_name)
         if from_import_module is not None:
             # 该名字是源码里某条 `from 模块 import 名字` 显式写出的：模块里没有
-            # 这个符号（见开发疑问记录247五·D12）。改前 import 行静默接受，
+            # 这个符号（见.ai_changes/0.1/247五·D12）。改前 import 行静默接受，
             # 使用点只报一句看不出与导入有关的"Name ... is not defined"。
             return CompilerException(
                 f"Name {var_name} is not defined: module {from_import_module} has no such "
@@ -1582,7 +1582,7 @@ class CompilerVM:
             self._src_info)
 
     def __invisible_name_error(self, var_name: str, invisible: symbol.NamedSymbol) -> CompilerException:
-        """构造"名字存在但对本模块源码不可见"的编译错误（见开发疑问记录230二.3）。
+        """构造"名字存在但对本模块源码不可见"的编译错误（见.ai_changes/0.1/230二.3）。
 
         名字只是随被导入模块的符号表复制进来的传递依赖，或编译器隐式导入的
         异常族内置类名：用户没有显式导入它所在的模块，故按"未定义"处理，
@@ -1611,7 +1611,7 @@ class CompilerVM:
         语句项在其值表达式的整个构建期间都在栈上（值以SET_VAR_VALUE设入语句，
         见__call_set_var_value），故"最内层的语句项"恰好是当前表达式所属的语句。
         用于区分赋值位置的表达式（`f = ov;`，占位等目标类型到达后再解析，
-        见开发疑问记录45二.11）与其余位置。
+        见.ai_changes/0.1/45二.11）与其余位置。
         """
         for item in reversed(self._stack):
             if isinstance(item, statement.Statement):
@@ -1621,7 +1621,7 @@ class CompilerVM:
     def __make_variable_ref_with_module_init_check(self, cmd: list[str]) -> expression.Expression:
         """创建变量引用表达式，并在"模块初始化期求值"期间登记其中的模块级变量读取。
 
-        "模块级变量先用后声明"检查（见开发疑问记录219二.1）只覆盖**模块初始化期**
+        "模块级变量先用后声明"检查（见.ai_changes/0.1/219二.1）只覆盖**模块初始化期**
         求值的表达式：模块级语句自身的表达式（最内层定义项是ConstDef，如
         `int a = b;`）与类静态属性的初值表达式（最内层定义项是ClassDef，如
         `class C { public static int s = laterVar; }`）——它们按源码顺序执行。
@@ -1654,7 +1654,7 @@ class CompilerVM:
         var_type_name = " ".join(cmd[:-1])
         var_name: str = cmd[-1]
         # 前端把裸名按导入表改写为限定名时附带原裸名（见utils.name_marks与
-        # 开发疑问记录252二.4）：只有这种改写名允许内层同名绑定遮蔽；用户
+        # .ai_changes/0.1/252二.4）：只有这种改写名允许内层同名绑定遮蔽；用户
         # 显式书写的限定名不做遮蔽。此后一律使用改写后的限定名。
         shadow_name: Optional[str] = None
         if is_rewritten_name(var_name):
@@ -1675,7 +1675,7 @@ class CompilerVM:
         else:
             # 名字存在但对源码不可见（未显式导入的模块的传递依赖，或隐式导入的
             # 异常族内置类名）：先按"名字未定义 + 该导入哪个模块"报出
-            # （见开发疑问记录230二.3）。必须在下面的try之外：那个except按
+            # （见.ai_changes/0.1/230二.3）。必须在下面的try之外：那个except按
             # "名字未定义"兜底，会把这条更精确的报错吞掉
             invisible_hit: Optional[symbol.NamedSymbol] = \
                 self._symbol_table.get_ignoring_visibility(
@@ -1716,10 +1716,10 @@ class CompilerVM:
                     # 实参。先给出可理解的报错，否则会落到下面的find_functions按实参
                     # 类型名查表——实参类型名（如函数类型的C名）在符号表中没有条目，
                     # 报出与真实原因无关的"Type function.S..._E not found"
-                    # （见开发疑问记录204五）
+                    # （见.ai_changes/0.1/204五）
                     # 报错文本与expression.py中同义的报错（CallOp的泛型函数分支、
                     # 泛型方法分支）逐字一致：手册"泛型函数与泛型方法"一节记的是
-                    # 这一句，三处必须同步改动（见开发疑问记录204五）
+                    # 这一句，三处必须同步改动（见.ai_changes/0.1/204五）
                     if self.__is_generic_only(var_name):
                         raise CompilerException(
                             f"Function {var_name} is generic: explicit type arguments are required "
@@ -1728,13 +1728,13 @@ class CompilerVM:
                     if self.__is_callee_position():
                         # 被调方位置：先把实参里的"重载名占位"按本函数声明的形参
                         # 类型解出——本函数自身是重载名时，下面这一步的
-                        # find_functions正要读实参类型（见开发疑问记录45二.10）
+                        # find_functions正要读实参类型（见.ai_changes/0.1/45二.10）
                         call.resolve_arg_overloads(var_name, self._symbol_table)
                     else:
                         # **实参位置**的重载名（`call(ov, 41)`的`ov`）：不能按外层
                         # 调用已有的实参类型解析——外层调用与`ov`无关，`ov`只是它
                         # 的一项实参（改前正是这么解析的，也就报出了与真实原因无关的
-                        # `No matching overload: ov()`，见开发疑问记录45二.10）。
+                        # `No matching overload: ov()`，见.ai_changes/0.1/45二.10）。
                         # 名字确为多声明时先建占位，等被调方解析出来后再按形参类型
                         # 解析；不是多声明时按原路径处理（0个候选→未定义等）
                         same_name: list[symbol.FunctionName] = \
@@ -1787,14 +1787,14 @@ class CompilerVM:
                     # `empty`，查不到而报"Type empty not found"——`pick([])`
                     # （pick有int32[]/string[]两个重载）连唯一可行的候选都选不出；
                     # 数组、元组、函数类型的C名同样在符号表里没有条目
-                    # （见开发疑问记录264五·D30）。
+                    # （见.ai_changes/0.1/264五·D30）。
                     funcs = self._symbol_table.find_functions(
                         var_name,
                         call.arg_types,
                         call.kwarg_types,
                         # 只认"对本模块源码可见"的候选：别的模块的传递依赖
                         # （本模块没显式导入那个模块）不参与解析
-                        # （见开发疑问记录230二.3）
+                        # （见.ai_changes/0.1/230二.3）
                         visible_only=True
                     )
                     if len(funcs) == 1:
@@ -1805,7 +1805,7 @@ class CompilerVM:
                         # 报错（`Name <名> is not defined.`），名字明明存在，用户
                         # 会去查拼写与import，看不到真实原因——而**方法**的同一情形
                         # 早就有`Ambiguous method call: ... (candidates: ...)`。此处
-                        # 给出自由函数的对应形状并列出候选（见开发疑问记录229五.2）。
+                        # 给出自由函数的对应形状并列出候选（见.ai_changes/0.1/229五.2）。
                         # 函数名与类型名都按源码写法给出（见display_function_name/
                         # display_type_name）。
                         candidates: str = ", ".join(
@@ -1818,10 +1818,10 @@ class CompilerVM:
                     else:
                         # 0个候选：名字可能根本不存在，也可能存在但没有一个重载
                         # 接受这组实参。此前两者共用`Name <名> is not defined.`
-                        # （见开发疑问记录229五.2），名字明明存在时会把用户引向
+                        # （见.ai_changes/0.1/229五.2），名字明明存在时会把用户引向
                         # 拼写与import。现在按"只看名字"的同名重载集合区分：一个
                         # 同名函数都没有仍是名字未定义，否则列出全部同名重载
-                        # （见开发疑问记录230一.33）。
+                        # （见.ai_changes/0.1/230一.33）。
                         same_name: list[symbol.FunctionName] = \
                             self._symbol_table.find_functions_by_name(var_name)
                         if len(same_name) == 0:
@@ -1830,7 +1830,7 @@ class CompilerVM:
                             f"{symbol.display_function_name(f, self._symbol_table)}"
                             f"({', '.join(symbol.display_type_name(t, self._symbol_table) for t in f.type.args)})"
                             for f in same_name)
-                        # 关键字实参一并列出（见开发疑问记录44二.6的答复"可以"）：
+                        # 关键字实参一并列出（见.ai_changes/0.1/44二.6的答复"可以"）：
                         # 与方法路径的`Method not found`同一口径——只列位置实参时，
                         # 用户看不出这次调用其实还写了关键字实参（`f(nope = 1)`报
                         # `No matching overload: f()`，看上去像零实参调用）。
@@ -1857,20 +1857,20 @@ class CompilerVM:
                         raise self.__undefined_name_error(var_name, name_error)
                 else:
                     # 函数作为值使用（如 f = twice）：按名称查找唯一重载
-                    # （同样只认源码可见的候选，见开发疑问记录230二.3）
+                    # （同样只认源码可见的候选，见.ai_changes/0.1/230二.3）
                     funcs = self._symbol_table.find_functions(var_name, [], {}, visible_only=True)
                     if len(funcs) == 0:
                         # 无实参的这次解析会滤掉带必填形参的重载（find_functions里
                         # "未被实参覆盖的形参须有默认值"那条过滤）：函数值使用时没有
                         # 实参可依，按"只看名字"的同名集合取，把"名字不存在"与"名下
-                        # 有重载/泛型声明"区分开（见开发疑问记录240二.3）
+                        # 有重载/泛型声明"区分开（见.ai_changes/0.1/240二.3）
                         funcs = self._symbol_table.find_functions_by_name(var_name)
                     if len(funcs) == 1 and len(list(filter(
                             lambda x: x != "", funcs[0].type.generic_args_str or []))) > 0:
                         # 未实例化的泛型函数不能当值用：原先报在**声明处**的
                         # `Generic argument is not instantiated.`（渲染函数类型时才
                         # 失败，位置指向g的声明行），与本次使用无关。改在使用处报出，
-                        # 并给出可行的写法（见开发疑问记录240二.3）
+                        # 并给出可行的写法（见.ai_changes/0.1/240二.3）
                         raise CompilerException(
                             f"Function {var_name} is generic: it can not be used as a value "
                             f"before instantiation (write the explicit function type with type "
@@ -1886,12 +1886,12 @@ class CompilerVM:
                         # SET_DECL_FUNC_TYPE登记，见__call_set_decl_func_type）按它
                         # 选出唯一重载；赋值位置（`(int32) -> (int32) f; f = ov;`）
                         # 先建占位、等目标入栈后再按目标的声明类型解析（见下）；否则
-                        # 给出定向文案与候选表（见开发疑问记录240二.3、45二.11）
+                        # 给出定向文案与候选表（见.ai_changes/0.1/240二.3、45二.11）
                         if self.__is_default_value_position():
                             # 默认参数值的位置（`fn f(int32 x, (int32) -> (uint64) g = h)`）：
                             # 值之后是CALL SET_DEFAULT_PARAM，声明的形参类型在
                             # SqDef.set_default_param里给出——先建占位、那里按形参
-                            # 声明类型解析（第279轮审计补，见开发疑问记录84）。泛型
+                            # 声明类型解析（第279轮审计补，见.ai_changes/0.1/84）。泛型
                             # 函数的默认值类型含T时模板上解不出，由
                             # _instantiate_default_value_expressions在实例化后按
                             # 具体类型再解。
@@ -1953,7 +1953,7 @@ class CompilerVM:
             # `Generic argument is not instantiated.`（渲染函数类型时才失败，位置
             # 指向g的声明行）。此处在使用处报出，并给出可行的写法；调用位置
             # （`g(1)`、`g::<int32>`）不在此列，由泛型调用的既有检查处理
-            # （见开发疑问记录240二.3）
+            # （见.ai_changes/0.1/240二.3）
             if len(list(filter(lambda x: x != "", var_type.type.generic_args_str or []))) > 0 \
                     and self.__is_function_value_usage():
                 raise CompilerException(
@@ -2005,7 +2005,7 @@ class CompilerVM:
         var_entry: Optional[symbol.NamedSymbol] = None
         if shadow_name is not None:
             # 前端改写名：按遮蔽后的解析结果取符号（见lookup_rewritten与
-            # 开发疑问记录252二.4）——显式限定名的原判据只看表里有没有该键，
+            # .ai_changes/0.1/252二.4）——显式限定名的原判据只看表里有没有该键，
             # 改写名被内层绑定遮蔽时表里并没有这个键
             var_entry = self._symbol_table.get_ignoring_visibility(
                 var_name, None, shadow_name)
@@ -2020,7 +2020,7 @@ class CompilerVM:
             if not self._symbol_table.is_source_visible(var):
                 # 名字存在但对源码不可见（别模块的传递依赖，或未显式导入的
                 # 异常族内置类名）：按"名字未定义"报出，并附上该导入哪个模块
-                # （见开发疑问记录230二.3）
+                # （见.ai_changes/0.1/230二.3）
                 raise self.__invisible_name_error(var_name, var)
             self._symbol_table.check_module_access(var)
             # noinspection PyTypeChecker
@@ -2028,7 +2028,7 @@ class CompilerVM:
                 expr = expression.VariableRef(self._src_info, self._symbol_table, var)
             elif isinstance(var, symbol.TupleTypeName):
                 # 元组类型名（`unit`是空元组类型）出现在值/语句位置：与`int;`同口径
-                # 报用户级错误（见开发疑问记录211二.1）。原先它落进下面的ClassName
+                # 报用户级错误（见.ai_changes/0.1/211二.1）。原先它落进下面的ClassName
                 # 分支被当成ClassRef，于是`unit;`被静默接受为无操作语句——同为
                 # "类型名当值用"，与int/其它类型名的口径不一致。
                 # 注意放在ClassName之前：TupleTypeName是ClassName的子类。
@@ -2042,14 +2042,14 @@ class CompilerVM:
                 expr = expression.ClassRef(self._src_info, self._symbol_table, var)
             elif isinstance(var, symbol.EnumName):
                 # 枚举名：以类型引用出现，供Color.RED这类成员访问使用
-                # （见开发疑问记录160）
+                # （见.ai_changes/0.1/160）
                 expr = expression.TypeRef(self._src_info, self._symbol_table, var)
             elif isinstance(var, symbol.TypeName):
                 # 名字解析到的是**类型**（TypeName）而不是值：用户把类型名写在了
                 # 表达式或语句位置（`int;`、`f(int)`、`int x = int;`、`x = int;`、
                 # `unit;`等）。拒绝是对的，但原先报InternalCompilerException，
                 # 用户看到"please report this exception"却无从判断哪里写错
-                # （见开发疑问记录210二.10）。用户源码触发的错误一律给用户级报错：
+                # （见.ai_changes/0.1/210二.10）。用户源码触发的错误一律给用户级报错：
                 # 指明类型名不能作为值使用，并给出该类型的可用写法
                 raise CompilerException(
                     f"Type name '{var_name}' can not be used as a value: a type name is not an "
@@ -2100,7 +2100,7 @@ class CompilerVM:
         前端对裸名与被import改写的名字确实如此，但**模块路径写法**
         （`viola.math.min(...)`、`lib.pick(...)`）把实参先入栈、被调方引用最后入栈，
         栈顶因此是最后一个实参而不是那个CallOp——重载函数于是完全解析不到，报
-        `Name viola.math.min is not defined.`（见开发疑问记录31.txt：同一形状在
+        `Name viola.math.min is not defined.`（见.ai_changes/0.1/226.txt：同一形状在
         226轮之前就存在，本轮math的min/max重载让它常见）。
 
         向下找最近的"被调方待定"的CallOp即可（栈上位于其后的都是本次调用的实参，
@@ -2122,7 +2122,7 @@ class CompilerVM:
         与被调方解析同一口径（见__make_variable_ref的重载分支）：栈顶是"被调方
         待定"的调用项、栈顶是泛型调用项（`g::<T>`的实例化，值位置合法）、或向下
         最近的待定调用项（模块路径写法的实参先入栈）时是调用；其余是当值用。
-        用于"未实例化的泛型函数不能当值用"的定向报错（见开发疑问记录240二.3）：
+        用于"未实例化的泛型函数不能当值用"的定向报错（见.ai_changes/0.1/240二.3）：
         调用位置（`g(1)`）由泛型调用的既有检查处理，不在此列。
         """
         top_item: Optional[CompilingItem] = self._stack[-1] if len(self._stack) > 0 else None
@@ -2139,7 +2139,7 @@ class CompilerVM:
         CALL ADD_ARG、被调方引用、CALL SET_FUNC，见__parse_postfix_chain）。
         两种位置的后续命令因此不同：被调方引用之后是CALL SET_FUNC，实参引用
         之后是CALL ADD_ARG。向前看第一条非空、非SET_INFO（源码位置更新）的
-        命令即可区分（见开发疑问记录45二.10）。
+        命令即可区分（见.ai_changes/0.1/45二.10）。
         """
         for line in self._cmd_lines[self._line_index + 1:]:
             # 与_exec_line同一口径：行首缩进与行尾空白都不算内容
@@ -2156,7 +2156,7 @@ class CompilerVM:
         解析`h`此刻没有赋值目标可依（见__make_variable_ref的"函数作为值使用"
         分支）：向前看第一条非空、非SET_INFO命令是否为CALL SET_DEFAULT_PARAM
         即可把"重载名占位交给set_default_param按形参声明类型解析"这条路径
-        与"真正的值使用"区分开（第279轮审计补，见开发疑问记录84）。
+        与"真正的值使用"区分开（第279轮审计补，见.ai_changes/0.1/84）。
         """
         for line in self._cmd_lines[self._line_index + 1:]:
             stripped: str = line.lstrip(" \t").rstrip(" \r\n")
@@ -2186,7 +2186,7 @@ class CompilerVM:
         用于在调用泛型函数却未给出类型实参时给出可理解的报错：泛型函数不做类型
         推断，故"名下有泛型声明、且没有任何非泛型声明"时一定是漏写了`::<...>`。
         同名既有非泛型声明又有泛型声明时返回False，让按实参类型解析重载的原有
-        路径去处理（见开发疑问记录204五）。
+        路径去处理（见.ai_changes/0.1/204五）。
         """
         bare: str = strip_trailing_overload_suffix(name)
         has_generic: bool = False

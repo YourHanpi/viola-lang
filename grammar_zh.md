@@ -15,8 +15,8 @@
   方必须写分号。只有行注释的结束、短字符串/原始字符串不能跨行、长字符串可跨行这几点与
   换行有关。
 - **逗号**：列表中的逗号一般必需；只有产生式里显式写出 `[ "," ]` 时才可选。
-  调用实参表、元组值、元组类型与**数组字面量**允许尾随逗号（第264轮起，68.txt二.7/B10
-  的答复，见开发疑问记录264）；下标、泛型实参表与导入列表不允许（前端另有少数宽松处，
+  调用实参表、元组值、元组类型与**数组字面量**允许尾随逗号（第264轮起，263.txt二.7/B10
+  的答复，见.ai_changes/0.1/264）；下标、泛型实参表与导入列表不允许（前端另有少数宽松处，
   见附录 B）。
 - **分号**：变量声明、赋值、表达式语句、`return`、`throw`、`using`、构造调用声明、导入
   行以分号结束；`if`/`elif`/`else`/`try`/`catch`/`finally`/`cpart`/块**没有**结尾分号。
@@ -85,7 +85,7 @@
 - 后缀只允许 `u`、`i`、`u8`/`u16`/`u32`/`u64`、`i8`/`i16`/`i32`/`i64`（与手册的
   `^[ui](8|16|32|64)?$` 一致，**只允许小写**）。第264轮起，`1u123`、`1u128`、`1sz`、
   `0b1s`、`1U`、`1I32` 等词法上直接报 `Invalid integer literal suffix: '<后缀>'`
-  （68.txt二.7/B14 的答复见开发疑问记录264；改前这些后缀被原样接受）。**cpart 体内**
+  （263.txt二.7/B14 的答复见.ai_changes/0.1/264；改前这些后缀被原样接受）。**cpart 体内**
   是原样 C 代码，`1U`、`0xFFULL` 等 C 后缀不校验。整数字面量**不允许**下划线分隔
   （`1_000` 被读成 `1` 与标识符 `_000`）。
 - 负数不是字面量的一部分：`-1` 是 `-` 与 `1` 两个记号（由一元运算符处理），尽管手册的
@@ -106,7 +106,7 @@
 - 后缀 `f`/`F` 表示 `float32`，`l`/`L` 表示 `float128`（长双精度），无后缀是 `float64`
   （`double`）；字面量在词法上分别输出 FLOAT/DOUBLE 记号，类型语义由后端决定。
 - 没有十六进制浮点，也没有数字分隔符。
-- 第264轮起，未完成的指数/数字在词法层报错（68.txt二.7/B15 的答复，见开发疑问记录
+- 第264轮起，未完成的指数/数字在词法层报错（263.txt二.7/B15 的答复，见.ai_changes/0.1/
   264）：`1e` 在文件末尾或后接无法继续的字符时报 `Incomplete numeric literal: '1e'`；
   `1e+`、`1e-`（含 `1.5e+`）同样报未完成（改前 `1e` 零记号、`1e+` 是值非法的 DOUBLE，
   后者会在后端抛裸 Python `ValueError`）。完整的 `1e+5`、`1e-5`、`1e+5f` 不受影响。
@@ -128,8 +128,8 @@
 
 - 相邻字符串字面量（中间有空白/注释）在表达式里拼成一个字符串：`"a" 'b' r"c"`。
   两个引号串**没有空白**相邻时（如 `"a""b"`、`'a''b'`，混合引号同理）第264轮起报
-  `Adjacent string literals must be separated by whitespace`（68.txt二.7/B15 的答复，
-  见开发疑问记录264；改前会被长字符串状态吞掉、可能一个记号都不产生）。`"a""b"`
+  `Adjacent string literals must be separated by whitespace`（263.txt二.7/B15 的答复，
+  见.ai_changes/0.1/264；改前会被长字符串状态吞掉、可能一个记号都不产生）。`"a""b"`
   中第二串的引号正是报错位置。**cpart 体内**是原样 C 代码，C 的相邻字符串拼接不校验。
   文件在字符串中途结束（`"abc`、`"""abc`、`r"abc`、末尾孤立 `\`）报
   `Unterminated ... string literal` / `Incomplete escape sequence at end of file`，
@@ -210,7 +210,7 @@ C导入原文     = ? 从 import cpart 之后到第一个分号之间的所有�
 - `import cpart` 的名字是**原文**（不是类型/表达式），`<...>`、`"..."`、裸名字都行；
   空名字也能通过前端（`import cpart ;`），由后端处理。
 - 普通导入支持点分模块路径与 `as` 别名；`from ... import` 支持逗号分隔的名字、逐项
-  `as` 别名与通配 `*`。第264轮起（68.txt二.7/B18 的答复，见开发疑问记录264）：
+  `as` 别名与通配 `*`。第264轮起（263.txt二.7/B18 的答复，见.ai_changes/0.1/264）：
   通配必须单独出现（`from m import a, *;`、`from m import *, a;` 报
   `Wildcard imports must stand alone.`）；导入列表**不允许**尾随逗号
   （`from m import a,;` 报 `A trailing comma is not allowed in an import list.`）；
@@ -225,7 +225,7 @@ C导入原文     = ? 从 import cpart 之后到第一个分号之间的所有�
 修饰符顺序任意；语言规定每种至多一次、可见性至多一个——第263轮起由前端/后端
 强制（重复报 `Unexpected prefix`，方法/属性上的冲突可见性报 `Unexpected
 modifiers`，自由函数由后端报 `Declaration cannot be both ...`；见附录 B3；第264轮
-起措辞由 `Method` 改为中性的 `Declaration`，68.txt二.9 的答复见开发疑问记录264）。
+起措辞由 `Method` 改为中性的 `Declaration`，263.txt二.9 的答复见.ai_changes/0.1/264）。
 不同声明位置允许的修饰符集合不同：
 
 ```ebnf
@@ -235,7 +235,7 @@ modifiers`，自由函数由后端报 `Declaration cannot be both ...`；见附�
 模块自由函数修饰符 = ? public, protected, private, export 任意顺序；
                        final、unsafe、static、abstract、wrapper 不允许（第264轮起，
                        后三者报 "'<修饰符>' is not allowed on a free function"，
-                       68.txt二.7/B20 的答复）；cpart 不走本产生式
+                       263.txt二.7/B20 的答复）；cpart 不走本产生式
                        （见模块cpart函数声明） ? ;
 模块cpart函数修饰符 = ? public, protected, private, static, export 任意顺序 ? ;
 类成员方法修饰符   = ? abstract, final, export, unsafe, static,
@@ -253,7 +253,7 @@ modifiers`，自由函数由后端报 `Declaration cannot be both ...`；见附�
 | 模块级 `class` | abstract、cpart、export、final、unsafe、wrapper、public/protected/private | `static`（`Unexpected prefix for class: static`） |
 | 模块级 `interface` | 同上（`interface` 本身是关键字，不是修饰符） | `static` |
 | 模块级 `enum` | 无 | 任何修饰符（`Unexpected prefix: ...`） |
-| 模块级自由 `fn`/`sq` | public/protected/private、export | `final`、`unsafe`（`Unexpected prefix for function: ...`）；`static`、`abstract`、`wrapper`（第264轮起报 `'<修饰符>' is not allowed on a free function ...`，68.txt二.7/B20）；`cpart`（`Unexpected prefix: cpart`） |
+| 模块级自由 `fn`/`sq` | public/protected/private、export | `final`、`unsafe`（`Unexpected prefix for function: ...`）；`static`、`abstract`、`wrapper`（第264轮起报 `'<修饰符>' is not allowed on a free function ...`，263.txt二.7/B20）；`cpart`（`Unexpected prefix: cpart`） |
 | 模块级 `cpart sq` | cpart + public/protected/private/static/export | abstract、final、unsafe、wrapper（定向报错并建议改写成 `sq` + 体内 `cpart {}`） |
 | 模块级变量/常量 | public/protected/private（第263轮起可用并按模块语义检查跨模块访问） | 其它任何修饰符 |
 | 模块级 `using` | public/protected/private（同上） | 其它任何修饰符 |
@@ -290,7 +290,7 @@ modifiers`，自由函数由后端报 `Declaration cannot be both ...`；见附�
 - `extends` 与 `impl` 的处理顺序是固定的：先 `extends` 后 `impl`；两者各自至多一次；
   先写 `impl` 再写 `extends` 会在后一个关键字处报错。
 - **类只允许一个父类**：第264轮起 `class C extends A, B` 报
-  `Classes cannot extend multiple parent classes.`（68.txt二.7/B19 的答复，见开发
+  `Classes cannot extend multiple parent classes.`（263.txt二.7/B19 的答复，见开发
   疑问记录264；改前前端接受）。`impl` 的类型列表仍允许逗号分隔的多个接口。
 - **接口继承用 `extends`**：`interface I extends J, K { ... }` 合法（接口允许多继承）；
   接口上写 `impl` 报 `Interfaces inherit with 'extends': 'impl' is not allowed on an
@@ -353,10 +353,10 @@ cpart方法声明   = 类成员cpart方法前缀 "sq" 标识符
   static 属性**必须**有初始化器。`auto` 成员一律被拒绝：第264轮起
   `auto x;`、`static auto x = 1;` 等任何类成员 `auto` 都报
   `'auto' is only allowed for local variables with an initializer (class members can
-  not use 'auto').`（68.txt二.7/B24 的答复，见开发疑问记录264；改前非 static 的
+  not use 'auto').`（263.txt二.7/B24 的答复，见.ai_changes/0.1/264；改前非 static 的
   `auto x;` 与 `static auto` 被前端放行到后端）。
 - **接口只允许方法与静态属性**：第264轮起接口体里的实例属性报
-  `Interfaces cannot declare instance properties.`（68.txt二.7/B19 的答复，见开发
+  `Interfaces cannot declare instance properties.`（263.txt二.7/B19 的答复，见开发
   疑问记录264；改前前端接受）。
 - 方法可以有体或仅有 `;`；`abstract` 方法、接口的非 static 方法带体是编译错误。
   接口的 `static fn` 可以带体（无虚槽位）。`final`/`export`/`unsafe` 方法前端接受。
@@ -366,7 +366,7 @@ cpart方法声明   = 类成员cpart方法前缀 "sq" 标识符
   - 方法名恰为 `__new__` 且关键字为 `sq` 时识别为构造函数；返回表必须恰为 `(this)`，
     否则报 `__new__ must return this`。构造函数可以有默认形参。第264轮起构造函数
     **不能声明泛型形参表**（`sq __new__::<T>` 报 `Constructors and destructors cannot
-    declare generic parameters. ...`，68.txt二.7/B7 的答复，见开发疑问记录264）。
+    declare generic parameters. ...`，263.txt二.7/B7 的答复，见.ai_changes/0.1/264）。
   - 方法名恰为 `__del__` 且关键字为 `sq` 时识别为析构函数；返回表必须为空/`(unit)`，
     其它返回项报 `__del__ cannot declare return items: a destructor returns nothing
     (write '-> ()').`（同上；第279轮起空元组类型名是unit）。`cpart sq __del__` 可以写 C 体。
@@ -391,13 +391,13 @@ cpart方法声明   = 类成员cpart方法前缀 "sq" 标识符
   泛型实参 `Pointer::<unit>`）；在**返回表**里作为**不带名字的独立项**（`-> (unit)`）
   表示"没有返回值"（等价于 `-> ()`），必须唯一——与其它项混写（如
   `-> (unit, int32 x)`）报 `unit must be the only item of a return type list ...`
-  （68.txt二.7/B5 的答复，见开发疑问记录264；第279轮随类型名改名更新文案）。
+  （263.txt二.7/B5 的答复，见.ai_changes/0.1/264；第279轮随类型名改名更新文案）。
   带名字的 `-> (unit r)` 是普通的空元组返回槽。`void` 自第279轮起是**普通标识符**
   （可作变量名/别名名），不再有类型位置含义。
 - `this` 只能作为 `__new__` 构造函数的**唯一返回项**；第264轮起形参表里的 `this`
   与其它函数返回表里的 `this`（含 `-> (this, int32 x)`、`(this,)`）报
-  `this is only allowed as the constructor return type.`（68.txt二.7/B6 的答复，见
-  开发疑问记录264；改前前端接受首个位置的 `this`，且 `fn f(this int32 x)` 因不要求
+  `this is only allowed as the constructor return type.`（263.txt二.7/B6 的答复，见
+  .ai_changes/0.1/264；改前前端接受首个位置的 `this`，且 `fn f(this int32 x)` 因不要求
   逗号也能通过）。
 - 默认参数写成 `= 表达式`，默认值必须位于形参表末尾：一个带默认值的形参之后再出现
   无默认值的形参会报 `Non-default argument follows default argument`。默认值表达式在
@@ -418,8 +418,8 @@ cpart方法声明   = 类成员cpart方法前缀 "sq" 标识符
 
 - 泛型**形参**表用于类/接口/函数/方法声明，必须非空、不允许尾随逗号：第264轮起
   `class C::<>`、`class C::<T,>`、`fn f::<>`、`fn f::<T,>`（含方法）报
-  `A generic parameter list cannot be empty or end with a comma.`（68.txt二.7/B12 的
-  答复，见开发疑问记录264；改前前端接受）。类与接口允许带点号的“形参名”
+  `A generic parameter list cannot be empty or end with a comma.`（263.txt二.7/B12 的
+  答复，见.ai_changes/0.1/264；改前前端接受）。类与接口允许带点号的“形参名”
   （如 `class G::<helper.Color>`）；函数/方法只接受单个标识符。带点号的类形参名
   前端仍接受，但后端按“具体类型实参”拒绝（见附录 B12）。这些名字在语义上必须是
   新的类型参数名（具体类型实参会在后端被拒）。
@@ -450,7 +450,7 @@ cpart方法声明   = 类成员cpart方法前缀 "sq" 标识符
 - 数组类型是零个或多个空下标 `[]` 后缀；`T[][]` 是二维数组。`T[3]`、`T x[]` 不是
   本语言类型语法的一部分：第264轮起 `_parse_type` 扫描完整段类型记号后按本节的
   产生式复核，`int[3] a;`、`int[int32] a;`、`Box::<>`（类型位置）等报
-  `Invalid type syntax: ...`（68.txt二.7/B13 的答复，见开发疑问记录264；改前任意
+  `Invalid type syntax: ...`（263.txt二.7/B13 的答复，见.ai_changes/0.1/264；改前任意
   配平的记号序列都被当成类型放行到后端）。
 - 元组类型：`(T, U)` 二元组，`(T,)` 一元组，`()` 零元组（其类型名是 `unit`）；括号里只有
   一个类型且没有尾随逗号时（`(T)`）在类型位置也读作一元组（与 `(T,)` 同义）。
@@ -655,13 +655,13 @@ super赋值语句 = "super" "=" 表达式 ";" ;
 - `(e)` 是括号分组（可调用状态），`(e,)` 是一元组字面量，`(e1, e2)` 是二元组，
   `(e1, e2,)` 允许尾随逗号。`(e1,,e2)`、`[,e]` 等空元素报错。
 - 数组字面量可为空 `[]`；元素之间用逗号，第264轮起**允许**尾随逗号
-  （`[1, 2,]`、`[7,]`、嵌套字面量同理，68.txt二.7/B10 的答复见开发疑问记录264；
+  （`[1, 2,]`、`[7,]`、嵌套字面量同理，263.txt二.7/B10 的答复见.ai_changes/0.1/264；
   改前报 `Unexpected token: ]`）。`[,]`、`[1,,2]`、`[1,2,,]` 仍报 `Unexpected token`
   （空元素不是"尾随逗号"）；下标列表 `a[0,]` 也不允许尾随逗号。数组字面量的元素是
   完整表达式（含更新表达式）。
 - **闭包字面量只出现在闭包声明语句**（`auto 名 = 闭包字面量;`）里，不是基本表达式：
   第264轮起，任何操作数位置（调用实参、`(as T)` 的操作数、对象更新块的值等）的
-  `sq/fn(...)` 一律报 `Please use auto type here.`（68.txt二.7/B9 的答复，见开发疑问
+  `sq/fn(...)` 一律报 `Please use auto type here.`（263.txt二.7/B9 的答复，见开发疑问
   记录264；改前表达式解析器接受它们）。
 - **短lambda**（第277轮，0.2"短lambda表达式"）是**操作数位置**的闭包写法：
   `(类型 名, ...) -> (表达式, ...)`。判别只认"配平`)`后紧跟`->`"的形态，其余`(`
@@ -674,7 +674,7 @@ super赋值语句 = "super" "=" 表达式 ";" ;
   位置**的类型文本扫描器（含导入别名限定与类型切片复核），支持全部类型形态。
   模板体内返回表达式是**推迟的重载调用**（实参含类型参数）时，若各候选的返回表
   一致（如hashOf），auto返回槽按该类型推断；不一致时模板上无法确定，报定向文案
-  提示改用长形式并写显式返回类型（第279轮审计，见开发疑问记录84）。
+  提示改用长形式并写显式返回类型（第279轮审计，见.ai_changes/0.1/84）。
 - 圆括号表达式与空元组都返回“可调用”状态，`(f)(1)`、`()()` 前端接受；
   非空元组不参与调用/下标，只能取成员（`(1,2).toString()`）。
 - 类型转换是 `(as 类型) 操作数`，`as` 是关键字。操作数只能是**后缀表达式**（基本
@@ -784,9 +784,9 @@ super赋值语句 = "super" "=" 表达式 ";" ;
 以下均以当前代码为准；带“前端/后端”的条目说明限制发生在哪一层。行号指仓库当前版本
 的前端文件。
 
-第264轮按 68.txt 二.7 的答复处理了 B5、B6、B7、B9、B10、B12、B13、B14、B15、B17、
+第264轮按 263.txt 二.7 的答复处理了 B5、B6、B7、B9、B10、B12、B13、B14、B15、B17、
 B18、B19、B20、B24：B10 改为**允许**数组字面量尾随逗号，其余各条按“其余写法均应
-拒绝”收紧（详见各条与开发疑问记录264）。B8、B11、B16、B21–B23、B25 未在本轮列表内，
+拒绝”收紧（详见各条与.ai_changes/0.1/264）。B8、B11、B16、B21–B23、B25 未在本轮列表内，
 保持原状。
 
 B1. **按位运算符优先级（第263轮已修复）**：实现从低到高原为 `&&`、`^`、`|`、`&`
@@ -806,7 +806,7 @@ B3. **重复修饰符与冲突可见性（第263轮已修复）**：`_parse_pref
 `public public int32 n;`、`static static fn m()`、`public private class C` 都能过
 前端。第263轮起重复前缀报 `Unexpected prefix: ...`，冲突可见性在方法/属性处报
 `Unexpected modifiers`；自由函数由后端报 `Declaration cannot be both ...`
-（第264轮由 `Method` 改为中性措辞，68.txt二.9 的答复，见开发疑问记录264）。
+（第264轮由 `Method` 改为中性措辞，263.txt二.9 的答复，见.ai_changes/0.1/264）。
 
 B4. **位运算结合性/优先级测试**（第263轮已按修复后实现核对）：`a | b ^ c & d`
 解析为 `a | (b ^ (c & d))`；`a & b == c | d` 解析为 `(a & (b == c)) | d`；
@@ -829,9 +829,9 @@ B5. **`unit` 是空元组类型 `()` 的名字（第279轮由 `void` 改名；�
 **没有返回值的调用**（被调方声明零个返回值）只能用于**单个能容纳空元组的
 数据槽**：`() x = nov();`、`auto x = nov();`、`() x; x = nov();`、
 `public static () s = nov();`、`async () x = nov();`都把调用按语句执行、
-槽位写NULL（72.txt二.1答复(c)）；非空目标与多目标仍拒绝。表达式位置
+槽位写NULL（267.txt二.1答复(c)）；非空目标与多目标仍拒绝。表达式位置
 （实参、元组/数组字面量元素、对象更新成员值、接收者、`==`/`!=`操作数）按
-空元组值NULL使用。`() x = [];`与`()[] xs = ();`有定向诊断（72.txt二.8）。
+空元组值NULL使用。`() x = [];`与`()[] xs = ();`有定向诊断（267.txt二.8）。
 **复合位置与函数类型**：`(unit, int32)`/`((), int32)`的元组成员、
 `unit[]`/`()[]`的数组元素、函数类型的unit形参都合法；第266轮起 `()[]` 的
 **裸声明**也按类型形状识别，`()[] a;` 与 `()[] a = [];` 都可编译；
@@ -840,7 +840,7 @@ B5. **`unit` 是空元组类型 `()` 的名字（第279轮由 `void` 改名；�
 B6. **`this` 作为形参/返回项（第264轮已收紧）**：`this` 只能作为 `__new__` 的唯一
 返回项。形参表里的 `this`（`fn f(this)`、`fn f(this int32 x)`）与非构造函数返回表里
 的 `this`（`fn f() -> (this)`、`-> (this, int32 x)`）都报
-`this is only allowed as the constructor return type.`（68.txt二.7，见开发疑问记录
+`this is only allowed as the constructor return type.`（263.txt二.7，见.ai_changes/0.1/
 264）。`fn f(this int32 x)` 缺逗号的问题随之消失。
 
 B7. **构造/析构的额外限制（第264轮已收紧）**：前端拒绝 `sq __new__::<T>(...)` 与
@@ -855,7 +855,7 @@ B8. **普通 `fn`/`sq` 只有 `;` 的无体声明**：前端接受任意模块�
 
 B9. **闭包字面量只能出现在 `auto` 声明里（第264轮已收紧）**：第264轮起表达式解析器
 把任何操作数位置的 `sq/fn(...) -> (...) {...}` 一律拒绝，报
-`Please use auto type here.`（68.txt二.7，见开发疑问记录264）；对象更新块的值、调用
+`Please use auto type here.`（263.txt二.7，见.ai_changes/0.1/264）；对象更新块的值、调用
 实参、`(as T)` 操作数都一致。唯一支持的形式是 `auto 名 = 闭包字面量;`，由全局语句
 扫描器识别后交给 `_parse_closure_stmt`。语句扫描器仍会在花括号深度 0 提前截断
 `sq`/`fn`，部分形状（如 `g(sq()...)`）在定向错误之后还会追加级联的
@@ -863,7 +863,7 @@ B9. **闭包字面量只能出现在 `auto` 声明里（第264轮已收紧）**�
 can not be a closure literal ...`）。
 
 B10. **数组字面量尾随逗号（第264轮起允许）**：`[1,2,]`、`[7,]`、嵌套字面量
-`[[1,2,],[3],[]]` 与声明初始化器里的 `[1,2,]` 都合法（68.txt二.7 的答复，见开发
+`[[1,2,],[3],[]]` 与声明初始化器里的 `[1,2,]` 都合法（263.txt二.7 的答复，见开发
 疑问记录264）。空元素/连续逗号（`[,]`、`[1,,2]`、`[1,2,,]`）仍报 `Unexpected
 token`；下标列表 `a[0,]` 与对象更新索引列表仍不允许尾随逗号。调用实参、元组值、
 元组类型原本就允许尾随逗号。
@@ -874,7 +874,7 @@ B11. **表达式顶层的冒号切片**：`a:b`、`(1:2)` 在表达式解析器�
 
 B12. **泛型实参表与形参表的宽松度不同（第264轮已收紧声明侧）**：声明位置的
 `class C::<>`、`class C::<T,>`、`fn f::<>`、`fn f::<T,>`（含方法）报
-`A generic parameter list cannot be empty or end with a comma.`（68.txt二.7，见开发
+`A generic parameter list cannot be empty or end with a comma.`（263.txt二.7，见开发
 疑问记录264）；表达式/类型位置的 `f::<>(...)`、`f::<int32,>(...)` 原本就报
 `Type arguments should not be empty` / `Unexpected token: >`。声明泛型形参类的点号
 形式（`class G::<a.B>`）前端仍接受，但后端按“具体类型实参”拒绝（`concrete class
@@ -883,12 +883,12 @@ specialization is not supported yet`）；函数只接受单标识符。
 B13. **类型扫描器按类型语法复核（第264轮已收紧）**：`_parse_type` 仍按括号配平扫描，
 但扫描结束后由 `_check_type_slice` 按第 3 节的产生式复核整段记号；`int[3] a;`、
 `int[int32] a;`、类型位置的 `Box::<>` 等报 `Invalid type syntax: ...`
-（68.txt二.7，见开发疑问记录264）。`T x[]` 仍报 `Expected comma`。cpart 的 C 类型
+（263.txt二.7，见.ai_changes/0.1/264）。`T x[]` 仍报 `Expected comma`。cpart 的 C 类型
 是原样 C 文本，不经此校验。
 
 B14. **数字后缀与手册的正则一致（第264轮已收紧）**：整数后缀只允许
 `u`/`i`/`u8..u64`/`i8..i64`（小写）；`1u123`、`1sz`、`0b1s`、`1U`、`1I32` 报
-`Invalid integer literal suffix: '<后缀>'`（68.txt二.7，见开发疑问记录264）。浮点
+`Invalid integer literal suffix: '<后缀>'`（263.txt二.7，见.ai_changes/0.1/264）。浮点
 后缀只有 `f/F/l/L`；`1f` 不是浮点（`1` + 标识符 `f`，不是单个记号，随后按语法
 拒绝）。`1_000` 不是数字字面量（`1` + 标识符 `_000`）。cpart 体内的 C 后缀
 （`1U`、`0xFFULL`）不校验。
@@ -910,7 +910,7 @@ Viola 源文件构造。
 B17. **关键字实参必须位于实参表末尾（第264轮已收紧）**：第264轮起位置实参跟在任何
 关键字实参之后（`f(a = 1, 2)`）报
 `Positional argument follows keyword argument: all positional arguments must come
-before the keyword arguments.`（68.txt二.7，见开发疑问记录264；改前前端放行、后端才
+before the keyword arguments.`（263.txt二.7，见.ai_changes/0.1/264；改前前端放行、后端才
 报）。`f(1, a = 2)`、纯关键字调用与关键字之间的顺序仍不受影响；重复关键字、未知
 关键字仍由后端检查。分隔符/右括号处的空实参仍报原来的 `Unexpected token`。
 
@@ -922,7 +922,7 @@ B18. **`from ... import` 的宽松处（第264轮已收紧，第265轮补上漏�
 报 `A trailing comma is not allowed in an import list.`；`import a.;` 的尾随点报
 `Expected an identifier after '.'.`；`import ;` 报
 `Expected a module name after 'import'.`，`from m import ;` 报
-`Expected an imported name after 'import'.`（68.txt二.7，见开发疑问记录264）。
+`Expected an imported name after 'import'.`（263.txt二.7，见.ai_changes/0.1/264）。
 `from m import *;`、`from m import a, b;`（含项之间夹注释/换行）仍合法。
 `import cpart ...` 的C原文是原样文本，不做这些校验（例如
 `import cpart <stdio.h>.;` 会把多余的点带进 `#include`，只由C编译器告警）；
@@ -934,13 +934,13 @@ B19. **接口/类头部（第264轮已收紧）**：接口上的 `impl J` 报
 `Interfaces inherit with 'extends': 'impl' is not allowed on an interface.`；
 接口的实例属性（`interface I { int32 x; }`）报
 `Interfaces cannot declare instance properties.`；类 `extends A, B` 多父类报
-`Classes cannot extend multiple parent classes.`（68.txt二.7，见开发疑问记录264）。
+`Classes cannot extend multiple parent classes.`（263.txt二.7，见.ai_changes/0.1/264）。
 接口多继承 `interface I extends J, K`、类多接口 `class C impl I, J` 保持合法。
 `interface` 的实例方法必须无体、static 方法可有体，前端已检查。
 
 B20. **自由函数修饰符（第264轮已收紧）**：`static fn`、`wrapper fn`、`abstract fn`
 （亦含 `sq`）在模块级报
-`'<修饰符>' is not allowed on a free function (<说明>).`（68.txt二.7，见开发疑问
+`'<修饰符>' is not allowed on a free function (<说明>).`（263.txt二.7，见开发疑问
 记录264）；手册只描述 static 类成员、wrapper 类、abstract 类/方法。`final fn`/
 `unsafe fn` 前端原本就拒绝。`export class`/`export fn`/`export sq`/`export cpart sq`
 与 `static cpart sq`（C 的 static 语义）保持接受；模块级变量/`using` 的 export 仍
@@ -966,12 +966,12 @@ B23. **`a[]`、`a[i,j]`、更新项多下标**：前端分别按空下标/多索
 B24. **类成员的 `auto`（第264轮已收紧）**：手册说 `auto` 只用于函数体内带初值的
 局部变量；第264轮起类成员的任何 `auto` 形式（`auto x;`、`static auto x = 1;` 等）
 都报 `'auto' is only allowed for local variables with an initializer (class members
-can not use 'auto').`（68.txt二.7，见开发疑问记录264；改前非 static 的 `auto x;`
+can not use 'auto').`（263.txt二.7，见.ai_changes/0.1/264；改前非 static 的 `auto x;`
 与 `static auto` 会通过前端、留给后端拒绝）。
 
 B25. **文档未覆盖的自动导入/模块解析语义**：`import` 的跨模块可见性、先导入者优先、
 通配歧义、循环导入、模块初始化顺序、隐式导入（`viola.lang.exception`/
-`viola.lang.function`）均为语义规则，不改变上述文法，详见手册与开发疑问记录。
+`viola.lang.function`）均为语义规则，不改变上述文法，详见手册与.ai_changes/0.1/。
 
 B26. **模块级裸块/`if`/`try` 上的可见性前缀（第263轮已修复）**：原先
 `public { int32 x = 1; }` 被静默接受、前缀还贴到块内变量条目上。第263轮起
@@ -994,7 +994,7 @@ B28. **第268轮的边界（空元组类型名与无返回值调用的数据槽�
 `x = nov();`、`public static () s = nov();`、`async () x = nov();`），调用按
 语句执行、槽位写NULL；非空目标与多目标拒绝。`() x = [];`与`()[] xs = ();
 的定向诊断见B5。类头错误恢复在"任何不可能出现在类头与`{`之间的记号"处
-停止（字面量、语句级关键字、运算符、`}`等；第269轮起，72.txt二.9与73.txt
+停止（字面量、语句级关键字、运算符、`}`等；第269轮起，267.txt二.9与268.txt
 二.11），不把后续`{...}`当类体吞掉。
 
 ## 附录 C：实现核对位置

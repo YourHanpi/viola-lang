@@ -1,5 +1,5 @@
-// json270basic 模板：viola.util.json 第一期（纯库地基）的回归（74.txt二.2答复、
-// 见开发疑问记录270）。
+// json270basic 模板：viola.util.json 第一期（纯库地基）的回归（269.txt二.2答复、
+// 见.ai_changes/0.1/270）。
 //
 // 覆盖（8个变体只改变数值、字符串内容与标签文本）：
 //   (1) parse各标量（null/true/false/int/float/string）与嵌套数组/对象；

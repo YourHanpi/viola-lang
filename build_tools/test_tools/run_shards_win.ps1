@@ -1,6 +1,6 @@
 # 278轮Windows/zig全量分片跑板（2路并行；每片30工程、单片超时7200秒）。
 # 用法：powershell -File run_shards_win.ps1
-# zig用完整路径（winget安装、不在PATH）；共享zig缓存按82.txt口径。
+# zig用完整路径（winget安装、不在PATH）；共享zig缓存按277.txt口径。
 $ErrorActionPreference = "Continue"
 $env:PYTHONHASHSEED = "0"
 $env:PYTHONIOENCODING = "utf-8"

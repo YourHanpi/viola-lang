@@ -1,0 +1,422 @@
+Viola 0.1 当前仍存在的开发疑问（第238条汇总）
+
+来源：237.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实——二.1"可以"（空对象
+      字段读文案改为cannot get）、二.2"按(a)处理"（零值元组取成员抛可捕获异常；237轮
+      已按此实现，本轮复核）、二.3"应当抛异常"（零值slice作下标/读字段改为抛可捕获
+      异常）、二.4"尽可能选(b)"（零值函数值调用：编译期可判定的沿用既有"使用未赋值
+      变量"检查拒绝，其余运行期抛可捕获异常，文案与方法类似）、二.5"应当保留位置行"、
+      二.6"确认"（空类对象更新式维持抛异常；对象更新式的分隔符已与手册逐条核对并
+      把"逗号/分号都可用、单独换行不是分隔符"写进手册））。
+汇总日期：2026-10-05。
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录238"。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接237.txt与本轮新记录）
+
+本节的编号沿用 237.txt 一（删去其中已解决的 41/二.1~二.6 相关条目），状态有变化的
+条目在开头标注。
+
+ 1. 【38一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2）。
+ 2. 【38一.2】线程相关、0.1已接受的语义：(b)`retireIdleTopOne`刻意不释放退役线程
+    对象；(c)`reportPendingExceptions`的等待仍无上限。
+ 3. 【38一.3】tuple/数组的其它类型检查缺口未穷举。236轮的运行库NULL审计、237轮的
+    编译器侧零值审计与238轮的三路探索（零值/异步、标准库、解析诊断）各覆盖一族，
+    仍有未穷举面。
+ 4. 【38一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发。
+ 5. 【38一.5】磁盘/缓存：本轮跑板前C:盘空闲约61GB（跑板中约60GB）；`AppData\Local\
+    zig`（本轮未重新测量，237轮约22.8GB）与VS安装器缓存`AppData\Local\Temp\
+    nx11pzln`（约4.4GB）均未删。`CACHE_VERSION`本轮递增到
+    `viola-0.1-alpha2-cache-41`（见三）。
+ 6. 【38一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+ 7. 【38一.7】跨模块类登记表的只增不减：未动。
+ 8. 【38一.8】"使用未赋值的变量"检查的判据边界（路径不敏感等）：219.txt二.8答复
+    "可以不做"。注：238轮二.4的答复"尽可能选(b)"正是靠这条既有检查覆盖"声明后
+    从未赋值就调用"的函数值形状（实测报"Variable f is used before it is assigned"）。
+ 9. 【38一.9】编译器的嵌套深度上限仍未消除（写产物阶段的C栈预算）。
+10. 【38一.10】数组字面量/数组类型的体积限制：未做代码处理（手册已写明）。
+11. 【38一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+12. 【38一.12】`unsafe`类的局部变量永不被析构（216.txt二.1答复"认可"）。
+13. 【38一.13】"函数类型外套一层括号"的两种写法都不成立；支持它是不兼容改动。
+14. 【38一.14】`viola.io.file`等标准库的API面小于CPython：属0.2的补全范围。
+15. 【38一.15】`_heapwalk`统计CRT活堆字节不可用：测量备忘（本轮零值slice异常路径
+    的堆字节回归探针用的正是destructors模板的`tt_live`同一手法，可用）。
+16. 【38一.16】`type_is_fully_concrete(None)`仍返回True（说明写在文档里）。
+17. 【38一.17】尾递归的析构体：仍按216口径（`suppress_body_jump_marks`）。
+18. 【38一.18】析构体里"重抛的正是进入时那条异常"时多持有一份引用：未动。
+19. 【38一.19】标准库API面清单：0.2范围。
+20. 【38一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+21. 【38一.21】构造函数的隐式成员槽位清理范围：未逐一构造用例。
+22. 【38一.22】接口元素/`ptr`元素的元组`toString`：维持原样（明确报错、不静默）。
+23. 【38一.24】锁"持有者存活但锁记录无取得时刻"的mtime兜底：未动。
+24. 【38一.25】异步"捕获闭包"的UAF已修（224）；"若日后把具名函数的直接调用也改成
+    按结构体传递，需要同步加上持有"这一条备忘仍在。
+25. 【38一.26】异步变量必须被取用（否则进程退出时挂起）：不加编译期警告/运行期报告。
+26. 【38一.27】异步多返回值调用的单目标形状仍不支持：`async (A, B) t = f();`
+    报"目标个数少于返回值个数"（同步版本已支持）。
+27. 【38一.29】路径字符串仍按WTF-8（`toCharString`）；`print`/`perror`的写出已按
+    surrogateescape（227），路径那条路未动。
+28. 【38一.30】`math.min`/`max`的相等口径：两个操作数相等（含`±0`）时返回第二个。
+29. 【38一.33/34/35】`os.rmtree`顶层reparse的判据比CPython宽；POSIX侧顶层符号链接的
+    异常文本与CPython不同；Windows上文件操作族不带`(WinError n)`后缀。均未动。
+30. 【38一.30·本轮重记为二.5】用户`#include`写在函数体内的`cpart`块里时，`st_atime`
+    等宏的`#undef`覆盖不到（属statement.py的范围）——本轮未处理，见二.5。
+31. 【38一.32·环境】`viola_libs/`目录曾在227.txt记录的时段整目录消失（原因未定位）；
+    本轮未再发生（每轮开工与收工都核对目录完整）；恢复方式仍是
+    `git checkout HEAD -- viola_libs/`。
+32. 【38一.33】`"ab" * -1`（`ljust`/`rjust`/`zfill`/`repeat`同理）以不可捕获的方式
+    终止进程并打印OOM消息：有意偏离CPython（CPython对负数给空串），手册已写明。
+33. 【38一.36】类自己（或互相引用）的名字在类体内不算已声明：`class A { public A
+    next; }`报`Type A not found`（链表/树这类自引用结构目前写不出来）。
+34. 【38一.35】`cpart sq`的"提前return"缺口：232.txt二.1答复"接受现状"（手册写明
+    "路径由用户保证"），文本级检查已按此定案。
+35. 【38一.36】默认形参值是模块初始化期急切物化的：232.txt二.2答复"暂不需要"改。
+36. 【38一.38】折叠期**不可判定**的浮点常量（long double来源等）在浮点→整型时保持
+    运行期助手（行为正确，但不给编译期报错，与"折叠期可判定即编译错误"的口径
+    在观感上不一致）。
+37. 【38一.40】`cpart`里手写的C转换不受检查（编译器不解析那段的类型）。
+38. 【38一.42·按答复"接受"】嵌套泛型实例（`Box::<Box::<int32>>`）的discovery警告：
+    233.txt二.3的答复是"接受"（功能正确、当前构建确定），未动。
+39. 【38一.43·按答复"保持现状"】NUL路径文本按Windows CPython的`embedded null
+    character`（两平台统一）：233.txt二.4的答复是"保持现状即可"，未动。
+40. 【40一.42·测试基建】`arg_owner_7`在满载下偶发：同38一.43（227五a的
+    BOUND=16384堆字节噪声），单独重跑PASS，与编译器无关。
+41. 【41一.44·本轮已写明】`fn`函数体内的**子句体**（catch/finally体）仍是按需执行的
+    块：只在子句里做副作用的语句会被当作"无用语句"丢弃（并给UnreachableWarning）。
+    实测`fn`体内`catch`里的`print`被丢弃（`sq risky`抛出后`catch`只保留给返回槽位
+    赋值的语句），编译器会在"本模块有N条fn体语句被丢弃"的汇总里逐条列出。本轮已按
+    实际行为写进手册"`fn`函数体按需执行"一节（子句体同样按需保留）；是否要改成
+    "fn体内的catch/finally整段保留"见二.6。
+42. 【41一.45·本轮未动】`a[i] == v;`等运算符表达式语句被接受（237轮段计数修复的
+    连带效果，手册`op_stmt = expr SEMICOLON`本就允许）；旧代码里"写错成表达式"
+    的语句不再报错。是否需要一条"语句没有效果"的警告见二.4。
+43. 【41一.46·本轮已解决】枚举关键字实参 + **方法**重载的精确匹配歧义：238轮把
+    关键字实参并入`_prefer_exact_types`的精确匹配层（并补了负向用例
+    `neg_kw_ovl_ambiguous`），实测`p.pick(v = 3)`选中int32重载、`v = (as int64)3`
+    选中int64重载、枚举实参选中其基于类型的重载。见三.3与五.1。
+44. 【41一.47·本轮已写明】异步等待点放置新口径下的行为差：等待点（首次使用处）
+    **不执行**时（例如使用在永不进入的catch里、或使用之前的语句抛走），任务异常
+    不再在该点抛出，而由退出/清理路径或"从未被等待的监听器"兜底报告（进程退出时）
+    ——手册"异常不会丢弃"仍成立，但报告的时机与位置变了。本轮已把该说明写进手册
+    异步一节（见三.7）。
+45. 【41二·记录】运行库对"NULL数组"的失败口径与"NULL分隔符与显式空串同口径"
+    （236轮统一，非问答项）：维持。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1. 【中·口径】零值slice的异常族与文案（237.txt二.3只答复"应当抛异常"，未指定族与
+    文案）：实现选了**RuntimeException**（与编译器侧那些零值检查同族；运行库侧
+    拿不到编译器生成的构造函数地址，故直接引用`viola/lang/exception.vla`生成的
+    `RuntimeException$$vtable`——与`lang/string.c`、`math.c`引用
+    `OverflowError$$vtable`同一手法）。文案：
+    `null slice: cannot use a null slice as a subscript`（下标；数组/字符串/切片
+    赋值三条路径共用一个运行库入口）与
+    `null slice: cannot read '<成员>' on a null slice`（字段读）。
+    位置行：字段读带（编译器侧上报）、下标不带（运行库上报点的既有口径）。
+    这两条是否照此定案？
+    ↑可以。
+ 2. 【中·口径】零值slice"上报后继续用空切片算出确定值"：异常由语句末尾的同步路径
+    送出，`catch`里拿到的就是上面那条报文，值不被观察。是否确认这一"先上报、
+    再给确定值"的处理（与sliceStepError同一形状）？
+    ↑如果切片是NULL，则不应进行求值，而是直接报错。另外，考虑在非unsafe的地方禁用null字面量。
+ 3. 【低·口径】其它零值作下标：`a[z]`的z为**空对象/空函数值**时不会到达运行期
+    检查（`__getitem__`的形参是int64/slice，编译期就报类型错）；用户自定义
+    `__getitem__(T)`收到零值T时由用户方法自己处置。是否需要统一口径？
+    ↑需要统一口径。
+ 4. 【低】`a[i] == v;`这类"运算符表达式语句"被接受（41一.45）：要不要加一条
+    "语句没有效果"的警告？
+    ↑不需要。
+ 5. 【低】函数体内`cpart`块的`#include`与运行库的`#undef`（`st_atime`等宏，
+    见一.30）：用户的`#include <sys/stat.h>`写在函数体里时，运行库在文件头做的
+    `#undef`覆盖不到后续生成的代码。是否要在函数体cpart块后补一段同样的`#undef`
+    （或禁止函数体内`cpart`写`#include`）？
+    ↑cpart块按原设计不应进行任何处理，而是在保证顺序的前提下直接插入到相应位置。
+ 6. 【低】`fn`体内catch/finally子句的副作用语句被丢弃（41一.44）：本轮已按实际
+    行为写进手册（"子句体同样按需保留；需要副作用请用sq"）。若希望改成"fn体内的
+    `catch`/`finally`整段保留"（与'catch体总会执行'的直觉一致），请答复；届时
+    保留规则与"只保留返回值所需语句"的既有口径需要重新定义。
+    ↑可以保持现状。
+ 7. 【低·记录】关键字重载解析的第二处保守口径：238轮的关键字层只在"位置层留下
+    多个候选"时收窄（位置层已选出的唯一候选不因关键字不精确而被丢弃）；而
+    `find_functions`的关键字过滤用的是"形参->实参"方向（既有）。两处方向是否要
+    统一？
+    ↑考虑统一为与CPython行为更接近的形式。
+ 8. 【低·记录】`async`路径的NULL数组`toString()`仍打印`(object@0000000000000000)`
+    （同步路径打印空数组单例的类型名，见237五·D8；异步的实参经参数元组在工作线程
+    里转换，运行库拿不到静态类型）。修法是在异步调用点为可能为空的数组实参物化
+    一个临时量、先归一再入队（编译器侧），本轮判断为风险高于收益、未做（237.txt把
+    它列为"可接受的遗留"）。是否要在0.1修？
+    ↑可以先不修。
+ 9. 【中·口径·随二.3】零值slice的**方法调用**是否也统一为抛可捕获异常
+    （见五.11）：`z.toString()`现在仍打印`(object@0)`——`_null_receiver_type`的
+    排除名单里仍有`slice`（"NULL即合法空值"一族），与238二.3给字段读/下标定下的
+    "抛异常"口径不一致。改法是把slice移出排除名单（调用点插空接收者检查），
+    代价是"打印零值slice"这类写法从静默给串变成抛异常。请答复。
+    ↑应当抛异常。
+10. 【低】方法调用的关键字实参**类型不符**是否要定向文案（见五.15）：现在报
+    `Method not found: C.scale(int32)`，函数路径给
+    `Argument 2 (v) of scale: string cannot be converted to int32.`；方法侧要做到
+    同款需要在解析失败后按候选重载逐个找"形参名能容纳全部关键字实参"的候选、
+    再报第一条转换失败。
+    ↑可以这么做。
+11. 【低】`auto f = <已有函数名>;`（函数值别名）现在报`Type auto not found`
+    （见五.16）：手册的auto说明读起来像支持该写法。要支持它（把`auto x = 函数名`
+    解析为函数值）还是把手册写明"auto只接受字面量"？
+    ↑请在尽可能降低运行时开销的前提下实现前者，如果实现困难可以按后者处理。
+12. 【低·记录】声明位置**嵌套**类型实参里的模块别名未改写（见五.10）：
+    `array.Array::<array.Array::<int32>>`的内层仍是原名。修法需在声明位置的类型
+    累积循环里跟踪`::<...>`层级并按段改写；是否要在0.1修？
+    ↑尽可能修。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **空对象字段读的报文改为`cannot get`**（237.txt二.1的答复"可以"）：
+    `b.x`（b为类对象零值）报
+    `null receiver: cannot get '<类>.<成员>' on a null object`（原为`cannot read`）。
+    异常族（RuntimeException）、nullValueError入口与"带源位置行"的口径不变；
+    手册"第238轮"一节已记。相关探针p09b由"cannot read"改为"cannot get"（探针目录
+    不入库）。
+ 2. **零值slice作下标/读字段改为抛可捕获异常**（237.txt二.3的答复"应当抛异常"）：
+    切片的null**不是合法空值**（手册从未把slice列入"null即空"的string/数组/元组
+    一族，见手册"运行期检查"一节）。`a[z]`/`s[z]`（含异步路径）与对象更新式里的
+    切片赋值下标（`__setitem__$_1`）先在入口调`viola$lang$exception$nullValueReport`
+    上报`null slice: cannot use a null slice as a subscript`，再把值归一到空切片
+    单例、按空切片的既有逻辑算出**确定值**继续（异常由语句末尾的同步路径送出，
+    与sliceStepError"上报后给确定值"同一形状）；`z.start`等字段读报
+    `null slice: cannot read '<成员>' on a null slice`（编译器侧nullValueError，
+    带源位置行）。新增运行库入口（`lang/exception.c`）：无ctor形参（运行库不引用
+    生成的构造函数，直接引用隐式导入的RuntimeException虚表）、不带源位置；
+    `VIOLA_SLICE_NONNULL`宏已删（"NULL即空切片"的归一语义不再存在，空切片单例只
+    作为"上报后的继续值"，注释已改写）。实测：数组/字符串/赋值/更新式四条路径
+    （同步+异步）都抛RuntimeException且可被catch，合法切片（`a[1:3]`、`a[s]`）
+    行为不变（slice_matrix模板逐变体按CPython期望值断言、runtime_check模板新增
+    10条断言）。
+ 3. **关键字实参参与方法重载的精确匹配**（237.txt与本轮探索发现的既有缺陷，见一.43）：
+    `find_methods`的精确匹配层原先只看位置实参，`p.pick(v = 3)`在
+    `pick(int32)`/`pick(int64)`两个重载下一律报`Ambiguous method call`（连非枚举的
+    普通关键字实参也无法按精确匹配选重载）。现在位置层（沿用`_exact_args_match`）
+    之后再按关键字实参的精确匹配收窄：关键字调用（无位置实参）时位置部分不构成
+    约束，判别交给关键字比较；枚举实参在第二层按基于类型参与。
+    **保守口径**：关键字层收窄为空时不丢弃位置层的结论，故只有"位置层无法区分"
+    的调用会改变结果；真正无法区分的关键字调用仍报歧义（负向用例
+    `neg_kw_ovl_ambiguous`）。实测kw1~kw5（枚举关键字/整型关键字/int64 cast/
+    位置+关键字混合）与位置实参路径全部选中预期重载。
+ 4. **对象更新式的分隔符与手册逐条核对**（237.txt二.6）：更新项之间**逗号与分号
+    都可用**（`{ .x = 1, .y = 2 }`与`{ [0] = 9; [1] = 8 }`等价），**单独换行不是
+    分隔符**（`{ .x = 1`换行`.y = 2 }`报`Unexpected token`）；手册本节与"数组"
+    一节的两种示例都合法，已在"对象更新操作符"一节补一段明确说明（原文未写分隔符
+    规则）。空类对象更新式维持抛异常（与234.txt二.6的答复一致，实测报文
+    `null receiver: cannot apply the object update form to a null object of type
+    'Box'`）；null数组源按"空数组"语义（更新项下标越界时抛IndexError）、null字符串
+    源按空串，均与既有口径一致。
+ 5. **`throw <零值异常>`保留位置行**（237.txt二.5的答复"应当保留位置行"）：维持现状，
+    实测`TypeError: exceptions must derive from BaseException`末尾带
+    `\tat <文件> line <行>`。
+ 6. **`fn`函数体内子句体的副作用被丢弃写入手册**（41一.44）：手册"`fn`函数体按需
+    执行"一节新增一条，说明`try/catch/finally`的**子句体**同样按需保留——子句里与
+    返回值无关的语句会被丢弃并逐条列出（实测`catch`里的`print`被丢弃、给返回槽位
+    赋值的语句保留）。如果希望改为"子句整段保留"，见二.6。
+ 7. **异步等待点未执行时任务异常的去向写入手册**（41一.47）：手册异步一节新增一段，
+    说明等待点=首次使用处，使用在永不进入的分支/子句里或之前的语句抛走时该点不执行
+    ——任务异常由块末尾/退出路径的等待或进程退出时的兜底报告上报，"异常不会丢弃"
+    仍成立，只是时机与位置随等待点是否执行而变。
+ 8. **运行库侧零值上报入口**（随三.2引入）：`viola$lang$exception$nullValueReport
+    (listener, message)`（声明在runtime.h，实现于lang/exception.c）——报文由调用点
+    给出、异常类型固定RuntimeException、无位置行；`symbol.non_call_report_sync_text`
+    把它与`nullValueError`一同识别为"需要语句级异常同步的非调用上报助手"（该名字
+    目前只在数组/字符串的**被调方**体内出现，识别是防御性的一并覆盖）。
+
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+ 1. 整体测试（viola → C → C编译器 → 运行）：全部模板重新生成
+    （`python generate_test.py`，70族×8 + runtime_test_project = **561**个工程），
+    按 `python scratch_runner.py --suite --shard=i/4 --O0`（`VIOLA_RT_CACHE_TAG=main`）
+    跑4分片：**561/561 PASS、0 FAIL**（分片 129/148/138/146；日志
+    `scratch_M238/main/shardI{0,1,2,3}.log`），一次通过、无满载偶发。
+    `CACHE_VERSION` 本轮递增到 `viola-0.1-alpha2-cache-41`。
+ 2. 负向测试：`python run_negative_test.py` → **189/189 PASS**（188条既有 +
+    1条新增 `neg_kw_ovl_ambiguous`）。
+ 3. 编译器单元测试：`python violac/unit_test/run_test.py` → **7/7 PASS**。
+ 4. 增量编译回归：`python run_incremental_test.py` → **PASS**。
+ 5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py`
+    → **279条声明、0 error**，`native_async.c` 新鲜度检查通过（本轮新增的运行库
+    函数`nullValueReport`不经.vla声明，故无需重生成）；12个运行库C文件在
+    Windows（zig cc，`-Wall -Wextra`）下**0警告**。
+ 6. WSL（POSIX/glibc、gcc 15.2）端到端：改动涉及的模板族
+    `runtime_check_0`/`enums_0`/`kw_args_0`/`generic_method_0`/`overloading_0`/
+    `module_alias_0` 与探针 `p11b12_static_defonly`/`p11b_kwargs_static_overload`/
+    `p11e4_fn_kwarg_int_overloads`/`p07g_nog`/`p07h_methodfirst`/
+    `p17b_slicenull_throw` 全部 **PASS**。
+ 7. WSL + ASan/LSan：`p17b_slicenull_throw`（零值slice四条路径的抛/接）与
+    `runtime_check_0`（本模板全部断言）**ASAN CLEAN**（`detect_leaks=1`，
+    `scratch_M238/main/_evidence/asan_probe.sh`）。
+ 8. 零值slice异常路径的堆字节回归：2万次"零值slice作下标+catch"的堆存活字节
+    与基线相同（差值在测量噪声内，探针 p16；用destructors模板的`tt_live`同一手法）。
+ 9. 探索/验证子会话（三个，均由主会话复核关键结论）：
+    - **对抗性零值/异步测试（agNull238）**：30个探针族（零值/异步/泛型/接口/
+      闭包/更新式/循环引用释放），发现6个缺陷（见五.1~五.6，其中五.4/五.5/五.6
+      为既有缺陷）、确认见五.10~五.12的记录项；另做2万次×5条零值路径的堆字节
+      循环（rc=0、无崩溃）。
+    - **标准库广泛测试（agStd238）**：43个探针覆盖 string/array/math/os/os.path/
+      io/functools/exceptions/threads/所有权与churn（43/43 PASS、内部FAIL行0），
+      **未发现行为缺陷**；发现手册`os`一节三条签名注释与214起的口径不一致
+      （见五.8，已改文档）。
+    - **解析诊断（agParse238）**：约60个探针（合法形状不误伤 + 非法形状的定向文案），
+      发现3个缺陷（五.1/五.2/五.3，均已修）与4条诊断质量记录（五.13~五.16）。
+10. 本轮探针与证据目录：`violac/whole_test/scratch_M238/`
+    （main/agFix/agDocs/agNull238_own/agNull/agParse238/agStd238/agAsync，不入库）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录238"）
+
+**已修**
+
+ 1. 【解析诊断探索·高】**静态方法重载对（两个参数及以上）使整个类编不过**：
+    `class P { public static fn pick(int32 a, int32 v) ...; public static fn
+    pick(int64 a, int32 v) ...; }`**没有调用点**也报
+    `Ambiguous method call: P.pick(int64, int32)`、位置指向`(int64, ...)`那条声明
+    ——错在声明处解析自身形参表。根因：`_exact_args_match`为"请求可能带接收者"
+    同时试两个比较窗口，静态方法的**定义处**查找（请求不带接收者）被错位窗口
+    误判——`pick(int32, int32)`对请求`(int64, int32)`在偏移1的窗口下"逐名相同"
+    （拿请求的第二个元素比形参表的第一个），两个候选都算精确匹配。
+    修法：比较窗口显式化（`has_receiver`参数：None保持既有双窗口、True只试去掉
+    接收者的窗口、False只试"请求即形参表"），调用点按自己的实参表形状传入
+    （AttrOp的dynamic=True/static=False、`_lookup_symbol`第一段True/第二段False、
+    `find_methods`透传；`_prefer_exact_types`的关键字收窄同样透传）。
+    复验：p11b12/13/14、p11b2/3/4/5/6/7/8/9、p11b_kwargs、p11c、p11d 全部PASS。
+ 2. 【解析诊断探索·高】**自由函数的关键字实参重载解析恒报歧义**：
+    `fn pick(int32 c)`/`fn pick(int64 c)`下`pick(c = 5)`报
+    `Ambiguous call: pick(...)`（实参类型与其中一个重载逐名相同也不选它）。
+    根因：`find_functions`的"数量精确匹配"与"精确匹配"两层都只数**位置**实参
+    （`len(形参) == args_length`），任何关键字调用都进不了这两层，而数值提升层
+    刻意跳过关键字调用。修法：按"被实参覆盖的形参个数"（位置+关键字）比较
+    （与237一.46方法侧的修正同源）。复验：p11e2/3/4/7/8、p11e1/5/6 全部PASS。
+ 3. 【解析诊断探索·中】**方法调用的未知关键字名报"Method not found"**：
+    `c.scale(2, nope = 3)`报`Method not found: C.scale(int32)`（报文里没有关键字名、
+    也看不出方法存在）。修法：同名方法存在且没有一个声明该关键字名时，报
+    `Method C.scale has no argument named nope.`（与函数路径同句式）。
+ 4. 【零值探索·低】**空接收者报文重复类名**：`b.get()`报
+    `'Box.Box.get'`、泛型实例报`'Array::<int32>.Array::<int32>.length'`
+    （`_callee_display_name`已是`类.方法`，运行库又按`'%s.%s'`拼了一次）。
+    修法：只传裸方法名，恢复手册记载的`'Box.get'`。
+ 5. 【零值探索·中】**泛型类的构造函数写在其它成员之后时报`Name T is not defined.`**：
+    根因是泛型类的**静态方法**（含被强制为静态的`__new__`）的函数类型只带方法
+    自身的泛型参数（`__new__`恒为空表），方法定义处解析形参类型时看不到类的泛型
+    参数T；构造函数写在最前时定义处走SqDef的类查找分支而侥幸可用（成员顺序本应
+    无关）。修法：静态方法同样并入`cls_generic_args`（与非静态分支一致）。
+ 6. 【零值探索·中】**表达式位置的限定类型名不按导入映射改写**：
+    `import viola.util.array as array;`后，类型实参
+    `maybe::<array.Array::<int32>>(...)`报`Type array.Array not found`（别名只在
+    声明位置被改写）。修法：`expression_parser._parse_type`拼出类型名后按最长
+    前缀查导入映射改写（与global_parser的`_qualify_imported_type`同规则）。
+    复验：p17_tyarg_alias 编译通过（其运行期"Array::<int32>零值调length报
+    null receiver"是**手册记载**的类零值语义，非缺陷）。
+ 7. 【237.txt一.46·用户答复】关键字实参参与方法重载的精确匹配（见三.3）。
+ 8. 【标准库探索·文档】**手册`os`一节的三条签名注释与214起"失败即抛"的口径不一致**
+    （`read`写"失败返回空串"、`lseek`/`dup2`写"失败返回-1"，而同页的"口径"小节
+    与新行为都是抛可捕获异常）。修法：改注释（只改文档）。
+
+**按答复落实（237.txt二）**
+
+ 9. 二.1 字段读报文`cannot get`（见三.1）；二.2 零值元组取成员抛可捕获异常
+    （237轮已实现，本轮复核：p07_tuple_zero_basic实测
+    `null tuple: cannot read '(int32, string)[0]' on a null tuple`+位置行）；
+    二.3 零值slice抛异常（见三.2）；二.4 `fn`值调用"编译期可判定即拒绝"
+    （实测`(int32) -> (int32) f; f(3)`报
+    `Variable f is used before it is assigned`，其余形状运行期可捕获异常）；
+    二.5 `throw <零值异常>`保留位置行（复核通过）；二.6 对象更新式语法核对
+    （见三.4）。
+
+**未修（按严重度排序，均记录待答复）**
+
+10. 【零值探索·中】声明位置**嵌套**类型实参里的别名未改写：
+    `array.Array::<array.Array::<int32>>`的**内层**仍是`array.Array`（声明位置的
+    类型名按记号逐个累积、末尾只改写首个标识符的前缀）。手工展开或改直接导入即可
+    绕过；修法需在累积循环里跟踪"当前在`::<...>`内"并按段改写。见二.7之外的
+    记录项（本轮未列入提问，属已知限制）。
+11. 【零值探索·低】零值slice的**方法调用**（如`z.toString()`）仍走
+    `_objectToString(NULL)`打印`(object@0)`：238二.3把"零值slice作下标/读字段"
+    定为抛异常，但**方法调用**未纳入`_null_receiver_type`的检查面（slice仍在
+    "NULL即合法空值"的排除名单里）。按新口径统一为"抛可捕获异常"更一致，
+    但会改变现有行为，故留待答复（见二.3）。
+12. 【零值探索·低·237遗留】异步操作数的NULL数组`toString()`仍打印`(object@0)`
+    （同步路径已按D8归一；异步的实参经参数元组在工作线程里转换，运行库拿不到
+    静态类型）。237.txt列为"可接受的遗留"，本轮维持（见二.8）。
+13. 【解析诊断探索·低】`int32 v = c.nope;`（未知成员**读**）只报`Unknown attribute`
+    ——没有类名与成员名（方法缺失报`Method not found: C.nope()`）。
+14. 【解析诊断探索·低】`a + b = 3;`报`Unexpected token: 3`（位置指向右侧`3`）、
+    `g() = 2;`报`Unexpected token: (`（指向调用的括号）——真正非法的记号是`=`。
+    237轮只给"顶层`=`紧跟非空下标组"的形状加了定向文案（`a[i] = v;`）。
+15. 【解析诊断探索·低】方法调用的关键字实参**类型**不符仍报`Method not found`
+    （如`c.scale(2, v = "s")`报`Method not found: C.scale(int32)`；357行的函数
+    路径给`Argument 2 (v) of scale: string cannot be converted to int32.`）。
+16. 【解析诊断探索·低】`auto alias = inc;`（别名一个已有函数）报`Type auto not
+    found`，而手册"函数值"一节的auto说明读起来像支持该写法（若手册只指"重写为
+    字面量"，报错应说明auto只接受字面量）。
+17. 【解析诊断探索·记录】`(a, b) = two();`（括号多目标）报`Unexpected token: =`
+    ——手册未记载该形状（记载的`int32 a, int32 b = two();`、先声明后
+    `a, b = two();`、`*f()`都可用），按手册不算缺陷。
+18. 【零值探索·极低】链式更新式里内层源为空时，同一条错误被报3次（1主+2条相同
+    的suppressed）。catch语义正确，只是噪声。
+19. 【测试基建·记录】性能观察：2万次"追加模式open/write/close"耗时约54秒
+    （≈2.7ms/次，-O0、含每请求的线程交接）；10万次字符串churn 0.65秒、
+    3万次throw/catch 0.34秒。非失败，仅记录。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/expression.py：
+  - `AttrOp._null_checked_field_text`：空对象字段读报文改为`cannot get`
+    （238二.1）；slice分支改为上报+继续（见下）并带源位置；
+  - `CallOp._null_receiver_method_name`（新增）：空接收者报文只传裸方法名
+    （修`Box.Box.get`类重复）；
+  - `CallOp`：方法调用关键字名不存在的定向文案（`Method C.m has no argument
+    named x.`）；
+  - `AttrOp.find_method`：两次find_methods调用分别显式传`has_receiver=True/False`，
+    精确匹配调用传`has_receiver=True`；`_prefer_exact_types`调用点（5165）传True。
+- backend/symbol.py：
+  - `_exact_args_match`新增`has_receiver`参数（None保持双窗口，True/False只试一个
+    窗口）——修静态方法重载对整类编不过（五.1）；
+  - `_exact_kwargs_match`（新增）与`_prefer_exact_types`的kwargs/`has_receiver`
+    参数：关键字实参参与精确匹配（238一.46）、`positional_trivial`按
+    `has_receiver`判定（静态关键字调用）；
+  - `find_methods`新增`has_receiver`参数并透传；`_lookup_symbol`两段分别传
+    True/False；
+  - `find_functions`：arity/精确/枚举精确三层按"覆盖个数"（位置+关键字）比较——
+    修自由函数关键字重载恒报歧义（五.2）；
+  - `MethodName.__init__`：泛型类的静态方法（含`__new__`）并入`cls_generic_args`
+    ——修构造函数写在其它成员之后报`Name T is not defined.`（五.5）；
+  - `_array_slice_bounds_text`：零值slice先上报`nullValueReport`再归一到空切片
+    （238二.3）；`NULL_VALUE_REPORT_FUNC`常量与`non_call_report_sync_text`的识别。
+- frontend/expression_parser.py：`_import_qualified_type_name`（新增）与
+  `_parse_type`里的调用——表达式位置的限定类型名按导入映射改写（五.6）。
+- utils/file_marks.py：`CACHE_VERSION` → `viola-0.1-alpha2-cache-41`（含说明）。
+
+运行库（viola_libs）
+- viola/lang/exception.c：新增`viola$lang$exception$nullValueReport`
+  （RuntimeException族、报文由调用点给出、不带位置；直接引用RuntimeException虚表，
+  与string.c/math.c引用OverflowError$$vtable同一手法）；nullValueError的注释更新。
+- viola/lang/string.c：字符串切片下标对NULL先上报再归一为空切片（238二.3）。
+- viola/runtime.c、runtime.h：空切片单例注释改写（"上报后的继续值"）、删除
+  `VIOLA_SLICE_NONNULL`宏、新增`nullValueReport`声明。
+
+测试与文档
+- `template/runtime_check/runtime_check.vla`：新增空对象字段读（cannot get+位置行）
+  与零值slice四路径（数组/字符串下标、更新式下标、字段读；抛RuntimeException、
+  合法切片不受影响）共10条断言与相应探针函数、`maybeSlice`辅助函数。
+- `template/enums/enums.vla`：新增`Picker`类与5条关键字/位置重载断言
+  （枚举关键字、int64 cast、位置、位置+关键字混合）。
+- `negative_tests/neg_kw_ovl_ambiguous.vla`（新增）：真正无法区分的关键字重载调用
+  仍须报`Ambiguous method call`（238一.46的回归护栏）。
+- `manual_zh.md`：新增"第238轮（2026-10-05）的口径变更"一节；"对象更新操作符"
+  一节补分隔符说明；`fn`函数体按需执行一节补"子句体同样按需保留"；异步一节补
+  "等待点未执行时任务异常的去向"；`os`一节的`read`/`lseek`/`dup2`签名注释改为
+  "失败抛可捕获异常"（与214起的口径对齐）。
+- 探针：`whole_test/scratch_M238/{main,agFix,agDocs,agNull238_own,agNull,agParse238,
+  agStd238,agAsync}/`（不入库）。

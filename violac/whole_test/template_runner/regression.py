@@ -1,4 +1,4 @@
-"""Random filler for the regression test template (见开发疑问记录196).
+"""Random filler for the regression test template (见.ai_changes/0.1/196).
 
 Usage:
     python regression.py <project_id> [<project_id> ...]
@@ -29,7 +29,7 @@ def generate(project_id: str) -> None:
         "${H}": str(random.randint(100, 999)),
     }
     # 入口文件regression.vla的字典序在辅助模块之前，scratch_runner按目录内
-    # 第一个.vla作为入口（见开发疑问记录203二.6）
+    # 第一个.vla作为入口（见.ai_changes/0.1/203二.6）
     for template_path in sorted(glob.glob(os.path.join(template_dir, "*.vla"))):
         with open(template_path, "r", encoding="utf-8") as f:
             content = f.read()
@@ -42,6 +42,6 @@ def generate(project_id: str) -> None:
 
 if __name__ == "__main__":
     # 支持一次生成多个工程（此前只取第一个参数，`regression.py 0 1 2 ...`只会
-    # 生成regression_0，其余工程仍用旧模板，见开发疑问记录203二.6）
+    # 生成regression_0，其余工程仍用旧模板，见.ai_changes/0.1/203二.6）
     for project_id in (sys.argv[1:] or ["0"]):
         generate(project_id)

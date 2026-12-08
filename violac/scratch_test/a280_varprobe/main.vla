@@ -1,0 +1,15 @@
+import viola.io;
+
+int32 g = 5;
+
+fn target(int32 a, int32 b) -> (int32 result) {
+    result = a + b;
+}
+
+using BinOp = (int32, int32) -> (int32);
+BinOp wrapped = target;
+
+sq main() -> () {
+    viola.io.print(wrapped(1, 2).toString() + "\n");
+    viola.io.print(g.toString() + "\n");
+}

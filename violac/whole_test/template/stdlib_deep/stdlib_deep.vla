@@ -44,7 +44,7 @@ sq check(bool condition, string label) -> () {
 }
 
 // 清理用：路径可能不存在（上次运行没留下残留，或残留不是当初那种东西），
-// 而 remove/rmdir 现在会抛可捕获异常（见开发疑问记录209二.6），故清理调用吞掉异常
+// 而 remove/rmdir 现在会抛可捕获异常（见.ai_changes/0.1/209二.6），故清理调用吞掉异常
 sq removeQuiet(string path) -> () {
     try {
         viola.os.remove(path);
@@ -130,7 +130,7 @@ sq main() -> () {
 
     // 清掉上次运行可能留下的残留，保证断言与运行次数无关
     // （文件操作族失败即抛，故清理一律走 removeQuiet/rmdirQuiet；unlink 自
-    // 开发疑问记录213二.5起也抛异常，不能再用它当"静默清理"）
+    // .ai_changes/0.1/213二.5起也抛异常，不能再用它当"静默清理"）
     removeQuiet(textFile);
     removeQuiet(renamedFile);
     removeQuiet(copyFile);

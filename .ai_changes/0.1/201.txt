@@ -1,0 +1,329 @@
+Viola 0.1 当前仍存在的开发疑问（第199条汇总）
+
+来源：200.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实，或在本文说明）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-19。
+本轮改动清单见本文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+
+一、仍未解决的问题（承接200.txt）
+
+1.【第110条】"在途异步任务期间增删线程"的强语义不支持（200.txt答复为"先搁置"，
+   200.txt一.1提出"如时间充足且修改方便，考虑链表"；本轮时间用于其余各项，
+   未改动）。现状不变：addThread/delThread按容量增长、旧块不释放（退役块最多
+   留存64块），只保证不访问已释放内存；线程数组与各线程栈仍无独立的读写同步。
+   ↑如果时间充足且修改方便，考虑链表。
+
+2. 泛型实例的C名序号仍与"谁先请求"相关（200.txt二.5的答复为"如果会导致调试困难，
+   可以这么做"，即同意改为与请求顺序无关的编号）
+   - 本轮**未改动**，因为改成确定编号需要下面两种之一，两者都超出本轮改动面：
+     (a) 全进程预扫描：在分配任何序号之前先确定全部实例集合（需要把泛型实例化
+         的定点迭代提前到解析/编译之前，等于把两趟编译引入编译器）；
+     (b) 输出期重编号：像调试标记那样在写出前统一重编号（见statement.renumber_marks），
+         但实例的C名会跨模块引用（定义方与使用方必须得到同一名字），而各模块
+         是独立编译、独立缓存、独立写出的，没有一处能看到全部模块的文本。
+   - 现状：同一进程内一致（`_GENERIC_INSTANCE_INDEXES`按"泛型符号C名 + 类型实参
+     C名元组"分配），跨运行（并行编译的线程交错不同）不稳定。调试困难时的规避
+     办法：以`--clear-cache`重新编译整个工作区，同一次运行内的编号自洽。
+   - 建议方向：若确实需要跨运行稳定，采用"按类型实参C名的字典序排名"编号，并把
+     序号分配改到 Project.finish 的定点迭代结束之后（那时每个模块自己的实例集合
+     已知，但跨模块仍需一个统一的"排序键集合"，故仍需(a)或(b)）。
+   ↑待确认：是否值得为此把泛型实例化的定点迭代提前到全部模块解析之前？
+   ↑可以按(a)方法执行。
+
+3. 默认构造函数隐式调用"仅有默认值形参"的父类构造（200.txt二.7的答复为"请尽量
+   支持"；本轮未实现）
+   - 现状：仅当父类构造无任何形参时隐式调用（见200.txt三.7）。
+   - 未实现的原因：父类构造的默认值以全局变量`<父类构造C名>$default$<形参名>`
+     的形式提供，隐式调用要取用它们；而这些全局变量只在**定义父类的模块**中
+     定义，子类（可能在另一个模块）引用前需要在其头文件中生成extern声明。
+     本轮没有一并改动类的头文件生成（涉及默认参数全局变量的输出规则）。
+   - 待确认：是否按上述方向实现（在类头文件里为父类构造的默认参数全局变量补
+     extern声明）？若父类与子类总在同一模块，也可以只支持同模块的情形。
+   ↑请按上述方向实现。
+
+4. 本轮为"块内局部变量改名"引入的一处兼容性影响（见"三"第2条）
+   - 在源代码块（`{}`、if/try各分支体）内声明的局部变量，其C名现在是唯一名
+     （`<源码名>$<序号>`）。使用`cpart { ... }`直接书写C代码并**按源码名引用
+     这些块内局部变量**的程序会因此失配（引用会变成未声明的标识符）。
+   - 函数体直接声明的变量（函数级）与形参、成员不受影响。
+   - 待确认：是否需要为`cpart { }`提供"按源码名引用Viola局部变量"的稳定形式
+     （例如一份"名字映射表"，或禁止在cpart中引用块内局部变量并给出报错）。
+   ↑可以暂时将cpart块限制在函数体以外。
+
+二、本轮新发现的疑问
+
+1. 尾递归函数的循环回跳仍会跳过块末尾的"等待"，异步任务在循环中每轮泄漏
+   - 现象：尾递归调用跳转到`$$tailRecursiveCleanup`（只释放本轮声明的对象）后
+     回到函数体开头，块末尾的等待语句（`waitListener`）被跳过。某个异步调用
+     的等待若位于该路径之后，其监听器与`FuncCall`结构体就不会被释放。
+   - 本轮为"从未被等待的监听器"加了入口处的兜底报告（见"三"第6条），异常不再
+     静默丢失，但监听器与调用结构体本身仍是每轮一次的内存泄漏。
+   - 待确认：是否要把"循环回跳清理"扩展为同时等待本函数未等待的监听器？
+   ↑可以这么做。
+
+2. 运行期类型标签的覆盖范围（见"三"第8条）
+   - 现状：只有基本数据类型与`ptr`有标签（运行库提供），编译器定义的类/接口用
+     其TypeInfo充当标签；数组、元组、函数类型、泛型参数以及运行库自带的
+     string/slice/file等（没有TypeInfo，不参与虚分派）在`argTypes`中记为NULL
+     ——调用点对这些形参不做检查。
+   - 待确认：是否需要为数组/元组等类型也生成标签（每种类型一个全局单例，
+     需要在生成它们的模块里定义并导出）？
+   ↑请生成相应标签。
+
+3. 类型标签与TypeInfo靠魔数区分
+   - `argTypes`的元素有两种：运行库的`TypeTag`（首字段是魔数`VIOLA_TYPE_TAG_MAGIC`）
+     与类的TypeInfo（首字段是父类指针）。判定用"首字段是否等于魔数"。
+     TypeInfo的`$parent`是一个地址，实际不可能等于该魔数，但这是约定而非类型系统
+     保证。
+   - 待确认：是否给TypeInfo也加一个`$kind`字段（改变结构体布局，需同步
+     编译器与运行库）？
+   ↑考虑给TypeTag换一个含义更加明确的名字，例如BasicTypeInfo，并且视为TypeInfo的“子类”（$parent等其他此处无意义的值置为NULL）。
+   对于函数、元组、泛型类这种需要传入数据类型来生成的类型，应当考虑定义几种新的结构体（也应当是TypeInfo的“子类”），除了原本的数据之外，还应包括传入的类型数组等等。
+   另外，如果你认为TypeInfo中不通用的数据太多，可以单独分出一个ClassTypeInfo作为TypeInfo的“子类”：新TypeInfo只保留$name字段，而ClassTypeInfo与原TypeInfo一致。
+
+4. 函数值调用的位置实参不做运行期类型检查
+   - 现状：`argTypes`只用于关键字实参（形参名与类型的对应关系只在运行期可知）；
+     位置实参的类型可由调用点的静态类型判定，故仍按编译期检查（与直接调用一致）。
+   - 待确认：函数值调用的位置实参是否也要做运行期检查（形参类型与被调函数实际
+     接受的类型不一致时会多一层保护，代价是每个实参多一次比较）？
+   ↑这一部分应当保持编译期检查，避免运行时开销。
+
+5. `GlobalDef`自行拼装函数体（不走`SqDef._source`）
+   - 本轮为`__global__`补"finish之后再追加初始化文本"的入口
+     （`SqDef.add_extra_body_text` + `GlobalDef.source`里的插入）时发现：`GlobalDef`
+     重写了`source`，与`SqDef._source`是两套拼装逻辑，同一个改动要在两处各做一次
+     （最初只在`SqDef._source`里插入，跨模块泛型实例的`$$vtable`仍未被初始化，
+     见"三"第9条）。
+   - 待确认：是否把`GlobalDef`的函数体拼装统一到`SqDef._source`（它需要输出的
+     东西与普通sq只差"无返回值槽位、无尾递归"）？
+   ↑可以这么做。
+
+6. wrapper类布局断言的严格C99兼容性
+   - 本轮为wrapper类生成`_Static_assert`（见"三"第11条）。`_Static_assert`是C11
+     的关键字，在`-std=gnu99`下由GCC/Clang作为扩展接受（本机zig cc无告警）；
+     在`-std=c99 -pedantic`下会告警。
+   - 待确认：是否改用C99可移植的负数组typedef写法？
+   ↑请尽量使用C99的写法。在生产环境下，编译器生成的代码应当能在C99标准中正常编译。
+
+7. 同名变量的"块内声明 + 函数体声明"现在也允许
+   - 本轮放开了"同一函数内同名局部变量只能声明一次"的限制（见"三"第1条）：
+     现在按代码块判定，块内的`x`与函数体（或另一块）的`x`互不影响。
+   - 待确认：`sq f() -> () { { int x = 1; } int x = 2; }`这类写法是否应当允许？
+     （当前允许；若认为容易误读，可在"同一函数的函数体作用域与其他块之间"再加
+     一条限制。）
+   ↑暂时不允许这种写法，留作未来添加相关功能时使用。
+
+8. `return;`原先会在块内留下一条空语句
+   - `_parse_return_stmt`匹配到分号后没有消费它（其余语句解析器都会`_next()`），
+     块解析循环于是把分号当作下一条语句解析成"空的表达式语句"。本轮已修
+     （见"三"第3条）。这正是200.txt二.2中"`return f(x)`不被优化"的实际成因：
+     函数体末尾的空语句挡住了尾递归检测。
+   - 待确认：是否还有其它"匹配到记号但未消费"的解析路径（200.txt一.6的记录）？
+   ↑对于直接跳出函数体的路径，除了`return;`，还有异常处理相关；除此之外应该没有相关解析路径。
+
+9. 被抑制异常的报告文本由`caused by`改为`suppressed`（见"三"第4条）
+   - 二者并不总是因果关系（主异常可能是后发生的`throw`，被抑制者反而是先发生的
+     任务异常），故改用不暗示因果的措辞。依赖旧文本解析输出的脚本需要同步。
+   ↑确认，请按你的计划修改。
+
+10. 进程退出码改为非零（见"三"第5条）
+   - 顶层未捕获异常时以1退出。既有测试脚本若以返回码判断"是否通过"，需要确认
+     没有依赖"总是0"。
+   ↑如有需要，请检查相关内容。
+
+三、本轮已修改的语义决定（按"显然与预期不符者直接修改、不必批准"执行，列出以便回溯）
+
+1. 同一函数内，不同代码块可以各自声明同名局部变量。
+   依据：手册"变量的作用域"记载局部变量只在声明它的代码块内有效，而此前
+   `{ int x = 1; } { int x = 2; }`会报"Variable x is already assigned."
+   （块内声明的变量其赋值状态被并入外层块，见BlockStmt.add_stmt）。本轮让
+   "声明位于嵌套块"的块的赋值状态不向外层传播（BlockStmt.declarations_nested）。
+   同一作用域内的重复声明/重复赋值仍然报错（实测
+   `bool flag = false; try{...}catch Exception e{flag = true;}` 仍报错）。
+2. 嵌套块内声明的局部变量在C层改为唯一名`<源码名>$<序号>`。
+   依据：源码`{}`块声明的变量其C声明由块自身输出在`do { ... } while(0)`之前
+   （即落在外层C作用域上），兄弟块的同名声明会C重定义；且块末的释放语句按
+   变量的C名生成，函数体作用域的提升（见200.txt三.4）遇到同名声明会冲突。
+   改名发生在登记状态表与符号表之前，符号表仍按源码名查找。
+3. 尾递归检测跳过编译器生成的语句（含释放语句），并跳过块末尾的`return;`。
+   同时`_parse_return_stmt`消费语句末尾的分号（原先留下一空语句）。
+   依据：200.txt二.2"按值返回的尾递归不被优化"。实测
+   `result = f(x); return;`在修复前生成的C中不含`$$tailRecursive`标签，
+   修复后为循环（`deepSum(20000, 0)`不爆栈）。
+4. `throw`显式抛出的异常为主异常，已在传播的异常挂到其被抑制异常链上；
+   `what()`的分隔文本由`\n\tcaused by: `改为`\n\tsuppressed: `。
+   依据：200.txt一.2"主异常是否应改为'源码顺序靠前者'？↑可以按照你的方案修改"。
+   实测`async fail(); throw Exception("primary");`现在以`primary`为主异常
+   （修复前为`task failed`），且`async fail();<被调函数中throw>`也以`primary`
+   为主异常——两种写法由此一致。被抑制者仍然被完整报告与释放（200.txt三.9不变）。
+5. 顶层未捕获异常使进程以1（C的`EXIT_FAILURE`）退出，其余为0。
+   依据：200.txt二.8"可以按1或-1状态码退出，具体使用哪种应根据相关惯例决定"。
+6. 未被等待的监听器中的任务异常由程序入口兜底报告（`viola$threads$reportPendingExceptions`，
+   入口在返回前调用）。依据：200.txt二.9"需要"。
+   该兜底不释放监听器自身（全局资源管理器的处理监听器是静态存储，free会破坏堆），
+   故等待被跳过的堆监听器仍会残留（见"二"第1条）。
+7. 释放语句的置空移到引用计数守卫之外，异常清理路径与正常路径的形态一致
+   （守卫 → 释放 → 守卫结束 → 置空）。依据：200.txt二.10"如果统一相关代码之后
+   可以修复此问题，可以统一"。原先清理路径的置空在守卫之内，引用计数未归零时
+   变量仍指向对象，函数退出处再释放一次就会把已不在本函数持有中的对象也递减一次。
+8. 函数值（Function结构体）新增形参类型表`argTypes`（与`argNames`平行、等长），
+   元素为运行期类型标签：基本数据类型与`ptr`指向运行库提供的标签常量，类与接口
+   指向其TypeInfo，已知但不是基本数据类型的复合类型（数组/元组/函数值、
+   string/slice等无TypeInfo的类型、wrapper类与unsafe类）指向"非值类型"标签
+   `viola$lang$type$other$$tag`，只有无法判定者（泛型参数等）为NULL（不检查）。
+   函数值调用点的关键字实参据此做动态类型检查；关键字名不在形参表中（原先静默
+   丢弃实参）报可捕获的异常`unexpected keyword argument: <名称>`。依据：
+   200.txt一.3的答复（"可以在函数结构体本身的类型指针中记录……基本数据类型仍然
+   保持裸数据"）。
+   "非值类型"标签是实测补上的：类之外的复合类型原先记为NULL（不检查），
+   于是`(int,int)->(int) f; string s; f(left = s, ...)`这类"形参是基本数据
+   类型、实参是对象"的不符被判为通过。有了它两个方向都能判出。
+9. 跨模块泛型实例的`$$vtable`初始化补入定义模块的`__global__`。
+   依据：200.txt一.5"请先检查单线程和-O0下行为是否正常"——按此排查后定位到的
+   根因正是本项（见"四"测试结果第3条），与并发无关：泛型实例的C定义在
+   **定义它的模块**里生成，而初始化入口`__global__`在该模块finish时即已冻结，
+   实例的初始化文本要到Project级的不动点迭代才产生，于是永远不执行，虚函数表
+   保持全NULL，调用实例方法按`vfunc`分派即解引用空指针。
+10. 异步数组方法包装体不再在异常路径上死循环。
+    生成的`<数组类型>$<方法>$async`原先在`$$_async_cleanup`标签之后又写
+    `if ($$exc) { goto $$_async_cleanup; }`——该标签就在本行之前，异常在传播时
+    退化为原地死循环，执行该任务的工作线程永不返回，等待它的线程永久挂起
+    （实测`async int[] r = numbers => { [9] = 1 };`挂起，是
+    runtime_test_project第二个失败点的成因）。删除该行后两条路径各退栈一次，
+    与编译器为有函数体的定义生成的包装体一致。
+11. wrapper类（viola.io.file、viola.os.Stat/StatVFS）的结构体定义在两处
+    （运行库头文件runtime.h与编译器生成的头文件）各有一份、靠include guard
+    二选一，字段不同步时静默按错误偏移读写。本轮按.vla声明逐字段生成编译期断言
+    （成员的存在与C类型、相邻字段的声明顺序），不同步时编译失败。依据：
+    200.txt二.6"可以先加入作为调试用，如果没有问题再删除或注释掉"。
+12. 类型定义注册表（_TUPLE_TYPE_DEFS/_FUNCTION_TYPE_DEFS/_ARRAY_TYPE_DEFS）的
+    登记与遍历改在type_def_registry锁内进行。依据：并行编译时"遍历中登记"会抛
+    "dictionary changed size during iteration"使编译偶发失败（见"四"第1条）；
+    这与开发疑问记录117为泛型请求表加锁是同一类问题（那处已加锁，这三张表漏了）。
+
+四、本轮测试结果
+
+1. 整体测试（viola -> C -> C编译器 -> 运行）：
+   `VIOLA_CC="zig cc" python run_full_test.py 0` 跑全部工程（320个模板工程 +
+   runtime_test_project）。
+   - 修复前：runtime_test_project 在运行期崩溃（0xC0000005）；其余模板工程通过。
+   - 本轮修复了它的两个成因（见"三"第9、10条）后：
+     **TOTAL: 321 PASS: 321 FAIL: []**（runtime_test_project 打印
+     "0.1 runtime library test completed"）。
+   - 过程中还定位并修复了一处**并行编译的偶发失败**：类型定义注册表
+     （元组/函数指针/数组）在多个编译线程间共享，编译线程在生成表达式时登记
+     新类型，而任一模块写出时都要遍历全部注册表，遍历中登记会抛
+     "dictionary changed size during iteration"（实测 module_alias_0 编译失败，
+     约每90个工程偶发一次）。登记与遍历现都在同一把锁内进行
+     （类型定义注册表锁，见"三"第12条）。
+2. 针对本轮新增/修改语义的手工用例（不随仓库提交）：
+   - 兄弟块同名变量、if/else 分支同名变量、嵌套块遮蔽（实测内层2、外层1）；
+   - 块内声明的对象变量被闭包捕获；
+   - 相邻的两个 try/catch 使用同名异常变量；
+   - 尾递归函数中"末尾 return"仍被识别（deepSum(20000,0)不爆栈，结果正确）；
+   - 函数值调用：正常关键字调用、不存在的关键字名（抛 `unexpected keyword
+     argument: zzz`）、关键字实参类型不符（抛 `argument type mismatch at
+     position 0: the formal parameter expects int32`）；
+   - 顶层未捕获异常：报告后以退出码1结束；
+   - 尾递归循环中未被等待的任务异常：入口兜底报告（实测打印3条
+     `unwaited task exception: task failed in loop`）；
+   - 异步数组越界赋值：异常被catch捕获（修复前挂起）。
+3. runtime_test_project 崩溃的定位过程（200.txt一.5"请先检查单线程和-O0下行为
+   是否正常"）：
+   - 单线程、-O0下同样崩溃（无线程的最小复现：构造跨模块泛型类实例
+     `array.Array::<int>`后调用其方法即段错误），**与并发无关**；
+   - 崩溃点是虚分派经`$$vtable->vfunc`取槽位，而该实例的`$$vtable.vfunc`
+     为NULL；
+   - 根因见"三"第9条（初始化文本未补入已生成的`__global__`）；
+   - 修掉之后暴露出的第二个问题——异步数组方法包装体在异常路径上死循环，
+     worker线程永不返回——见"三"第10条。
+4. 新增的自动化检查：`build_tools/lib_tools/check_runtime_decls.py`
+   （校验运行库原生函数的.vla声明与C实现是否一致，见200.txt一.4）。
+   实测输出：`一致性检查通过：共校验 155 条原生函数声明（其中 35 条由宏批量
+   生成，未逐条校验参数表）。`
+5. C编译器：本机无gcc，仍以 zig cc（clang 19，tools/zig-x86_64-windows-0.14.1）
+   作为C编译器；生成代码在 -O0 与 -O2 下均通过。
+
+附：本轮改动清单
+
+编译器（violac/src）
+- frontend/global_parser.py
+  * 新增_block_depth/_decl_in_nested_scope：跟踪花括号块层数，供声明语句标记
+    "声明位于嵌套块"（进入函数体时归零重新计数）。
+  * _parse_block_stmt：块体解析期间维护层数；函数体内的分支体改用
+    MAKE STMT BLOCK_NESTED。
+  * _parse_return_stmt：消费语句末尾的分号（原先留下一空语句）。
+  * _parse_decl_stmt/_parse_constructor_call_stmt：按层数在声明语句上加
+    !NESTED 标记。
+- utils/language_marks.py、utils/__init__.py
+  * 新增NESTED_DECL_MARKER。
+- backend/compiler_vm.py
+  * MAKE STMT DECL按!NESTED标记构造DeclStmt。
+  * __make_stmt_block新增declarations_nested参数；新增BLOCK_NESTED命令。
+- backend/statement.py
+  * DeclStmt.add_var：嵌套块内声明的局部变量改名为唯一C名。
+  * BlockStmt：新增declarations_nested；variables_states不再把块内声明并入
+    外层（同级/嵌套块可以各自声明同名变量）。
+  * Statement._is_generated、_is_generated_stmt：标记并跳过编译器生成的语句。
+  * BlockStmt.check_tail_recursive：跳过生成语句与末尾的return语句。
+  * _release_variable：释放语句登记为生成语句；清理路径的置空移到守卫之外。
+  * ThrowStmt：显式抛出的异常为主异常（原为已在传播者为主）。
+  * TempHoistContext相关：_is_hoistable_declaration按"调用结果临时变量或本块
+    释放过的对象变量"判定（源码块内变量因已改名为唯一名而可安全提升）。
+- backend/definition.py
+  * SqDef.add_extra_body_text/_extra_body_texts；_source在其中插入追加文本。
+  * GlobalDef.source同上（它自行拼装函数体）。
+  * SqDef._setup_temp_hoist：仅尾递归函数分发提升状态（非尾递归函数生成的C
+    代码与改动前一致）。
+  * _wrapper_layout_asserts：为wrapper类生成结构体布局的编译期断言。
+  * Closure（闭包值）构造时填写argTypes。
+- backend/expression.py
+  * VariableRef（静态函数作为值）：填写argTypes。
+  * ClosureCallArgs：关键字名不存在时报可捕获的异常；关键字实参按argTypes做
+    运行期类型检查（新增_kwarg_type_match_text）。
+  * 新增TYPE_TAG_T/ARGUMENT_MATCHES_FUNC/KEYWORD_NAME_ERROR_FUNC/
+    ARGUMENT_TYPE_ERROR_FUNC常量。
+- backend/symbol.py
+  * 运行时类型标签助手：_BASIC_TYPE_TAG_NAMES、runtime_type_tag_expression、
+    function_arg_types_setting_text。
+  * FunctionTypeClsName新增argTypes属性。
+  * 数组方法的异步包装体：删除异常路径上的原地死循环
+    （`if ($$exc) { goto $$_async_cleanup; }`）。
+  * 新增_TYPE_DEF_REGISTRY_LOCK：类型定义注册表的登记（register_tuple_type/
+    register_function_type/register_array_type）与遍历（ordered_type_def_keys/
+    type_def_class_names/tuple_type_impl_texts/array_type_impl_texts）都在锁内。
+- backend/project.py
+  * __main__.c：未捕获异常以1退出；返回前调用
+    viola$threads$reportPendingExceptions。
+  * refresh_generic_instances：实例的初始化文本同时补入已生成的__global__。
+
+运行库（viola_libs）
+- viola/runtime.h
+  * 新增viola$lang$type$TypeTag、基本类型与ptr的标签声明、
+    viola$lang$type$argumentMatches/type$tagName、viola$lang$ptr$$array；
+  * Function结构体新增argTypes字段；
+  * 新增keywordNameError/argumentTypeError的声明；补<stddef.h>（offsetof）。
+- viola/runtime.c
+  * 定义基本类型与ptr的类型标签、isTypeTag、argumentMatches、tagName；
+  * Function析构中释放argTypes。
+- viola/threads.c/.h
+  * 未等待监听器的登记表与reportPendingExceptions（入口兜底报告；
+    报告前等待任务完成，不释放监听器自身——资源管理器的处理监听器是静态存储）。
+- viola/lang/exception.c
+  * 被抑制异常的分隔文本改为`\n\tsuppressed: `；
+  * 新增keywordNameError、argumentTypeError。
+
+测试（violac/whole_test、build_tools）
+- template/regression/regression.vla：新增用例18（兄弟块同名变量）、
+  19（末尾return的尾递归）、20（函数值的关键字名校验）及相应的辅助函数。
+- template/async_dispatch/async_dispatch.vla 与 template_runner/async_dispatch.py：
+  新增模板工程（覆盖跨模块泛型实例的虚分派、异步数组方法的异常路径、函数值的
+  关键字名与类型检查、兄弟块同名变量；4项检查共11条断言）。
+- build_tools/lib_tools/check_runtime_decls.py：新增（运行库声明与实现的一致性检查）。
+
+文档（manual_zh.md）
+- "变量的作用域"补充：不同代码块可以各自声明同名局部变量，并给出示例。
+- "异常"补充：主异常为throw显式抛出者、分隔文本为`suppressed: `；
+  未捕获异常使进程以1退出、入口的兜底报告。
+- 实参类型检查一节：直接调用的关键字实参也在编译期检查。
+- Function结构体成员补充argTypes，并说明函数值调用的两项运行期检查。

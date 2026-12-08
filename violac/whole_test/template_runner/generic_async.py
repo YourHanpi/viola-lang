@@ -1,4 +1,4 @@
-"""泛型体异步整元组转换的测试模板填充器（开发疑问记录257二.2）。
+"""泛型体异步整元组转换的测试模板填充器（.ai_changes/0.1/257二.2）。
 
 Usage:
     python generic_async.py <project_id>

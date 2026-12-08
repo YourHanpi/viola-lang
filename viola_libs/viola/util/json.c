@@ -10,26 +10,26 @@
  *      C侧实现"最短位数 + CPython repr形状"的转换（算法见函数注释）。
  *   2. viola$util$json$fromUnit：单个UTF-16码元构造1码元字符串。语言源码没有
  *      \uXXXX码点转义（见手册"字符串字面量"一节），而JSON解析要接受
- *      \uD800这类**孤立代理**转义（与本库UTF-16串能力一致，见开发疑问记录
+ *      \uD800这类**孤立代理**转义（与本库UTF-16串能力一致，见.ai_changes/0.1/
  *      270），孤立代理无法经string.decode的UTF-8/latin-1路径构造（UTF-8严格
  *      模式拒绝代理码元），故由C侧直接按码元构串。
  *   3. viola$util$json$raiseValueError：编译器生成的类序列化包装体只持有C字符串
  *      字面量；由此助手把它转换为Viola ValueError并写入listener异常槽位。
  *
  * 字符串构造与释放的写法沿io/path.c的先例（newStringFromUnits /
- * releaseLocalString，见开发疑问记录190/207）。
+ * releaseLocalString，见.ai_changes/0.1/190/207）。
  */
 #include "runtime.h"
 
 /* 由UTF-16单元构造新字符串（不带结尾NUL），新对象引用计数为1（与io/path.c的
    newStringFromUnits同一实现；空数据给空串，不把内部指针拿去做"NULL+0"运算）。
-   分配走OOM助手：紧随其后逐个写入字段与内容，无回退（见开发疑问记录207五.2）。 */
+   分配走OOM助手：紧随其后逐个写入字段与内容，无回退（见.ai_changes/0.1/207五.2）。 */
 static viola$lang$string *newStringFromUnits(const viola$lang$uint16 *data,
                                              viola$lang$uint64 length) {
     viola$lang$string *s = (viola$lang$string *)viola$malloc(sizeof(viola$lang$string));
     s->$refCount = 1;
     s->$parent = NULL;
-    /* 运行期类型信息：(as T)的动态转换据此判别实际类型（见开发疑问记录216） */
+    /* 运行期类型信息：(as T)的动态转换据此判别实际类型（见.ai_changes/0.1/216） */
     s->$$vtable = (viola$lang$ptr)&viola$lang$type$string$$tag;
     s->$dataStatic = 0;
     s->length = length;

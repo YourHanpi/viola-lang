@@ -1,0 +1,339 @@
+Viola 0.1 当前仍存在的开发疑问（第227条汇总）
+
+来源：226.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-10-01。
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录227"（即本文）。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接226.txt与本轮新记录）
+
+ 1. 【31一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2，本轮未动）。
+ 2. 【31一.2】线程相关、0.1已接受的语义：(b)`retireIdleTopOne`刻意不释放退役线程
+    对象（未动）；(c)`reportPendingExceptions`的等待仍无上限（未动）。
+ 3. 【31一.3】tuple/数组的其它类型检查缺口（开发疑问记录158）未动。
+ 4. 【31一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发，未动。
+ 5. 【31一.5】zig缓存命中时不回放C诊断、`zig cc`手工调用路径报`CacheCheckFailed`：
+    环境备忘，未动。`CACHE_VERSION`本轮递增到`viola-0.1-alpha2-cache-29`。
+ 6. 【31一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+ 7. 【31一.7】跨模块类登记表的**只增不减**：本轮未动。
+ 8. 【31一.8】"使用未赋值的变量"检查的**判据边界**（路径不敏感等）：219.txt二.8
+    答复"可以不做"。
+ 9. 【31一.9】**编译器的嵌套深度上限**仍未消除（写产物阶段的C栈预算，每层约2.9kB）：
+    用户答复"不启用`_prop()`、也不降上限"，本轮未动。
+10. 【31一.10】数组字面量/数组类型的体积限制：未做代码处理（手册已写明）。
+11. 【31一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+12. 【31一.12】`unsafe`类的**局部变量**永不被析构（216.txt二.1答复"认可"）。
+13. 【31一.13】"函数类型外套一层括号"：`((int32) -> (int32)) g = square;`仍报
+    `(int32) -> (int32) cannot be assigned to ((int32) -> (int32))`（本轮未动）。
+14. 【31一.14】`viola.io.file`等标准库的API面小于CPython：属0.2的补全范围。
+15. 【31一.15】`_heapwalk`统计CRT活堆字节**不可用**：测量备忘。
+16. 【31一.16】`type_is_fully_concrete(None)`仍返回True（说明写在文档里）。
+17. 【31一.17】尾递归的析构体：仍按216口径（`suppress_body_jump_marks`）。
+18. 【31一.18】析构体里"重抛的正是进入时那条异常"时多持有一份引用：未动。
+19. 【31一.19】标准库API面清单：0.2范围。
+20. 【31一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+21. 【31一.21】构造函数的隐式成员槽位清理范围：未逐一构造用例。
+22. 【31一.22】接口元素/`ptr`元素的元组`toString`：维持原样（明确报错、不静默）。
+23. 【31一.24】锁"持有者存活但锁记录无取得时刻"的mtime兜底依赖"锁文件写出后不再被
+    修改"：外部工具改写mtime会推迟接管时点（未动）。
+24. 【31一.25】异步"捕获闭包"的UAF已修（224）；"若日后把具名函数的直接调用也改成
+    按结构体传递，需要同步加上持有"这一条备忘仍在。
+25. 【31一.26】异步变量必须被取用（否则进程退出时挂起）：不加编译期警告/运行期报告，
+    维持现状。
+26. 【31一.27】**异步**多返回值调用的**单目标**形状仍不支持：`async (A, B) t = f();`
+    报"目标个数少于返回值个数"（同步版本已支持）。异步返回元组按成员逐个写入、
+    单目标需要先攒元组再赋值，要另设计（用户答复"同步可做，异步需另设计"）。
+27. 【31一.29】**路径字符串仍按WTF-8**：`open`的path/mode、`os`族的路径参数用
+    `toCharString`编码，CPython对文件名用surrogateescape——含非法字节的文件名
+    两边行为不同。属"文件名含任意字节"的独立议题（本轮只改了print/perror的**写出**，
+    见三.2；路径那条路未动）。
+28. 【31一.30】`math.min`/`max`的**相等口径**：两个操作数相等（含`±0`）时返回
+    **第二个**操作数（C99的`fmin`/`fmax`未规定，本库取glibc口径并写进注释）。
+29. 【31一.33】`os.rmtree`顶层reparse的判据比CPython**宽**：CPython只拒
+    `S_ISLNK`与`IO_REPARSE_TAG_MOUNT_POINT`，本库拒任何
+    `FILE_ATTRIBUTE_REPARSE_POINT`（本机只能实证junction分支）。
+30. 【31一.34】POSIX侧`rmtree`对顶层符号链接的**异常文本**与CPython不同
+    （抛/不抛与`ignore_errors`行为一致，只是文本不同；本轮起类为裸`OSError`）。
+31. 【31一.35】文件操作族在Windows上**不带`(WinError n)`后缀**，与CPython的
+    `OSError`都带`winerror`不同；`errnoFromWindowsError`的default仍是EIO
+    （除实测列出的1314/4392外未逐码对照PC/errmap.h）。
+32. 【31一.36】用户`#include`写在**函数体内**的`cpart`块里时，`st_atime`等宏的
+    `#undef`覆盖不到（属statement.py的范围）。
+33. 【31一.38】`re`模块在`backend/expression.py`里已无使用者（死导入）：未清理。
+34. 【新】**`os.path.abspath(<含内嵌NUL的路径>)`**：CPython 3.14两平台实测**不抛**
+    （返回含NUL的绝对路径），本库自213轮起抛`ValueError`（本轮只把类从`Exception`
+    改为`ValueError`，文本未动）。**既有行为差异**，未动——要不要与CPython对齐？
+35. 【新】**分族的粒度取舍**（本语言只支持单继承，见二.1）：
+    `UnsupportedOperation`在CPython里同时继承`OSError`与`ValueError`，本库只挂
+    `OSError`一侧；`IndexError`在CPython里属于`LookupError`，本库直接挂`Exception`。
+    要不要引入`LookupError`/多继承，或维持现状？
+36. 【新】**`TypeError`一族未引入**：函数值调用的"实参类型与形参不符"
+    （`argumentTypeError`）与"关键字名不在形参表"（`keywordNameError`）仍抛
+    `Exception`基类，CPython抛`TypeError`。要不要补？
+37. 【新】**新增的9个内置类名是保留名**：`ValueError`/`OSError`/`FileNotFoundError`/
+    `FileExistsError`/`PermissionError`/`IsADirectoryError`/`NotADirectoryError`/
+    `UnsupportedOperation`/`IndexError`不能再被用户当作类名（报
+    `Class OSError can not be declared: the name is already used by a class.`，
+    与`Exception`同一口径）。这是不兼容改动（见五.7的负向用例）。
+38. 【新】**`print`超长输出按4096字节切分**：单次`print`超过4096字节时内部拆成多次
+    `fwrite`（改前是一次整体`fwrite`），多线程下两次`print`的输出可能在这4096字节
+    粒度上交错。要不要加`flockfile`/一次性写全（代价是堆分配或先扫一遍长度）？
+39. 【环境】**`viola_libs/`目录曾在23:53~23:54期间从工作区整目录消失**（29个受版本
+    控制的文件；HEAD与各副本完好，无未提交改动丢失的后果——本轮对viola_libs的改动
+    已按原样重写）。三个子会话均报告只执行过只读命令；原因**未定位**。恢复方式：
+    `git checkout HEAD -- viola_libs/`（本轮恢复时被权限系统拦截过一次，需用户授权）。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1. 【主会话】31二.1的答复"可以做"落实后，**分族的粒度**是否够用（见一.34~一.36）？
+    具体三处：`UnsupportedOperation`只挂`OSError`（`catch (ValueError)`接不到
+    句柄方向错误，而CPython能接到）、`IndexError`不挂`LookupError`、`TypeError`
+    未引入（函数值调用与关键字名错误仍抛`Exception`）。**要不要补齐**？
+  （本语言只支持单继承，`UnsupportedOperation`要同时进两个族需要接口或改继承模型，
+  代价不小；`LookupError`与`TypeError`是普通的单继承类，补起来便宜。）
+    的双族暂不做（单继承限制），保留现状即可。
+    ↑可以加入`LookupError`和`TypeError`。
+
+ 2. 【主会话·标准库】`os.path.abspath(<含NUL>)`要不要与CPython对齐（见一.34）：
+    CPython两平台都**不抛**（原样构造一个含NUL的路径字符串），本库抛`ValueError`
+    （213轮起）。对齐会让"含NUL的路径"在本库里静默通过`abspath`、而在真正做
+    系统调用时才失败（与CPython一致）；保持现状则更早失败。**要不要改**？
+    ↑保持现状。
+
+ 3. 【主会话·标准库】运行库上报点本轮**超出226.txt清单**改了3处类（文本未动，
+    均按CPython实测）：`math.dist`的"两个点长度不同"→`ValueError`（CPython
+    `ValueError`）、`string.split(<空分隔符>)`→`ValueError`（CPython
+    `ValueError: empty separator`）、`int()`/`float()`的非法字面量与非法base
+    →`ValueError`（CPython `ValueError`）。改前都是`Exception`基类。
+    **这三处可以接受吗**？
+    ↑可以接受。
+
+ 4. 【主会话·标准库】`print`的分块写出（见一.38）：单次输出超过4096字节时拆成多次
+    `fwrite`，多线程下可能交错。**要不要加锁或一次性写全**？
+    ↑考虑加锁。
+
+ 5. 【主会话】本轮新增的9个保留类名（见一.37）是不兼容改动：用户若已定义同名类
+    （如`class OSError`）将编译报错。**这个代价可以接受吗**（手册里已列出保留名）？
+    ↑可以接受。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定（含226.txt答复的落实）
+
+ 1. **异常分族**（31二.1的答复"可以做"）：新增`ValueError`、`OSError`及其子类
+    `FileNotFoundError`/`FileExistsError`/`PermissionError`/`IsADirectoryError`/
+    `NotADirectoryError`/`UnsupportedOperation`、以及`IndexError`（共9个），
+    全部继承`Exception`、名字与CPython一致。运行库的上报点按CPython 3.14实测的类
+    抛出（**报文文本一字未改**）。实现：
+    - `viola/lang/exception.vla`以`wrapper class ... extends Exception`声明（C结构体、
+      $$vtable、构造/析构都在运行库）；
+    - `viola/runtime.h`给出结构体宏`VIOLA_EXCEPTION_SUBCLASS_STRUCT`、9个结构体与
+      声明、`viola$lang$exception$Kind`枚举、`kindForErrno`与`raiseKind`；
+    - `viola/lang/exception.c`给出虚表（$parent指向Exception、$del指向本类析构）、
+      构造函数（`newExceptionObject`）、析构（`exceptionDelete`转发+清理）与
+      `raiseKind`/`kindForErrno`的实现；
+    - 编译器侧（`symbol.py`的`_register_exception_subclass`）把它们登记为**内置类**
+      （属性与方法并入Exception的），`_init_builtin_types`按裸名与限定名登记，
+      故`catch (ValueError e)`、`throw OSError("...")`、
+      `from viola.lang.exception import IsADirectoryError`三条路径都能解析；
+    - 上报点（io/file.c、os.c、os/path.c、math.c、lang/string.c、lang/exception.c）
+      改用`raiseKind`/`kindForErrno`选类。
+    - 类型信息：这些类的`$$vtable`由运行库提供，与编译器生成的虚表同形，
+      故`(as ValueError)e`按真实类型做运行期检查（`runtime_type_tag_expression`与
+      `has_runtime_class_type_info`）——改前`(as Exception)`一族与"非值类型"占位
+      常量比较、**恒失败**（本轮一并修正）。
+    实测：`scratch_M227/main/t1_excclass`（15条断言：精确捕获/父类捕获/跨族不匹配/
+    `(as T)`成功与失败）、`t9_posix`（Windows与WSL两平台，remove(<目录>)分别是
+    PermissionError/IsADirectoryError，与CPython一致）、模板`template/exceptions`
+    新增(6)节（8个变体）。
+
+ 2. **`print`/`perror`改为surrogateescape口径**（31二.2的答复"可以"）：
+    `viola/io/print.c`的写出路径不再用`lang/string.c`的`toCharString`（纯WTF-8），
+    改为自己按码点编码：普通码点UTF-8、成对代理合成4字节、**孤立代理
+    U+DC80..U+DCFF写出单个字节`cp & 0xFF`**（`read`侧"非法字节→U+DC00+字节值"的
+    逆变换）；其余孤立代理（U+D800..U+DC7F）保持WTF-8三字节（CPython在这个范围上抛
+    `UnicodeEncodeError`，本库的print无返回值无listener，故不抛——已知差异）。
+    写出改为4096字节栈缓冲、攒满才`fwrite`（不再堆分配）。
+    实测：`scratch_M227/agIo227b/`的p1/p2两个探针（含缓冲边界：4095/4092字节处跨
+    4字节码点、4200个单字节代理），**Viola的stdout/stderr与CPython参照逐字节相等**
+    （18字节与12400字节两组）；负向差分（换回HEAD的print.c）复现改前的
+    `ED B2 BF`一族。
+    **路径字符串仍按WTF-8**（`toCharString`未动，见一.27）。
+
+ 3. **重载解析的数值提升**（31二.3的答复"可以"）：`symbol.find_functions`在
+    **没有精确匹配**时新增最后一层兜底——实参全是数值类型时按C的通常算术转换
+    折算出共同类型`T`，选出"形参表**逐参数**都等于`T`"的那个重载（恰好一个才选）。
+    `math.min(1.5f, 2.0)`因而选中`float64`重载。保守边界：带关键字实参、单个实参、
+    含非数值实参或待定类型（泛型参数/DeferredTypeName）时一律不折算；精确匹配
+    非空时提前返回，**任何改前能编过的调用结果不变**。新表`_ARITH_INT_INFO`等与
+    `expression.py`的常量折叠侧口径一致（两处必须同步，注释里已标注）。
+    实测：`scratch_M227/agMp227/`（9个探针15+条断言，含"与改动前编译器副本"的差分
+    证明作用域恰好只覆盖此前编不过的混合类型调用）、模板`template/overloading`新增
+    7条断言、`template/stdlib_matrix`新增6条断言。
+
+ 4. **子类声明的原生方法不再复用父类的同名原生方法**（实现三.1时发现的既有缺陷）：
+    `_read_method_decl`的"原生方法复用"分支原先只看`cls.methods`，而该表里并入了
+    从父类继承来的方法——`wrapper class ValueError extends Exception`声明
+    `__new__(string)`时命中父类Exception的那一条，**本类的声明被丢弃**：构造函数
+    的返回类型解析成父类（报`Constructor must return a value of the same type as
+    the class.`）、C名也不再是本类的。现在复用仅限`existing.cls.name == cls.name`
+    （同一模块经多个导入路径重复读入时仍复用，本分支的原意不变）。
+
+ 5. **函数值形参类型检查对异常分族改用真实虚表**（与三.1同一处改动）：
+    `runtime_type_tag_expression`对"运行库提供ClassTypeInfo的类"（Exception与其
+    子类）返回`&<C名>$$vtable`而非"非值类型"占位常量。副作用：往"形参是Exception"
+    的函数值里传一个`string`（或其它非异常族对象）现在会在运行期被判**不符**
+    （改前占位常量接受一切非基本数据类型）——这是更正确的口径。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果（明细见文末"附：测试结果明细"）
+
+1. 整体测试（viola → C → C编译器 → 运行）：`cd violac/whole_test && python generate_test.py`
+   （**67个模板族×8＝536个模板工程** + `runtime_test_project`＝**537**），
+   再按 `python scratch_runner.py --suite --shard=i/4 --O0`（4分片并行、运行库对象
+   缓存预热、`VIOLA_RT_CACHE_TAG=main`）：**535 PASS / 2 FAIL**，分片
+   **125/141/131/140**（日志 `scratch_M227/main/shardD{0,1,2,3}.log`）。两个失败都是
+   `arg_owner_3`与`arg_owner_7`的**判据噪声**（见五.8）：把判据上限4096→16384之后，
+   该族8个变体重跑 **8/8 PASS**，两个曾失败的变体各加压重跑25次无失败；其余529个
+   工程与两个失败无关、结果照旧（本轮跑板期间`viola_libs`与`violac/src`没有再改动，
+   见四.1的说明）。
+   本轮磁盘只剩约2.9G（跑完时一度只剩354M），故跑板加了边跑边清理
+   （`scratch_M227/main/clean_suite.py`，每2分钟扫分片日志、删掉已PASS工程的产物，
+   日志 `clean.log`）。
+   `CACHE_VERSION` 本轮递增到 `viola-0.1-alpha2-cache-29`，首轮为全量重建。
+2. 负向测试：`python run_negative_test.py` → **161/161 PASS**（上轮160→本轮161：
+   新增 `neg_exception_builtin_name`；在最终代码上复跑两次均161/161，
+   日志 `scratch_M227/main/neg227a.log`与`neg227b.log`）。
+3. 编译器单元测试：`python violac/unit_test/run_test.py` → **7/7 PASS**。
+4. 增量编译回归：`python run_incremental_test.py` → **PASS**。
+5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py` →
+   **257条声明、0 error**。
+6. WSL（POSIX/glibc）端到端：主会话探针 `t1_excclass`/`t9_posix`/`t11_excleak`
+   全PASS（`t9_posix`在两平台的类选择与CPython一致：**remove(<目录>)在Windows是
+   PermissionError、在WSL是IsADirectoryError**；missing file与mkdir(已存在)
+   两平台都是FileNotFoundError/FileExistsError）；模板
+   `exceptions_0`/`overloading_0`/`stdlib_matrix_0` 全PASS。gcc 15 +
+   `-Wall -Wextra`（探针会话另跑了`-Werror -pedantic`）下运行库零新告警。
+7. WSL + AddressSanitizer：`t11_excleak`（2万轮：throw/catch各分族、跨族不匹配、
+   越界与域错误上报、what()）×（`leaks=0`/`leaks=1`）**0错误0泄漏**
+   （证据 `scratch_M227/main/_evidence/asan/`，脚本 `scratch_M227/main/asan227.sh`）。
+8. 逐条与CPython 3.14的差分（标准库会话）：`scratch_M227/agExc227b/ref_cpython.py`
+   与`ref_cpython_output{,_posix}.txt`给出了两平台每个上报点的类与文本实测；
+   7个探针 p01~p07 覆盖os/io/索引切片/math/杂项/异步/字符串，全部PASS。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录227"/227）
+
+**已修（按严重度排序）**
+
+ 1. 【主会话发现，已修·中高】**`(as T)`对Exception一族恒失败**：目标类型是
+    `Exception`（或其子类）时，运行期检查把对象的`$$vtable`与运行库的"非值类型"
+    占位常量（`viola$lang$type$other$$tag`）比较——两者永不相等，转换**必然失败**；
+    函数值形参表里的`Exception`形参同理会拒绝一切实参（占位常量恰好"接受一切"，
+    故那条只是口径不对）。修法：`symbol.runtime_type_tag_expression`对
+    "运行库提供ClassTypeInfo的类"返回真实的`&<C名>$$vtable`（见三.1/三.5）。
+ 2. 【主会话发现，已修·中高】**子类声明的原生方法被父类的同名方法顶掉**（见三.4）：
+    这是实现异常分族的**阻塞缺陷**——`wrapper class ValueError extends Exception`
+    声明`__new__(string)`时编译器报
+    `Constructor must return a value of the same type as the class.`，
+    且不会为本类生成C名。
+ 3. 【agExc227b发现，已修·中】**`io.open(<目录>)`在Windows上的类与CPython不符**：
+    CPython在Windows上一律给`PermissionError [Errno 13]`（POSIX才是
+    `IsADirectoryError`），改前的上报点按POSIX口径写死；现在按平台分支选类
+    （POSIX独占模式`x`→`FileExistsError`）。
+ 4. 【agExc227b发现，已修·中】**`os.rmdir(<非空目录>)`的类**：两平台CPython都给
+    **裸`OSError`**（errno 41/39，不带`(WinError)`），本库原先借用基类`Exception`；
+    现在按errno映射得裸`OSError`（`kindForErrno`的default分支），与CPython一致。
+ 5. 【agExc227b发现，已修·中低】**`sliceStepError`的位置**（`sliceStepError`实现于
+    `lang/exception.c`而非任务清单写的`lang/string.c`）：已按`ValueError`处理
+    （CPython：`ValueError: slice step cannot be zero`）。
+ 6. 【主会话发现，已修·低】**`io/file.c`与`os.c`的`releaseLocalString`在本轮之后
+    成为未引用静态函数**（上报统一走`raiseKind`）：`-Werror`下会编译失败，已删。
+ 8. 【主会话发现，已修·低】**`template/arg_owner`的漏判上限落在噪声带里**：该模板用
+    `tt_live()`（Windows走`_heapwalk`、glibc走`mallinfo2`）测"批量调用后的存活堆净增"
+    来当"每次调用泄漏一~两个字面量"的回归钉子，判据是`净增 <= BOUND=4096`。
+    本轮整体测试里 `arg_owner_3`/`arg_owner_7` 在满载下偶发失败（各自单独重跑必过）。
+    **实测（同一个二进制反复运行40次）**：tuple阶段的净增在968（10次）/3884（24次）
+    之间跳变、其余6次散布在2916~5456——CRT堆段在一次批量调用期间是否增长（以及
+    在何处增长）受堆布局/ASLR影响，噪声本身就有几KB（**不是泄漏**：真泄漏在
+    N=1500~2500时是72KB~120KB）。修法：`BOUND`4096→16384（与真信号仍有4~7倍余量，
+    钉子依然有效），并把实测分布写进`template_runner/arg_owner.py`的注释。
+    `template/destructors`同样用`tt_live`+`BOUND=4096`，但其N只有300~500、
+    实测25次无失败（噪声面随N减小），本轮未动。
+
+**未修（按严重度排序）**
+
+ 9. 【见一.34】`os.path.abspath(<含NUL>)`抛`ValueError`而CPython不抛（既有差异）。
+10. 【见一.35/一.36】`UnsupportedOperation`不是`ValueError`、`IndexError`不是
+    `LookupError`、`TypeError`未引入（单继承与范围取舍）。
+11. 【见一.37】9个新增保留类名（不兼容改动）。
+12. 【见一.38】print的分块写出在多线程下的交错窗口。
+13. 【见一.29】路径字符串仍按WTF-8（文件名含任意字节的议题）。
+14. 【见一.26】异步多返回值调用的单目标形状仍不支持。
+15. 【见一.33/一.34/一.35】rmtree的reparse判据、POSIX侧顶层符号链接的文本、
+    Windows侧缺`(WinError n)`后缀。
+16. 【见一.39·环境】`viola_libs/`目录消失事故（原因未定位，恢复方式见该条）。
+17. 【新·跑板】`template/destructors`的`BOUND=4096`与`tt_live`噪声（见五.8）同一族
+    风险：其N更小（300~500）故本次未触发，若日后加大N需同步放宽上限。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：
+  - 异常分族的内置类登记：`_register_exception_subclass`、9个`*TypeName`、
+    `EXCEPTION_SUBCLASS_TYPE_NAMES`、`_RUNTIME_CLASS_TYPE_INFO_NAMES`/
+    `has_runtime_class_type_info`（见三.1、三.5）；
+  - `_init_builtin_types`登记9个新类（裸名+限定名）；
+  - `runtime_type_tag_expression`对运行库提供ClassTypeInfo的类返回真实虚表（见三.5）；
+  - 数值提升：`_ARITH_INT_INFO`/`_ARITH_FLOAT_RANK`/`_ARITH_INT_TYPE`/
+    `_ARITH_FLOAT_TYPE`/`_promoted_int_info`/`_usual_arithmetic_pair`/
+    `arithmetic_common_type`与`find_functions`的`_promote_numeric_overload`兜底（见三.3）；
+  - `_read_method_decl`的原生方法复用收紧为"仅本类"（见三.4）。
+- utils/file_marks.py：`CACHE_VERSION` → `viola-0.1-alpha2-cache-29`。
+
+标准库（viola_libs）
+- viola/lang/exception.vla：9个异常子类的`wrapper class`声明（含设计说明注释）。
+- viola/lang/exception.c：`newExceptionObject`、9个虚表、9对构造/析构、
+  `exceptionDelete`（原`Exception$__del__$_0`的转发+清理拆出）、
+  `viola$lang$exception$kindVtables`、`kindForErrno`、`raiseKind`、
+  `sliceStepError`改`ValueError`。
+- viola/runtime.h：`VIOLA_EXCEPTION_SUBCLASS_STRUCT`、9个结构体与声明、
+  `Kind`枚举、`kindForErrno`/`raiseKind`声明。
+- viola/io/file.c：`raiseFileError`带Kind；mode非法/内嵌NUL→ValueError；
+  open(<目录>)按平台（Windows→PermissionError、POSIX→IsADirectoryError、
+  POSIX的`x`→FileExistsError）；open/stream失败按errno；句柄方向→UnsupportedOperation；
+  删除未引用的`releaseLocalString`。
+- viola/io/print.c：surrogateescape写出（见三.2）；viola/io.vla的注释同步。
+- viola/os.c、os/path.c：各`raise*`带Kind（errno→家族；内嵌NUL/负fd→ValueError；
+  平台不支持与rmtree顶层链接→裸OSError）；删除未引用的`releaseLocalString`。
+- viola/math.c：域错误→ValueError（OverflowError路径未动）；`dist`长度不符→ValueError。
+- viola/lang/string.c：`indexErrorSigned`→IndexError；
+  `sliceErrorSigned`/`sliceAssignSizeError`/空分隔符/`int()`/`float()`转换失败→ValueError。
+
+测试与手册
+- template/exceptions（新增(6)节：分族层级匹配、运行库真抛出的类、族内`(as T)`）、
+  template/overloading（新增数值提升7条断言）、template/stdlib_matrix（新增混合类型
+  min/max 6条断言）；template_runner/{exceptions,overloading}.py的占位符。
+- negative_tests：新增`neg_exception_builtin_name`（共161个）。
+- manual_zh.md：新增"异常处理"的"异常分族（227起）"一节与"第227轮（2026-10-01）的
+  口径变更"一节。
+
+────────────────────────────────────────────────────────────────────────────
+附：测试结果明细
+
+- 分片日志：`violac/whole_test/scratch_M227/main/shardD{0,1,2,3}.log`（最终计数见"四.1"）。
+- 负向日志：`violac/whole_test/scratch_M227/main/neg227*.log`。
+- ASan 证据：`violac/whole_test/scratch_M227/main/_evidence/asan/`，脚本
+  `scratch_M227/main/asan227.sh`（WSL里 `bash scratch_M227/main/asan227.sh`）。
+- 标准库差分：`violac/whole_test/scratch_M227/agExc227b/`（`ref_cpython.py`、
+  `ref_cpython_output{,_posix}.txt`、p01~p07、`run_probes.sh`、`logs/`）。
+- print编码差分：`violac/whole_test/scratch_M227/agIo227b/`（`ref_cpython.py`、
+  `run_bits.py`、p1_roundtrip、p2_boundary）。
+- 数值提升探针：`violac/whole_test/scratch_M227/agMp227/`（`run_probe.py` +
+  p1~p7 与两个负向探针 + `_build/src_nor227`差分副本）。
+- 主会话探针：`violac/whole_test/scratch_M227/main/`（t1/t2/t3/t4/t7/t8/t9/t10/t11
+  与 `run_suite227.sh`/`clean_suite.py`）。

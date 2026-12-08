@@ -1,0 +1,459 @@
+Viola 0.1 当前仍存在的开发疑问（第212条汇总）
+
+来源：211-196.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实，或在下注明）。
+      本文只收录落实之后仍然存在的问题，以及本轮新发现的问题。
+汇总日期：2026-09-25（本轮自2026-09-25上午起）。
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录212"（即本文件）。注意：本轮落实的211-196.txt各条，代码注释仍按原编号引用
+（如211-196.txt二.1写作"见开发疑问记录212二.1"）。
+本轮由多路会话并行工作（4个会话/agents：主会话、io库、os库、前端），按主题汇总。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接211-196.txt与211-196.txt未列者）
+
+1. 【211-196.txt一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2，本轮未动）。
+2. 【211-196.txt一.2】线程相关、0.1已接受的语义（本轮未动）：(a)删到只剩主线程时队列里
+   未被领取的异步任务无人执行；(b)`retireIdleTopOne`刻意不释放退役线程对象；
+   (c)`reportPendingExceptions`的等待无上限。
+3. 【211-196.txt一.3 / 五.20】`tuple`/数组的其它类型检查缺口（数组套数组元素类型不匹配等，
+   开发疑问记录158的既有缺口）本轮未动。
+4. 【211-196.txt一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发，未动。
+5. 【211-196.txt一.5 / 五.21】zig缓存命中时不回放C诊断、`zig cc`手工调用路径写法不一致报
+   `CacheCheckFailed`：环境备忘，未动。跑板工具两点（不打印rc=0的stderr、生成C含
+   源位置表）本轮未动，`template_projects/`是生成物、其注释可能滞后于模板这一点已在
+   `template_runner/tco_hunt.py`的文件头写明（211-196.txt二.11的答复"可以增加说明"）。
+6. 【211-196.txt一.8】208.txt五.3的线程语义观察（0.1接受，未动）。
+7. 【211-196.txt一.11】重复赋值的报错位置本轮只统一了`set_assigned`这条路径（见"三"第14条
+   的承接）：`set_declared`/`set_async_assigned`等同族检查是否也要统一附上声明位置，
+   未逐条核对。
+8. 【本轮新记录，见"五"第7条】`C c;`（声明一个类对象变量、未调用构造函数）之后
+   调用其方法会在运行期按NULL解引用崩溃（实测rc=0xC0000005）。手册把这种写法写成
+   "声明一个对象变量"、并说未初始化对象是`null`，但**编译器没有"使用未赋值的变量"
+   这类检查**：`int32 x; print(x.toString());`也会编过（打印0）。是否要加该检查见
+   "二"第3条。
+9. 【本轮新记录，见"五"第8条】`viola.io`的**读**路径仍静默：底层描述符已被关闭的
+   句柄上`read`/`readBytes`返回空串/空数组而不报错。EOF的空读是合法语义，两者如何
+   区分需先定口径（见"二"第4条）。
+10.【本轮新记录，见"五"第9条】`viola.os`族**其余静默点**（本轮审计出并修了
+   `link`/`renames`/`listdir`三个，其余按约定未动）：`unlink`/`removedirs`失败静默、
+   `statvfs`失败给全零、`fstat`坏fd给全零`Stat`、`open`失败返回`-1`、`listdir`对
+   缺失路径给空数组、`getcwd`失败给空串、`dup`/`ftruncate`/`close`/`fchdir`失败静默。
+   是否统一为"失败即抛"见"二"第5条。
+11.【本轮新记录，见"五"第10条】**函数值调用**（`_call_struct`，经运行库Function结构体
+   的调用）的实参位置"转交所有权"的临时量仍未登记（本轮只把"非原生被调方"那一支
+   改成由调用方释放，函数值调用按原样保留）。是否需要专项验证它是否也逐次泄漏一个字面量，
+   见"二"第2条。
+12.【本轮新记录，见"五"第11条】方法自递归TCO的跨模块判据**按方法名匹配**（不比较
+   形参表），比必要更保守：例如基类`acc(int32)`与子类`acc(string)`（重载，不是重写）
+   也会让基类的`acc`放弃优化。收紧到"按虚方法身份（含形参类型名元组，见
+   MethodName.virtual_identity）"在跨模块表里要额外记录形参类型，是否值得见"二"第9条。
+13.【本轮新记录】跨模块类登记表的**只增不减**：模块重编译后，被删除的类/方法留下的
+   旧登记不会被摘除（摘除要按"各模块登记项之和"整表重建），故"删掉重写子类"之后该
+   优化仍可能被保守地放弃（不会错、只是少优化一次），直到工作区缓存被清空。
+14.【本轮新记录】`_heapwalk`口径的泄漏判据（`arg_owner`模板、`p212M_*`探针）依赖
+   Windows的CRT；POSIX上要换`mallinfo`/`sbrk`一类口径才能复用同一测试形状。
+15.【本轮新记录，见"五"第12、13条】前端嵌套上限的**代价**与前端会话记录的边界：
+   表达式上限2000层的编译时间是O(层数²)（1000层约96秒）；右结合的`**`链不受层数
+   计数约束、既不报错也不崩、只是慢；语句块上限500的依据是**后端写产物阶段的递归
+   形态**（`statement.py`的`range_expr.outer_text`与`project.py`的`filter`链经C层
+   递归、CPython的C栈软预算约2912kB、不随`threading.stack_size`放大）。是否把后端
+   那两处改成迭代（可支持上千层）见"二"第8条。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+1. 【前端】嵌套上限取多少？现取"表达式2000层/语句块500层"（超限报带源位置的编译错误、
+   非零退出）。2000层的极端输入编译时间可达数分钟（O(层数²)）。是否降到1000层
+   （把"千层以上"变成编译错误，换取极端输入的时间上限）？两套阈值是否维持分开？
+   ↑可以降至1000层，并维持分开。
+2. 【主会话】函数值调用（`_call_struct`）的实参临时量：本轮把"非原生被调方"的正常
+   调用改成由调用方释放（实测每次调用泄漏48~96字节，见"三"第2条），函数值调用与
+   异步调用按原样保留（异步调用的实参被打包进本次调用自己分配的实参元组、由异步包装体
+   释放，重复释放会立刻出错；函数值调用的被调方在编译期不可知）。要不要专项验证
+   函数值调用这条路径？
+   ↑可以。
+3. 【主会话】`C c;`未构造就使用（见"一"第8条）：要不要加**"使用未赋值的变量"**的
+   编译期检查？现有`VariableStateTable`已经区分"已声明/已赋值"（返回值未赋值就return
+   已有检查），但变量读取处没有任何检查。风险：流敏感的分支/循环合并可能误报
+   （`int x; if (c) { x = 1; } else { x = 2; } use(x);`必须仍然合法），需要先定
+   "取哪一种保守方向"。或者只对**对象类型**（类实例、数组、元组）加检查？
+   ↑如果你认为可行，可以加编译期检查。如果过于复杂，可以只在运行时检查。
+4. 【io库】`io.read`/`readBytes`的失败口径：底层描述符已被关闭（EBADF）时是否也抛
+   可捕获异常？EOF的空读是合法语义、`read`没有"长度"参数，两者如何区分（尝试读一个
+   字节？看`ferror`？）需要先定口径再改。
+   ↑read和readBytes考虑加长度参数，但默认为全读。可以考虑加一个读取长度作为返回值。底层描述符已被关闭时应当抛可捕获异常。
+   此外，请考虑去掉`cname`关键字，将C函数声明改为`sq funcName(...) -> (...) = cpart sq cFuncName;`的形式。
+   如果有其他用法，也请考虑修改。
+5. 【os库】`viola.os`族其余静默点（见"一"第10条）是否统一为"失败即抛"？本轮按
+   "改动面最小、只修最危险的形状"只动了`link`/`renames`/`listdir`。若统一，`listdir`
+   对缺失路径给空数组这一条会破坏"遍历不存在的目录当空目录"的既有用法（`stdlib_matrix`
+   与`stdlib_hunt`里各有一条钉子断言），需要一并裁决。
+   ↑请统一为“失败即抛”。
+6. 【主会话】手册新增了"编译期限制与诊断"一节（嵌套上限、重复赋值指向、cpart里C函数
+   的指向性提示、入口文件不存在、三个`--clear-*`选项的区别、cpart返回槽的`*r`、闭包
+   捕获量物化与只读、finally体参与折叠）。是否合适？需要拆分到别处吗？
+   ↑合适，不需要拆分。
+7. 【前端会话】`main.py`对`-h`/`--help`的小修（原先`_get_params`滤掉`--`开头记号后
+   `args[0]`抛IndexError+Python回溯，实测HEAD亦如此；现与不带参数一样给帮助）是否保留？
+   ↑保留。
+8. 【主会话】语句块嵌套上限500层依赖"写产物阶段经C层递归"这一实现细节（见"一"第15条）。
+   是否排期把`statement.py`/`project.py`那两处递归改成显式栈（可把上限提到上千层）？
+   改之前`MAX_BLOCK_NESTING_DEPTH`这个数不能动。
+   ↑可以。
+9. 【主会话】方法TCO的跨模块判据是否收紧到"按虚方法身份匹配"（见"一"第12条）？
+   收紧要往模块注册记录里加"方法的形参类型名元组"（现在只记方法名），记录会变长，
+   收益是"同名不同形参的过载"不再让基类方法失去优化。
+   ↑可以。
+10.【os库】三处**有意偏离CPython**是否接受：① Windows上"把文件当目录用"给
+   `ENOTDIR`、"过长路径"给`ENAMETOOLONG`（CPython在Windows上两者都是`errno 2`）；
+   ② `ismount(NUL)`给`false`（CPython抛`ValueError`，本库按谓词族统一口径吞掉）；
+   ③ `realpath(NUL)`抛（CPython把NUL留在返回串里）。手册已按新口径写明。
+   ↑②也应当抛异常，其余可以保留。但是考虑到数据不可变，保留显式`NUL`是否有必要？如果确实必要，请考虑使用`null`这一名称。
+11.【os库】`viola.os.getEnv`是唯一**不做**入口NUL检查的路径入口（名字含`\0`时返回
+   空串，与CPython的`os.getenv`给`None`对齐）。是否维持这一例外？
+   ↑考虑抛异常。
+12.【io库】`viola.io.file.__del__`里的`fclose`失败现在会抛异常，而**析构中的异常在
+   所在语句块末尾才被取出**（手册已写明）。是否需要更强的定位（例如在消息里带上
+   句柄是在哪一行创建的）？
+   ↑可以。
+13.【主会话】`viola.os.path.sameopenfile`失败（坏描述符）抛异常，而`samefile`按
+   取值族口径保留ENOENT的正常值——两者文本形状一致但归属两族，手册的"分族口径"
+   一段是否需要把这两个函数单列说明？
+   ↑考虑所有的相关函数都改为抛异常。
+14.【前端会话】前端对`RecursionError`的兜底文案（"the compiler ran out of stack while
+   parsing this file"）实测没有能在合理时间内触发的输入（属防御性路径，无法给出
+   输入级复现）。是否保留该分支（保留=多一段不可测代码）？
+   ↑不需要保留。
+15.【主会话】`_heapwalk`口径的泄漏判据是Windows专用（见"一"第14条）：`arg_owner`
+   模板在POSIX上要换口径才能跑。是否接受"该模板只在Windows跑"（跑板本就是
+   Windows开发环境），还是要设计跨平台口径？
+   ↑请尽可能设计跨平台口径。我安装了WSL，如果可用，请使用WSL进行测试。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定（按211-196.txt答复与"显然与预期不符者直接修改"执行）
+
+1. **方法自递归TCO补上跨模块判据**（211-196.txt二.1"↑可以补一个跨文件判据"）：新增
+   **跨模块类登记表**（`symbol.py`）：按模块登记"类 -> 父类"（`K|`行）与"类 -> 自己
+   声明的**虚**方法裸名"（`O|`行），随模块注册记录写出、模块被跳过时重放，于是被跳过的
+   模块也参与判据。判据（`CallOp._method_self_call_targets_this_function`的⑦）在
+   "本编译单元内没有后代重写"之外再查全项目的后代类。为与"事实可能晚于结论到达"共存，
+   判据下发优化时登记`(类, 方法)`（`note_method_tail_recursive_applied`），之后若登记
+   进来命中该对的重写事实（`_note_override_hits`，双向查：①本次登记带来了重写者、
+   ②本次登记的被重写者已被某后代重写），就把"被重写方法的所属模块"标记为本次编译
+   必须重编并要求再跑一趟（`finish_class_facts_pass` + `tail_recursive_second_pass_needed`
+   + `MainController.run`的第二趟判定）。**判据与模块编译顺序、与线程调度无关**。
+   实测（新模板`tco_xmod`，变体0/2无子类、变体1有跨模块子类）：无重写时A.acc深递归
+   10^6~1.25×10^6层不崩栈；有重写时A.acc只做浅层、B.acc（重写实现自身）深递归不崩栈、
+   虚分派不被绕过；同一工程"冷编译 vs 改动基类模块后再编译"的产物逐字节一致
+   （`scratch_projects/p212M_det.py`：base.vla.c 与冷编译相同、main.vla.c 相同、
+   无变化的增量构建重编0个模块）。改动：`symbol.py`、`expression.py`、`project.py`、
+   `main_controller.py`。
+2. **"非原生被调方"的实参临时量改由调用方释放**（211-196.txt二.4的答复"↑可以"=做专项
+   验证；验证发现**逐次调用泄漏**，按"显然与预期不符"直接修）：《开发疑问记录208》
+   定下的规则是"原生被调方只借用实参、故调用方要释放承载临时量；非原生被调方由
+   被调方接管、故不登记"。实测后半句不成立：形参在C层**不转移所有权**（函数级统一
+   释放只覆盖本函数体声明的变量与返回值槽位；尾递归函数的入口retain/出口release
+   针对的是槽位自持的那一份、净额为零），故实参那一份计数无人释放——
+   `sq calls(int64 k,int64 acc){...acc + tup((1,2),1)...}` 反复调用：200次净增13332字节、
+   2000次净增96024字节（≈48字节/次，与调用次数成正比）；非尾递归的
+   `arr([n,n+1,n+2], n-1)` 更甚（2000次192000字节）。现在`CallOp._own_arg_temporaries`
+   只对**异步调用**与**函数值调用**返回空（异步调用的实参被打包进本次调用自己分配的
+   实参元组、由异步包装体释放；函数值调用的被调方编译期不可知，保持原状，见"一"第11条），
+   其余一律登记、由所属语句的临时量释放归还。实测：修复后2000次调用净增0字节
+   （`arg_owner`模板三个变体、`p212M_tup_percall`/`p212M_tup_nontern`），返回值仍正确。
+   改动：`expression.py`；新增模板`arg_owner`。
+3. **静态方法（`static sq`/`static fn`）的自递归也做TCO**（211-196.txt二.20"↑补充实现"）：
+   静态方法不参与虚分派（`MethodName.is_virtual`已把静态方法排除），调用点按静态类型
+   解析到唯一实现，子类重写不改变调用落到哪个C函数，故"跳回本函数开头"与普通递归
+   调用等价。判据：`_func.name`与本函数相同（由`check_tail_recursive`保证）且被调方
+   是静态方法、不是`__new__`/`__del__`（构造函数返回`this`，形状不同，保守不优化）。
+   实测：`p211F_probe_tco_m_static_deep`（静态`sq`）与`p211F_probe_tco_m_staticfn_deep`
+   （静态`fn`）改前深递归10^6层栈溢出（rc=3221225725）、改后PASS（值1000007正确）；
+   `tco_hunt_0`（方法TCO矩阵）无回归。改动：`expression.py`。
+4. **放宽"本实现自身是重写者则不优化"**（211-196.txt二.2"↑可以放宽"）：`.acc`自身是重写者
+   时也做TCO。理由：能进入本实现就说明接收者的虚槽位内容是本实现，自调用点上的再次
+   分派会落到同一个槽位内容。实测：`p212M_tco_relax`（B重写A.acc、B.acc深递归10^6层）
+   改前栈溢出、改后PASS且虚分派不被绕过；同单元"有子类重写"时基类实现仍保守不优化
+   （`p212M_xmod_sameunit`）。**注意**：这使211轮的验收口径"(ii) 子类重写时生成C与
+   改前逐字节相同"对**子类重写实现自身**不再成立（它现在多了回跳循环）——211-196.txt二.2
+   已明确接受这一点。改动：`expression.py`。
+5. **闭包捕获量只被`cpart`提到时也物化**（211-196.txt二.5）：闭包体内的`cpart`按源码名
+   引用外层变量，而`CStmt.used_variables`只认得`_collect_scope_vars`能走到的局部变量
+   （那条链止于所属函数定义，外层函数的变量不在其中），故该变量既不算"被读取"、
+   也不进捕获结构体——生成的C里那个名字没有声明，C编译报`use of undeclared identifier`
+   （探针`p212M_capture_cpart`改前实测该报错）。现在`BlockStmt.finish`在收集捕获量时
+   额外看"本块（含嵌套语句）里的全部`cpart`文本提到过"的外层变量（复用
+   `_mentioned_in_c_part`；排除返回值槽位、成员、丢弃变量与全局变量），把它们一并捕获。
+   实测：改后`p212M_capture_cpart` PASS（值42正确，闭包体里出现同名局部量
+   `<名> = $$capture-><名>`）；`cpart_hunt`新增P节（两条断言）PASS。
+   **捕获量只读**（同条答复"捕获量应当是只读的，如果发生写操作应当报错"）：闭包内写
+   捕获量本来就是用户级编译错误（`Variable X is already assigned.`并附外层声明位置，
+   0.1的"每个变量只允许赋值一次"已覆盖），本轮把这条写进手册；`cpart`里对捕获量的写入
+   无法检查（按211-196.txt二.18的答复"cpart文本不进行任何解析，由用户自行保证安全性"）。
+   改动：`statement.py`；新增P节；手册补"闭包捕获量"一段。
+6. **`finally`体接入常量折叠**（211-196.txt二.19"↑可以接入optimize"）：`TryStmt.optimize`
+   原先只对`_try_stmt`与各`_except_stmt`调用、`_finally_stmt`被漏掉，故`finally`体里
+   的常量折叠**从未**运行。现在把`_finally_stmt`一并传下去（`_optimize_child`同时改成
+   接受`None`：`try`的`finally`是可选的）。实测（`p211F_cpart_finally_fold`）：
+   `finally`体内的`int32 k = 123;`改前保留声明（生成的C里有`k$$$_87`）、改后折叠为
+   字面量（`+ 123`），程序输出不变（a=124 b=130）。**同条答复"cpart应当由用户自行
+   保证安全性"**：cpart文本仍不进任何解析（折叠的守卫例外，见211轮）。
+   改动：`statement.py`。
+7. **渲染期"按C名重建成员类型"不再重复登记到正在写产物的模块名下**（本轮新发现的
+   既有缺陷，见"五"第6条）：`SourceFile.write()`会在**模块编译期间**被调用
+   （`CompilerVM.get`），而`SymbolTable.type_def_texts()`渲染时会按C名重建成员类型
+   （如元组成员`(main$B)`），这些重建触发的登记被记在"此刻正在编译的模块"名下——
+   该模块的注册记录因此带上它符号表里解析不了的类型，下次编译重放时按不了，模块被
+   误判为必须重编。现在渲染整段时置位`_RENDERING_TYPE_DEFS`，其间**已有模块登记过**的
+   键不再重复登记（`_RECORDED_TYPE_KEYS`；每次编译运行开始时清空）。实测收益：
+   HEAD上`generics_0`的增量构建会重编5个模块并打出10条`Cannot restore`告警、
+   修复后同场景**重编0个模块、0条告警**；`p212M_xmod_rw`的增量构建从"重编28个模块"
+   降到"重编0个"（无变化时）、"改动基类模块则重编2个"（基类＋其导入方）。改动：
+   `symbol.py`。
+8. **`viola.io`的写入与关闭失败改为抛可捕获异常**（211-196.txt二.17"↑抛异常。fclose失败也
+   应当抛可捕获异常"）：`handleWrite`/`handleWriteBytes`原先丢弃`fwrite`/`fflush`的
+   返回值、不看`ferror`，`handleClose`丢弃`fclose`/`pclose`的返回值——无读者的管道、
+   底层fd已关闭等场景下数据静默丢失且语言层不可观测。现在在处理器里当场取走errno
+   （与既有的`openErrno`同一理由），按"失败即上报"抛`viola.lang.exception.Exception`，
+   文本与`viola.os`的写路径同形（`write failed: cannot write|flush file descriptor <fd>:
+   <strerror>`、`close failed: cannot close file descriptor <fd>: <strerror>`）；
+   失败标志是粘性的，报错后`clearerr`，使下一次失败带**本次**的errno。另按"一.33三
+   条路径三种行为"的一致性，`io.open`对含内嵌`'\0'`的路径改为抛异常（非法模式优先，
+   与CPython一致）。实测（探针`p212io_*`）：改前写失败静默（`p212io_uncaught` rc=0、
+   继续执行到UNREACHABLE行）、改后rc=1且stderr给出异常文本；改后"可捕获"（21条断言
+   PASS）；正常写入与往返不受影响；模板`io`新增一节10条断言。**根因**见开发疑问记录
+   211五.31。改动：`viola_libs/viola/io/file.c`、`io.vla`、`template/io/io.vla`。
+9. **`viola.os`族的入口级`'\0'`检查**（211-196.txt二.8"↑可以"）：此前把路径交给CRT前不检查
+   NUL，转换助手在NUL处截断、系统调用作用在**另一个**路径上（C探针实测：
+   `_wstat64(L"np_real.txt\0tail")`命中真实文件、`_wremove`真把真实文件删了、
+   `_wchdir`真切进真实目录）。现在30个接受路径的入口都做`pathHasNul`检查并按非法路径
+   上报（异常文本追加`(path contains a NUL character)`；唯一例外`getEnv`，见"二"第11条）。
+   Viola级证据：改前`os.stat("真实文件\0tail")`打印"NO exception; st_size=1"、退出码0；
+   改后抛`stat failed: cannot stat '...': Invalid argument (path contains a NUL character)`、
+   未捕获时rc=1。改动：`viola_libs/viola/os.c`、`os.vla`、模板`os_test`/`os_path_test`。
+10.**`viola.os.path`的谓词族改回CPython口径**（211-196.txt二.10"↑采用CPython口径"）：
+    `exists`/`isdir`/`isfile`/`islink`/`ismount`一律**吞掉一切失败**给`false`（含内嵌
+    NUL 的`ValueError`；CPython的`genericpath.exists/isfile/isdir/islink`就是
+    `catch (OSError, ValueError)`）；取值族（`getsize`/`getatime`/`getmtime`/`getctime`/
+    `realpath`/`samefile`/`sameopenfile`）保持"ENOENT给正常值（`realpath`按`strict=False`
+    回退）、其余与内嵌NUL一律上报"（与CPython实测一致：`getsize(NUL)`抛`ValueError`、
+    `realpath(缺失)`不抛）。**211轮的"exists只吞ENOENT"作废**。CPython 3.14.7实测对照表
+    见探针`p212os_probe/cp_*`。改动：`viola_libs/viola/os/path.c`、`path.vla`、
+    模板`os_path_test`/`os_test`/`stdlib_matrix`/`stdlib_hunt`；手册改为"分族口径"。
+11.**Windows上"把文件当目录用/过长路径"识别并上报**（211-196.txt二.9"↑可以识别并上报"）：
+    实测`stat("真实文件/sub")`、`stat(411字符路径)`、`stat("缺失/缺失")`三者**完全同形**
+    （errno=ENOENT + GetLastError=ERROR_PATH_NOT_FOUND），用户无法区分。现在
+    `refinePathError`按长度规则与祖先分量遍历把它们改判为`ENAMETOOLONG`/`ENOTDIR`
+    并上报（文本自证形状；CPython在Windows上两者都是errno 2，属**有意偏离**，
+    见"二"第10条）。改动：`os.c`、`os/path.c`、模板。
+12.**`viola.os.chdir`失败改为抛异常**（211-196.txt二.22"↑请改为抛异常"）：原先丢弃
+    `_wchdir`/`chdir`的返回值、永远`errorNumber=0`，目标不存在/空串是静默no-op
+    （cwd悄悄不变）。现在捕获失败并按`targetMustBeDir`细化（不存在/空串/普通文件/
+    过长路径全抛），cwd不变。实测探针`p212os_chdir` 10条断言PASS；模板`os_test`
+    新增"chdir失败"一节，`stdlib_matrix`的旧断言（"os.chdir failure is ignored"）
+    改为try/catch断言。改动：`os.c`、`os.vla`、模板。
+13.**`viola.os`三个静默点补上报**（同二.9的"其余静默点"审计）：`link`原先丢弃
+    `CreateHardLinkW`/`link`的返回值、`renames`忽略`_wrename`/`rename`失败、
+    `listdir`的Windows分支不写`errorNumber`——现在都上报（`listdir`对"把文件当目录用"
+    给ENOTDIR）。实测探针`p212os_silent` 16条断言PASS。**其余静默点按约定未动**，
+    见"一"第10条与"二"第5条。改动：`os.c`、`os.vla`、模板`os_test`。
+14.**重复赋值的报错位置**（承接211轮三.10，本轮无新增改动）：`set_assigned`指向本次
+    赋值处并附声明位置；同族检查是否统一见"一"第7条。
+15.**前端嵌套深度：抬高上限 + 用户级报错**（211-196.txt二.6"优先考虑①"+③）：`sys.setrecursionlimit`
+    按`required_recursion_limit()`抬高（2000层×72帧/层+40000余量=184000），解析线程栈
+    32MB；同时在解析阶梯的四处括号入口与语句块入口按**深度**计数（`count_nesting`
+    装饰器），超限抛带源位置的`CompilerException`（不再是进程级`RecursionError`）：
+    `Nesting is too deep: the compiler supports at most 2000 levels of nested brackets or
+    blocks. Split the expression or the block into several statements.`（语句块为500）。
+    实测：括号20/100/300/1000层全部编过（改前20层起就报Python栈）、语句块300层编过；
+    2001层括号与501层语句块给带源位置的编译错误、rc=1、无回溯、无段错误。
+    **边界**：500的依据是后端写产物阶段的C层递归（见"一"第15条与"二"第8条）；
+    `**`右结合链不受计数约束（见"一"第15条）。改动：`frontend/utils.py`、
+    `global_parser.py`、`expression_parser.py`、`main.py`。
+16.**入口源文件不存在按普通编译错误报**（211-196.txt二.13"↑可以"）：`-i=`写错文件名原先经
+    词法链的`open`抛`FileNotFoundError`、控制台是Python栈+`[CRITICAL]`；现在`main.py`
+    在进入流水线前校验入口路径，报`Source file not found: <路径>`（空路径显示
+    `(empty)`）并以1退出；`lexer.lex`对"编译途中源文件消失"同样报该正文。实测三条
+    形状（不存在/指向目录/空串）均rc=1、无回溯。改动：`main.py`、`frontend/lexer.py`。
+17.**`--clear-*`三个选项的区别写进帮助**（211-196.txt二.15"↑只清产物目录即可。如果要清理
+    产物，考虑新增一条参数"）：参数本就存在（`main_controller`已有`clear-output`），
+    本轮把三者语义写进`--help`：`--clear-cache`只清工作区缓存（保留产物）、
+    `--clear-output`只清产物目录（保留缓存）、`--clear-log`只清日志。实测：输出目录
+    里放`JUNK.txt`后`--clear-output`清掉了它、缓存保留。改动：`controller/utils_controller.py`、
+    `main.py`（`-h`/`--help`的小修，见"二"第7条）。
+18.**`cpart`名字映射的注释文案**（211-196.txt二.7"↑可以"，单列一轮统一改）：
+    生成C里的映射注释原写"（按源码名引用，见手册"C语言兼容"）"，而211轮起撞C关键字的
+    名字按`名$c`书写、映射表左侧同规则。现在改为"（cpart里按书写名引用：撞C关键字的
+    名字写`名$c`，见手册"C语言兼容"）"。**含映射的工程生成C会变**（纯注释变更），
+    验收时按"预期变化"处理。
+19.**`CACHE_VERSION`→`viola-0.1-alpha2-cache-12`**：本轮改动改变了"接受/拒绝"与生成
+    代码（方法TCO判据与跨模块表、静态方法TCO、实参临时量归属、闭包捕获量、finally
+    折叠、cpart映射注释）以及运行库行为（io/os/os.path）。旧缓存产物必须失效。
+    **下一次编译会全量重编译一次。**
+20.**手册**：新增"编译期限制与诊断"一节（嵌套上限、重复赋值指向、cpart里C函数的指向性
+    提示、入口文件不存在、三个`--clear-*`的区别、`cpart`返回槽的`*r`、闭包捕获量物化
+    与只读、`finally`体参与折叠）；改写"尾递归优化"一节的方法自递归条目（跨模块判据、
+    放宽⑥、静态方法）与"路径处理""操作系统接口"的失败上报段落（分族口径、入口NUL
+    检查、折叠形状、chdir）；"对文件的输入与输出"补`write`/`close`的失败上报与NUL路径。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果（明细见文末"附：测试结果"）
+
+1. 整体测试（viola→C→C编译器→运行）：**481个工程：480 PASS、1 FAIL**
+   ——唯一那个FAIL是`concurrency_hunt_6`（多线程/时序敏感的工程），**单独重跑3次全部PASS**，
+   判为分片并行下的偶发（本轮4分片并行的同时主会话还在跑别的重活）。
+   本轮新增两个模板族`tco_xmod`与`arg_owner`（各8变体，单独重跑全PASS）。
+2. 负向测试：**88/88 PASS**（本轮新增`neg_nesting_too_deep`）。
+3. 编译器单元测试6/6 PASS、增量编译回归PASS（跳过6个模块、产物运行输出与首次相同）、
+   运行库声明与实现一致性通过（156条、0 error）、静态零告警抽查0诊断
+   （`arg_owner_0`/`tco_xmod_0`/`cpart_hunt_0`的生成C在`-Wall -Wextra -O2`下逐文件直编）。
+4. 探针：本轮4个会话并行（主会话+io库/os库/前端），合计约150个探针工程、数千条断言：
+   跨模块TCO矩阵与确定性（冷vs增量逐字节）、静态方法与放宽⑥的深递归、cpart-only捕获、
+   元组/数组字面量实参的逐次调用泄漏（`_heapwalk`口径）、嵌套深度矩阵、os/os.path的
+   NUL/谓词族/折叠形状/chdir、io的写失败与NUL路径。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录212"）
+
+【已修复】
+1. 方法自递归TCO看不到**其它模块**里的重写子类（211-196.txt一.7/二.1）→ 见"三"第1条。
+2. 静态方法（`static sq`/`static fn`）自递归不做TCO：深递归10^6层栈溢出
+   （rc=3221225725；211-196.txt五.32/二.20）→ 见"三"第3条。
+3. **非原生被调方 + 内联元组/数组字面量实参：每次调用泄漏一份承载临时量**
+   （211-196.txt二.4的专项验证所得；实测元组≈48字节/次、非尾递归数组≈96字节/次，与调用
+   次数成正比）→ 见"三"第2条。
+4. 闭包捕获量**只被`cpart`提到**时不物化，生成的C报`use of undeclared identifier`
+   （211-196.txt五.15/二.5）→ 见"三"第5条。
+5. `finally`体从未参与常量折叠（`TryStmt.optimize`漏了`_finally_stmt`；211-196.txt五.34/二.19）
+   → 见"三"第6条。
+6. **模块注册记录被渲染期的重复登记污染 → 增量构建反复重编**（本轮新发现的既有缺陷，
+   在HEAD上`generics_0`可稳定复现：增量构建重编5个模块、打出10条
+   `Cannot restore registered type` 告警；本轮的跨模块TCO判据会放大它——实测
+   `p212M_xmod_rw`的增量构建重编28个模块）→ 见"三"第7条。
+7. **"声明一个类对象变量但未构造就使用"编译期不报错、运行期按NULL解引用崩溃**
+   （本轮新发现；最小复现`scratch_projects/p212M_defctor`：类C无`__new__`、
+   `C c;`之后`c.seventy()`→rc=0xC0000005；同形状`p212M_unassigned`里`int32 x;`
+   编过并打印0）。手册把这些写法写成"声明一个对象变量"、未初始化对象为`null`，
+   但编译器没有"使用未赋值的变量"的检查 → 见"一"第8条与"二"第3条。
+8. `viola.io`的**读**路径静默（底层fd已关闭时返回空串/空数组而不报错）→ 见"一"第9条
+   与"二"第4条。
+9. `viola.os`的静默点（本轮审计31+/33个入口）：`link`/`renames`/`listdir`（Windows分支）
+   已修（见"三"第13条）；其余（`unlink`/`removedirs`/`statvfs`/`fstat`/`open`/`listdir`
+   缺失/`getcwd`/`dup`/`ftruncate`/`close`/`fchdir`）**记录未修** → 见"一"第10条与
+   "二"第5条。
+10.函数值调用（`_call_struct`）的实参临时量归属未验证（本轮只动了"非原生被调方"那一支）
+    → 见"一"第11条与"二"第2条。
+
+【记录未修（含本轮新提出者）】
+11.跨模块TCO判据按方法名匹配（同名不同形参的重载也会让基类方法失去优化）→ 见"一"第12条
+   与"二"第9条。
+12.跨模块类登记表只增不减（删掉重写子类后仍保守不优化，直到清缓存）→ 见"一"第13条。
+13.前端嵌套上限的代价（O(层数²)）与`**`右结合链不受计数约束 → 见"一"第15条与"二"第1条。
+14.语句块500层的上限依赖后端写产物阶段的递归形态 → 见"一"第15条与"二"第8条。
+15.`_heapwalk`口径的泄漏判据是Windows专用 → 见"一"第14条与"二"第15条。
+16.【承接211-196.txt】一.1~一.6、一.7（见上"一"第7条）等各条本轮未动的遗留项。
+17.【承接211-196.txt五.22~五.28】元组"可折叠目标的声明式解包"不报缺少`*`、尾递归转换实例化
+    异步实参元组typedef、`GetFullPathNameW`的`len==0`分支、EACCES与POSIX独有形状无法
+    端到端构造、`*`解包的上转型（211轮已修）、托管类型局部量被cpart读取（211轮已修）、
+    `viola.io.write`静默（本轮已修，见"三"第8条）。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：**跨模块类登记表**（`_CLASS_PARENT`/`_CLASS_DECLARED_METHODS`/
+  `_CLASS_OWNER_MODULE`/`_CLASS_FACTS_BY_MODULE`/`_TCO_APPLIED_METHODS`/
+  `_TCO_PENDING_UNSKIPPABLE`/`_TCO_RECOMPILE_REQUIRED`/`_TCO_SECOND_PASS_NEEDED`；
+  `reset_class_facts`/`register_class_facts`/`class_facts_of`/`class_method_overridden_elsewhere`/
+  `note_method_tail_recursive_applied`/`_note_override_hits`/`finish_class_facts_pass`/
+  `tail_recursive_second_pass_needed`/`class_facts_record_lines`/`replay_class_facts_lines`）；
+  模块注册记录新增`K|`/`O|`行（读侧单独返回、写出时整份覆盖）；`is_module_skippable`
+  纳入`_TCO_RECOMPILE_REQUIRED`；**渲染期重复登记**的抑制
+  （`_RENDERING_TYPE_DEFS`/`_RECORDED_TYPE_KEYS`、`type_def_texts`拆成包装+`_type_def_texts_inner`）。
+- backend/expression.py：判据⑦（跨模块）与⑥的放宽、`_is_static_self_call`、
+  `_method_identity_implemented_elsewhere`去掉祖先链方向、`_identity_implementation_in`
+  去掉`skip_abstract`参数、`CallOp._own_arg_temporaries`改为"只对异步调用与函数值调用返回空"。
+- backend/statement.py：`TryStmt.optimize`接入`_finally_stmt`、`_optimize_child`接受`None`、
+  `_c_part_texts_in_block`、`BlockStmt.finish`的cpart捕获、cpart映射注释文案。
+- backend/project.py：`SourceFile.symbol_table`属性、`finish`里登记各模块的类事实并结算。
+- controller/main_controller.py：`run`开始时清空类登记表、第二趟判定纳入
+  `tail_recursive_second_pass_needed()`。
+- controller/utils_controller.py、main.py、frontend/{utils,global_parser,expression_parser,lexer}.py：
+  嵌套上限与用户级报错、入口源文件不存在、`-h`/`--help`、`--clear-*`帮助文案。
+- utils/file_marks.py：`CACHE_VERSION`→`viola-0.1-alpha2-cache-12`。
+
+运行库（viola_libs）
+- viola/io/file.c、io.vla：写/关闭失败抛可捕获异常（请求结构新增失败槽、`clearerr`、
+  `raiseStreamError`）、`io.open`拒绝内嵌NUL路径。
+- viola/os.c、os.vla：30个路径入口的NUL检查、`chdir`失败抛出、`link`/`renames`/`listdir`
+  补上报、Windows折叠形状识别（`refinePathError`/`errnoFromWindowsError`）。
+- viola/os/path.c、path.vla：谓词族改回CPython口径（吞一切失败给false）、取值族
+  保留ENOENT正常值/其余上报、折叠形状识别、文件头注释改为分族口径。
+
+测试与文档
+- 新增模板`template/tco_xmod/`（base.vla+main.vla）与`template_runner/tco_xmod.py`：
+  跨模块方法TCO矩阵（无子类深递归/有跨模块子类时基类保守+重写实现深递归+虚分派）。
+- 新增模板`template/arg_owner/`与`template_runner/arg_owner.py`：非原生被调方的
+  实参临时量归还（`_heapwalk`口径，逐次调用净增不超过噪声上限）。
+- `template/cpart_hunt/`新增P节（闭包捕获量只被cpart提到时物化）；`template_runner/cpart_hunt.py`
+  的SECTIONS加P。
+- `template/io/io.vla`新增一节（10条断言：写失败可捕获、fclose失败、NUL路径）；
+  `template/os_test`、`template/os_path_test`按新口径更新（NUL分族、chdir、listdir/renames/link、
+  折叠形状）；`template/stdlib_matrix`/`stdlib_hunt`的chdir与rmdir/ENOTDIR断言更新；
+  `template/tco_hunt`的(j)节注释按本轮判据更新。
+- `manual_zh.md`：见"三"第20条。
+- 探针（`scratch_projects/`，不随仓库提交）：`p212M_*`（主会话：跨模块TCO与确定性、
+  relax、capture、tuple泄漏矩阵、defctor/unassigned、tup_once/percall）、`p212io_*`、
+  `p212os_*`、`p212fe_nest/`。
+
+附：测试结果
+
+1. 整体测试（viola → C → C编译器 → 运行）：
+   `cd violac/whole_test && python generate_test.py`（61个模板目录/480个工程），再按
+   `python scratch_runner.py --suite --shard=i/4`（4分片并行）：
+   分片 **112/128/118/123**（合计481 = 480个模板工程 + `runtime_test_project`，后者固定在第0片），
+   **480个PASS、1个FAIL**（`concurrency_hunt_6`，单独重跑3次全PASS，判为并行下的偶发）。
+   整轮墙钟约46分钟（12:06~12:52，4分片并行，运行库对象缓存预热）。
+   日志：`violac/whole_test/out212/final{0,1,2,3}.log`（不随仓库提交）。
+   另：新增模板`tco_xmod`与`arg_owner`的8个变体在模板定稿后又单独整轮重跑，16个工程全PASS。
+2. 负向测试：`python run_negative_test.py` → **88/88 PASS**（上轮87 → 本轮新增
+   `neg_nesting_too_deep`：501层语句块嵌套报带源位置的用户级错误）。
+3. 编译器单元测试：`python violac/unit_test/run_test.py`（仓库根）→ **6/6 PASS**。
+4. 增量编译回归：`python run_incremental_test.py` → PASS（跳过6个模块，产物运行输出与
+   第一次相同）。
+5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py` →
+   通过（156条声明，0 error；另有两条"有实现但.vla中无声明"的既有提示）。
+6. 静态零告警抽查：`arg_owner_0`、`tco_xmod_0`、`cpart_hunt_0`的生成C（共9个文件，含
+   `__main__.c`与各模块.c）用
+   `zig cc -std=gnu99 -Wall -Wextra -O2 -D__VIOLA_CC_NONCE__=scan212 -I<工程目录>
+   -I<viola_libs>/viola -include runtime.h -c` 直编 → **0条诊断**
+   （必须带nonce击穿zig缓存；跑板在rc=0时不打印C告警）。
+7. 探针测试明细（各会话报告要点）：
+   - **跨模块方法TCO**（主会话）：`p212M_xmod_{norw,rw,sameunit}`（无子类/跨模块重写/同单元重写）
+     三形状语义全PASS；结构证据：`norw`的生成C里有`$$tailRecursive`回跳循环、`rw`没有；
+     `p212M_det.py`的确定性矩阵：冷编译→无变化增量（重编0个模块、产物逐字节相同）→
+     改动基类模块后增量（基类与其导入方重编2个、`base.vla.c`与冷编译逐字节相同）。
+   - **放宽⑥与静态方法**：`p212M_tco_relax`（B重写A.acc、B.acc深递归10^6层）——
+     把判据⑥的祖先链检查临时装回（即改前的口径）后重跑得 rc=3221225725（0xC00000FD，
+     栈溢出，说明重写实现自身当时不做优化），放宽后PASS、且虚分派不被绕过；
+     `p211F_probe_tco_m_static_deep`/`_staticfn_deep` 改前rc=3221225725 → 改后PASS（值1000007）。
+   - **实参临时量泄漏**（主会话）：`p212M_tup_percall`（尾递归+元组字面量实参，2000次调用）
+     改前净增96024字节 → 改后0；`p212M_tup_nontern`（非尾递归+数组字面量）改前192000 →
+     改后0；`p212M_tup_once`（按调用次数拆分）与`arg_owner`模板8变体（阈值4096字节）全PASS。
+   - **闭包捕获量**：`p212M_capture_cpart`改前C编译报`use of undeclared identifier 'local'`
+     →改后PASS（值42）；手册的替代写法（`p212M_capture_workaround`）改后仍PASS；
+     `cpart_hunt`新增P节（两条断言）PASS。
+   - **嵌套深度**（前端会话）：矩阵 paren20/100/300/1000、block20/100/300 全部编过
+     （改前 paren20起即RecursionError）；2001层括号与501层语句块给带源位置的编译错误、
+     rc=1、无回溯、无段错误；每层帧数实测72（括号）/6（语句块）；`sys.setrecursionlimit`
+     =184000；主会话复核：paren300 PASS、blockstmt600报
+     `Nesting is too deep: ... at most 500 levels ...` + 源位置。
+   - **os/os.path**（os库会话）：`p212os_nul`(34)/`p212os_pred`(35)/`p212os_chdir`(10)/
+     `p212os_shape`(29)/`p212os_silent`(16) 全PASS（主会话复核：全部PASS）；
+     `p212os_uncaught`预期rc=1（主会话复核：rc=1）；CPython 3.14.7对照表见
+     `scratch_projects/p212os_probe/`。
+   - **io**（io库会话）：`p212io_write_fail`改前10/21 → 改后21/21（主会话复核PASS）；
+     `p212io_uncaught`/`_nul`/`_close`预期rc=1（主会话复核rc=1）。
+   - **入口源文件不存在**（主会话复核）：文件不存在/指向目录/空串三形状均报
+     `Source file not found: <路径>/(empty)`、退出码1、无Python回溯。

@@ -21,7 +21,7 @@
    运行库入口同样按"NULL即空"实现）。故每个入口先把NULL的string参数归一为下面
    这个静态空串对象，之后按空串的既有逻辑执行——"读未赋值的字符串/条件分支里只
    有一条路径赋值/函数在某条路径上没写返回槽"这类形状（编译器的"使用未赋值的
-   变量"检查是路径不敏感的，见开发疑问记录24二.8）于是按空串参与运算，而不是
+   变量"检查是路径不敏感的，见.ai_changes/0.1/24二.8）于是按空串参与运算，而不是
    空指针解引用。
 
    该单例**永不释放**：$parent指向一个静态计数，析构只递减它、不free（与slice的
@@ -99,15 +99,15 @@ static size_t utf8Encode(uint32_t cp, char *out) {
 /* ================= 对象构造与析构 ================= */
 
 static viola$lang$string *newString(const uint16_t *data, uint64_t length) {
-    /* 分配走OOM助手（失败即打印诊断并终止，不返回空指针），见开发疑问记录207五.2 */
+    /* 分配走OOM助手（失败即打印诊断并终止，不返回空指针），见.ai_changes/0.1/207五.2 */
     viola$lang$string *str = (viola$lang$string *)viola$malloc(sizeof(viola$lang$string));
     str->$refCount = 1;
     str->$parent = NULL;
     /* 运行期类型信息（偏移16）：(as T)的动态转换与形参类型检查据此判别实际
-       类型（见开发疑问记录216） */
+       类型（见.ai_changes/0.1/216） */
     str->$$vtable = (viola$lang$ptr)&viola$lang$type$string$$tag;
     str->length = length;
-    /* data按值复制进堆，故不属于静态存储（见开发疑问记录205） */
+    /* data按值复制进堆，故不属于静态存储（见.ai_changes/0.1/205） */
     str->$dataStatic = 0;
     if (length > 0) {
         str->data = (uint16_t *)viola$mallocArray(length, sizeof(uint16_t));
@@ -121,7 +121,7 @@ static viola$lang$string *newString(const uint16_t *data, uint64_t length) {
 /* 从src的start处取len个码元构造新字符串（本文件各处"取子串"的统一入口）。
    len为0时直接以NULL构造空串：src->data + start在src->data为NULL（空串的
    data即NULL）时是"NULL + 0"指针算术，属未定义行为——--O0（zig cc的Debug
-   安全检查）下会以0xC000001D中止，见开发疑问记录207五.2。src->data为NULL
+   安全检查）下会以0xC000001D中止，见.ai_changes/0.1/207五.2。src->data为NULL
    而len非0不可能出现（data为NULL当且仅当length为0），此处的判定只为兜底。 */
 static viola$lang$string *subString(const viola$lang$string *src, uint64_t start,
                                    uint64_t len) {
@@ -147,7 +147,7 @@ viola$lang$string *viola$lang$string$fromCharStringN(const char *str, size_t len
         pos += (size_t)n;
         utf16Len += (cp >= 0x10000) ? 2 : 1;
     }
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     uint16_t *buf = utf16Len > 0 ? (uint16_t *)viola$mallocArray(utf16Len, sizeof(uint16_t)) : NULL;
     pos = 0;
     size_t i = 0;
@@ -175,18 +175,18 @@ viola$lang$string *viola$lang$string$fromCharStringN(const char *str, size_t len
 
 /* 按C字符串构造（长度由strlen给出）。含U+0000的缓冲区必须用fromCharStringN：
    strlen会在第一个0字节处停下，读文件得到的字符串被截断
-   （见开发疑问记录205）。 */
+   （见.ai_changes/0.1/205）。 */
 viola$lang$string *viola$lang$string$fromCharString(const char *str) {
     return viola$lang$string$fromCharStringN(str, strlen(str));
 }
 
-/* 按静态存储的UTF-16码元数组构造字符串，不复制数据（见开发疑问记录205）。
+/* 按静态存储的UTF-16码元数组构造字符串，不复制数据（见.ai_changes/0.1/205）。
    编译器把字符串字面量的码元放在static数组里，每次求值只分配结构体本身，
    既省掉一次malloc与一次memcpy，也让函数体里不再内联巨大的复合字面量。
    数据必须保证在整个对象生命周期内可读（调用方传静态数组）；内容不得被
    写：多个对象可能共享同一份静态数据，写入会同时改到其它对象。 */
 viola$lang$string *viola$lang$string$fromStaticData(const viola$lang$uint16 *data, size_t length) {
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     viola$lang$string *str = (viola$lang$string *)viola$malloc(sizeof(viola$lang$string));
     str->$refCount = 1;
     str->$parent = NULL;
@@ -197,10 +197,10 @@ viola$lang$string *viola$lang$string$fromStaticData(const viola$lang$uint16 *dat
     return str;
 }
 
-/* 由拥有所有权的堆缓冲区构造字符串（见开发疑问记录263）：与fromStaticData
+/* 由拥有所有权的堆缓冲区构造字符串（见.ai_changes/0.1/263）：与fromStaticData
    相对，析构时释放data。length为0时释放传入的缓冲区（可能是NULL）。 */
 viola$lang$string *viola$lang$string$fromOwnedData(viola$lang$uint16 *data, size_t length) {
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     viola$lang$string *str = (viola$lang$string *)viola$malloc(sizeof(viola$lang$string));
     str->$refCount = 1;
     str->$parent = NULL;
@@ -219,7 +219,7 @@ viola$lang$string *viola$lang$string$fromOwnedData(viola$lang$uint16 *data, size
 char *viola$lang$string$toCharString(const viola$lang$string *str) {
     str = VIOLA_STRING_NONNULL(str);
     size_t cap = (str->length + 1) * 4;
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     char *out = (char *)viola$malloc(cap);
     size_t pos = 0;
     for (uint64_t i = 0; i < str->length; i++) {
@@ -233,7 +233,7 @@ char *viola$lang$string$toCharString(const viola$lang$string *str) {
         size_t n = utf8Encode(cp, buf);
         if (pos + n + 1 > cap) {
             cap *= 2;
-            /* 增长走OOM助手：原先失败后out为NULL、紧接着往NULL写（见开发疑问记录207五.2） */
+            /* 增长走OOM助手：原先失败后out为NULL、紧接着往NULL写（见.ai_changes/0.1/207五.2） */
             out = (char *)viola$realloc(out, cap);
         }
         memcpy(out + pos, buf, n);
@@ -245,11 +245,11 @@ char *viola$lang$string$toCharString(const viola$lang$string *str) {
 
 char *viola$lang$string$toDisplayCharString(const viola$lang$string *str) {
     if (str == viola$lang$string$empty) {
-        /* NULL归一来的空串（见VIOLA_STRING_NONNULL与开发疑问记录235二.6）：
+        /* NULL归一来的空串（见VIOLA_STRING_NONNULL与.ai_changes/0.1/235二.6）：
            报文中显示为<NULL>，与用户显式给出的空串（''）区分开。empty单例
            只由NULL归一出产（各处只把它当"NULL的替身"用、从不作为空串结果
            返回），故指针相等即"来自NULL"。文本按静态区常量整体复制，分配走
-           OOM助手（与toCharString一致，见开发疑问记录207五.2）。 */
+           OOM助手（与toCharString一致，见.ai_changes/0.1/207五.2）。 */
         static const char nullText[] = "<NULL>";
         char *out = (char *)viola$malloc(sizeof(nullText));
         memcpy(out, nullText, sizeof(nullText));
@@ -269,7 +269,7 @@ void viola$lang$string$__new__$_0(viola$lang$ptr data, viola$lang$string **this,
     /* data为已有的uint16数组指针，长度未知时视为空（主要供内部使用） */
     (void)data;
     (void)listener;
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     *this = (viola$lang$string *)viola$malloc(sizeof(viola$lang$string));
     (*this)->$refCount = 1;
     (*this)->$parent = NULL;
@@ -289,7 +289,7 @@ void viola$lang$string$__del__$_0(viola$lang$string *_this, viola$threads$Listen
             viola$lang$uint32 *parentRefCount = (viola$lang$uint32 *)_this->$parent;
             (*parentRefCount)--;
         } else {
-            /* 数据在静态区时不释放data——静态数组不属于堆（见开发疑问记录205） */
+            /* 数据在静态区时不释放data——静态数组不属于堆（见.ai_changes/0.1/205） */
             if (!_this->$dataStatic) {
                 free(_this->data);
             }
@@ -313,7 +313,7 @@ void viola$lang$string$__add__$_0(viola$lang$string *_this, viola$lang$string *s
     s = VIOLA_STRING_NONNULL(s);
     (void)listener;
     uint64_t len = _this->length + s->length;
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     uint16_t *buf = len > 0 ? (uint16_t *)viola$mallocArray(len, sizeof(uint16_t)) : NULL;
     if (_this->length > 0) {
         memcpy(buf, _this->data, sizeof(uint16_t) * _this->length);
@@ -334,7 +334,7 @@ void viola$lang$string$concat$_0(viola$lang$string *_this, viola$lang$string *s,
 
 void viola$lang$string$__mul__$_0(viola$lang$string *_this, viola$lang$uint64 times,
                                   viola$lang$string **result, viola$threads$Listener *listener) {
-    /* 归一（见开发疑问记录236二.2的系统审计）：`s * n`由编译器解析到本入口
+    /* 归一（见.ai_changes/0.1/236二.2的系统审计）：`s * n`由编译器解析到本入口
        （探针p4确认），此前只有repeat$_0归一；NULL接收者会在此崩溃（0xC0000374）。
        __rmul__$_0经本函数转发，故一并覆盖。 */
     _this = VIOLA_STRING_NONNULL(_this);
@@ -345,7 +345,7 @@ void viola$lang$string$__mul__$_0(viola$lang$string *_this, viola$lang$uint64 ti
        "a" * 18446744073709551615u64 会以访问冲突（rc=3221225477）终止且stderr
        无任何诊断；"ab" * 9223372036854775808u64 更会把乘积回绕成0，随后在NULL
        缓冲区上memcpy。都违反手册"任何分配失败都打印viola: out of memory...
-       后立即终止"的承诺（见开发疑问记录207五.2）。 */
+       后立即终止"的承诺（见.ai_changes/0.1/207五.2）。 */
     if (times != 0 && _this->length > UINT64_MAX / times) {
         viola$outOfMemory("viola$lang$string$__mul__$_0", "repeated string", (size_t)-1);
     }
@@ -356,7 +356,7 @@ void viola$lang$string$__mul__$_0(viola$lang$string *_this, viola$lang$uint64 ti
        ——times可以是极大值（"" * 18446744073709551615u64），循环体虽不复制
        任何东西，循环本身却要转2^64次（实测挂死，2分钟超时），而CPython里
        "" * n恒为空串、立即返回。buf不为NULL时必有length > 0（乘积已判过回绕），
-       故循环内的源指针、长度都有效（见开发疑问记录207五.2）。 */
+       故循环内的源指针、长度都有效（见.ai_changes/0.1/207五.2）。 */
     if (buf != NULL) {
         for (uint64_t t = 0; t < times; t++) {
             memcpy(buf + t * _this->length, _this->data, sizeof(uint16_t) * _this->length);
@@ -402,7 +402,7 @@ int viola$lang$string$equals(const viola$lang$string *a, const viola$lang$string
    低位代理（DC00..DFFF）时合成一个码点（前进两个码元），否则按单个码元取值
    （前进一个码元）。非BMP字符在UTF-16里正是以代理对存放的，而CPython的字符串
    是码点序列：逐码元比较会让"😀"（码元D83D DE00）小于U+FFFF（码元FFFF），
-   与CPython的码点口径相反（见开发疑问记录217一.18；同口径的合成见本文件
+   与CPython的码点口径相反（见.ai_changes/0.1/217一.18；同口径的合成见本文件
    toCharString对代理对的解码）。
    孤立的代理（无配对，如CESU-8字节读入的码元）按码元值处理，与CPython字符串里
    直接含孤立代理时的取值一致（同上）。例外是CESU-8读入的一对代理：本函数把它
@@ -465,7 +465,7 @@ void viola$lang$string$__ne__$_0(viola$lang$string *_this, viola$lang$string *s,
 }
 
 /* 四个顺序比较运算符：均按码点比较（stringCompare），与CPython一致。
-   原先没有它们，字符串的<、>、<=、>=一律是编译错误（见开发疑问记录216二.8
+   原先没有它们，字符串的<、>、<=、>=一律是编译错误（见.ai_changes/0.1/216二.8
    的答复"可以，但优先级低"、217一.18）。 */
 
 void viola$lang$string$__ge__$_0(viola$lang$string *_this, viola$lang$string *s,
@@ -544,7 +544,7 @@ void viola$lang$string$startsWith$_0(viola$lang$string *_this, viola$lang$string
 
 void viola$lang$string$endswith$_0(viola$lang$string *_this, viola$lang$string *s,
                                    viola$lang$bool *result, viola$threads$Listener *listener) {
-    /* 归一（见开发疑问记录236二.2的系统审计）：与startsWith$_0同形——入口漏了
+    /* 归一（见.ai_changes/0.1/236二.2的系统审计）：与startsWith$_0同形——入口漏了
        这两行时，NULL接收者/NULL实参（null即空串）会在此直接解引用并崩溃
        （0xC0000374，探针p1/p2） */
     _this = VIOLA_STRING_NONNULL(_this);
@@ -562,7 +562,7 @@ void viola$lang$string$endsWith$_0(viola$lang$string *_this, viola$lang$string *
 
 void viola$lang$string$isascii$_0(viola$lang$string *_this, viola$lang$bool *result,
                                   viola$threads$Listener *listener) {
-    /* 归一（见开发疑问记录236二.2的系统审计）：入口漏了本行时NULL接收者崩溃
+    /* 归一（见.ai_changes/0.1/236二.2的系统审计）：入口漏了本行时NULL接收者崩溃
        （0xC0000374，探针p3） */
     _this = VIOLA_STRING_NONNULL(_this);
     (void)listener;
@@ -577,7 +577,7 @@ void viola$lang$string$isascii$_0(viola$lang$string *_this, viola$lang$bool *res
 
 /* ================= 下标越界、切片范围与切片步长的上报（数组与字符串共用） ================= */
 
-/* 释放一个局部持有的字符串：递减计数，归零则析构（见开发疑问记录190）。
+/* 释放一个局部持有的字符串：递减计数，归零则析构（见.ai_changes/0.1/190）。
    与exception.c中的同名助手（releaseString）同一语义，供本文件中手工管理的
    局部槽位使用。 */
 static void releaseLocalString(viola$lang$string *str) {
@@ -587,18 +587,18 @@ static void releaseLocalString(viola$lang$string *str) {
 }
 
 /* 数组/字符串下标越界：构造viola.lang.exception.IndexError并上报到listener
-   （见开发疑问记录227二.1）。index为用户书写的原始（有符号）下标，size为容器长度。
-   报错文本给出书写值（见开发疑问记录206一.4(b)）：原先给出归一化后的无符号下标，
+   （见.ai_changes/0.1/227二.1）。index为用户书写的原始（有符号）下标，size为容器长度。
+   报错文本给出书写值（见.ai_changes/0.1/206一.4(b)）：原先给出归一化后的无符号下标，
    a[-6]在长度为5的数组上报出18446744073709551615，对用户没有意义。文本的其余
    部分与原先一致，227轮只换类、未改文本。
 
    生成的数组方法（__getitem__$_0/__setitem__$_0）与字符串__getitem__($_0)在
    越界时调用本函数后立即返回；调用方在同步调用之后读取listener->exception，
    异常由此传播到Viola层的try/catch（越界检查由VIOLA_ARRAY_BOUNDS_CHECK控制，
-   见开发疑问记录124）。
+   见.ai_changes/0.1/124）。
 
    原先exception.c另有一份归一化下标的viola$lang$exception$indexError，两者
-   同族；改用本函数后那份已无调用者，故删除（见开发疑问记录206一.4(b)）。
+   同族；改用本函数后那份已无调用者，故删除（见.ai_changes/0.1/206一.4(b)）。
    本函数接收原始有符号下标，故置于此（数组侧由生成的代码调用，字符串侧由本
    文件的__getitem__调用）。 */
 void viola$lang$exception$indexErrorSigned(viola$lang$int64 index, viola$lang$uint64 size,
@@ -613,7 +613,7 @@ void viola$lang$exception$indexErrorSigned(viola$lang$int64 index, viola$lang$ui
 }
 
 /* 数组切片范围非法（归一化后start > stop，仅限步长为1的拼接赋值）：构造
-   viola.lang.exception.ValueError并上报到listener（见开发疑问记录227二.1：
+   viola.lang.exception.ValueError并上报到listener（见.ai_changes/0.1/227二.1：
    与切片步长为0同类，是实参/范围的值不合法）。start/end为用户书写的原始
    （有符号）起止值，normalizedStart/normalizedEnd为归一化后的下标（见开发
    疑问记录206一.4(b)与208二.4）：原先只报归一化后的无符号值（a[-1:-3]在长度
@@ -624,9 +624,9 @@ void viola$lang$exception$indexErrorSigned(viola$lang$int64 index, viola$lang$ui
 
    生成的切片赋值（__setitem__$_1）在归一化后start > stop时调用本函数后立即
    返回；该情形原先使长度计算的新长度按uint64下溢（size - (end - start)），
-   随后的malloc通常失败并解引用空指针（见开发疑问记录129）。
+   随后的malloc通常失败并解引用空指针（见.ai_changes/0.1/129）。
 
-   这一上报不受VIOLA_ARRAY_BOUNDS_CHECK控制（见开发疑问记录209）：非法范围是
+   这一上报不受VIOLA_ARRAY_BOUNDS_CHECK控制（见.ai_changes/0.1/209）：非法范围是
    语言级语义错误，与"是否检查下标越界"无关，原先关闭检查时静默按"把[stop,
    start)这段重复一遍"计算（长度算式里的下溢被随后的加法抵消，结果长度恰好
    等于各循环实际写出的个数，既不报错也不越界），与步长为0的上报同一处理
@@ -660,7 +660,7 @@ void viola$lang$exception$sliceErrorSigned(viola$lang$int64 start, viola$lang$in
 }
 
 /* 扩展切片赋值（步长不为1）的新数组长度与目标下标个数不符：构造
-   viola.lang.exception.ValueError并上报到listener（见开发疑问记录207五.11与
+   viola.lang.exception.ValueError并上报到listener（见.ai_changes/0.1/207五.11与
    227二.1）。步长不为1时，切片赋值按"逐位置替换"进行（与CPython的扩展切片赋值
    同口径），要求新数组的个数与目标下标的个数严格相等；个数不等时CPython抛
    ValueError，此处同样上报可捕获的语言级异常（文案与CPython的
@@ -690,7 +690,7 @@ void viola$lang$string$__getitem__$_0(viola$lang$string *_this, viola$lang$int64
     _this = VIOLA_STRING_NONNULL(_this);
     (void)listener;
 #if VIOLA_ARRAY_BOUNDS_CHECK
-    /* 报错文本给出用户书写的原始下标（见开发疑问记录206一.4(b)）：下面的
+    /* 报错文本给出用户书写的原始下标（见.ai_changes/0.1/206一.4(b)）：下面的
        归一化会就地改写index，故先留一份原值 */
     viola$lang$int64 rawIndex = index;
 #endif
@@ -700,7 +700,7 @@ void viola$lang$string$__getitem__$_0(viola$lang$string *_this, viola$lang$int64
     uint16_t buf[1];
     if (index < 0 || (uint64_t)index >= _this->length) {
 #if VIOLA_ARRAY_BOUNDS_CHECK
-        /* 越界读上报IndexError，报错文本给出用户书写的原始下标（见开发疑问记录206
+        /* 越界读上报IndexError，报错文本给出用户书写的原始下标（见.ai_changes/0.1/206
            一.4(b)）：原先上报的是归一化后的无符号下标。上报后仍返回空串：调用方的
            表达式求值可能有后续语句先于异常跳转执行，结果不应是未初始化的值。 */
         viola$lang$exception$indexErrorSigned(rawIndex, _this->length, listener);
@@ -715,8 +715,8 @@ void viola$lang$string$__getitem__$_0(viola$lang$string *_this, viola$lang$int64
 void viola$lang$string$__getitem__$_1(viola$lang$string *_this, viola$lang$slice *s,
                                       viola$lang$string **result, viola$threads$Listener *listener) {
     _this = VIOLA_STRING_NONNULL(_this);
-    /* 切片的null**不是合法空值**（见开发疑问记录238二.3的答复"应当抛异常"）：
-       上报可捕获异常后**立即返回、不进行求值**（见开发疑问记录239，43.txt二.2
+    /* 切片的null**不是合法空值**（见.ai_changes/0.1/238二.3的答复"应当抛异常"）：
+       上报可捕获异常后**立即返回、不进行求值**（见.ai_changes/0.1/239，238.txt二.2
        的答复"如果切片是NULL，则不应进行求值，而是直接报错"）。返回槽位写NULL
        （调用方的守卫与析构都按零值处理），异常由语句末尾的同步路径（或异步的
        等待点）送出。改前裸NULL切片在本函数按s->step/s->hasStart解引用崩溃
@@ -738,10 +738,10 @@ void viola$lang$string$__getitem__$_1(viola$lang$string *_this, viola$lang$slice
           负步长取-1（"第一个元素之前"）；
           原先以end==I_SIZE_MAX作"省略上界"的哨兵，与显式写-1在运行期完全
           同值而不可区分（s[:-1]曾被当成整串、s[-3:-1]曾得"def"），故改用
-          字段判定（见开发疑问记录205）；没有hasStart时s[::-1]与s[0::-1]
-          也完全同值，负步长因而曾一律上报（见开发疑问记录206一.5、208）；
+          字段判定（见.ai_changes/0.1/205）；没有hasStart时s[::-1]与s[0::-1]
+          也完全同值，负步长因而曾一律上报（见.ai_changes/0.1/206一.5、208）；
        3. 写出的边界负值先加length、仍为负则截到步长方向的起点，超过上界则
-          截到步长方向的终点（越界按边界截断、不报错，见开发疑问记录204五、
+          截到步长方向的终点（越界按边界截断、不报错，见.ai_changes/0.1/204五、
           205）；
        4. 命中下标的个数按步长方向计算，取出时以个数约束、以下标表达式逐个
           取（不按 i += step 递推：步长极大时递推会回绕）。 */
@@ -766,9 +766,9 @@ void viola$lang$string$__getitem__$_1(viola$lang$string *_this, viola$lang$slice
         }
     }
     if (step == 0) {
-        /* 步长为0无条件上报（见开发疑问记录135、208）：元素个数会除以0
+        /* 步长为0无条件上报（见.ai_changes/0.1/135、208）：元素个数会除以0
            （UB），原先该检查受VIOLA_ARRAY_BOUNDS_CHECK控制，关闭检查时即
-           除零。仍返回空串：确定值优先于未初始化值（见开发疑问记录204五）。 */
+           除零。仍返回空串：确定值优先于未初始化值（见.ai_changes/0.1/204五）。 */
         viola$lang$exception$sliceStepError(0, listener);
         *result = newString(NULL, 0);
         return;
@@ -784,12 +784,12 @@ void viola$lang$string$__getitem__$_1(viola$lang$string *_this, viola$lang$slice
         stride = (uint64_t)(-(step + 1)) + 1;
         count = stop < start ? (uint64_t)(start - stop - 1) / stride + 1 : 0;
     }
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     uint16_t *buf = count > 0 ? (uint16_t *)viola$mallocArray(count, sizeof(uint16_t)) : NULL;
     for (uint64_t j = 0; j < count; j++) {
         /* 第j个命中下标：正步长为start + j*stride、负步长为start - j*stride。
            j*stride不超过命中区间的跨度（小于length），故乘积与减法都不回绕
-           （与生成的数组__getitem__$_1的同一循环一致，见开发疑问记录206一.5） */
+           （与生成的数组__getitem__$_1的同一循环一致，见.ai_changes/0.1/206一.5） */
         uint64_t index = (uint64_t)(forward ? start + (int64_t)(j * stride)
                                            : start - (int64_t)(j * stride));
         buf[j] = _this->data[index];
@@ -811,7 +811,7 @@ void viola$lang$string$slice$_0(viola$lang$string *_this, viola$lang$int64 start
     }
     /* 负数归一化后仍可能越界：原先只夹紧end，start为负时
        newString(_this->data + start, ...)会从缓冲区之前读取
-       （见开发疑问记录204五）。 */
+       （见.ai_changes/0.1/204五）。 */
     if (start < 0) {
         start = 0;
     }
@@ -845,7 +845,7 @@ void viola$lang$string$lower$_0(viola$lang$string *_this, viola$lang$string **re
                                 viola$threads$Listener *listener) {
     _this = VIOLA_STRING_NONNULL(_this);
     (void)listener;
-    /* 分配走OOM助手（lower/upper/swapcase三处同，见开发疑问记录207五.2） */
+    /* 分配走OOM助手（lower/upper/swapcase三处同，见.ai_changes/0.1/207五.2） */
     uint16_t *buf = _this->length > 0 ? (uint16_t *)viola$mallocArray(_this->length, sizeof(uint16_t)) : NULL;
     for (uint64_t i = 0; i < _this->length; i++) {
         buf[i] = toLowerChar(_this->data[i]);
@@ -910,7 +910,7 @@ void viola$lang$string$replace$_0(viola$lang$string *_this, viola$lang$string *o
         pos += (int64_t)old->length;
     }
     uint64_t outLen = _this->length + count * (new->length - old->length);
-    /* 分配走OOM助手（replace的另两处重载同，见开发疑问记录207五.2） */
+    /* 分配走OOM助手（replace的另两处重载同，见.ai_changes/0.1/207五.2） */
     uint16_t *buf = outLen > 0 ? (uint16_t *)viola$mallocArray(outLen, sizeof(uint16_t)) : NULL;
     uint64_t src = 0;
     uint64_t dst = 0;
@@ -936,7 +936,7 @@ void viola$lang$string$replace$_0(viola$lang$string *_this, viola$lang$string *o
    与后文的stringFindFrom（供find/count/replace用）的区别是允许重叠：命中后
    不从命中位置跳过needle的长度，而是逐位向左继续比较，故"aaa"找"aa"得1
    （stringFindFrom得0）。rsplit的"从右切分"与rfind/rindex用本函数
-   （见开发疑问记录205）。
+   （见.ai_changes/0.1/205）。
    limit为右边界（匹配整体须落在[0, limit)内，即i + needle->length <= limit）。 */
 static int64_t stringLastFind(const viola$lang$string *a, const viola$lang$string *needle,
                               uint64_t limit) {
@@ -963,7 +963,7 @@ static int64_t stringLastFind(const viola$lang$string *a, const viola$lang$strin
 }
 
 static viola$lang$string$$array *newStringArray(void) {
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     viola$lang$string$$array *arr = (viola$lang$string$$array *)viola$malloc(sizeof(viola$lang$string$$array));
     arr->$refCount = 1;
     arr->$parent = NULL;
@@ -973,7 +973,7 @@ static viola$lang$string$$array *newStringArray(void) {
     return arr;
 }
 
-/* 空分隔符：与CPython一致抛viola.lang.exception.ValueError（见开发疑问记录
+/* 空分隔符：与CPython一致抛viola.lang.exception.ValueError（见.ai_changes/0.1/
    206一.6(a)与227二.1）。
    原先split/rsplit把空分隔符当作"按逐个码元切分"（"abc".split("")得
    ["","a","b","c"]），而CPython对空分隔符一律抛ValueError（文案
@@ -997,16 +997,16 @@ void viola$lang$string$split$_0(viola$lang$string *_this, viola$lang$string *s,
 void viola$lang$string$split$_1(viola$lang$string *_this, viola$lang$string *s,
                                 viola$lang$uint64 maxsplit, viola$lang$string$$array **results,
                                 viola$threads$Listener *listener) {
-    /* 归一（见开发疑问记录236二.2的系统审计）：$_1是带maxsplit的公开入口，
+    /* 归一（见.ai_changes/0.1/236二.2的系统审计）：$_1是带maxsplit的公开入口，
        编译器对两实参形式直接调用它（split$_0只覆盖缺省maxsplit的形式）；
        入口漏了归一使NULL接收者/NULL分隔符崩溃（0xC0000374，探针p5）。
        NULL按空串参与，故NULL分隔符与显式空串一样走下面的ValueError。 */
     _this = VIOLA_STRING_NONNULL(_this);
     s = VIOLA_STRING_NONNULL(s);
-    /* 空分隔符：抛异常，不进行切分（见emptySeparatorError与开发疑问记录206
+    /* 空分隔符：抛异常，不进行切分（见emptySeparatorError与.ai_changes/0.1/206
        一.6(a)）。maxsplit不影响该判定，故在它被归一化之前先判。
        异常路径上仍给返回槽位一个确定的值——长度为0的空数组（既有约定见
-       开发疑问记录124：越界读__getitem__$_0也返回确定的空串，理由同——
+       .ai_changes/0.1/124：越界读__getitem__$_0也返回确定的空串，理由同——
        调用方的表达式求值可能有后续语句先于异常跳转执行，槽位不应是未初始化的
        值）。该数组由调用方持有（构造时计数为1），与正常返回值的处理完全一致：
        调用方读到listener->exception后转入清理路径并释放本槽位，故此处不需要
@@ -1022,7 +1022,7 @@ void viola$lang$string$split$_1(viola$lang$string *_this, viola$lang$string *s,
     }
     viola$lang$string$$array *arr = newStringArray();
     uint64_t cap = 8;
-    /* 分配与扩容走OOM助手（见开发疑问记录207五.2） */
+    /* 分配与扩容走OOM助手（见.ai_changes/0.1/207五.2） */
     arr->data = (viola$lang$string **)viola$mallocArray(cap, sizeof(viola$lang$string *));
     uint64_t start = 0;
     uint64_t splits = 0;
@@ -1042,13 +1042,13 @@ void viola$lang$string$split$_1(viola$lang$string *_this, viola$lang$string *s,
         if (isSep && splits < maxsplit) {
             if (arr->size >= cap) {
                 cap *= 2;
-                /* 扩容走OOM助手（见开发疑问记录207五.2） */
+                /* 扩容走OOM助手（见.ai_changes/0.1/207五.2） */
                 arr->data = (viola$lang$string **)viola$realloc(arr->data,
                                                             sizeof(viola$lang$string *) * cap);
             }
             /* 取子串一律走subString助手：空元素或整串为空时start可能落在
                data为NULL的起点上，"NULL + offset"是未定义行为（--O0下会
-               中止，见开发疑问记录207五.2） */
+               中止，见.ai_changes/0.1/207五.2） */
             arr->data[arr->size++] = subString(_this, start, i - start);
             start = i + s->length;
             splits++;
@@ -1074,12 +1074,12 @@ void viola$lang$string$rsplit$_0(viola$lang$string *_this, viola$lang$string *s,
 void viola$lang$string$rsplit$_1(viola$lang$string *_this, viola$lang$string *s,
                                  viola$lang$uint64 maxsplit, viola$lang$string$$array **results,
                                  viola$threads$Listener *listener) {
-    /* 归一（见开发疑问记录236二.2的系统审计）：与split$_1同因——带maxsplit的
+    /* 归一（见.ai_changes/0.1/236二.2的系统审计）：与split$_1同因——带maxsplit的
        公开入口此前未归一，NULL接收者/NULL分隔符崩溃（0xC0000374，探针p6） */
     _this = VIOLA_STRING_NONNULL(_this);
     s = VIOLA_STRING_NONNULL(s);
     /* 空分隔符：与split同一处理（抛异常、返回槽位给空数组），故转发给split$_1，
-       使这条判定与上报只有一处，见emptySeparatorError与开发疑问记录206一.6(a)。
+       使这条判定与上报只有一处，见emptySeparatorError与.ai_changes/0.1/206一.6(a)。
        listener在本路径上确实被用到（传给split$_1），故无需(void)listener */
     if (s->length == 0) {
         viola$lang$string$split$_1(_this, s, maxsplit, results, listener);
@@ -1092,9 +1092,9 @@ void viola$lang$string$rsplit$_1(viola$lang$string *_this, viola$lang$string *s,
        （允许重叠的）匹配位置，在该处切一刀，再在其左侧继续找。
        原先预先把所有分隔位置按"非重叠"方式从左扫出、取末尾若干个，自重叠的
        分隔符会切错位置（"aaa".rsplit("aa", 1)得["","a"]而非["a",""]，
-       见开发疑问记录205）。 */
+       见.ai_changes/0.1/205）。 */
     uint64_t maxCuts = maxsplit < _this->length ? maxsplit : _this->length;
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     uint64_t *cutPos = maxCuts > 0 ? (uint64_t *)viola$mallocArray(maxCuts, sizeof(uint64_t)) : NULL;
     uint64_t cutCount = 0;
     uint64_t limit = _this->length;
@@ -1113,7 +1113,7 @@ void viola$lang$string$rsplit$_1(viola$lang$string *_this, viola$lang$string *s,
     for (uint64_t k = cutCount; k-- > 0;) {
         uint64_t idx = cutPos[k];
         /* 取子串走subString助手（同上：避免空串data为NULL时的"NULL + offset"，
-           见开发疑问记录207五.2） */
+           见.ai_changes/0.1/207五.2） */
         arr->data[arr->size++] = subString(_this, start, idx - start);
         start = idx + s->length;
     }
@@ -1127,12 +1127,12 @@ void viola$lang$string$join$_0(viola$lang$string *_this, viola$lang$string$$arra
     _this = VIOLA_STRING_NONNULL(_this);
     (void)listener;
     /* 数组本身为NULL（数组的零值，即空数组）：结果为空串。235轮只归一了元素，
-       数组为零值时 s->size 这一处先崩（见开发疑问记录236二.2的系统审计，探针p7） */
+       数组为零值时 s->size 这一处先崩（见.ai_changes/0.1/236二.2的系统审计，探针p7） */
     if (s == NULL) {
         *result = newString(NULL, 0);
         return;
     }
-    /* 元素按"NULL即空串"归一（见开发疑问记录235五.4）：数组元素可以是零值
+    /* 元素按"NULL即空串"归一（见.ai_changes/0.1/235五.4）：数组元素可以是零值
        （条件分支里未赋值的字符串变量），原先直接解引用会崩溃0xC0000374。
        与os/path.c的join（逐元素已归一）口径一致 */
     uint64_t totalLen = 0;
@@ -1142,7 +1142,7 @@ void viola$lang$string$join$_0(viola$lang$string *_this, viola$lang$string$$arra
             totalLen += _this->length;
         }
     }
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     uint16_t *buf = totalLen > 0 ? (uint16_t *)viola$mallocArray(totalLen, sizeof(uint16_t)) : NULL;
     uint64_t pos = 0;
     for (uint64_t i = 0; i < s->size; i++) {
@@ -1164,7 +1164,7 @@ void viola$lang$string$unicode$_0(viola$lang$string *_this, viola$lang$uint16$$a
                                   viola$threads$Listener *listener) {
     _this = VIOLA_STRING_NONNULL(_this);
     (void)listener;
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     viola$lang$uint16$$array *arr = (viola$lang$uint16$$array *)viola$malloc(sizeof(viola$lang$uint16$$array));
     arr->$refCount = 1;
     arr->$parent = NULL;
@@ -1254,7 +1254,7 @@ void viola$lang$string$rfind$_0(viola$lang$string *_this, viola$lang$string *sub
     }
     /* 从右往左逐位扫描（允许重叠），命中即返回。原先以stringFindFrom从命中位置
        跳过sub->length继续向前扫，只能得到"非重叠意义下最后一次出现"，与lang.vla
-       与手册的"最后一次出现"不符（见开发疑问记录205）。 */
+       与手册的"最后一次出现"不符（见.ai_changes/0.1/205）。 */
     *result = findResult(stringLastFind(_this, sub, _this->length));
 }
 
@@ -1272,9 +1272,9 @@ void viola$lang$string$rindex$_0(viola$lang$string *_this, viola$lang$string *su
     viola$lang$string$rfind$_0(_this, sub, result, listener);
 }
 
-/* ================= 0.1新增：数值转换（223轮重写，见开发疑问记录223二.14） =================
+/* ================= 0.1新增：数值转换（223轮重写，见.ai_changes/0.1/223二.14） =================
 
-   用户答复（27.txt二.14的"↑"）："可以改为抛异常。考虑补加示例"。
+   用户答复（222.txt二.14的"↑"）："可以改为抛异常。考虑补加示例"。
    原先按C库的strtoll/strtod口径"原谅式"解析，有三种**静默给错值**的形状：
      ① 允许前缀解析（"42abc".int()==42、"3.5abc".float()==3.5）；
      ② 解析不出数字时给0（"abc".int()==0、"".float()==0.0）；
@@ -1328,7 +1328,7 @@ static int digitUnitValue(uint16_t c) {
     return -1;
 }
 
-/* 构造viola.lang.exception.ValueError并上报（见开发疑问记录227二.1；与
+/* 构造viola.lang.exception.ValueError并上报（见.ai_changes/0.1/227二.1；与
    indexErrorSigned等同一套做法，只是类按CPython选）：int()/float()的非法字面量
    与非法base在CPython里都是ValueError（3.14实测：int("42abc") ->
    ValueError("invalid literal for int() with base 10: '42abc'")、
@@ -1340,7 +1340,7 @@ static void raiseConversionError(viola$threads$Listener *listener, const char *m
     viola$lang$exception$raiseKind(listener, VIOLA$EXC_VALUE_ERROR, message);
 }
 
-/* ========= 异常报文里的"字面量repr"（开发疑问记录247的D5） =========
+/* ========= 异常报文里的"字面量repr"（.ai_changes/0.1/247的D5） =========
    CPython的int()/float()在失败消息里放的是repr(字面量)：含单引号且不含
    双引号时改用双引号；控制字符、NUL、非打印字符按\xNN/\uNNNN/\UNNNNNNNN
    转义；孤立代理按\uXXXX转义。本库原先用'%s'原样嵌入（含NUL时还被strlen
@@ -1540,7 +1540,7 @@ static void raiseIntOverflow(viola$threads$Listener *listener, const viola$lang$
     message = viola$lang$string$fromCharString(buffer);
     viola$lang$exception$Exception$__new__$_0(message, &exc, listener);
     /* 构造已retain该message：局部槽位不再持有，释放之，否则只增不减而泄漏
-       （见开发疑问记录190） */
+       （见.ai_changes/0.1/190） */
     releaseLocalString(message);
     /* 换成具体的溢出类型（与math.c的raiseOverflowError同一做法，见该函数上方
        关于$$vtable的说明）：必须在raise之前 */
@@ -1600,7 +1600,7 @@ static int parseIntegerText(const viola$lang$string *text, int base, viola$lang$
     /* 基数与前缀 */
     if (effectiveBase == 0) {
         effectiveBase = 10;
-        /* 前导"0"按十进制数字的值判定（见开发疑问记录247的D6）：CPython先把
+        /* 前导"0"按十进制数字的值判定（见.ai_changes/0.1/247的D6）：CPython先把
            Unicode十进制数字归一到ASCII再做base=0的字面量判断，故全角/阿拉伯
            数字的"0"同样触发"无前缀时只允许全0"的规则——"０１２３"（→"0123"）
            与"٠١"（→"01"）都非法，而"٣٤٥"（→"345"）合法；"０x1f"（→"0x1f"）
@@ -1672,7 +1672,7 @@ static int parseIntegerText(const viola$lang$string *text, int base, viola$lang$
         return 0; /* "0x"、""、"+"等 */
     }
     /* int64范围判定：溢出抛异常（原先按LLONG_MAX/LLONG_MIN饱和，
-       见开发疑问记录223二.14） */
+       见.ai_changes/0.1/223二.14） */
     if (negative) {
         if (acc > (viola$lang$uint64)INT64_MAX + 1) {
             *overflow = 1;
@@ -1824,7 +1824,7 @@ static void intWithBase(const viola$lang$string *text, int base, viola$lang$int6
     int overflow = 0;
     if (base != 0 && (base < 2 || base > 36)) {
         /* 与CPython同一文案（实测ValueError("int() base must be >= 2 and <= 36, or 0")）。
-           原先base不在2~16时静默给0（见开发疑问记录223二.14）。 */
+           原先base不在2~16时静默给0（见.ai_changes/0.1/223二.14）。 */
         *result = 0;
         raiseConversionError(listener, "int() base must be >= 2 and <= 36, or 0");
         return;
@@ -1844,7 +1844,7 @@ static void intWithBase(const viola$lang$string *text, int base, viola$lang$int6
 
 /* float() -> float64：解析为浮点数（支持inf/nan与科学计数法）。
    失败（含"3.5abc"这类部分解析不了的形状）抛Exception，不再静默给0.0
-   （见开发疑问记录223二.14）。 */
+   （见.ai_changes/0.1/223二.14）。 */
 void viola$lang$string$float$_0(viola$lang$string *_this, viola$lang$float64 *result,
                                 viola$threads$Listener *listener) {
     _this = VIOLA_STRING_NONNULL(_this);
@@ -1876,7 +1876,7 @@ void viola$lang$string$int$_1(viola$lang$string *_this, viola$lang$uint8 base,
 
 /* 整数按base（2~36）转换为字符串（含负号），写入UTF-16缓冲区。
    10~35用'a'~'z'（小写，与CPython的hex/format口径一致；原先数字表只到'f'，
-   因为base上限是16，见开发疑问记录224二.6）。 */
+   因为base上限是16，见.ai_changes/0.1/224二.6）。 */
 static viola$lang$string *intToString(int64_t value, int base) {
     char buf[72];
     char *p = buf + sizeof(buf) - 1;
@@ -1905,7 +1905,7 @@ void viola$lang$string$fromInt$_0(viola$lang$int64 value, viola$lang$string **re
 
 /* fromInt(value, base) -> string：base的取值域与int(base)**同一套口径**——
    0或2~36（0表示十进制输出，与int(base=0)的"默认值"位置对应，
-   见开发疑问记录224二.6）；其余值一律抛Exception。
+   见.ai_changes/0.1/224二.6）；其余值一律抛Exception。
    原先base<2或>16时静默按十进制输出（与int(base)的0/2~36不对称），
    现改为与intWithBase同一套校验：非法base先写确定值（空串，所有权约定与
    正常返回完全一致：调用方读到异常后走清理路径释放它）再抛。
@@ -2038,9 +2038,9 @@ void viola$lang$string$isdigit$_0(viola$lang$string *_this, viola$lang$bool *res
     *result = stringAll(_this, isUnicodeDigit, 0);
 }
 
-/* ================= 标识符判定：C99标识符字母表（见开发疑问记录205/206一.6(b)） ================= */
+/* ================= 标识符判定：C99标识符字母表（见.ai_changes/0.1/205/206一.6(b)） ================= */
 
-/* 码点闭区间（表的元素类型；见下面的表与开发疑问记录206一.6(b)） */
+/* 码点闭区间（表的元素类型；见下面的表与.ai_changes/0.1/206一.6(b)） */
 typedef struct violaC99IdentRange {
     uint16_t start;
     uint16_t end;
@@ -2050,7 +2050,7 @@ typedef struct violaC99IdentRange {
 /* C99标识符字母表（C99附录D集合的BMP部分，闭区间，按起点升序）。
    共186个区间、34475个码点。
    本表来自 lexer.py 的 `_C99_IDENTIFIER_LETTER_RANGES`：词法层据此判定标识符
-   字符，运行库的string.isidentifier()必须与之一致（见开发疑问记录206一.6(b)）。
+   字符，运行库的string.isidentifier()必须与之一致（见.ai_changes/0.1/206一.6(b)）。
    改动需同步：先改lexer.py，再用本脚本的--emit重新生成此块（--check校验一致性）。 */
 static const violaC99IdentRange violaC99IdentifierLetterRanges[] = {
     {0x00AA, 0x00AA}, {0x00B5, 0x00B5}, {0x00BA, 0x00BA},
@@ -2122,7 +2122,7 @@ static const violaC99IdentRange violaC99IdentifierLetterRanges[] = {
    表按起点升序且区间互不重叠（由词法层的实测数据整理而来），故用二分查找。
    字符串是UTF-16码元序列，按码元判定即可：非BMP字符是两个码元、都落在代理区
    0xD800~0xDFFF，既不在表内（表的最大终点是0xD7A3），也不会与别的区间命中，
-   故非BMP字符自然为false（词法层同样不接受，见开发疑问记录205）。 */
+   故非BMP字符自然为false（词法层同样不接受，见.ai_changes/0.1/205）。 */
 static int isC99IdentifierLetter(uint16_t c) {
     int low = 0;
     int high = (int)(sizeof(violaC99IdentifierLetterRanges)
@@ -2142,7 +2142,7 @@ static int isC99IdentifierLetter(uint16_t c) {
 }
 
 /* 标识符字符（首码元与后续码元共用）：ASCII字母、下划线，或C99允许的BMP字母
-   （与lexer.py的_is_identifier_start同一规则，见开发疑问记录206一.6(b)）。
+   （与lexer.py的_is_identifier_start同一规则，见.ai_changes/0.1/206一.6(b)）。
    ASCII数字只是后续码元允许，故不在此函数内，由调用方另判。 */
 static int isIdentifierLetter(uint16_t c) {
     return isAsciiAlpha(c) || c == '_' || isC99IdentifierLetter(c);
@@ -2157,7 +2157,7 @@ void viola$lang$string$isidentifier$_0(viola$lang$string *_this, viola$lang$bool
         return;
     }
     /* 首码元须为标识符字符，后续码元还允许ASCII数字0-9——与词法层的标识符
-       规则一致（见开发疑问记录206一.6(b)）：原先只认ASCII（字母/下划线开头，
+       规则一致（见.ai_changes/0.1/206一.6(b)）：原先只认ASCII（字母/下划线开头，
        后接字母、数字、下划线），于是语言允许写进标识符的CJK等C99字母
        （如`int 中文名 = 1;`）在isidentifier里被判为false，两者矛盾。 */
     if (!isIdentifierLetter(_this->data[0])) {
@@ -2271,7 +2271,7 @@ void viola$lang$string$ljust$_0(viola$lang$string *_this, viola$lang$uint32 leng
     (void)listener;
     uint16_t fill = fillCharOf(fillChar);
     uint64_t total = (uint64_t)length > _this->length ? length : _this->length;
-    /* 分配走OOM助手（ljust/rjust/zfill三处同，见开发疑问记录207五.2） */
+    /* 分配走OOM助手（ljust/rjust/zfill三处同，见.ai_changes/0.1/207五.2） */
     uint16_t *buf = total > 0 ? (uint16_t *)viola$mallocArray(total, sizeof(uint16_t)) : NULL;
     if (_this->length > 0) {
         memcpy(buf, _this->data, sizeof(uint16_t) * _this->length);
@@ -2316,13 +2316,13 @@ static int inStripSet(uint16_t c, const viola$lang$string *set) {
 void viola$lang$string$lstrip$_0(viola$lang$string *_this, viola$lang$string **result,
                                  viola$threads$Listener *listener) {
     _this = VIOLA_STRING_NONNULL(_this);
-    /* 默认修剪集合：ASCII空白字符（与本库的isspace同一集合，见开发疑问记录215）。
+    /* 默认修剪集合：ASCII空白字符（与本库的isspace同一集合，见.ai_changes/0.1/215）。
        原先只认空格、\t、\n、\r，而isspace认\v/\f，两者口径不一致；
        CPython的str.strip()按str.isspace()判定的字符集修剪。 */
     viola$lang$string *def = viola$lang$string$fromCharString(" \t\n\v\f\r");
     viola$lang$string$lstrip$_1(_this, def, result, listener);
     /* 临时构造的修剪集合不再被持有：按引用计数释放（原先直接free，
-       既绕过计数又漏掉data缓冲区，见开发疑问记录190） */
+       既绕过计数又漏掉data缓冲区，见.ai_changes/0.1/190） */
     if (def != NULL && viola$lang$refcount_dec(&def->$refCount) == 0) {
         viola$lang$string$__del__$_0(def, NULL);
     }
@@ -2339,7 +2339,7 @@ void viola$lang$string$lstrip$_1(viola$lang$string *_this, viola$lang$string *to
         start++;
     }
     /* 取子串走subString助手：整串为空（data为NULL）且start为0时，
-       "NULL + 0"是未定义行为（--O0下会中止），见开发疑问记录207五.2 */
+       "NULL + 0"是未定义行为（--O0下会中止），见.ai_changes/0.1/207五.2 */
     *result = subString(_this, start, _this->length - start);
 }
 
@@ -2349,7 +2349,7 @@ void viola$lang$string$rstrip$_0(viola$lang$string *_this, viola$lang$string **r
     viola$lang$string *def = viola$lang$string$fromCharString(" \t\n\v\f\r");
     viola$lang$string$rstrip$_1(_this, def, result, listener);
     /* 临时构造的修剪集合不再被持有：按引用计数释放（原先直接free，
-       既绕过计数又漏掉data缓冲区，见开发疑问记录190） */
+       既绕过计数又漏掉data缓冲区，见.ai_changes/0.1/190） */
     if (def != NULL && viola$lang$refcount_dec(&def->$refCount) == 0) {
         viola$lang$string$__del__$_0(def, NULL);
     }
@@ -2374,7 +2374,7 @@ void viola$lang$string$strip$_0(viola$lang$string *_this, viola$lang$string **re
     viola$lang$string *def = viola$lang$string$fromCharString(" \t\n\v\f\r");
     viola$lang$string$strip$_1(_this, def, result, listener);
     /* 临时构造的修剪集合不再被持有：按引用计数释放（原先直接free，
-       既绕过计数又漏掉data缓冲区，见开发疑问记录190） */
+       既绕过计数又漏掉data缓冲区，见.ai_changes/0.1/190） */
     if (def != NULL && viola$lang$refcount_dec(&def->$refCount) == 0) {
         viola$lang$string$__del__$_0(def, NULL);
     }
@@ -2394,7 +2394,7 @@ void viola$lang$string$strip$_1(viola$lang$string *_this, viola$lang$string *toR
     while (end > start && inStripSet(_this->data[end - 1], toRemove)) {
         end--;
     }
-    /* 取子串走subString助手（同上，见开发疑问记录207五.2） */
+    /* 取子串走subString助手（同上，见.ai_changes/0.1/207五.2） */
     *result = subString(_this, start, end - start);
 }
 
@@ -2461,7 +2461,7 @@ void viola$lang$string$replace$_1(viola$lang$string *_this, viola$lang$string *o
     }
     /* 收集所有匹配位置 */
     uint64_t total = 0;
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     uint64_t *posList = (uint64_t *)viola$mallocArray(_this->length + 1, sizeof(uint64_t));
     uint64_t pos = 0;
     while (pos + old->length <= _this->length) {
@@ -2472,7 +2472,7 @@ void viola$lang$string$replace$_1(viola$lang$string *_this, viola$lang$string *o
             pos++;
         }
     }
-    /* count为0时一次也不替换（CPython口径，见开发疑问记录12.txt二.1的答复）：
+    /* count为0时一次也不替换（CPython口径，见.ai_changes/0.1/207.txt二.1的答复）：
        原先按手册写成"count为0时替换全部"，与CPython的"替换0次"相反，本轮改为
        与CPython一致（手册同步改写）。count大于匹配个数时替换全部匹配 */
     uint64_t replaceCount = (uint64_t)count < total ? (uint64_t)count : total;
@@ -2501,7 +2501,7 @@ void viola$lang$string$replace$_1(viola$lang$string *_this, viola$lang$string *o
     free(buf);
 }
 
-/* ================= 值到字符串的转换（x.toString()，见开发疑问记录166） ================= */
+/* ================= 值到字符串的转换（x.toString()，见.ai_changes/0.1/166） ================= */
 
 /* 无符号整数按10进制转换为字符串 */
 static viola$lang$string *uintToString(uint64_t value) {
@@ -2565,8 +2565,8 @@ void viola$lang$string$_stringToString$_0(viola$lang$string *value, viola$lang$s
     }
 }
 
-/* 容器toString里的字符串元素（数组/元组共用，见开发疑问记录263的
-   67.txt二.4/二.9答复）：单引号包裹并转义，NULL按空串。转义集合：反斜杠、
+/* 容器toString里的字符串元素（数组/元组共用，见.ai_changes/0.1/263的
+   262.txt二.4/二.9答复）：单引号包裹并转义，NULL按空串。转义集合：反斜杠、
    单引号与常用的C0控制符用短转义（\\ \' \n \r \t \b \f \v \a），其余C0与DEL
    写成\xNN；U+0020..U+007E之外的码元原样保留（Viola的字符串是UTF-16，
    非BMP字符的代理对原样输出）。结果串由调用方持有。 */
@@ -2617,12 +2617,12 @@ void viola$lang$string$_quotedToString$_0(viola$lang$string *value, viola$lang$s
     *result = viola$lang$string$fromOwnedData(buf, pos);
 }
 
-/* 未定义toString的类的默认转换（见开发疑问记录175(b)/190/197）：
+/* 未定义toString的类的默认转换（见.ai_changes/0.1/175(b)/190/197）：
    返回"(类型名@地址)"（如(main.Plain@0x7ff6a1b2c3d0)）。
-   两端加圆括号：便于与普通标识符/表达式区分（见4.txt第131行对"默认转换格式"的
+   两端加圆括号：便于与普通标识符/表达式区分（见199.txt第131行对"默认转换格式"的
    答复"建议默认转换格式两端有括号，以提高可读性"）。
    不用尖括号：`<...>`在Viola中是泛型实参的书写形式，用作默认转换的结果会引起
-   混乱（见开发疑问记录196第197行对第3项的答复）。
+   混乱（见.ai_changes/0.1/196第197行对第3项的答复）。
    类的toString约定：类可以定义`fn toString() -> (string result);`，
    x.toString()按x的静态类型解析到该方法（该方法参与虚分派，见第187条）；
    未定义时用本函数，按对象的实际类型给出类型名（$vtable为NULL者退回"object"）。 */
@@ -2687,7 +2687,7 @@ void viola$lang$string$removesuffix$_0(viola$lang$string *_this, viola$lang$stri
 }
 
 /* ================= 第269轮新增：capitalize/title/casefold（CPython对齐，见
-   开发疑问记录269） ================= */
+   .ai_changes/0.1/269） ================= */
 
 /* capitalize()：首字符大写、其余小写（CPython str.capitalize口径）。与
    lower/upper/swapcase的既有口径一致只映射ASCII字母：非ASCII码点原样保留
@@ -2736,7 +2736,7 @@ void viola$lang$string$title$_0(viola$lang$string *_this, viola$lang$string **re
 /* casefold()：大小写折叠（CPython str.casefold口径的ASCII部分）。与lower一致
    只折叠ASCII字母："ß".casefold()得"ß"而CPython得"ss"、"İ"原样保留而CPython
    得"i̇"（U+0069 U+0307），属已知偏离（全量折叠需要Unicode映射表，
-   见开发疑问记录269）。空串给空串。 */
+   见.ai_changes/0.1/269）。空串给空串。 */
 void viola$lang$string$casefold$_0(viola$lang$string *_this, viola$lang$string **result,
                                    viola$threads$Listener *listener) {
     _this = VIOLA_STRING_NONNULL(_this);
@@ -2893,8 +2893,8 @@ void viola$lang$string$rpartition$_0(viola$lang$string *_this, viola$lang$string
 }
 
 /* 编码名解析与编解码层：与io.open共用io/encoding.c的fromName与一次性严格
-   转换（见开发疑问记录269三——第268轮两侧各自维护别名表曾造成口径不一致，
-   见73.txt五·D6；本轮起两者接受的编码名集合天然一致）。差别只在错误
+   转换（见.ai_changes/0.1/269三——第268轮两侧各自维护别名表曾造成口径不一致，
+   见268.txt五·D6；本轮起两者接受的编码名集合天然一致）。差别只在错误
    口径：string.encode/decode是严格转换（utf-8的孤立代理/非法字节报错），
    open的utf-8保持surrogateescape。未知编码上报LookupError
    ("unknown encoding: <名>")，与CPython的LookupError一致。 */
@@ -2914,7 +2914,7 @@ static void stringRaiseUnknownEncoding(viola$threads$Listener *listener,
 /* 构造uint8[]数组（encode的结果）：size为0时data为NULL（空数组的约定，与
    io.file.readBytes的newByteArray一致）并释放传入的缓冲区。 */
 static viola$lang$uint8$$array *newByteArray(viola$lang$uint8 *data, uint64_t size) {
-    /* 分配走OOM助手（见开发疑问记录207五.2） */
+    /* 分配走OOM助手（见.ai_changes/0.1/207五.2） */
     viola$lang$uint8$$array *arr =
         (viola$lang$uint8$$array *)viola$malloc(sizeof(viola$lang$uint8$$array));
     arr->$refCount = 1;

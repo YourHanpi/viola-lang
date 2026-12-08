@@ -1,6 +1,6 @@
 // 对象型返回值槽位同样受"隐式返回也必须已赋值"的检查：槽位未赋值时对象槽位是
 // NULL，调用方对它调用方法按NULL解引用崩溃（实测rc=0xC0000005），原先不报错
-// （见开发疑问记录220三）。判据与显式return处相同。
+// （见.ai_changes/0.1/220三）。判据与显式return处相同。
 // 期望报错：Return value r is not assigned when returning
 from viola.io import *;
 

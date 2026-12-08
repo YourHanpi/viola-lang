@@ -1,4 +1,4 @@
-// cpart类没有定义__eq__时数组不可比较（开发疑问记录261二.3）。
+// cpart类没有定义__eq__时数组不可比较（.ai_changes/0.1/261二.3）。
 // 期望报错：Method Raw261[].__eq__(Raw261[] other) is not defined
 cpart class Raw261 {
     public int32 x;

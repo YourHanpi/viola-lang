@@ -1,4 +1,4 @@
-// 泛型函数的类型实参不能省略（见开发疑问记录196）：
+// 泛型函数的类型实参不能省略（见.ai_changes/0.1/196）：
 // 期望报错：Function viola.util.functools.map is generic: explicit type arguments are required
 // (write viola.util.functools.map::<T>(...)).
 // （函数名自221二.8起按源码名给出——原先这一处手工去掉了命名空间，另一处

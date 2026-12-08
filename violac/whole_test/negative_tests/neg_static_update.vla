@@ -1,4 +1,4 @@
-// 类名不是值：`类名 => { .静态成员 = 值; }`（见开发疑问记录224二.5）。
+// 类名不是值：`类名 => { .静态成员 = 值; }`（见.ai_changes/0.1/224二.5）。
 // 该写法原先被"静态成员不可赋值"的报错**推荐**，但生成的C把类型名当表达式
 // （`$$_17->total = main$Counter->total;`）、C阶段报`unexpected type name`。
 // 期望报错：The object update form needs a value on the left of "=>"

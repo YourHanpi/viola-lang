@@ -1,6 +1,6 @@
 // 静态方法里使用`this`：静态方法没有接收者，改前生成`_this->成员`、C阶段报
 // `use of undeclared identifier '_this'`；现在在解析期报出定向错误
-// （见开发疑问记录243五·13）。
+// （见.ai_changes/0.1/243五·13）。
 // 期望报错：'this' can not be used in a static method
 public class StaticThisC {
     public int32 v;

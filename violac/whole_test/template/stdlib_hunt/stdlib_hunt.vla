@@ -1,4 +1,4 @@
-// stdlib_hunt —— 标准库矩阵（0.1；见开发疑问记录209）
+// stdlib_hunt —— 标准库矩阵（0.1；见.ai_changes/0.1/209）
 //
 // 目的：把 os.path 轮次"以 CPython 的期望值逐条比对"的方法拓展到标准库其余部分，
 // 定位编译正确性/语义缺陷并作为回归测试保留。期望值全部由
@@ -7,11 +7,11 @@
 // 会打印标签与 got/want 并以非 0 退出。随机数据由 random.seed(project_id) 生成，
 // 故同一变体号每次生成的内容一致；不同变体号的随机数与"变体专属边界用例"不同。
 //
-// 平台（见开发疑问记录46二.6"按平台切换期望"）：os.path 的期望值按**宿主平台**
+// 平台（见.ai_changes/0.1/46二.6"按平台切换期望"）：os.path 的期望值按**宿主平台**
 // 生成——Windows 用 ntpath、POSIX 用 posixpath；文件系统路径的分隔符取 os.sep
 // （生成器的 SEP_LIT/SEP_RAW）。生成器与跑板必须在**同一个平台**上跑：在 Windows 上
 // 生成、拿到 WSL 里编译运行会让 Windows 期望值被 POSIX 的正确实现判为 FAIL
-// （这正是开发疑问记录46二.6报告的症状）。语义本身分平台的地方（os.system 的
+// （这正是.ai_changes/0.1/46二.6报告的症状）。语义本身分平台的地方（os.system 的
 // 返回值、rename 覆盖、环境变量大小写、access 的uid规则、打开目录、getsize 目录、
 // listdir 的盘符相对路径）在模板里按 hunt_isWindows() 分两支，见差异 11-18。
 //
@@ -49,7 +49,7 @@
 //                 expandWithCut 及退化参数（可捕获异常与报错文本）
 //
 // 与 CPython 的有意差异（断言按手册/运行库口径写；每条都在本节说明理由）：
-//   1. viola.os 分两族口径（手册"操作系统接口"一节，见开发疑问记录209二.6、213二.5）：
+//   1. viola.os 分两族口径（手册"操作系统接口"一节，见.ai_changes/0.1/209二.6、213二.5）：
 //      ① 文件系统族在失败时抛 viola.lang.exception.Exception（可用try/catch捕获），
 //         报错文本形如"<函数> failed: <动作> '<路径>': <strerror(errno)>"（rename 带
 //         目标路径、描述符类带描述符号）：remove/rmdir/rename/mkdir/makedirs/utime/
@@ -60,7 +60,7 @@
 //         差的只是异常类。故意不抛的：write 返回 0 仍表示"成功写入 0 字节"（空串），
 //         makedirs 在目标已存在且是目录时成功，removedirs 向父目录上升途中遇到非空
 //         目录就停下（同 CPython 只把父目录那一段放进 try/except）。
-//         （lstat 自开发疑问记录210五.22起并入①，原先它与②同族。）
+//         （lstat 自.ai_changes/0.1/210五.22起并入①，原先它与②同族。）
 //      ② 仍按 0.1 的约定在失败时返回哨兵值/静默的只剩**刻意保留**的三处：
 //         isatty 给 false、access 给 false、closerange 静默——CPython 在这三处
 //         同样不抛（见 viola_libs/viola/os.vla 顶部"刻意保留"一条）。原属②的
@@ -69,7 +69,7 @@
 //         已由"给哨兵值"改成 try/catch + 文本断言。原属②的 getsize/getmtime/
 //         getatime/getctime/getEnv/listdir/fstat 自213二.5/二.13起已改为失败即抛
 //         （getEnv 只在"变量不存在"时给空串，变量名含内嵌NUL 自213二.11起也抛）。
-//      ③ viola.os.path 的文件系统查询（开发疑问记录210一.7/二.7、213二.13）：
+//      ③ viola.os.path 的文件系统查询（.ai_changes/0.1/210一.7/二.7、213二.13）：
 //         谓词族（exists/isdir/isfile/islink/ismount）吞掉一切失败给 false；
 //         取值族（getsize/getmtime/getatime/getctime/samefile）自213二.13起**任何
 //         失败都抛**——含目标不存在（ENOENT），同 CPython 的 FileNotFoundError；
@@ -87,7 +87,7 @@
 //   3. viola.math.round 是 C 的 round（四舍五入、.5 远离 0），CPython 内建 round
 //      是银行家舍入（round(2.5)==2）；手册写"四舍五入"，故按手册断言。
 //   4. viola.math 的整数族在真值超出返回类型时**抛可捕获异常**
-//      （viola.lang.exception.OverflowError，自 24.txt 二.10 起；开发疑问记录
+//      （viola.lang.exception.OverflowError，自 219.txt 二.10 起；.ai_changes/0.1/
 //      218二.5 起先是抛 Exception 基类，更早则按位宽静默回绕）：factorial(21)抛
 //      "math.factorial: 21! overflows uint64"而不是给 2^64 的回绕值，comb/perm
 //      同理（CPython 在这些输入上返回任意精度整数，本库的返回类型是
@@ -117,11 +117,11 @@
 //      POSIX 上返回**原始的 wait 状态**（"exit 3" → 768、未知命令 → 32512）。
 //      CPython 的 os.system 在两个平台上正是同一口径，故断言按平台生成。
 //  10. math.frexp 对 NaN/Inf 给出的指数：C 标准未规定（本机 CRT 给 -1），本库
-//      归一为 0，与 CPython 的 math.frexp 口径一致（见开发疑问记录209）。
+//      归一为 0，与 CPython 的 math.frexp 口径一致（见.ai_changes/0.1/209）。
 //      另：math 的域/极点错误在本库给 nan/inf 而不抛异常，已含在差异 2 里。
 //  11. rename 覆盖已存在的目标：Windows 的 _wrename 失败（目标保留，CPython 抛
 //      FileExistsError），POSIX 的 rename(2) 直接覆盖（CPython 的 os.rename 同样
-//      覆盖），故 J 节按平台分两支断言（见开发疑问记录46二.6）。
+//      覆盖），故 J 节按平台分两支断言（见.ai_changes/0.1/46二.6）。
 //  12. access 的 W_OK 对只读文件：Windows 只看只读属性（0444 → 假）；POSIX 走
 //      真实的权限检查，跑板以 root 运行时 root 绕过权限位（与 CPython 的
 //      os.access 一致），故 POSIX 分支的期望值按 getuid()==0 现取。
@@ -162,7 +162,7 @@
 from viola.io import *;
 ${IMPORTS}
 from viola.os import exit;
-// 226: min/max是重载函数，这里用**限定名**形式调用（31.txt四.2修好了
+// 226: min/max是重载函数，这里用**限定名**形式调用（226.txt四.2修好了
 // "限定名调用同参数个数的重载解析不到"的缺陷；stdlib_matrix用from-import形式，
 // 两条路径都有覆盖）
 
@@ -181,7 +181,7 @@ cpart {
 }
 
 // 注意本模板的 main 会被 runner 的 split_main_sections 拆成多个 huntSectionN
-// 函数（见开发疑问记录209），**局部变量无法跨这些函数共享**，所以不能在 main
+// 函数（见.ai_changes/0.1/209），**局部变量无法跨这些函数共享**，所以不能在 main
 // 开头声明一个bool再用到各节里（那样第一节之后的用法会报"Type isWin not found"）；
 // 也不能把判据包成 fn（cpart语句不能出现在fn里）。故各节在用到处各自取一个局部bool。
 
@@ -207,7 +207,7 @@ sq checkStr(string got, string want, string label) -> () {
     report(got == want, got, want, label);
 }
 
-// 异常文本的前缀比对：自开发疑问记录216起，`throw`抛出的异常其 what() 在消息之后
+// 异常文本的前缀比对：自.ai_changes/0.1/216起，`throw`抛出的异常其 what() 在消息之后
 // 带一行"	at <源文件> line <行号>"（抛出点位置；运行库上报的异常不带位置）。
 // 本族比较"异常消息"的地方（F_MSG_*）因此用前缀比对——期望串就是消息本身。
 sq checkStrStarts(string got, string want, string label) -> () {
@@ -256,7 +256,7 @@ sq removeQuiet(string path) -> () {
     }
 }
 
-// 清理用：removedirs 自开发疑问记录213二.5起也会在失败时抛异常（改前静默），
+// 清理用：removedirs 自.ai_changes/0.1/213二.5起也会在失败时抛异常（改前静默），
 // 而清理调用天然可能遇到"目标不存在"（上一次运行没留下残留、或叶子非空），
 // 故吞掉异常（与 removeQuiet 同理）
 sq removedirsQuiet(string path) -> () {
@@ -667,7 +667,7 @@ sq main() -> () {
         checkStr(viola.os.path.abspath(${P_WIN_ABS_LIT}), viola.os.getcwd() + ${SEP_LIT} + ${P_WIN_ABS_LIT}, "abspath joins a non-absolute name to the current directory");
     }
     // ismount 与 os.path.ismount 同一算法（abspath → splitroot → 卷名查询，
-    // 见开发疑问记录223二.13）：盘符根、UNC 根（含尾分隔符）为真；裸盘符
+    // 见.ai_changes/0.1/223二.13）：盘符根、UNC 根（含尾分隔符）为真；裸盘符
     // （"C:"）与"两个分隔符"不再是挂载点（后者是当前卷的根，故为**真**）。
     // 盘符/UNC这些形态都是 Windows 路径语法：POSIX 上它们只是含特殊字符的普通
     // 名字（posixpath 一律给假），期望值由 runner 按平台生成（见差异 16）
@@ -783,7 +783,7 @@ sq main() -> () {
     }
     check(viola.os.path.exists(${E_MISSING}) == false, "path.exists of a missing path is false");
     // 内嵌NUL：谓词族（exists/isdir/isfile/islink）按CPython口径给false不抛，
-    // 取值族仍抛（见开发疑问记录212二.10）
+    // 取值族仍抛（见.ai_changes/0.1/212二.10）
     check(viola.os.path.exists(${E_MISSING} + "\0tail") == false,
           "path.exists with an embedded NUL returns false");
     try {
@@ -885,7 +885,7 @@ sq main() -> () {
     check(viola.os.path.exists(${E_DEEP_ROOT}) == false, "renames' target tree can be removed afterwards");
     // renames 自225轮起按CPython口径清理空的源目录链（os.renames实现里的removedirs(head)），
     // 故此处不再调用removedirs：源路径已不存在，CPython 3.14下同样会抛FileNotFoundError
-    // （见开发疑问记录225标准库差分测试）。
+    // （见.ai_changes/0.1/225标准库差分测试）。
     check(viola.os.path.exists(${E_ROOT}) == false, "the whole tree is gone after renames");
 
     // ===================== F. viola.os：描述符与字节口径 =====================
@@ -1120,7 +1120,7 @@ sq main() -> () {
         check(false, "rmdir on a file throws");
     } catch (Exception exRmFile) {
         check(exRmFile.what().find("g_err/sub/a.txt") != 0xFFFFFFFF, "rmdir on a file names the path");
-        // "把文件当目录用"本轮起识别为 ENOTDIR 并上报（见开发疑问记录212二.9）
+        // "把文件当目录用"本轮起识别为 ENOTDIR 并上报（见.ai_changes/0.1/212二.9）
         check(exRmFile.what().find(${E_REASON_NOTDIR}) != 0xFFFFFFFF, "rmdir on a file reports the reason");
     }
     check(viola.os.path.isfile("g_err/sub/a.txt"), "rmdir on a file keeps it");

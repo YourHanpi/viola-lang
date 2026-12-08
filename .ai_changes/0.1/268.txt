@@ -1,0 +1,440 @@
+Viola 0.1 当前仍存在的开发疑问（第268条汇总）
+
+来源：267.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实或评估——
+  二.1 "我倾向于(c)"（没有返回值的调用在表达式位置/数据槽的统一口径）：
+        **本轮已按(c)实现**——数据槽也允许，见三.1；
+  二.2 "可以放开，void也可以放开——这不是关键字，只是()的别名"：
+        **本轮已实现**，见三.2；
+  二.3 "确认"（零成员元组的相等）：无代码改动，维持；
+  二.4 "可以未来引入真正的虚分派。如果有必要，可以加一层编译期的IR"：
+        维持编译期拒绝，虚分派列为未来特性（0.2），见二.9；
+  二.5 "确认"（方法重载+关键字实参）：无代码改动，维持；
+  二.6 标准库API面：按给定顺序实现——第一批（encoding/environ/get_pid/
+        cpu_count/relpath、io.file方法、string encode/decode/removeprefix、
+        math isclose/isqrt/exp2）本轮实现；第二批的哈希表`dict::<K,V>`/
+        `set::<E>`（函数式初版）与`format`自由函数本轮实现，`string.format`
+        的方法语法糖待定，见三.5–三.9、三.13/三.14与二.1/二.2；
+  二.7 "可以"（8.3短名正式覆盖）：**本轮已实现**，见三.10；
+  二.8 "可以"（`() x = [];`/`()[] xs = ();`定向文案）：**本轮已实现**，见三.4；
+  二.9 "尽可能收紧，如果难以实现则维持现状"（类头错误恢复）：**本轮已收紧**，
+        见三.11；
+  二.10 "可以"（无锁队列/别名分析/RC下沉仍为0.2）：无代码改动。
+汇总日期：2026-11-27（本地 master；仅本地，未推送远程）。
+本轮改动清单见文末"附"；带语义决定的改动见"三"；本轮探索与覆盖测试发现
+的缺陷清单见"五"，代码注释中指向该清单的引用写作"开发疑问记录268五·D1"等。
+（探针目录 scratch_* 均不入库。）
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接 267.txt 一与本轮新记录）
+
+267.txt 一的条目中，本轮**状态有变化**的是：
+  - T31 void/`()`与泛型实例化的边界：`void`成为`()`的完整别名（72二.2），
+    数据变量/字段/模块级变量/别名/形参/有名返回项全部放开；"没有返回值"
+    仍只能写成不带名字的独立返回项。见三.2。
+  - T37 void的非对称：**已消除**。`void x;`、`public void v;`、
+    `using V = void; V x;`、`fn f(void x)`、`-> (void r)`全部合法。
+  - T41 没有返回值的调用在表达式位置的口径：**已统一到(c)**（数据槽也允许，
+    调用按语句执行、槽位写NULL）。见三.1。
+  - T42 `()`作形参/具名返回项：**已放开**（`void`写法也放开）。见三.2。
+  - T43 零成员元组的相等：确认，无代码改动。
+  - T44 泛型抽象方法经接口/抽象静态类型调用：维持编译期拒绝；真正的泛型
+    虚分派（可加编译期IR）列为未来特性。见二.9。
+  - T46 os.replace/splitdrive：已完成（上轮）；本轮补os.path.relpath等。
+  - T47 `() x = [];`/`()[] xs = ();`诊断：**已给定向文案**。见三.4。
+  - T48 探针证据：本轮为scratch_M268/与$CLAUDE_JOB_DIR/tmp/probes_*。
+
+267.txt 一列举的其余条目（38一.*、41一.*、42一、43–47一、新·24x–新·267
+各条）本轮**无状态变化**，按原文保留。与本轮工作直接相关的几条另注：
+  - 38一.1 viola.io.open的encoding未生效（0.2）：**本轮已实现**（见三.7），
+    平台/编码面与错误族的残余问题见二.6。
+  - 38一.18 标准库API面清单：本轮补了第一批；剩余项见二.7。
+  - 38一.29 路径字符串仍按WTF-8：不变（encoding只作用于文件内容）。
+  - 47一.42 差分电池缺口：本轮为math/string/os新增了CPython差分（见四）。
+  - 新·254·A/新·255·B 前向调用数据流漏报：不变（0.2）。
+  - 新·255·H 标准库API面缺口：本轮补第一批，剩余见二.7。
+  - 新·267 遗留：`T x = nov();`（泛型数据槽）仍在模板期拒绝，见二.3；
+    `() a, () b = nov();`多目标仍拒绝，见二.4。
+
+本轮新记录（观察/待定）：
+  T49 泛型数据槽的"没有返回值的调用"：`fn f::<T>(){ T x = nov(); }`在模板期
+      按"目标不含空元组类型"拒绝，实例化为T=()时本可合法（与上轮O8的
+      `T x = ();`同一类边界）。是否按实例化推迟判定？见二.3。
+  T50 多目标`() a, () b = nov();`：本轮按"零个返回值没有可解包的成员"拒绝。
+      是否应把调用当语句执行、给每个空元组目标写NULL？见二.4。
+  T51 `auto x = nov();`：按(c)推断为`()`并写NULL（调用执行一次）。确认？见二.5。
+  T52 `os.environ`不是映射对象：本库尚无dict，本轮实现为静态方法
+      `get/has/set/unset/keys`，缺失给空串、无索引/迭代/`in`。见二.6。
+  T53 `open`的encoding：本轮实现平台/编码清单；二进制模式与encoding并存的
+      口径、部分多字节读的增量解码、解码错误族（无UnicodeError）见二.6。
+  T54 `readline`/`readlines`不做换行翻译（`\r\n`原样保留）、size按字节计：
+      与CPython文本模式不同，属已知偏离。见二.8。
+  T55 `string.encode/decode`的错误族是ValueError（无UnicodeError族），
+      编码别名只收utf-8/ascii/latin-1的常见写法。见二.9。
+  T56 哈希表/string.format：见三.5–三.9与二.1/二.2；dict/set的形态与性能
+      取决于答复。
+  T57 `os.getpid`命名（72二.6写的是get_pid；CPython与既有测试用getpid）、
+      `cpu_count`无法确定时给0（CPython给None）。见二.10。
+  T58 类头错误恢复只在更新式`=>`/赋值`=`处停止扫描；其它表达形状前的`{`
+      是否也要收紧？见二.11。
+  T59 本轮探针证据保留在scratch_M268与$CLAUDE_JOB_DIR/tmp（不入库）。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1.【中·架构】`dict::<K,V>`/`set::<E>`的形态：调查结论是当前编译器没有
+    泛型类的原生方法（实例C名是`dict__N`，手写C无法覆盖），也没有运行库的
+    通用hash/equal/release；可行的两条路是
+    (a) **编译器内建容器**（像数组那样按实例生成结构体/方法/析构/hash/相等，
+        可变、O(1)均摊、正确的逐元素引用计数；工作量大，需改symbol/
+        expression/project多个位置）；
+    (b) **纯Viola函数式哈希表**（新`viola.util.hashmap`，用`K[]`/`V[]`+
+        `uint64[] hashes`+`uint8[] states`开放寻址；每次修改返回新对象，
+        用户提供`(K)->(uint64)`哈希回调，相等用泛型体里的`==`；受限于
+        数组不可变与泛型类方法不做TCO，插入/扩容有明显的复制开销）。
+    本轮已按(b)做出可用的初版（`viola.util.hashmap`，探针77/77，见三.13与
+    四.13）；请确认是保留(b)作为0.1的过渡、把(a)列为0.2目标，还是直接
+    投入(a)。
+    ↑考虑直接投入(a)，但如果条件不成熟，可以暂缓。
+ 2.【中·API】`string.format`：由于dict的C结构体按实例命名，native的string
+    方法无法接收`dict::<string,string>`；可行方案是
+    (a) 先提供自由函数
+        `fn format(string template, string[] args, dict::<string,string> kwargs)
+         -> (string result)`（`{}`位置、`{name}`关键字、`{{`/`}}`转义；
+        缺失键抛LookupError，因无KeyError族）；
+    (b) 编译器把`s.format(args, kwargs)`重写为该自由函数（像数组slice那样），
+        保持用户写法；
+    (c) 等(a)的容器与编译器内建dict后再做原生方法。
+    优先哪条？见二.1的答复一起给出即可。
+    ↑按(a)处理，但如果条件不成熟，也可以暂缓。
+ 3.【低·口径】泛型数据槽的void调用：`fn f::<T>(){ T x = nov(); }`在模板期
+    被拒（判据看目标的静态类型不是空元组），实例化T=()时本可合法。是否要
+    按实例化推迟判定（需要在实例化副本上复查，且模板渲染不能写出坏C）？
+    ↑可以先不做，未来引入泛型特化时再做。
+ 4.【低·口径】多目标`() a, () b = nov();`：零个返回值没有可解包的成员，
+    本轮拒绝；也可以解释为"调用执行、每个空元组槽写NULL"。维持拒绝还是
+    给每个目标写NULL？
+    ↑维持拒绝。如果想要这么写，返回类型应当为`((), ())`。
+ 5.【低·口径】`auto x = nov();`：本轮推断为`()`、调用执行一次、x为NULL
+    （72二.1(c)的延伸）。确认？若不希望auto参与，改为与`int32 x = nov();`
+    同一条拒绝文案。
+    ↑确认。
+ 6.【中·API/口径】`os.environ`：当前是静态方法命名空间
+    `viola.os.environ.get/has/set/unset/keys`（缺失给空串，has区分存在；
+    每次读写当前进程环境，不是启动快照；无索引/迭代/`in`/`get(key,default)`）。
+    这是dict落地前的过渡；是否接受？还是希望先只提供`getEnv`+`putenv`+
+    `unsetenv`式的函数，等dict后一次性做映射对象？
+    ↑可以先做dict，如果dict不成熟，则暂缓。
+ 7.【低·API】标准库剩余API面（72二.6的第三批）：encoding/environ/getpid/
+    cpu_count/relpath、file方法、string三方法、math三函数已在本轮实现；
+    剩余项（io.file的truncate/fileno、string的capitalize/title/center/
+    casefold/format/partition/translate、math的copysign/isclose之外的
+    fsum/isqrt之外的cbrt/expm1/nextafter/ulp、os.scandir/walk/environ快照、
+    序列化模块）下一轮优先补哪些？序列化模块是否仍按"利用编译的中间代码"
+    的方向？
+    ↑可以把前置条件成熟的都补上。序列化模块可能需要构思一下，你可以先提出一个方案，在我审阅之后，如果可行则实施。
+ 8.【低·口径】`readline`/`readlines`不做换行翻译（`\r\n`原样保留），
+    `readline(size)`按字节计；与CPython文本模式不同。是否要在encoding落地
+    的同时补通用换行翻译（需要区分text/binary模式与行结束状态）？
+    ↑可以。
+ 9.【低·口径】`string.encode/decode`：错误族是ValueError（本库无
+    UnicodeError族），未知编码是LookupError；编码名只收utf-8/ascii/latin-1
+    的常见别名。是否要引入UnicodeError族（需要在exception.vla/runtime.h/
+    symbol.py扩展）或扩大别名表？
+    ↑考虑引入UnicodeError。另外，考虑使用操作系统库（Windows/Unix）来扩大可用的编码名。
+10.【低·API】`os.getpid`（CPython名，既有测试也用此名；72二.6写作get_pid）
+    与`os.cpu_count`无法确定时给0（CPython给None）——确认命名与哨兵值？
+    ↑可以。
+11.【低·诊断】类头错误恢复本轮只在遇到更新式`=>`/赋值`=`时停止（72二.9
+    "尽可能收紧"）；`class C`后跟`(`/`[`/字面量等其它表达形状的`{...}`仍可能
+    被当类体吞掉。是否要把停止集合扩大到"任何不可能出现在类头与`{`之间的
+    记号"（更激进，可能影响既有级联诊断）？
+    ↑尽可能这么做，但优先级不高。如果你认为实现很难，可以回退到现状。
+12.【低·0.2】无锁任务队列、编译期别名分析与RC下沉、泛型抽象方法的真正
+    虚分派（可加编译期IR）：仍为0.2，是否维持？
+    ↑维持或提前均可，优先级稍高于上一条。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **没有返回值的调用可以写进空元组数据槽**（72二.1答复(c)"我倾向于(c)"）：
+    - 判据：被调方声明零个返回值（`is_void_call_expression`）；目标是**单个
+      能容纳空元组的数据槽**——显式`()`/`void`类型，或`auto`（按值推断为
+      `()`）。此时调用按语句执行（不设返回值目标），槽位写NULL：
+      `() x = nov();`、`auto x = nov();`、`() x; x = nov();`、
+      `public static () s = nov();`、`async () x = nov();`、
+      `async auto x = nov();`、`() r = nov()`（返回槽/成员槽同样适用）、
+      函数值间接调用同样适用。
+    - 非空目标（`int32 x = nov();`、`int32 x; x = nov();`）与多目标
+      （`() a, () b = nov();`）仍拒绝，文案带"or declare the variable with
+      type '()'"。
+    - 表达式位置（实参、元组/数组字面量元素、对象更新成员值、接收者、
+      `==`/`!=`操作数）维持原来的"按空元组值NULL"口径；泛型数据槽
+      `T x = nov()`仍在模板期拒绝（见二.3）。
+ 2. **`void`成为`()`的完整别名**（72二.2的答复）：
+    - 前端：`void x;`、`public void v;`、模块级`void g;`、`using V = void;
+      V x;`不再报"不能作数据变量类型"；`fn f(void x)`是普通的空元组形参；
+      返回表里`-> (void r)`是**有名字**的空元组返回槽，可与其它项并存；
+      不带名字的`-> (void)`仍是"没有返回值"的独立标记（必须唯一，
+      `-> (void, int32 x)`仍报混写）；`fn f(void)`因缺形参名按普通语法错误。
+    - 后端：删除`check_void_parameter_types`/`check_void_return_types`/
+      `check_void_variable_type`三处判据及其调用；闭包声明同样放开。
+    - 泛型数据槽、函数类型、复合位置、抽象/接口方法的有名void返回项都按
+      普通空元组类型走。
+ 3. **`()`值/泛型的既有语义**：零成员元组NULL槽位与`()`字面量相等（确认，
+    无改动）；单个`()`返回项的泛型调用取返回槽位（上轮已修）。
+ 4. **定向诊断**（72二.8的答复"可以"）：
+    - `() x = [];`报
+      `Can not initialize a value of type () with the empty array literal:
+      a zero-member tuple has no elements (write an array type instead,
+      e.g. `()[] a = [];`).`
+    - `()[] xs = ();`报
+      `Can not initialize an array with the empty tuple value (): an empty
+      tuple is not an array (write an array literal instead, e.g.
+      `()[] xs = [];`).`
+    - 赋值语句的同形（`()[] xs; xs = ();`）同一条文案。
+ 5. **标准库第一批（math）**（72二.6）：新增`math.isclose`（CPython口径，
+    默认`rel_tol=1e-09`/`abs_tol=0.0`，负公差抛ValueError）、
+    `math.isqrt(int64) -> uint64`（负数抛ValueError，逐位恢复法）、
+    `math.exp2`。`$async`包装已生成。
+ 6. **标准库第一批（string）**（72二.6）：新增`removeprefix`/`removesuffix`、
+    `encode()/encode(encoding) -> uint8[]`、静态`string.decode(data[,
+    encoding]) -> string`；支持utf-8/ascii/latin-1（含常见别名，大小写
+    不敏感），未知编码LookupError，非法输入ValueError（CPython形状文本）。
+    utf-8编码严格（孤立代理报错）；文件读写的UTF-8往返仍用surrogateescape。
+ 7. **标准库第一批（io/file）**（72二.6）：新增`file.seek/tell/flush/close/
+    readline/readlines/writelines`；关闭幂等，关闭后所有操作抛
+    `ValueError: I/O operation on closed file.`；非法whence抛ValueError；
+    不可定位流的seek抛OSError；readline按字节读、包含行尾、EOF给空串、
+    无换行翻译。`open`的encoding参数本轮实现（见三.8）。
+ 8. **标准库第一批（os/os.path）**（72二.6）：新增`os.getpid`（CPython名）、
+    `os.cpu_count`（无法确定给0）、`os.path.relpath`（CPython ntpath/
+    posixpath口径；空path/跨驱动器抛ValueError；默认start "."）、
+    `os.environ`静态方法（get/has/set/unset/keys；每次读写当前进程环境；
+    缺失给空串）。Windows的`getEnv`改用`GetEnvironmentVariableW`，与
+    `environ.set`看到同一份环境。
+ 9. **`open`的encoding参数生效**（72二.6）：按编码名解析为平台编解码器，
+    打开时未知编码抛LookupError；字符串读写按文件编码转换，readBytes/
+    writeBytes保持原始字节；默认utf-8保持既有surrogateescape口径。
+    具体平台编码清单与错误口径见四/五（实现报告）。
+10. **8.3短名正式覆盖**（72二.7的答复"可以"）：新模板`regress268`用
+    `GetShortPathNameW`取真实8.3短名，断言`realpath(short)`与
+    `realpath(long)`一致；非Windows或8.3关闭时打印skip并跳过断言。
+11. **类头错误恢复收紧**（72二.9的答复"尽可能收紧"）：
+    `__skip_class_header_and_body`在扫描类体时遇到更新式`=>`或赋值`=`即停止，
+    不再把后续模块级更新式的`{...}`当作类体吞掉。类头正常、类体存在时
+    （如多父类报错）仍跳过整个类体。
+12. **CACHE_VERSION → viola-0.1-alpha2-cache-71**（前端接受/拒绝、表达式
+    切片、生成C的空元组槽位与函数签名均有权重改动）。
+13. **哈希表初版**（72二.6的第二批）：新增`viola_libs/viola/util/hashmap.vla`
+    （`import viola.util.hashmap;`）：泛型`dict::<K,V>`与`set::<E>`，
+    **函数式/不可变**（每次修改返回新对象）；开放寻址线性探测+墓碑；
+    容量2的幂最小16、负载>3/4翻倍重建；键用语言的`==`比较，哈希由调用方
+    传入（`hashString`/`hashInt64`/`hashBool`或自定义`(K)->(uint64)`）；
+    `put/get/has/remove/length/keys/values/toString`与
+    `newStringDict::<V>`等工厂；`set`是`dict::<E,bool>`的委托包装。
+    已知限制：O(capacity)复制（n次插入约O(n²)）、探测顺序而非插入顺序、
+    `get`缺失给V零值、无`Hashable`接口/SipHash/内建字面量/索引语法。
+    探针77/77通过（含40+键扩容、常数哈希强制冲突、int64/bool键、异步）。
+    是否保留该初版并另立编译器内建容器为0.2，见二.1。
+14. **格式化函数初版**（72二.6）：新增`viola_libs/viola/util/format.vla`的
+    `format(template, string[] args[, dict<string,string> kwargs])`：
+    `{}`按位置、`{0}`显式下标、`{name}`关键字、`{{`/`}}`转义；缺位置参数
+    IndexError、缺关键字LookupError、孤立花括号ValueError；自动/显式编号
+    混用按CPython规则拒绝。两个公共函数是`sq`而非`fn`（`fn`体不允许`throw`，
+    且会丢弃未使用的调用）。`string.format`方法形式的编译器重写未做
+    （见二.2）。初版不支持`!r`/`!s`转换、`:格式说明`、属性/下标访问
+    （遇到抛ValueError，属有意限制）；实参固定为string[]。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+1. 单元：`python violac/unit_test/run_test.py` → **8/8 PASS**（约376条；
+   test_global_parser 118、test_lexer 88、test_expression_parser 76、
+   test_compiler_vm 76、test_cache_lock 7、test_class_type_info_layout 5、
+   test_debug_invariants 2、test_platform_conformance 4）。新增/改写的
+   用例：void作数据变量接受、void/`()`作形参与有名返回项接受、裸`void`形参
+   仍按语法错误拒绝、类头错误恢复在`=>`/`=`处停止。
+2. 声明一致性：`build_tools/lib_tools/check_runtime_decls.py` 通过（310条
+   声明、native_async 新鲜、ClassTypeInfo 布局13处/8字段）；平台一致性
+   `check_platform_conformance.py` 通过（getpid/cpu_count/relpath/environ
+   已从0.2清单移除）。
+3. 负向：**331/331 PASS**。删除19个已合法的用例（2个void有名返回项 +
+   17个void数据变量/形参/调用初值/别名）；新增neg_void_assign_nonempty、
+   neg_void_multi_target、neg_empty_tuple_to_array、neg_empty_array_to_void、
+   neg_static_void_bad_target；neg_void_param_bare改用"缺形参名"文案。
+4. 增量：`run_incremental_test.py` PASS（19模块跳过路径、跨模块泛型/元组/
+   异步包装/数组toString/元组相等）。
+5. 编译冒烟：对全部81个模板族的`*_0`工程做只编译扫描（Viola→C，不链接）
+   **81/81 通过，0 CompilerException**（含新族regress268/newapi268）。
+6. 整体套件：640个模板工程（80族×8；newapi268的8个重工程暂不并入分片）
+   + runtime_test_project = **641工程**，8分片（tag M268suite，--O0）：
+   分片工程数/通过数 78/77、81/81、79/79、86/86、66/66、88/88、86/86、
+   77/77；首轮 **640/641 PASS**，唯一失败 `object_update_0` 是满载下
+   `_heapwalk` 阈值偶发（五·O11），用最终运行库单独复跑 **3/3 PASS**。
+   newapi268的8个工程因hashmap/format编译代价单独运行 **8/8 PASS**
+   （变体0含hashmap/set/format完整覆盖）。合计649工程全部有效通过。
+   注：string编码别名对齐是在套件运行后期合入的，运行库对象缓存因内容哈希
+   变化重建过一次；该改动只扩大编码名接受面、不改变既有编码路径，且已由
+   单独探针与CPython差分覆盖。
+7. WSL gcc 15.2 e2e：**4/4**（ASan电池开始前试跑 classes_0、exceptions_0、
+   generics_0、io_0 全PASS；随后资源改为同一批14工程的ASan全集，见下条；
+   ASan全集即包含这些工程的完整编译/运行）。
+8. WSL ASan/LSan：**14/14 CLEAN**（tag asan268，`gcc -fsanitize=address`，
+   ASAN_OPTIONS=detect_leaks=1:exitcode=99；14个工程副本：classes_0、
+   exceptions_0、generics_0、io_0、newapi268_0/1、os_path_test_0、os_test_0、
+   regress268_0..2、runtime_test_project、stdlib_edge_0、strings_0；
+   ASAN-RC=0、0 FAIL、零泄漏/越界，含hashmap/format与encoding路径）。
+9. CPython差分子会话（diff268，CPython 3.14）：7个探针共**1538例全部
+   通过**——`isclose` 305、`isqrt` 267、`exp2` 223（含4个上溢
+   OverflowError，修复后复跑0差异）、`encode/decode` 274、
+   `removeprefix/removesuffix` 270、`relpath` 143（初次26处为探针cwd与
+   被测进程cwd不一致，修正后0差异）、file方法53+os健全性3。另发现并修复
+   string与open的编码别名口径不一致（五·D6）；encoding子会话另有Windows
+   探针70/70、io_0模板67/67、WSL POSIX探针25/25。
+10. regress268（8变体、约50条断言）：**8/8 PASS**——void别名（局部/字段/
+    静态/模块级/别名）、`void`/`()`形参与有名返回项、方法/闭包/函数类型/
+    抽象虚分派、答复(c)的声明/auto/赋值/静态/异步数据槽、表达式位置、
+    8.3短名realpath。
+11. newapi268（8变体）：**8/8 PASS**。变体1–7覆盖math/os/string/file/
+    encoding及异步调用；变体0另含hashmap/set/format完整覆盖，因编译代价
+    单独运行（见五·O10），PASS。
+12. 探针与证据（不入库）：分片日志与探针日志保留在
+    violac/whole_test/scratch_M268/（suite logs、newapi logs、prebuild）；
+    $CLAUDE_JOB_DIR/tmp 下的一次性探针/编译产物在收尾时已清理
+    （hashmap/format/encoding/diff 探针结果已写入本节）。
+13. 哈希表初版探针**77/77**（字符串40+键扩容、常数哈希强制冲突、int64/
+    bool键、删除/墓碑、set、异步、不可变性）；format初版探针**61/61**
+    （27项成功结果由CPython str.format独立生成，34项错误族/文本对照）。
+    两模块均由hashmap子会话在独立worktree中构建并自测。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索与覆盖测试发现的缺陷清单（编号 268.x 与 D/H/E）
+
+**已修（编译器/运行库）**
+ D1【中·CPython对齐，差分测试发现】`math.exp2`上溢返回inf，而CPython的
+    math.exp2抛`OverflowError("math range error")`（实测`exp2(1024)`、
+    `exp2(1025)`、`exp2(2000)`、`exp2(1e308)`；差分探针diff268/exp2）。
+    修复：判据为"输入有限、结果为inf"（本机UCRT的exp2上溢**不置errno**，
+    实测exp2(1024)=inf且errno=0，故不能照抄gamma的errno判据），抛
+    OverflowError("math range error")；下溢返回0.0，±inf/nan输入原样穿过；
+    文本与CPython一致。见math.c/ math.vla。其余exp/exp2口径差异（exp(800)
+    仍给inf）是既有文档化偏离，不在本条。
+ D2【中·预存在，os子会话发现】Windows的`os.getEnv`走`_wgetenv`的CRT副本：
+    `os.environ.set`/`unset`改写进程环境后，`getEnv`仍读到旧值/已删除的值。
+    修复：Windows侧统一改用`GetEnvironmentVariableW`（与environ的读写同一
+    来源）；POSIX不变。
+ D3【中·预存在，file子会话发现】文件关闭后`read`/`readBytes`静默返回空、
+    `write`继续尝试；且`close`只是析构路径，重复关闭/关闭后操作没有统一
+    错误。修复：`fp == NULL`即已关闭，`close`幂等，关闭后所有流操作抛
+    `ValueError("I/O operation on closed file.")`；析构不重复关闭。
+ D4【高·预存在，encoding子会话发现】`io.open`的`encoding`参数被完全忽略
+    （`(void)encoding`，文本读写固定UTF-8+surrogateescape），非UTF-8文件
+    静默读写错误。修复：新增`viola/io/encoding.c`（编码名解析、UTF-8/
+    UTF-16/单字节/Windows代码页转换、限长读取的增量解码状态），file结构体
+    增加编码字段，open时未知编码抛LookupError，文本读写按编码转换；
+    readBytes/writeBytes保持原始字节；默认utf-8行为不变。
+ D5【中·API缺口，file子会话】`file`只有`__new__`/`__del__`，CPython常用的
+    seek/tell/flush/close/readline/readlines/writelines缺失。本轮补齐（含
+    主线程串行化请求、关闭状态、非法whence、不可定位流seek的OSError）。
+ D6【低·API一致性，差分测试发现】`string.encode/decode`的编码名只认6种
+    拼写（utf-8/utf8/ascii/us-ascii/latin-1/iso-8859-1），而同一轮新增的
+    `open`解析器认更宽的一组；CPython对`utf_8`/`latin1`/`cp65001`等别名
+    都接受。修复：string侧改为与`open`相同的归一化（大小写、'_'/'.'/空格
+    按'-'）并补齐utf-8/ascii/latin-1的常用别名；两者对这三种编码之外的名字
+    仍按各自API面处理（string侧LookupError；open侧按平台编码表）。
+
+**观察/记录（不修/待定）**
+ O1【低】`readline`/`readlines`不做换行翻译、`readline(size)`按字节计
+    （见二.8）。
+ O2【低】`string.encode/decode`的非法输入抛ValueError而非UnicodeError族
+    （本库尚无该族）。编码别名已与`open`的解析口径对齐（大小写不敏感，
+    '_'/'.'/空格按'-'，覆盖CPython对utf-8/ascii/latin-1的常用别名；
+    差分测试发现两处原先不一致，见五·O2与二.9）；codepage/utf-16名字
+    在string的encode/decode上仍是LookupError（其API面只声明三种编码）。
+ O3【低】`os.environ`是静态方法而非映射对象（无索引/迭代/in/get默认值），
+    依赖尚未落地的dict（见二.6）。
+ O4【低】`os.cpu_count`无法确定时给0（CPython给None）；`getpid`命名按
+    CPython/既有测试（72二.6写作get_pid）（见二.10）。
+ O5【低】哈希表初版的性能/顺序/缺失键零值等限制（见三.13）；编译器内建
+    可变容器仍是0.2目标。
+ O6【低】`string.format`方法语法糖未接入编译器；先提供
+    `viola.util.format.format`自由函数（见二.2）。
+ O7【低】`T x = nov();`（泛型数据槽）仍在模板期拒绝（见二.3）；
+    `() a, () b = nov();`多目标仍拒绝（见二.4）。
+ O8【低】类头错误恢复只在`=>`/`=`处停止（见二.11）。
+ O9【低】原有0.2项与已知边界按267.txt一保留。
+ O10【中·性能】导入`viola.util.hashmap`/`viola.util.format`会让Viola→C阶段
+    显著变慢（子会话单项目实测约4.5分钟；本机8个newapi工程并发时在
+    scratch_runner的900秒上限内未完成）。因此完整哈希表/format测试只放在
+    newapi268的变体0，其余7个变体不导入它们；即使如此，变体0也建议单独
+    运行（不要与多分片套件并发）。根因是函数式初版的大量泛型实例化与
+    数组复制；编译器内建容器是0.2的性能解法（见二.1）。
+ O11【低·测试稳定性】整套测试（8分片满载）中`object_update_0`的
+    "literal members do not leak per call"偶发一次失败（`_heapwalk`的
+    存活字节阈值 `d2 < 32768`；同族其余变体全过）。用最终运行库单独复跑
+    3次均通过；判定为满载/堆布局导致的既有测量噪声（该阈值与`_heapwalk`
+    口径的已知脆弱性见开发疑问记录213二.15、262相关记录），非本轮语义
+    改动引入。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：删除check_void_parameter_types/check_void_return_types/
+  check_void_variable_type及其调用（void成为`()`的完整别名，三.2）；
+  TupleTypeName.written_void只留作出处标记。
+- backend/definition.py：闭包声明的空元组形参/返回项判据删除。
+- backend/statement.py：`_empty_tuple_accepts_void_call`/
+  `_empty_tuple_to_array_error`；DeclStmt/AssignStmt的_void_call_to_slot
+  （调用按语句执行、槽位写NULL、不设返回值目标、旧值归还）；`() x = [];`/
+  `()[] xs = ();`定向诊断（三.1/三.4）。
+- backend/expression.py：`convert_array_argument`对空元组目标的定向诊断。
+- backend/compiler_vm.py：静态属性初值为void调用时按声明类型放行/拒绝。
+- frontend/global_parser.py：void作数据变量/形参/有名返回项（含`void r`的
+  前瞻判定，`-> (void)`仍是独立无返回标记）；__skip_class_header_and_body
+  在UPDATE/ASSIGN处停止（三.11）。
+- utils/file_marks.py：CACHE_VERSION → viola-0.1-alpha2-cache-71。
+- unit_test：global_parser新增void接受/有名返回项/类头恢复用例。
+
+运行库（viola_libs）
+- math.vla/math.c：isclose/isqrt/exp2（exp2上溢OverflowError，五·D1）。
+- lang.vla/lang/string.c/lang/string.h：removeprefix/removesuffix/
+  encode/decode（含严格UTF-8、ascii/latin-1、错误族）。
+- io.vla/io/file.c：seek/tell/flush/close/readline/readlines/writelines；
+  关闭态与错误口径。
+- io/encoding.c、io/encoding.h（新增）：编码名解析、UTF-8/UTF-16/ascii/
+  latin-1/Windows代码页转换、限长读取的待续字节；runtime.h给
+  viola$io$file增加encoding/pendingLength/pendingBytes字段。
+- os.vla/os.c：getpid/cpu_count/environ静态方法/原生助手；getEnv改为
+  GetEnvironmentVariableW（五·D2）。
+- os/path.vla/os/path.c：relpath。
+- util/hashmap.vla（新增）、util/format.vla（新增）：dict/set函数式初版与
+  format自由函数。
+- native_async.c：重新生成（310条声明）。
+- runtime_cache.py/build_driver.py/run_full_test.py：运行库源文件12→13
+  （encoding.c）；gen_async_wrappers.py：RUNTIME_INTERNAL_FIELDS新增file字段。
+
+构建/检查工具
+- check_platform_conformance.py：getpid/cpu_count/relpath/environ移出0.2
+  清单，plain class计入模块级名字。
+
+手册与语法
+- manual_zh.md：void全别名与数据槽(c)、8.3覆盖、math/os/string/file/
+  encoding/hashmap/format各节；第268轮口径变更小节。
+- grammar_zh.md：B5改写、B28新增。
+
+测试与模板
+- negative_tests：删除11个已合法用例，更新neg_void_param_bare文案，新增
+  neg_void_assign_nonempty/neg_void_multi_target/neg_empty_tuple_to_array/
+  neg_empty_array_to_void/neg_static_void_bad_target。
+- regress268 + template_runner/regress268.py：新模板族（8变体）。
+- newapi268 + template_runner/newapi268.py：新模板族（8变体）。
+- unit_test/src/test_global_parser.py：void/类头恢复用例。
+
+探针与证据（不入库）
+- scratch_M268/、$CLAUDE_JOB_DIR/tmp/{probes_void*, probes_math,
+  enc_merge_probe, merged_probe, os_probe_main, dict268_agent,
+  diff268_probe, ...}。
+
+提交
+- 本轮提交：a6357c5（仅本地 master，未推送远程）。

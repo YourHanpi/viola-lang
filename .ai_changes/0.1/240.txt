@@ -1,0 +1,410 @@
+Viola 0.1 当前仍存在的开发疑问（第240条汇总）
+
+来源：239.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实——二.1"维持现状"
+      （不引入null字面量；手册"字面量"一节已写明"没有null字面量"）、二.2"可以"
+      （单个auto目标在值为元组时推断整元组；`auto tup = (1, "a");`的文案改为提示
+      写显式元组类型）、二.3"可以这么做"（auto别名重载/泛型函数的定向文案）、
+      二.4"需要修"（模块级auto带真实位置报`'auto' is only allowed for local
+      variables with an initializer.`）、二.5"可以"（单实参调用的"字面量类型即形参
+      类型"优先，方法与函数、位置与关键字都覆盖；实参是变量/无恰等候选时维持歧义）、
+      二.6"可以"（`Method not found`与`No matching overload`的报文带出关键字实参）、
+      二.7"可以统一为后者"（零值接收者+零值下标统一为"接收者先报"）、二.8"可以"
+      （"未在发现趟登记"的警告写入手册"泛型"一节，列为已接受现象）。
+      另：239.txt末尾"另外"段的工具链改造已办——`violac/src/main.py`恢复可用并新增
+      `build`/`run`子命令（`VIOLA_HOME`未设置时自动指向仓库自带的`viola_libs`；
+      原先直接运行报`viola.io is not a valid module path.`），`viola_libs/build.py`
+      重写为"提前编译运行库"的脚本（对象缓存供前者直接链接）。
+汇总日期：2026-10-06（本地master提交：4d24278；仅本地，未推送远程）。
+（240.txt与探针目录均不入库：`开发疑问记录/`与`violac/whole_test/scratch_*/`都在
+.gitignore里。）
+本轮改动清单见文末"附：本轮改动清单"；其中带有语义决定的改动另见"三"。
+本轮探索性测试与覆盖测试发现的缺陷清单见"五"，本轮代码注释中指向该清单的引用写作
+"开发疑问记录240"。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接239.txt与本轮新记录）
+
+本节的编号沿用 239.txt 一（删去其中已解决的条目），状态有变化的条目在开头标注。
+
+ 1. 【38一.1】`viola.io.open`的`encoding`参数仍未生效（推迟到0.2）。
+ 2. 【38一.2】线程相关、0.1已接受的语义：(b)`retireIdleTopOne`刻意不释放退役线程
+    对象；(c)`reportPendingExceptions`的等待仍无上限。
+ 3. 【38一.3】tuple/数组的其它类型检查缺口未穷举。本轮又覆盖了若干族（泛型自嵌套
+    实例、继承方法表、finally内就地构造异常、多返回值尾递归、标准库广泛对照），
+    仍有未穷举面（本轮三份探索报告见五）。
+ 4. 【38一.4】`TupleRef.optimize`的同层二倍下降风险：当前形状下未触发。
+ 5. 【38一.5】磁盘/缓存：本轮跑板中C:盘空闲约40GB；`AppData\Local\zig`（全局编译
+    缓存，本轮实测**35.8GB**）与VS安装器缓存`AppData\Local\Temp\nx11pzln`均未删。
+    `CACHE_VERSION`本轮递增到`viola-0.1-alpha2-cache-43`。
+ 6. 【38一.6】208.txt五.3的线程语义观察（0.1接受，未动）。
+ 7. 【38一.7】跨模块类登记表的只增不减：未动。
+ 8. 【38一.8】"使用未赋值的变量"检查的判据边界（路径不敏感等）：219.txt二.8答复
+    "可以不做"。
+ 9. 【38一.9】编译器的嵌套深度上限仍未消除（写产物阶段的C栈预算）。
+10. 【38一.10】数组字面量/数组类型的体积限制：未做代码处理（手册已写明）。
+11. 【38一.11】"析构异常的异常文本带上句柄创建位置"仍搁置。
+12. 【38一.12】`unsafe`类的局部变量永不被析构（216.txt二.1答复"认可"）。
+13. 【38一.13】"函数类型外套一层括号"的两种写法都不成立；支持它是不兼容改动。
+14. 【38一.14】`viola.io.file`等标准库的API面小于CPython：属0.2的补全范围。
+    本轮探索新增两处（见二.4/二.5）：`os.path`缺`normcase`/`expanduser`/`expandvars`；
+    `os.lseek`/`ftruncate`的位宽比CPython窄。
+15. 【38一.15】`_heapwalk`统计CRT活堆字节不可用：测量备忘。
+16. 【38一.16】`type_is_fully_concrete(None)`仍返回True（说明写在文档里）。
+    注：本轮的"未展开壳"另加了递归判据`_type_is_fully_concrete_deep`，旧的
+    `type_is_fully_concrete`语义未动。
+17. 【38一.17】尾递归的析构体：仍按216口径（`suppress_body_jump_marks`）。
+18. 【38一.18】析构体里"重抛的正是进入时那条异常"时多持有一份引用：未动。
+19. 【38一.19】标准库API面清单：0.2范围。
+20. 【38一.20】`viola.stat`在Windows上组/其他权限位的常量值等于用户位：保持现状。
+21. 【38一.21】构造函数的隐式成员槽位清理范围：未逐一构造用例。
+22. 【38一.22】接口元素/`ptr`元素的元组`toString`：维持原样（明确报错、不静默）。
+23. 【38一.24】锁"持有者存活但锁记录无取得时刻"的mtime兜底：未动。
+24. 【38一.25】异步"捕获闭包"的UAF已修（224）；"若日后把具名函数的直接调用也改成
+    按结构体传递，需要同步加上持有"这一条备忘仍在。
+25. 【38一.26】异步变量必须被取用（否则进程退出时挂起）：不加编译期警告/运行期报告。
+26. 【38一.27】异步多返回值调用的单目标形状仍不支持：`async (A, B) t = f();`
+    报"目标个数少于返回值个数"（同步版本与普通`auto`已支持）。本轮实测
+    `async auto t = two();`同样报`Too few targets for unpacking`（见二.8）。
+27. 【38一.29】路径字符串仍按WTF-8（`toCharString`）；`print`/`perror`的写出已按
+    surrogateescape（227），路径那条路未动。
+28. 【38一.30】`math.min`/`max`的相等口径：两个操作数相等（含`±0`）时返回第二个。
+29. 【38一.33/34/35】`os.rmtree`顶层reparse的判据比CPython宽；POSIX侧顶层符号链接的
+    异常文本与CPython不同；Windows上文件操作族不带`(WinError n)`后缀。均未动。
+30. 【38一.32·环境】`viola_libs/`目录曾在227.txt记录的时段整目录消失（原因未定位）；
+    本轮未再发生（每轮开工与收工都核对目录完整）；恢复方式仍是
+    `git checkout HEAD -- viola_libs/`。
+31. 【38一.33】`"ab" * -1`（`ljust`/`rjust`/`zfill`/`repeat`同理）以不可捕获的方式
+    终止进程并打印OOM消息：有意偏离CPython（CPython对负数给空串），手册已写明。
+32. 【38一.36】类自己（或互相引用）的名字在类体内不算已声明：`class A { public A
+    next; }`报`Type A not found`（链表/树这类自引用结构目前写不出来）。本轮D4修的
+    是"泛型成员类型为嵌套自实例化"（`Box::<Box::<T>> inner;`），普通类自引用仍未动。
+33. 【38一.35】`cpart sq`的"提前return"缺口：232.txt二.1答复"接受现状"。
+34. 【38一.36】默认形参值是模块初始化期急切物化的：232.txt二.2答复"暂不需要"改。
+35. 【38一.38】折叠期**不可判定**的浮点常量（long double来源等）在浮点→整型时保持
+    运行期助手（行为正确，但不给编译期报错）。
+36. 【38一.40】`cpart`里手写的C转换不受检查（编译器不解析那段的类型）。
+37. 【38一.42】嵌套泛型实例的discovery警告：**本轮已办**（239.txt二.8"可以"——
+    写入手册"泛型"一节，列为已接受现象）。D7形态（自嵌套泛型的方法体被跳过）另有
+    一条新告警，见二.1。
+38. 【38一.43】NUL路径文本按Windows CPython的`embedded null character`（两平台
+    统一）：233.txt二.4的答复是"保持现状即可"，未动。
+39. 【40一.42·测试基建】`arg_owner_7`在满载下偶发：同38一.43（227五a的
+    BOUND=16384堆字节噪声），单独重跑PASS，与编译器无关。
+40. 【41一.44】`fn`函数体内的**子句体**（catch/finally体）仍是按需执行的块
+    （238.txt二.6的答复"可以保持现状"，未动）。
+41. 【41一.45】`a[i] == v;`等运算符表达式语句被接受（238.txt二.4的答复"不需要"
+    警告，未动）。
+42. 【41一.47】异步等待点放置新口径下的行为差（等待点未执行时任务异常的时机）：
+    已写进手册，行为未变。
+43. 【41二·记录】运行库对"NULL数组"的失败口径与"NULL分隔符与显式空串同口径"
+    （236轮统一，非问答项）：维持。
+44. 【新·240·口径】多返回值尾递归已实现，但**保守边界**（见二.2）：`b, a = f(...)`
+    这类"置换目标"、以及"先算进局部量再赋回返回槽位"的写法仍不转换（按普通递归）。
+45. 【新·240·口径】泛型自嵌套实例的"未展开壳"机制（见二.1）：不再无限展开，改为
+    延迟填充；某个方法体若确实需要更深一层的壳，该方法体会被**丢弃并告警**
+    （实例与程序保持功能正确；`__new__`/`__del__`仍上抛）。
+46. 【新·240·性能】异步任务并行不加速、加线程反而更慢（见二.3）：结果正确、无死锁，
+    属性能问题；已写进手册"线程调度"一节。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1. 【中·口径】泛型自嵌套实例的"未展开壳"（D1-D4的修复，见三.9）：
+    `class Box::<T> { ... public fn lift() -> (Box::<Box::<T>> r) {...} }`这类
+    **自嵌套签名**改前会让编译器无限展开（编译挂死）；现在改为：类型可以写、可以
+    显式实例化（`Box::<Box::<int32>>`按需补齐成员），但**模板体内**需要更深一层壳
+    的方法体会被丢弃并打印告警
+    （`Method lift$_0$_0 ... was skipped: its body needs a deeper level ...`）。
+    请确认该口径：接受"自嵌套是有限深度的（谁显式写出来谁被补齐），模板内无限层
+    自动截断+告警"；还是希望换一种（如把这类方法统一拒绝、或引入递归深度上限）。
+    ↑引入递归深度上限。
+ 2. 【中·口径】多返回值尾递归（见三.8）的保守边界：`a, b = f(...)`（返回值即全部
+    返回值）已转换为循环；但`b, a = f(...)`（置换目标）与"先存局部量再赋回返回槽
+    位"不转换（手册已写明）。置换在递归版本里按深度奇偶交替换位、循环不可复现，
+    故按保守方向拒绝——是否需要支持置换（需要额外的搬运/交换语义），还是维持？
+    ↑可以先维持现状。
+ 3. 【中·性能】异步任务的线程扩展性（标准库探索实测）：同一计算量下"多个异步任务
+    并行"比同步执行慢数倍，且加线程可能更慢（16核：单任务1M轮≈3.8s、两个并行
+    ≈13.6s、5线程4任务共1M轮≈19.9s，同步1.3M轮≈5.1s）。结果正确、无错值、无死锁。
+    已写进手册"线程调度"一节。是接受为0.1现状（0.2再优化：线程本地缓存线程指针、
+    等待循环改条件变量/退避），还是本轮就要排期修？
+    ↑这是决定本项目是否有意义的根本性问题，即使其他问题全部延期，也必须先修好这个问题。
+ 4. 【低·API面】`viola.os.path`缺`normcase`/`expanduser`/`expandvars`（CPython 3.14
+    三个都有；手册未提）。是有意不做，还是漏实现（归入0.2的API面补全）？
+    ↑应当补充实现。
+ 5. 【低·接口宽度】`os.lseek(int32 fd, int32 offset, int32 whence)`与
+    `ftruncate(int32 fd, uint32 size)`的offset/size位宽比CPython（int64）窄，
+    >2GB偏移/>4GB截断无法表达。是接口定窄（有意），还是应当加宽（不兼容改动）？
+    ↑应当放宽。
+ 6. 【低·记录】Windows上`os.statvfs`是"仅本库提供"（CPython 3.14无）：本库给
+    f_bsize=1、f_namemax=260、f_blocks×bsize=总字节数等保守值。确认这组约定值即可。
+    ↑确认。
+ 7. 【低·记录】`mkfifo`/`mknod`在Windows注册为handleNoop（静默成功、不建任何文件）。
+    手册的"平台缺失接口no-op"一节可覆盖，但建议在手册里把这两个明确列入no-op名单
+    （否则与"CPython有而本库某平台没有的接口一律抛not supported"的批注并存会混淆）。
+    ↑可以。
+ 8. 【低】`async auto t = two();`（异步调用、单个auto目标、值为元组）仍报
+    `Too few targets for unpacking`——同步版本本轮已支持（见三.1），异步侧按
+    44一.26的既有口径保留。是否要一并推断为整元组？
+    ↑是的。
+ 9. 【低】`auto s = C.sm;`（把**方法**当值取）仍报
+    `Method C.sm can not be used as an attribute: call it with parentheses, e.g. sm().`
+    ——与方法作值（`(int) -> (int) f = C.sm;` 是否可用）相关；本轮只修了函数名别名。
+    是可修还是维持？
+    ↑尽可能修。
+10. 【低】`call(ov, 41)`（把**重载名**作为函数类型实参传给另一个函数）仍报
+    `No matching overload: ov() (candidates: ...)`——实参引用被误归给外层调用。
+    是否修（需要按实参归属判断，而非当前的栈顶启发式）？
+    ↑如果可能，应当按`call`的相应位置参数的类型决定重载。
+11. 【低】`f = ov;`（**赋值**位置、`f`已声明为函数类型）现在有定向文案但仍不解析
+    （未按左侧已声明类型选重载）。是否要按声明类型选？
+    ↑可以。
+12. 【低·记录】`Ambiguous method call`的候选表里，字面量的内部类型名仍是`double`
+    （`C.pickNum(double) (candidates: pickNum(float64), pickNum(int64))`），与
+    形参显示的`float64`不一致。是否统一为源码口径的`float64`？
+    ↑可以。`double`考虑作为`float64`的别名（例如在`viola.lang`命名空间下写`using double = float64;`）。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **单个`auto`目标在值为元组时推断整个元组类型**（239.txt二.2的答复"可以"）：
+    `auto t = two();`（two返回`(int32, string)`）等价于
+    `(int32, string) t = two();`，可按下标读成员或再整体解包；改前落进解包分支、
+    报`Too few targets for unpacking`。`auto tup = (1, "a");`（元组字面量）给出
+    定向文案`Can not infer the type of an 'auto' variable from a tuple literal:
+    write the explicit tuple type instead, e.g. \`(int32, string) tup = (1, "a");\`.`
+    （改前的建议`= *<元组值>`按之改写会报"尾部解包暂不支持"）。
+    多目标auto（`auto q, auto r = f();`）与单目标非元组值的推断不变；
+    `x, _ = f();`里丢弃目标也按位置取成员类型（改前末个丢弃目标按"剩余元组"推断、
+    个数恰好相等时误报类型不符）。
+ 2. **`auto`别名重载/泛型函数的定向文案**（239.txt二.3的答复"可以这么做"）：
+    - `auto f = ov;`（多个重载）改前报`Name ov is not defined.`；现在报
+      `Function ov has multiple overloads: it can not be used as a value before
+      choosing one (write the explicit function type to choose, e.g.
+      \`(int32) -> (int32) f = ov;\`; candidates: ov(int32), ov(string)).`
+      并**顺带修好**了`(int32) -> (int32) f = ov;`这种显式写法（改前同样报
+      `Name ov is not defined.`，即239.txt建议的写法此前根本不工作）。
+    - `auto f = g;`（泛型函数）改前报`Generic argument is not instantiated.`且位置
+      落在`g`的声明处；现在在使用处报`Function g is generic: it can not be used as
+      a value before instantiation (write the explicit function type with type
+      arguments, e.g. \`(int32) -> (int32) f = g::<int32>;`).
+    - 既有的`auto f = inc;`与`g::<int32>(41)`调用路径不变；`g(1)`（漏写类型实参的
+      调用）仍是原来的调用路径文案。
+ 3. **模块级`auto`带位置报错**（239.txt二.4的答复"需要修"）：模块级`auto g = 5;`
+    改前报`Type auto not found`且位置是`line 0 col 0`；现在按前端声明解析处的
+    拦截报`'auto' is only allowed for local variables with an initializer.`
+    并带真实位置（`auto g = 5;`的`g`处）。块内的`auto`与模块级的闭包字面量声明
+    （`auto f = sq(...) -> ...;`）不受影响。
+ 4. **单实参调用"字面量类型即形参类型"优先**（239.txt二.5的答复"可以"）：
+    实参总数恰好为1、且该实参是字面量时，形参类型恰等于字面量类型的候选优先；
+    `C.pickNum(1.5)`在`pickNum(float64)`/`pickNum(int64)`下选中float64（位置与
+    关键字、方法与函数都覆盖）。判据按C的算术口径（`1.5`的内部名`double`与形参
+    `float64`归一）。实参是变量、或没有恰等候选时维持原有歧义行为（含
+    `pickNum(1.5f)`对float32形参）。
+ 5. **`Method not found`/`No matching overload`报文带出关键字实参**（239.txt二.6的
+    答复"可以"）：`c.nosuch(3, nope = "s")`报
+    `Method not found: C.nosuch(int32, nope = string)`；函数路径同款
+    （`No matching overload: f(a = string) (candidates: f(int32), f(string))`）。
+    关键字名与类型按源码口径给出（类型取自调用点登记的类型对象）。
+ 6. **零值接收者+零值下标统一为"接收者先报"**（239.txt二.7的答复"可以统一为后者"）：
+    检查包装层级改为"接收者检查在外、下标检查嵌在其else内"，普通下标/异步下标/
+    更新式一致：接收者与下标同时为零值时，调用式报
+    `null receiver: cannot call 'X.m' on a null object`、更新式报
+    `null receiver: cannot apply the object update form ...`（都带源位置行）；
+    接收者正常、下标单独为零值时仍报下标那条（239口径不变，无位置行）。
+ 7. **"未在发现趟登记"的警告写入手册**（239.txt二.8的答复"可以"）：手册"泛型"一节
+    注明`Generic instance ... was not discovered in the discovery pass; its C name
+    may vary between compilations`属已接受现象（列表随缓存持久化、同一构建自洽）。
+ 8. **多返回值函数同样做尾递归优化**（本轮探索发现的缺陷，直接修复）：
+    `sq f(...) -> (T a, U b)`末语句为`a, b = f(...)`（返回值即本次调用的全部返回值）
+    时编译成循环、不增长调用栈；改前只有单返回值转换，多返回写法20万深即以
+    `0xC00000FD`崩栈（不可捕获）。判据要求"目标个数=返回个数、全部是返回槽位、
+    顺序与声明一致"；`b, a = f(...)`（置换）与"先存局部量再赋回返回槽"不转换
+    （手册已写明）。
+ 9. **泛型自嵌套实例不再无限展开**（本轮探索发现的 D1-D4，直接修复）：
+    实例化请求遇到"自嵌套族更深一层"时只登记**未展开壳**（无成员、无C定义），
+    显式书写该类型时按需补齐；模板体内需要更深层壳的方法体被丢弃并告警
+    （`__new__`/`__del__`仍上抛）。修复前：`Box::<Box::<T>>`出现在方法签名里会让
+    编译无限展开（>150s不返回）、`Pair::<A,B>.swap() -> Pair::<B,A>`的嵌套实例报
+    假"未定义"、读缓存时的内容级`KeyError`被误判为"缓存不可读"（提示删缓存）。
+    同时把`compiler_vm`里"缓存不可读"的判据收窄（`KeyError`不再被吞）。
+10. **`finally`体内"就地构造"并抛出用户异常类**（本轮探索发现的 D5，直接修复）：
+    改前`try { throw RuntimeException("orig"); } finally { throw
+    RuntimeException("ff"); }`只报`orig`（归还暂存异常的语句先于被抛表达式求值，
+    用户异常类（运行库wrapper类）的构造入口在"异常在飞"时短路、整条throw被静默
+    跳过）；现在`throw`从finally体退出时不插入归还语句（体末合并本就把暂存者挂到
+    新异常链上），新异常为主、旧异常挂`suppressed`。`finally`内`return`路径的归还
+    语义不变。
+11. **多级继承链中间类覆写后的分派**（本轮探索发现的 D6，直接修复）：
+    `B extends A`覆写`kind`、`C extends B`不覆写时，`c.kind()`改前报
+    `Ambiguous method call: C.kind() (candidates: kind(), kind())`（C的方法表里
+    同时有`A.kind`与`B.kind`的副本）；现在方法表继承按"同一虚方法身份只保留
+    最派生者"去重，`c.kind()`分派到`B.kind`。同名不同形参的重载仍全部保留、
+    抽象方法被子类实现后同样只留实现。
+12. **构建工具链**（239.txt末尾"另外"段）：`violac/src/main.py`开箱即用
+    （`VIOLA_HOME`未设置时自动指向仓库自带的`viola_libs`），新增`build`/`run`
+    子命令（Viola→C、与运行库一起链接、可选运行）；`viola_libs/build.py`重写为
+    "提前编译运行库"的脚本（缓存键=源内容+C编译器+选项，`--clean`/`--force`/
+    `--print-link-args`等）。`compile`子命令的默认输出目录顺带修正
+    （原先`-o`缺省时会取到`compile/viola-compiled`这种路径）。
+13. **手册修订**：`return f(...);`的过时示例已改为本语言的正确写法（`return`不接受
+    表达式）；尾递归一节补"多返回值同样转换"与两个不转换的形状；"字面量"一节写明
+    没有null字面量；"泛型"一节写明未发现趟警告；"线程调度"一节补异步扩展性的实测
+    特征。另修订了`-fbracket-depth`与`VIOLA_CC`开关两处对旧`build.py`的指向。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+（本节由主会话在全部跑板完成后填写；见下方"附：本轮改动清单"与"五"。）
+
+ 1. 整体测试（viola → C → C编译器 → 运行）：模板按本轮改动重新生成了断言的族
+    （runtime_check/functions_values/overloading/inheritance/exceptions/tail_recursion/
+    generics），按 `python scratch_runner.py --suite --shard=i/4 --O0`
+    （`VIOLA_RT_CACHE_TAG=main`）跑4分片。第一轮：分片**129/148/138/146**
+    （共561个工程 = 70族×8 + runtime_test_project），唯一失败`tail_recursion_1`
+    是**本轮新断言自身的生成产物陈旧**（该族的模板在跑板开始前刚改过，变体1还是
+    旧的`fn`写法，报`fn functions can not use the return statement.`），与编译器
+    无关；把该族8个变体与generics族的8个变体（新加自嵌套泛型断言）重新生成后
+    单独重跑：**8/8 PASS**与**8/8 PASS**。即全部561个工程在本轮编译器上通过
+    （日志`scratch_M240/main/shardI{0,1,2,3}.log`；分片日志中C编译器警告数为0）。
+    `CACHE_VERSION`本轮递增到`viola-0.1-alpha2-cache-43`。
+ 2. 负向测试：`python run_negative_test.py` → **197/197 PASS**（190条既有 + 本轮新增7条：
+    neg_auto_tuple_literal / neg_auto_overload_alias / neg_auto_generic_alias /
+    neg_module_auto / neg_method_not_found_kwarg / neg_fn_no_matching_kwarg /
+    neg_single_arg_var_still_ambiguous）。
+ 3. 编译器单元测试：`python violac/unit_test/run_test.py` → **7/7 PASS**。
+ 4. 增量编译回归：`python run_incremental_test.py` → **PASS**（含跨模块泛型函数/类、
+    元组类型、异步包装元组等条目）。
+ 5. 运行库声明与实现一致性：`python build_tools/lib_tools/check_runtime_decls.py`
+    → **279条声明、0 error**；`native_async.c`新鲜度检查通过（本轮未增删原生函数）。
+ 6. WSL（POSIX/glibc、gcc 15.2）端到端：改动涉及的12个模板族
+    （runtime_check/exceptions/functions_values/overloading/inheritance/tail_recursion/
+    generics/kw_args/module_alias/indexing_matrix/object_update/classes）与11个探针
+    （p01_positive/p02_inherit/p03_generic_nest/g1i_min_hang/p3a_wrap_nested/
+    g1l_lift_repack_min/g1g_field_nest/e4e_finally_ctor/c1c_ambig_min/t1_two/
+    t4_nontail），共**23/23 PASS**（脚本`scratch_M240/main/_evidence/wsl_run.sh`）。
+ 7. WSL + ASan/LSan：8个工程`ASAN CLEAN`（p01_positive、p02_inherit、
+    p03_generic_nest、g1i_min_hang、e4e_finally_ctor、t1_two、runtime_check_0、
+    exceptions_0；`detect_leaks=1`，脚本`scratch_M240/main/_evidence/asan_probe.sh`）。
+    运行库12个C文件在WSL的`gcc -std=gnu99 -Wall -Wextra -O2`下**0警告**。
+ 8. 探索/验证子会话（六个，均由主会话复核关键结论）：
+    - **auto/重载/零值三路实现会话**（agAuto240/agOvl240/agNull240）：落实239.txt
+      二.2~二.7，各自的探针与"改前/改后"对照见五（已修部分）。
+    - **标准库广泛测试（agStd240）**：覆盖string/os/os.path/math/io/stat/functools/
+      threads与关键字调用。发现2个缺陷（五.14/五.15）与4处探针期望值问题；其余
+      对照CPython全过（含20000轮句柄泄漏检查零泄漏）。
+    - **编译器语义探索（agExpl240B）**：发现7族缺陷（五.1~五.9），其中D1（编译挂死）
+      与D5（finally内就地构造异常被丢弃）、D6（三级继承报Ambiguous）本轮已修。
+    - **泛型修复会话（agGen240）**、**finally修复会话（agFin240）**、
+      **多返回值尾递归会话（agTco240）**：三条修复各自带探针与回归（见五）。
+10. 本轮探针与证据目录：`violac/whole_test/scratch_M240/`
+    （main/agAuto240/agStd240/agExpl240B/agOvl240/agNull240/agGen240/agFin240/
+    agTco240，不入库）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索性测试与覆盖测试发现的缺陷清单（代码注释中引用为"开发疑问记录240"）
+
+**已修**
+
+ 1. 【语义探索·严重】自嵌套泛型签名导致编译无限展开（挂死）：`class Box::<T>`含
+    `lift() -> (Box::<Box::<T>>)`时编译>150s不返回。修法：未展开壳机制（见三.9）。
+ 2. 【语义探索·高】合法嵌套被拒+假"未定义"：`Pair::<A,B>`含
+    `swap() -> Pair::<B, A>`时，`Wrapper::<Pair::<int32, string>>`报
+    `Pair::<string, int32> is not defined.`。修法：实例登记回填符号表+嵌套类型实参
+    统一走`get_generic_cls_instance`（见三.9）。
+ 3. 【语义探索·高】内容级`KeyError`被误判为"符号表读不了"并建议删缓存（而
+    `--clear-cache`治不了）：修法见三.9（真因修掉+`compiler_vm`捕获元组收窄）。
+ 4. 【语义探索·中高】泛型成员类型为嵌套自实例化（`public Box::<Box::<T>> inner;`）
+    报`Type ... not found`：修法见三.9（成员解析前预登记伪实例名；壳成员不生成
+    释放调用）。
+ 5. 【语义探索·高】`finally`体内就地构造并抛用户异常类时新异常被丢弃：
+    修法见三.10。
+ 6. 【语义探索·高】三级继承链中间类覆写后，叶类调用报`Ambiguous method call`：
+    修法见三.11。
+ 7. 【语义探索·记录】表达式位置的自嵌套泛型实例会打印"未在发现趟登记"警告
+    （239.txt二.8的"接受"范围）：已写入手册（见三.7）。
+ 8. 【标准库探索·中高】多返回值自递归不做尾递归优化、深递归以`0xC00000FD`
+    终止进程：修法见三.8（20万/200万深探针通过）。
+ 9. 【标准库探索·中·性能】异步任务并行零加速/负加速（见二.3）：结果正确，
+    已记入手册线程一节；是否排期优化待答复。
+10. 【实现会话·中】`auto`不能别名有重载的函数名（且239.txt建议的
+    `(int32) -> (int32) f = ov;`写法此前也不工作）：修法见三.2。
+11. 【实现会话·低】`auto tup = (1, "a");`的建议与实际能力不符：修法见三.1。
+12. 【实现会话·中】方法调用的关键字实参类型不符/方法名不存在/函数无匹配重载的
+    报文看不出关键字实参：修法见三.5。
+13. 【实现会话·低】模块级`auto`丢位置、`auto`指向泛型函数时报错位置在声明处：
+    修法见三.3与三.2。
+14. 【探索会话·记录】`x, _ = two();`里末个丢弃目标按"剩余元组"推断而误报类型
+    不符：随三.1一并修好（按位置取成员类型）。
+
+**未修（按严重度排序，均记录待答复）**
+
+15. 【标准库探索·低】`os.path`缺`normcase`/`expanduser`/`expandvars`（见二.4）。
+16. 【标准库探索·低】`os.lseek`/`ftruncate`位宽窄于CPython（见二.5）。
+17. 【标准库探索·低】Windows`statvfs`的保守值口径待确认（见二.6）。
+18. 【标准库探索·低】`mkfifo`/`mknod`在Windows是静默no-op，建议在手册明确
+    （见二.7）。
+19. 【前端探索·低】`auto s = C.sm;`（方法当值）（见二.9）。
+20. 【前端探索·低】`call(ov, 41)`（重载名作函数类型实参，实参归属误判）（见二.10）。
+21. 【前端探索·低】`f = ov;`（赋值位置不按已声明函数类型选重载）（见二.11）。
+22. 【前端探索·低·记录】`Ambiguous method call`候选表里的`double`内部名（见二.12）。
+23. 【实现会话·记录】`async auto t = two();`不支持（见二.8，与44一.26同族）。
+24. 【记录】既有现象：冷编译与首次带缓存编译之间，运行库异步函数类型的生成文本
+    有差异（与泛型无关，`generics_0`等即可复现；warm第二次起逐字节稳定）。
+    （泛型修复会话复核：与本轮改动无关，未动。）
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：
+  - `_prefer_literal_single_argument`/`_single_literal_argument`（新增，单实参字面量
+    重载，见三.4）；`_prefer_exact_types`各层接入`_narrow_single_literal`；
+    `find_functions`在枚举精确层后、数值提升前加一层；
+  - 方法表继承去重（`_class_receiver_derives_from`，见三.11）；
+  - `_read_class_decl`分配class_derives前预登记嵌套伪实例（D4）；
+  - 泛型实例"未展开壳"机制：`GenericTable.get_cls_instance`的自嵌套判定、`fill_instance_on_demand`、
+    `template_instantiation_scope`、`class_facts_of`/`runtime_type_tag_expression`/
+    `_type_is_fully_concrete_deep`/`type_def_class_names`等渲染口（D1-D4）；
+  - `GenericArgument.instantiation`缺键返回自身（D3）；`get_generic_cls_instance`/
+    `get_all_to_instantiate_symbols`的登记时点与重放健壮化（D1）；
+- backend/statement.py：
+  - `DeclStmt.finish`的auto整元组推断与`auto_tuple_literal_error`；`_infer_discard_types`
+    的丢弃目标按位置取类型（见三.1）；
+  - 多返回值尾递归的语句层门禁`_tco_targets_transfer_return_values`与
+    `DeclStmt`/`AssignStmt`/`OpStmt.check_tail_recursive`（见三.8）；
+  - `ThrowStmt.insert_finally_stmt`不再接收归还语句（`_is_park_restore`标记，
+    见三.10）；
+- backend/definition.py：`SqDef.finish`与`_tail_recursive_after_instantiation`放开
+    多返回值（见三.8）；`_member_release_texts`过滤壳成员（D4）。
+- backend/expression.py：
+  - `Literal.overload_argument_type`与`CallOp.arg_types`/`kwarg_types`/`_bind_method`
+    的字面量标记（见三.4）；
+  - `AttrOp.find_method`的`_kwarg_display_names`（见三.5）；
+  - `AutoTypeRef`/`too_few_unpack_targets_error`/`auto_tuple_literal_error`（见三.1）；
+  - 零值检查包装次序：接收者检查在外、下标检查嵌在其else内（同步6713-6727、
+    异步6788-6803一带，见三.6）；
+  - `CallOp.check_tail_recursive`去掉单返回限制（见三.8）。
+- backend/compiler_vm.py：
+  - `No matching overload`报文带关键字实参（见三.5）；
+  - 读符号表缓存时`KeyError`不再被当作"缓存不可读"（D3）；
+  - `find_functions`返回0时的同名回退与`SET_DECL_FUNC_TYPE`/`CLEAR_DECL_FUNC_TYPE`
+    命令（auto别名的解析，见三.2）。
+- frontend/global_parser.py：模块级`auto`按`_block_depth`拦截（见三.3）；
+    声明带初始值时发`CALL SET_DECL_FUNC_TYPE <类型>`（见三.2）。
+- main.py / maker/build_driver.py / maker/runtime_cache.py（新增）：build/run子命令、
+  VIOLA_HOME默认值与运行库预编译（见三.12）。
+- utils/file_marks.py：`CACHE_VERSION` → `viola-0.1-alpha2-cache-43`。
+
+运行库（viola_libs）
+- build.py：重写为"提前编译运行库"的脚本（见三.12）。
+
+测试与文档
+- negative_tests新增7条（见四.2）；
+- template/{runtime_check,functions_values,overloading,inheritance,exceptions,
+  tail_recursion}：新增本轮语义的断言（零值接收者+下标统一、auto整元组、
+  单实参字面量重载、三级继承分派、finally内就地构造异常、多返回值尾递归）；
+  template_runner/exceptions.py补FAM_T_E/FAM_MSG12/FAM_MSG13/FAM_CTX_D；
+- README_zh.md：构建入口改写；.gitignore加`viola_libs/build/`；
+- manual_zh.md：新增"第240轮"一节；"字面量""泛型""线程调度""尾递归"四处修订。
+- 探针：`violac/whole_test/scratch_M240/`（不入库）。

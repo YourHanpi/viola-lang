@@ -3,7 +3,7 @@
  */
 #include "runtime.h"
 
-/* ================= 内存分配（OOM策略，见开发疑问记录206） ================= */
+/* ================= 内存分配（OOM策略，见.ai_changes/0.1/206） ================= */
 
 /* 分配失败：写一条可归因的诊断后立即崩溃（策略与文案见runtime.h的说明）。
 
@@ -14,7 +14,7 @@
    调用点可能持有锁（如线程运行时在互斥锁/读写锁下分配）：abort()直接终止进程，
    不释放也不等待任何锁，进程不会带着"半改完"的状态继续跑，故不存在持锁崩溃
    引发的死锁问题。
-   写之前先把stderr切到二进制模式（POSIX上是空操作，见开发疑问记录206一）：
+   写之前先把stderr切到二进制模式（POSIX上是空操作，见.ai_changes/0.1/206一）：
    Windows默认文本模式下这里写的'\n'会落地成"\r\n"，诊断文本与其它平台不一致。 */
 void viola$outOfMemory(const char *where, const char *what, size_t bytes) {
     viola$io$print$ensureBinaryStdio();
@@ -43,7 +43,7 @@ void *viola$mallocArray(size_t count, size_t size) {
     return viola$malloc(count * size);
 }
 
-/* 零初始化的分配（类实例：未被构造函数赋值的成员须为零值，见开发疑问记录84/91）：
+/* 零初始化的分配（类实例：未被构造函数赋值的成员须为零值，见.ai_changes/0.1/84/91）：
    语义同C的calloc，失败同样报错后崩溃。请求0字节时与viola$malloc同一处理。 */
 void *viola$calloc(size_t count, size_t size) {
     void *memory;
@@ -65,7 +65,7 @@ void *viola$calloc(size_t count, size_t size) {
    故返回值即当前唯一有效的指针（调用方必须用它覆盖旧指针）。
    失败时报错崩溃：此时旧块仍由C库持有（进程随即终止，不构成泄漏）。
    请求0字节时与viola$malloc同一处理（C的realloc(p,0)可能返回NULL，那会违反
-   "永不返回NULL"的约定）。见开发疑问记录207五.2。 */
+   "永不返回NULL"的约定）。见.ai_changes/0.1/207五.2。 */
 void *viola$realloc(void *pointer, size_t size) {
     void *memory = realloc(pointer, size == 0 ? 1 : size);
     if (memory == NULL) {
@@ -126,7 +126,7 @@ void viola$lang$function$__del__(viola$lang$function$Function *_this, viola$thre
    换算成头文件里的字段读取。 */
 
 /* viola.lang.del的内置实现。
-   自开发疑问记录216起源码中不可达：del(super);（wrapper类__del__中释放普通成员）
+   自.ai_changes/0.1/216起源码中不可达：del(super);（wrapper类__del__中释放普通成员）
    已从语言中移除（现在由编译器在用户__del__体之后自动生成"释放非unsafe成员+
    回收对象"的尾部），而解析器只接受del(super)这一特殊形式（`del(其他)`报
    Unexpected token: ），故本函数保留为空操作、仅用于兼容既有产物。 */
@@ -143,12 +143,12 @@ void viola$lang$del(viola$lang$object *_this, viola$threads$Listener *listener) 
 static int typeInfoEquals(const viola$dynamic$TypeInfo *left,
                           const viola$dynamic$TypeInfo *right);
 
-/* 目标是否为obj_vtable（沿$parent链）实现的接口（见开发疑问记录170(c)）。
+/* 目标是否为obj_vtable（沿$parent链）实现的接口（见.ai_changes/0.1/170(c)）。
    接口条目中的接口自身也可以继承接口，故沿接口的$parent链查找。
 
    $interfaces是ClassTypeInfo专有的数据（见runtime.h），而obj_vtable可能是
    数组/元组/函数类型或string/slice/object等"没有$parent链"的类型信息
-   （有了$$vtable之后任何对象类型都可能出现在这里，见开发疑问记录216），
+   （有了$$vtable之后任何对象类型都可能出现在这里，见.ai_changes/0.1/216），
    故按$kind判别后才读该字段：否则读的是结构体之外的相邻内存。 */
 static int viola$lang$implementsInterface(viola$dynamic$TypeInfo *obj_vtable,
                                           viola$dynamic$TypeInfo *target_vtable) {
@@ -212,7 +212,7 @@ VIOLA_NON_VALUE_TAG("object", object);
 
 /* 运行库自建的四种数组类型（string[]/ptr[]/uint8[]/uint16[]）的类型信息：
    这四种数组的结构体（见runtime.h与lang/string.h）与全部创建点都在运行库内部
-   （见开发疑问记录216），故常量也由运行库定义，编译器不再为它们生成定义
+   （见.ai_changes/0.1/216），故常量也由运行库定义，编译器不再为它们生成定义
    （见symbol.py的_TYPE_TAG_RUNTIME_ARRAY_NAMES）。$name与编译器为其它数组
    类型生成的常量同口径（源代码形式的限定名，供运行期的类型名报错使用），
    数组元素的类型信息即上面/后面那些基本数据类型的常量。
@@ -292,7 +292,7 @@ static int typeInfoEquals(const viola$dynamic$TypeInfo *left, const viola$dynami
 
 /* 判断"实际类型为src的值"能否转换为"目标类型tgt"（viola$lang$convertibleTo的
    实现，见runtime.h中该函数对外的说明；(as T)的运行期检查与接口条目的查找共用
-   本判据，见开发疑问记录216）：
+   本判据，见.ai_changes/0.1/216）：
      - 任一侧为NULL（类型不可在运行期表示，如对象未写入$$vtable）：判否——
        转换失败并抛出可捕获的异常，而不是按垃圾指针解引用；
      - 同一个类型信息常量：判是；
@@ -394,7 +394,7 @@ static int typeInfoAssignable(const viola$dynamic$TypeInfo *arg_tag,
                见symbol.py的_NO_VTABLE_CLASS_TAG_NAMES与runtime_type_tag_
                expression）同样只拒绝基本数据类型；其余具体的非值类型
                （string、slice）须是同一类型，或沿$parent链派生自它——否则
-               `string`形参会静默接收`int32[]`实参（见开发疑问记录7一.4） */
+               `string`形参会静默接收`int32[]`实参（见.ai_changes/0.1/7一.4） */
             if (formal_tag == &viola$lang$type$object$$tag ||
                     formal_tag == &viola$lang$type$other$$tag) {
                 return arg_tag->$kind != VIOLA_TYPE_KIND_VALUE;
@@ -416,7 +416,7 @@ static int typeInfoAssignable(const viola$dynamic$TypeInfo *arg_tag,
         default:
             /* 形参是基本数据类型：两侧都是基本数据类型即放行（与赋值允许的
                隐式转换一致——数值类型之间的隐式转换由调用点的转换助手完成，
-               见开发疑问记录235二.2：39.txt答"可以放开"）。改前要求类型信息
+               见.ai_changes/0.1/235二.2：234.txt答"可以放开"）。改前要求类型信息
                指针相等，函数值调用的关键字实参（f(x = <float64>)）因而被
                运行期检查拒成TypeError、实参转换助手从不执行，而位置实参同一
                表达式却按赋值的隐式转换正确转换（手册与runtime.h两处文档冲突，
@@ -458,7 +458,7 @@ int viola$lang$convertibleTo(void *obj_vtable, void *target_vtable) {
 viola$dynamic$VFuncSlot *viola$lang$interfaceVfunc(void *vtable, void *interface_vtable) {
     viola$dynamic$TypeInfo *target = (viola$dynamic$TypeInfo *)interface_vtable;
     int exact_pass;
-    /* 两遍查找：先找**精确**条目，再接受"可转换为目标"的条目（见开发疑问记录
+    /* 两遍查找：先找**精确**条目，再接受"可转换为目标"的条目（见.ai_changes/0.1/
        261五·D5）。同一个类的接口表里可能同时列出子接口C与它继承的父接口B，
        而C也"可转换为"B：单遍的"先到者胜"在查询B时先命中C，返回C的槽位数组，
        调用点按B的下标取到的是别的方法（实测`B b = c; b.b()`执行了`a()`）。
@@ -468,7 +468,7 @@ viola$dynamic$VFuncSlot *viola$lang$interfaceVfunc(void *vtable, void *interface
         viola$dynamic$TypeInfo *type_info = (viola$dynamic$TypeInfo *)vtable;
         while (type_info != NULL) {
             /* $interfaces是ClassTypeInfo专有的数据：vtable可能是数组/元组/函数
-               类型或string/slice/object等非类的类型信息（见开发疑问记录216），
+               类型或string/slice/object等非类的类型信息（见.ai_changes/0.1/216），
                按$kind判别后才可读该字段 */
             if (type_info->$kind == VIOLA_TYPE_KIND_CLASS ||
                     type_info->$kind == VIOLA_TYPE_KIND_INTERFACE) {
@@ -491,7 +491,7 @@ viola$dynamic$VFuncSlot *viola$lang$interfaceVfunc(void *vtable, void *interface
     return NULL;
 }
 
-/* 取对象的类名（供未定义toString的类的默认转换使用，见开发疑问记录175(b)）。
+/* 取对象的类名（供未定义toString的类的默认转换使用，见.ai_changes/0.1/175(b)）。
    编译器生成的类实例的第2个指针成员是$$vtable（布局：$refCount、$parent、$$vtable）；
    未参与虚分派（$$vtable为NULL）或无名字时返回"object"。 */
 const char *viola$lang$objectTypeName(viola$lang$ptr object) {
@@ -509,7 +509,7 @@ const char *viola$lang$objectTypeName(viola$lang$ptr object) {
 /* ================= 元组析构转发 ================= */
 /* 所有元组结构体共享相同的前缀（$refCount、$parent、$$vtable、size、$del），故可在此
    统一转发到该元组具体类型的析构函数（$del，由编译器在分配处写入；元素类型为
-   对象时需逐个释放成员，故析构按元素类型单态化，见开发疑问记录192）。
+   对象时需逐个释放成员，故析构按元素类型单态化，见.ai_changes/0.1/192）。
    编译器生成的释放代码只引用本固定名字，不引用具体类型的析构函数名。 */
 void viola$collections$Tuple$__del__(void *_this, viola$threads$Listener *listener) {
     viola$collections$Tuple *tuple = (viola$collections$Tuple *)_this;
@@ -550,12 +550,12 @@ void viola$lang$slice$__del__$_0(viola$lang$slice *_this, viola$threads$Listener
 }
 
 /* ============ 空切片单例（239轮已删除，见runtime.h） ============ */
-/* 见runtime.h的同名说明：43.txt二.2的答复把NULL切片定为"不应进行求值、直接
+/* 见runtime.h的同名说明：238.txt二.2的答复把NULL切片定为"不应进行求值、直接
    报错"，上报点一律提前返回，不再存在"上报后的继续值"，单例（237五·D6引入、
    238二.3改用）因而删除。 */
 
 /* ================= 整数幂 ================= */
-/* 整数 `**` 的求值（见开发疑问记录215）：原先整数形态也编译为C的pow()（double），
+/* 整数 `**` 的求值（见.ai_changes/0.1/215）：原先整数形态也编译为C的pow()（double），
    结果超出double的精确整数范围（2^53）时给出错误值——如 7**20 实测得到
    79792266297612000（正确值 ...201）、5**27 得到 ...3828224（正确值 ...828125）。
 

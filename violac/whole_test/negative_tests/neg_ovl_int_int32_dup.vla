@@ -1,6 +1,6 @@
 // 同一方法声明int与int32两个重载：内置类型注册时INT32同时登记为int与int32
 // 两个名字（INT = INT32，是同一个类型对象），故二者是同一个形参类型，属重复
-// 声明（见开发疑问记录204五）。
+// 声明（见.ai_changes/0.1/204五）。
 // 期望报错：Symbol ...method already exists
 from viola.io import *;
 

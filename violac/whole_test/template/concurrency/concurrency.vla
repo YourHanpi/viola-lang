@@ -3,7 +3,7 @@ import viola.os;
 // Viola Concurrency Test Template
 // Tests: async keyword for asynchronous execution
 
-// unsafe类方法体内的async记号一律忽略（55.txt二.4，开发疑问记录255）：这类
+// unsafe类方法体内的async记号一律忽略（250.txt二.4，.ai_changes/0.1/255）：这类
 // 实例的内存由用户管理，把语句交给工作线程会读写与this相关的非安全状态。
 // 该语句按同步执行：紧随其后的读取必然看到结果。
 fn inc255(int32 z) -> (int32 r) { r = z + 1; }

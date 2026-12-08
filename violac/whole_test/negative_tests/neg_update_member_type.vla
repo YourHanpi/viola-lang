@@ -1,4 +1,4 @@
-// 对象更新式的属性项：非函数成员同样按可赋值性检查（见开发疑问记录224五）。
+// 对象更新式的属性项：非函数成员同样按可赋值性检查（见.ai_changes/0.1/224五）。
 // int32成员 ← string原先生成的C在C编译器阶段报
 // `incompatible pointer to integer conversion assigning to 'viola$lang$int32'`；
 // 同一条写法在构造函数/sq方法里本来就报这个错。

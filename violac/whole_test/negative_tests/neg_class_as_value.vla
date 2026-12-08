@@ -1,4 +1,4 @@
-// 类名不能当值使用（见开发疑问记录35五.7）：`Box b = Box;`原先编译通过，
+// 类名不能当值使用（见.ai_changes/0.1/35五.7）：`Box b = Box;`原先编译通过，
 // 生成的C把类名当表达式（`b = main$Box;`），C阶段报
 // "unexpected type name 'main$Box': expected expression"。
 // 期望报错：Type name 'Box' can not be used as a value

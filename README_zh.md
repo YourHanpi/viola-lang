@@ -1,140 +1,221 @@
-# Viola语言
+# Viola 语言
 
-Viola是一个以内存安全、高并发简化和高性能为设计目标的编译型语言。
+Viola 是一个以内存安全、高并发简化和高性能为设计目标的编译型语言。
 
-- 语法与Java类似，但更简单。
-- 兼容C语言生态。
-- 设计时考虑了自动内存管理，目前使用ARC+数据不可变。
+- 语法与 Java 类似，但更简单。
+- 兼容 C 语言生态。
+- 设计时考虑了自动内存管理，目前使用 ARC + 数据不可变。
 - 所有基本数据类型都是值类型，所有对象都是指针类型。
-- 除非类中包含C结构体，否则不需要手动定义析构函数。
-- 运行时使用C99标准，也支持C++。
+- 除非类中包含 C 结构体，否则不需要手动定义析构函数。
+- 运行时使用 C99 标准，也支持 C++。
 - **所有数据一经初始化则不可变**。
 - 支持闭包、运算符重载和编译期泛型。
-- 有两种函数关键字：`sq`（顺序执行）和`fn`（按需执行）。
+- 有两种函数关键字：`sq`（顺序执行）和 `fn`（按需执行）。
+- 内建 `async` 并发：`async` 前缀把调用投递到线程池，读取结果处自动等待。
 
-详细语法设计请参阅[参考手册](manual_zh.md)；完整的词法与语法产生式（EBNF）见
-[grammar_zh.md](grammar_zh.md)。
+当前版本 **0.2.0**（见 `violac/.version`）：0.1 的全部计划内容已完成并通过
+审计，正在进行 0.2 的开发（已落地字典/集合花括号字面量、短 lambda、泛型特化
+等，详见 [versions_dev_plan_zh.md](versions_dev_plan_zh.md)）。
 
-# 开发进度
+| 文档 | 说明 |
+|---|---|
+| [manual_zh.md](manual_zh.md) | 语言参考手册（含每个标准库模块的接口） |
+| [grammar_zh.md](grammar_zh.md) | 完整词法与语法产生式（EBNF） |
+| [versions_dev_plan_zh.md](versions_dev_plan_zh.md) | 版本迭代计划（0.1 / 0.2） |
+| [CHANGELOG.md](CHANGELOG.md) | 版本变更摘要 |
 
-编译器版本号为**0.2.0**（`violac/.version`）。0.1版本已经完成开发与测试，
-其计划各项经逐项审计确认已按预期实现（见开发疑问记录85）；版本计划见
-[versions_dev_plan_zh.md](versions_dev_plan_zh.md)。0.1版本包含：
-`export`、`final`、`impl`/`interface`、`public`/`protected`/`private`、
-`return`、`static`、`unsafe`、`wrapper`、丢弃变量`_`等关键字，
-以及`viola.io`、`viola.lang`、`viola.math`、`viola.os`、
-`viola.os.path`、`viola.stat`、`viola.threads`、
-`viola.util.control_flow`、`viola.util.functools`、
-`viola.util.array`等运行库模块（详见[参考手册](manual_zh.md)）。
+[English](README.md)
 
-当前进行0.2版本的开发，已落地：字典/集合花括号字面量（`{k: v}`、`{e}`、`{}`，
-基于`viola.util.hashmap`的自动哈希构造）、短lambda表达式
-（`(T x, ...) -> (expr, ...)`）、泛型特化（泛型体内按类型实参选重载）、
-模块级`protected`/`private`对类与函数的访问检查；计划中的其余条目
-（装饰器、联合类型、`Hashable`接口等）见版本计划。
-测试方式见`violac/whole_test/run_full_test.py`
-（编译全部模板工程、用gcc链接运行库并运行，检查退出码）、
-`violac/whole_test/run_negative_test.py`（编译`violac/whole_test/negative_tests`
-下的每个用例，断言其以预期的方式被编译器拒绝——用例开头以
-`// 期望报错：`给出期望的报错文本）、
-`violac/whole_test/run_incremental_test.py`（增量编译回归测试：对
-`violac/whole_test/incremental_test_project`连续编译两次，第二次不带
-`--clear-cache`，断言被跳过的模块仍恢复其登记项、产物仍能链接运行且
-输出与前一次相同，见开发疑问记录200二.7）与`violac/unit_test/run_test.py`
-（编译器单元测试；`VIOLA_INVARIANT_SWEEP=1`时另对`template_projects`下的
-代表工程做一遍语句树/表达式树的不变量检查，见
-`violac/unit_test/src/test_debug_invariants.py`）。
+# 安装与运行方法
 
-测试运行库的模板族里，`stdlib_hunt`的期望值按**宿主平台**生成（Windows按
-ntpath、POSIX按posixpath；两平台合法不同的期望值清单见
-`violac/whole_test/template_runner/stdlib_hunt.py`的docstring），因此它**必须在
-同一平台上生成并运行**——在Windows生成、拿到WSL里跑（或反之）会按另一套期望
-比对。该族进WSL跑板前，请在WSL内重新执行生成器（见开发疑问记录47二.8的答复）。
+Viola 的编译器（`violac`）以 Python 源码形式发布，无需安装步骤；运行库与
+标准库以 C 源码随仓库一起提供，编译程序时与生成的 C 一起编译链接。
 
-本项目欢迎任何人提出善意的建议和意见，并允许贡献代码。
+## 环境要求
 
-**请注意：为了未来能够自举，请不要使用第三方库，以及C语言没有原生实现的标准库功能（包括但不限于正则表达式等）。**
+- Python 3.10 或更高（开发使用 3.14；编译器不使用任何第三方库）。
+- 任一 C 编译器：gcc、clang 或 zig cc（`zig cc` 兼容 gcc 参数）。
+  Windows 上可安装 [zig](https://ziglang.org/download/) 或
+  [MinGW-w64](https://www.mingw-w64.org/)；Linux/macOS 用系统 gcc/clang 即可。
+- git（获取源码）。
 
-## 语法解析
+## 获取与运行
 
-这一部分（编译器前端）使用递归下降法编写，目前已经基本完成，正在进行测试。源代码见[链接](violac/src/frontend)。
+```bash
+git clone <本仓库地址> viola
+cd viola
+```
 
-## 语义分析和目标代码生成
+命令入口是 `violac/src/main.py`，有四个子命令
+（`-h` 查看完整帮助）：
 
-这一部分（编译器后端）负责生成C代码，目前已经基本完成，正在进行测试。源代码见[链接](violac/src/backend)。
+```bash
+# 把一个 Viola 项目编译成 C（默认清缓存、清输出、清日志的完整编译）
+python violac/src/main.py compile <项目目录或入口.vla> -i=<入口.vla> -o=<输出目录> -j=4
 
-语义分析部分预计包含以下功能：
+# 编译并链接为可执行文件（生成C -> 运行库对象 -> C编译器链接）
+python violac/src/main.py build <项目目录或入口.vla>
 
-1. 符号检查：检查类型和函数是否定义、变量是否声明且未多次赋值。
-2. 常量折叠：尽可能在编译期尝试对表达式求值。
-3. 类型检查：尝试对类型进行静态检查，以及生成dynamic cast代码。
-4. 类继承和接口实现检查。
-5. 变量生命周期检查，并在生命周期结束时自动插入释放代码。
-6. 导入符号检查。
+# 编译、链接并运行（可执行文件的退出码即本命令的退出码）
+python violac/src/main.py run <项目目录或入口.vla>
 
-目标代码生成部分预计包含以下功能：
+# 显示编译器版本
+python violac/src/main.py version
+```
 
-1. 函数定义和调用的代码生成，包括同步调用和异步调用。
-2. 表达式生成。
-3. 语句生成。
-4. 类定义生成、类的多态调用。
-5. 变量、类型和字面量生成。
-6. 每个模块生成一个.c文件和.h文件。
+- 入口未用 `-i=` 指定时，取项目目录下的 `main.vla`（只有唯一 `.vla` 文件时
+  取该文件）。
+- 输出目录默认 `<项目目录>/viola-compiled`（`-o=` 可改）；链接产物为
+  `<输出目录>/main`（Windows 为 `main.exe`）。
+- 运行库根目录由 `VIOLA_HOME` 指定（多项以 `:`/`;` 分隔）；未设置时自动指向
+  仓库自带的 `viola_libs`，一般无需手动设置。
+- C 编译器命令按 `--cc=` → 环境变量 `VIOLA_CC` → `gcc` 的顺序取用，
+  例如 `--cc="zig cc"`。
+- 运行库的 C 文件由 `viola_libs/build.py` **提前编译并缓存**
+  （缓存键 = 源内容哈希 + C 编译器命令 + 编译选项，缓存目录 `viola_libs/build/`），
+  `build`/`run` 直接链接缓存对象；`--print-link-args` 可打印链接参数。
 
-# 标准库
+## 运行测试
 
-标准库位于`viola_libs`目录下，使用C语言和Viola语言混合编写。
-0.1版本已完成以下模块（详细接口见[参考手册](manual_zh.md)与各模块的
-Viola声明文件`viola_libs`）：
+```bash
+# 整体测试：编译全部模板工程、链接运行库并运行，检查退出码（约数小时，可分片）
+python violac/whole_test/run_full_test.py [起始 [结束]] | --runtime-only
+# 负向测试：编译 negative_tests 下的每个用例，断言按预期被拒绝
+python violac/whole_test/run_negative_test.py
+# 增量编译回归：同一工程连续编译两次，断言缓存跳过与产物一致
+python violac/whole_test/run_incremental_test.py
+# 编译器单元测试
+python violac/unit_test/run_test.py
+```
 
-- `viola.io`：标准输入输出（print/perror/input）与文件读写
-  （open/read/readBytes/write/writeBytes，经全局资源管理器串行执行）。
-- `viola.lang`：`string`类（连接、比较、切片、分割、大小写转换、
-  数字互转、空白与字符类别判断等）、`exception`（Exception类）、
-  `function`（函数值Function结构体）、`slice`、`object`。
-- `viola.lang.global_resource_manager`：基于请求的全局资源管理器
-  （子线程发起请求、主线程串行执行），支持以Viola函数注册请求处理器。
-- `viola.threads`：线程调度系统（addThread/delThread/getThreadsNum/
-  setThreadsNum，以及任务队列、监听器、traceback双栈等内部实现）。
-- `viola.math`：数学常量（pi/e/tau/inf/nan）与math.h绑定函数，
-  以及双曲/反双曲函数、弧度角度互转、距离与范数、误差/伽马/阶乘、
-  指数尾数分离、gcd/lcm、排列组合、modf/remainder、无效值判断等。
-- `viola.os`：Windows/POSIX系统接口（条件编译），包括标准文件
-  描述符、O_*常量、文件与目录操作、Stat/StatVFS文件状态等。
-- `viola.os.path`：路径处理（basename/dirname/join/normpath/
-  abspath/realpath/exists/isdir/isfile/split/splitext等）。
-- `viola.stat`：文件类型与权限位常量（S_IF*/S_IRWX*）、
-  文件类型判断（S_IS*）与filemode。
-- `viola.util.control_flow`：循环函数（forEach/while/doWhile）。
-- `viola.util.functools`：函数式编程原语（map/filter/reduce/
-  expand/expandWithCut）。
-- `viola.util.array`：泛型数组类Array::&lt;T&gt;。
+`stdlib_hunt` 等模板的期望值按宿主平台生成：跨平台跑板前请在目标平台重新执行
+`violac/whole_test/generate_test.py`（详见模板 runner 的 docstring）。
 
-运行库与编译器生成的C代码由C编译器一起编译链接。命令入口是
-`violac/src/main.py`：`compile`只把项目编译成C；`build`/`run`再用C编译器把
-生成的C与运行库链接为可执行文件（`run`随后运行它；入口未指定时取项目目录下的
-`main.vla`）。未设置`VIOLA_HOME`时它会自动指向仓库自带的`viola_libs`；
-C编译器可用环境变量`VIOLA_CC`或`--cc=`指定（如`--cc="zig cc"`）。
-`viola_libs/build.py`现在只负责把运行库**提前编译**成对象文件并缓存
-（缓存键=源文件内容哈希+C编译器命令+编译选项，源或编译器变化才重建；缓存目录
-`viola_libs/build/`），供`build`/`run`直接链接；`--print-link-args`可打印
-可直接用于链接的对象与库参数。测试入口见`violac/whole_test`。
+# 使用示例
 
-## 线程调度的内部实现（viola.threads）
+一个最小程序（保存为 `hello.vla`，放在任意项目目录下）：
 
-- 接口：`addThread`（`sq addThread(uint32 number) -> ();`）、
-  `delThread`（`sq delThread(uint32 number) -> ();`，有空闲线程则直接
-  移除；空闲线程不足则等待直到一个线程完成当前任务，然后移除该线程，
-  并将其所有未执行任务移入任务队列）、`getThreadsNum`
-  （`fn getThreadsNum() -> (uint32 number);`）、`setThreadsNum`
-  （`sq setThreadsNum(uint32 number) -> ();`）。
-- 内部C接口（前缀`viola$threads$`）：`enqueue(FuncCall *call)`、
-  `initListener(Listener *listener, uint32_t executerThreadId)`、
-  `pushStackA/popStackA`、`pushStackB/popStackB`、`waitListener`
-  （结束前销毁监听器）；结构体`FuncCall`、`Listener`、
-  `ThreadInfo`、`StackA`（traceback标记栈）、`StackB`（线程信息栈）、
-  `TaskQueue`。
-- traceback实现：每个线程设置两个栈A和B，A栈存放traceback标记，
-  B栈存放`ThreadInfo`（切换线程时的目标栈大小与目标线程ID）。
-  调用函数时A栈压栈、返回时退栈；异步函数在任务队列中取出任务时
-  B栈压栈、异步包装函数返回时退栈。
+```viola
+from viola.io import *;
+
+sq main() -> () {
+    print("Hello, Viola!\n");
+}
+```
+
+```bash
+python violac/src/main.py run <项目目录> -i=<项目目录>/hello.vla
+```
+
+一个稍完整的示例，展示类与泛型、字典/集合花括号字面量、闭包与关键字实参、
+`async` 并发与不可变更新：
+
+```viola
+from viola.io import *;
+import viola.util.hashmap;
+
+fn slowDouble(int32 x) -> (int32 result) {
+    result = x * 2;
+}
+
+class Box::<T> {
+    public T value;
+
+    public sq __new__(T v) -> (this) {
+        this.value = v;
+    }
+}
+
+sq main() -> () {
+    // 字典/集合字面量：自动哈希构造 + 链式 put/add（函数式更新：put 返回新对象，
+    // 数据不可变，故用新变量承接）
+    viola.util.hashmap.dict::<string, int32> counts = {"a": 1, "b": 2};
+    viola.util.hashmap.dict::<string, int32> counts2 = counts.put("a", counts.get("a") + 1);
+    viola.util.hashmap.set::<int32> evens = {2, 4, 6};
+    print(counts2.toString() + " " + evens.toString() + "\n");
+
+    // 泛型类与短 lambda（`(T x) -> (expr)`，等价于匿名 sq 闭包）
+    Box::<int32> box(21);
+    auto doubled = (int32 x) -> (x * 2);
+    print(box.value.toString() + " " + doubled(box.value).toString() + "\n");
+
+    // 闭包按参数名传参
+    auto add = sq(int32 a, int32 b) -> (int32 result) {
+        result = a + b;
+    };
+    print(add(b = 3, a = 2).toString() + "\n");
+
+    // async 并发：两个调用投递到线程池并行执行，读取结果处自动等待
+    async int32 a = slowDouble(21);
+    async int32 b = slowDouble(21);
+    print((a + b).toString() + "\n");
+}
+```
+
+更多语言特性（接口与多态、异常处理、切片、JSON、unsafe/wrapper 手动资源
+管理等）见 [manual_zh.md](manual_zh.md)；每个特性都有可编译运行的模板工程，
+见 `violac/whole_test/template/`。
+
+# 目录结构说明
+
+```text
+├── README_zh.md / README.md       本文件（中文）与英文版
+├── manual_zh.md                   语言参考手册
+├── grammar_zh.md                  词法与语法产生式（EBNF，以前端实现为准）
+├── versions_dev_plan_zh.md        版本迭代计划（0.1 已完成；0.2 进行中）
+├── viola_lib_dev_plan_zh.md       运行库内部设计（线程调度/资源管理器）
+├── CHANGELOG.md                   版本变更摘要
+├── LICENSE                        GPLv3 许可证全文
+├── note.md                        开发环境备忘（不入库）
+├── .ai_changes/0.1/                   每轮开发的修复、裁定与测试记录（不入库）
+├── violac/                        编译器
+│   ├── .version                   编译器版本号（0.2.0）
+│   └── src/
+│       ├── main.py                命令入口（compile/build/run/version）
+│       ├── frontend/              词法与语法分析（递归下降，产生命令流）
+│       ├── backend/               语义分析与 C 代码生成（compiler_vm/语句/表达式/符号）
+│       ├── controller/            会话与缓存控制器
+│       ├── maker/                 build/run 驱动与运行库对象缓存
+│       ├── utils/                 源码定位、缓存指纹、文本工具等
+│       ├── unit_test/             编译器单元测试（run_test.py）
+│       └── whole_test/            整体测试
+│           ├── template/          模板源（每族 8 个变体由 runner 填充生成）
+│           ├── template_runner/   模板填充器（generate_test.py 统一调用）
+│           ├── template_projects/ 生成的测试工程（不入库，跑板前生成）
+│           ├── negative_tests/    负向用例（断言编译器按预期拒绝）
+│           ├── runtime_test_project/  运行库综合测试工程
+│           └── run_*.py           全量/负向/增量测试入口
+├── viola_libs/                    运行库与标准库（C 实现 + .vla 声明）
+│   ├── viola/                     runtime.c/threads.c/string.c/... 与
+│   │                              io.vla/math.vla/os.vla/util/*.vla 等
+│   └── build/                     运行库对象缓存（构建时生成，不入库）
+├── build_tools/                   批量任务脚本（异步包装生成、声明一致性检查等）
+└── violac/scratch_test/           每轮开发的探针工程（不入库）
+```
+
+# 贡献指南
+
+欢迎任何人提出善意的建议和意见，并允许贡献代码。提交改动前请：
+
+1. **不要使用任何第三方库**，以及 C 语言没有原生实现的标准库功能
+   （包括但不限于正则表达式 `re` 等）——这是为了未来能够自举
+   （编译器以 Viola 重写自身时，Python 侧依赖必须足够少）。本约束适用于
+   `violac/src` 与 `viola_libs` （后者未来可能放开）；测试代码不受此限制。
+2. **每一轮开发之后进行测试**：至少跑
+   `run_negative_test.py` 与 `unit_test/run_test.py`；改动会生成代码的路径
+   （前端语法、后端语义/代码生成、运行库）需要跑全量
+   `run_full_test.py`（WSL/GCC 与 Windows/zig 两侧）。
+3. **新增测试**放入对应目录：行为探针放 `violac/scratch_test/`、负向用例放
+   `violac/whole_test/negative_tests/`（文件头以 `// 期望报错：` 给出期望
+   文本）、可入库的回归模板放 `violac/whole_test/template/`（附 runner，
+   每族 8 变体）、单元测试放 `violac/unit_test/src/`。
+4. 提交前自查：`git diff --check`（行尾空白）、改动过的 Python 文件可过
+   `py_compile`；源码统一 UTF-8 + LF。
+
+# 许可证
+
+本项目以 **[GNU 通用公共许可证第 3 版（GPLv3）](LICENSE)** 发布：
+你可以在遵守该许可证的前提下自由地使用、修改与再分发本项目；
+不提供任何担保。许可证全文见 [LICENSE](LICENSE)，
+亦见 <https://www.gnu.org/licenses/gpl-3.0.html>。
+以 PR 等形式贡献的代码即视为同意以同一许可证（GPLv3）发布。

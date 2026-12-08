@@ -1,4 +1,4 @@
-// 接口声明处的泛型实参必须是新的类型参数名（54.txt二.9的答复"暂时先拒绝"）：
+// 接口声明处的泛型实参必须是新的类型参数名（249.txt二.9的答复"暂时先拒绝"）：
 // `interface IF::<int32>`原先被接受，但实现方写`class C impl IF::<int32>`会报
 // "Type int32 not found"，接口根本无法实现。现在在声明处给出定向错误。
 // 期望报错：cannot declare the concrete type argument int32

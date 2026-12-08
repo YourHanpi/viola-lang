@@ -1,4 +1,4 @@
-// newapi269sm 模板：第269轮新增标准库API的回归（73.txt二.7答复、见开发疑问记录269）。
+// newapi269sm 模板：第269轮新增标准库API的回归（268.txt二.7答复、见.ai_changes/0.1/269）。
 //
 // 覆盖（8个变体只改变数值、名字后缀与标签文本）：
 //   (1) string.capitalize/title/casefold（ASCII口径；非ASCII原样保留的已知偏离）；
@@ -30,7 +30,7 @@ sq main() -> () {
     check("".capitalize() == "", "${LABEL_CAP_EMPTY}");
     check("a".capitalize() == "A" && "A".capitalize() == "A", "${LABEL_CAP_SINGLE}");
     check("1abc".capitalize() == "1abc", "${LABEL_CAP_DIGIT}");
-    // 已知偏离：非ASCII原样保留（CPython得"Ssx"/"ǅabc"），见开发疑问记录269
+    // 已知偏离：非ASCII原样保留（CPython得"Ssx"/"ǅabc"），见.ai_changes/0.1/269
     check("ßx".capitalize() == "ßx", "${LABEL_CAP_NONASCII}");
     check("they're".title() == "They'Re", "${LABEL_TITLE_APOSTROPHE}");
     check("ab12cd".title() == "Ab12Cd", "${LABEL_TITLE_DIGIT}");
@@ -40,7 +40,7 @@ sq main() -> () {
     check("HELLO".casefold() == "hello", "${LABEL_CASEFOLD}");
     check("HeLLo WorLD123".casefold() == "hello world123", "${LABEL_CASEFOLD_MIX}");
     check("".casefold() == "", "${LABEL_CASEFOLD_EMPTY}");
-    // 已知偏离：只折叠ASCII（CPython："Straße"→"strasse"），见开发疑问记录269
+    // 已知偏离：只折叠ASCII（CPython："Straße"→"strasse"），见.ai_changes/0.1/269
     check("Straße".casefold() == "straße", "${LABEL_CASEFOLD_NONASCII}");
 
     // (2) center

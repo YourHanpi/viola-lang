@@ -21,7 +21,7 @@ main_file = os.path.join(project_dir, "main.vla") if "main.vla" in entries else 
     os.path.join(project_dir, next(e for e in entries if not e.startswith("__")))
 env = dict(os.environ)
 env["VIOLA_HOME"] = VIOLA_LIBS + (";" if os.name == "nt" else ":") + env.get("VIOLA_HOME", "")
-# 生成的产物受PYTHONHASHSEED影响（见开发疑问记录224二.12）：跑板统一固定
+# 生成的产物受PYTHONHASHSEED影响（见.ai_changes/0.1/224二.12）：跑板统一固定
 env.setdefault("PYTHONHASHSEED", "0")
 if env["PYTHONHASHSEED"].strip().lower() == "random":
     env["PYTHONHASHSEED"] = "0"

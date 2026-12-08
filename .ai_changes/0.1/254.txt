@@ -1,0 +1,443 @@
+Viola 0.1 当前仍存在的开发疑问（第254条汇总）
+
+来源：253.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实——
+      二.1(a)   实例字段C名一律带`$f`后缀（编译器生成布局的类），cpart里的
+                `_this->Foo`由块内`#define Foo Foo$f`衔接；运行库手写布局的
+                类（string/slice/Function/Exception族/file/_Request/Stat/
+                StatVFS）与cpart类保持源码名（三.1）；
+      二.2      枚举纳入预扫描登记，`class G::<Color>`对后置枚举同样按"具体
+                类型实参"拒绝（三.2）；
+      二.3      闭包前向调用数据流扩展：闭包/具名函数值作实参经形参调用、
+                方法值、模块级嵌套块、被调函数体内的局部闭包（三.6）；
+      二.4      任务失败取回时"转换失败后抛优先"确认，未改；
+      二.5      头文件原型不写形参名，维持；
+      二.6      cpart按原样嵌入（不再为导入名做额外处理）——维持既有
+                局部量/字段名映射机制（三.7）；
+      二.7      原生函数值调用的预填引用补偿接受为已知边界（一·保留）；
+      二.8(b)   对象更新式按运行期动态类型克隆：ClassTypeInfo新增`$clone`，
+                每类生成克隆实现（三.3）；
+      二.9      跨模块泛型类实例化请求提前到替换/刷新期登记（三.5）；
+      二.10     链式更新实现set_returns、支持裸链式写法，内层只求值一次
+                （三.4）；
+      二.11(a)  内置string补mark_source_wrapper，参与async串行化（三.8）；
+      二.12     fn体按源顺序做与sq相同的重复声明/重复赋值检查（三.6）；
+      二.13     返回槽位未填充的报错：沿用既有编译期检查（路径不敏感），
+                不新增预填/运行期标志（三.9）；
+      二.14     歧义裸名作类泛型参数维持接受；
+      二.15     限定名作类泛型参数统一为"concrete type specialization"错误
+                （三.2）；
+      二.16     与二.1(a)同一改动，`has_instance_property_name`只对保持原C名
+                的字段生效（三.1）。
+汇总日期：2026-11-19（本地master提交：c49d3d1；仅本地，未推送远程）。
+（254.txt与本轮探针目录均不入库：`开发疑问记录/`与`violac/whole_test/scratch_*/`
+都在.gitignore里。）
+本轮改动清单见文末"附：本轮改动清单"；带语义决定的改动见"三"；
+本轮探索与覆盖测试发现的缺陷清单见"五"，代码注释中指向该清单的引用
+写作"开发疑问记录253"（沿用253.txt的编号）或"开发疑问记录254"（本轮新增）。
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接253.txt一与本轮新记录）
+
+253.txt一的条目中，本轮**状态有变化**的是：
+  - 新·253·A（二.1）字段名与导入类映射宏的跨模块错配：已修（三.1），
+    探针p17_field_macro2与模板module_alias的macro-field断言通过。
+  - 新·253·B（二.2）枚举后置声明不被具体类型实参判据拒绝：已修（三.2），
+    新增负向用例neg_class_concrete_arg_enum_later。
+  - 新·253·C（二.3）闭包前向调用数据流的剩余边界：已扩展（三.6）；仍有
+    未覆盖形状，见新·254·A。
+  - 新·253·D（二.4）任务失败取回的主异常优先级：按答复确认，未改；
+    该条转为已确认口径。
+  - 新·253·E（二.5）头文件原型不写形参名：按答复维持，记录保留。
+  - 新·253·F（二.6）宏保护与cpart可见性：按答复"cpart原样嵌入、不进行
+    处理"，维持既有局部量/字段名映射；见新·254·B。
+  - 新·253·G（二.7）函数值/闭包调用指向原生函数时的预填引用补偿：按答复
+    接受为已知边界（0.2再考虑）。
+  - 新·253·H（二.8）对象更新式经基类/接口静态类型复制：已按(b)修复（三.3），
+    探针p15a/p15b/p15c与模板object_update断言通过。
+  - 新·253·I（二.9）跨模块泛型类实例化请求产生在写出阶段：已修（三.5），
+    探针p13b/p13c/p13f与增量测试的"跨模块泛型类"组通过。
+  - 新·253·J（二.10）链式对象更新重复求值/泄漏：已修（三.4），
+    探针p10b/p10c与模板object_update的链式断言通过。
+  - 新·253·N（二.11）内建string参与的async调用未串行化：已修（三.8），
+    探针s10_asyncwhere/s10c在声明处捕获异常。
+  - 新·253·O（二.12）fn体不检查重复赋值：已修（三.6），新增负向用例
+    neg_fn_duplicate_assign；探针s08b_fnshape按预期被拒绝。
+  - 新·253·P（二.13）单目标整元组异步目标不按初值预填：按答复"返回时未
+    填充全部返回值应当报错"，沿用既有编译期检查（路径不敏感），不新增预填
+    或运行期标志（三.9）。
+  - 新·253·Q（二.16）宏保护跳过实例成员名：被二.1(a)的`$f`重构取代
+    （三.1）；`has_instance_property_name`现在只对保持原C名的运行库字段
+    生效。
+
+其余条目原样保留（细节见253.txt一、252.txt一、251-196.txt一、250.txt一、249.txt一）：
+
+  - 38一.1 `viola.io.open`的`encoding`未生效（0.2）。
+  - 38一.2 线程退役对象不释放；等待有代做、停滞诊断与有界阻塞。
+  - 38一.5/38一.26 异步变量必须被取用，否则进程退出时挂起（不加诊断）。
+  - 38一.6 跨模块类登记表只增不减。
+  - 38一.7 "使用未赋值变量"检查路径不敏感（219.txt二.8"可以不做"）。
+  - 38一.8 编译器嵌套深度上限（写产物阶段C栈预算）。
+  - 38一.9 数组字面量/数组类型体积限制（手册已写明）。
+  - 38一.10 析构异常文本带句柄创建位置：搁置。
+  - 38一.11 `unsafe`类局部变量永不析构（216.txt二.1"认可"）。
+  - 38一.12 函数类型外套括号的两种写法不支持（不兼容改动）。
+  - 38一.13 `_heapwalk`统计CRT活堆字节不可用：测量备忘。
+  - 38一.15 `type_is_fully_concrete(None)`返回True（文档已说明）。
+  - 38一.16 尾递归析构体按216口径（`suppress_body_jump_marks`）。
+  - 38一.17 析构体重抛进入时那条异常时多持有一份引用。
+  - 38一.18 标准库API面清单：0.2。
+  - 38一.19 `viola.stat`在Windows上组/其他权限位等于用户位。
+  - 38一.20 构造函数的隐式成员槽位清理范围未逐一构造用例。
+  - 38一.21 接口元素/`ptr`元素的元组`toString`：维持明确报错。
+  - 38一.24 锁"持有者存活但无取得时刻"的mtime兜底。
+  - 38一.25 异步捕获闭包UAF已修；"具名函数直接调用改按结构体传递需加持有"备忘仍在。
+  - 38一.29 路径字符串仍按WTF-8（`toCharString`），`print`/`perror`已按
+    surrogateescape。
+  - 38一.30 `math.min`/`max`相等（含±0）时返回第二个。
+  - 38一.32 `viola_libs/`曾在227.txt时段整目录消失（原因未定位；近几轮未再发生）。
+  - 38一.33/34/35 Windows reparse三条与`cpart sq`提前return缺口。
+  - 38一.36 默认形参值在模块初始化期急切物化（232.txt二.2"暂不需要"改）。
+  - 38一.38 折叠期不可判定的浮点常量转换保持运行期助手。
+  - 38一.40 `cpart`手写C转换不受检查。
+  - 38一.43 NUL路径文本按Windows CPython的`embedded null character`。
+  - 38一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41一.44 `fn`函数体内的子句体仍是按需执行的块。
+  - 41一.45 `a[i] == v;`等运算符表达式语句被接受（238.txt二.4"不需要"警告）。
+  - 41一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41二 NULL数组的失败口径与NULL分隔符同空串口径：维持。
+  - 42一 主线程卡在不经过收敛点的长`cpart`调用时，工作线程资源请求仍等待。
+  - 新·243 具名元组的复合元素类型仍不可写（46二.7(b)"暂时不需要"）。
+  - 47一.30 函数值/方法值调用不补默认值（到0.2）。
+  - 47一.42 差分电池缺口：真符号链接、POSIX系统级逐项CPython对照、
+    `os.scandir`/`walk`/`environ`/`cpu_count`等0.2面。
+  - 47一.43 函数值`$managed`覆盖不到"按关键字传的接口/具体类静态类型实参"。
+  - 47一.44 深度嵌套类型的编译代价超线性（深度200约38s、400约197s，247口径）；
+    2MB字符串字面量、约1e4项拼接、98KB单个类未重测。
+  - 47二.8 `viola_libs/viola/runtime.h`的`ClassTypeInfo.$flags`新增常量须同步置位。
+  - 新·246 `isUnsafeManagedObject`/`function$isManaged`移入runtime.h后
+    `check_runtime_decls.py`不再提示这两个名字。
+  - 新·246 实参物化范围：纯变量读也物化（51二.1"接受现状"）。
+  - 新·246 函数值/闭包调用实参物化按值自身类型声明临时量（51二.2"暂时不需要"）。
+  - 新·246 `_struct_arg_temps`按表达式身份（`id()`）作键（51二.4"未来再改"）。
+  - 新·246 `fn`体间接写unsafe成员仍允许（手册已写明）。
+  - 新·247 增量编译保守化（52三.17，未改）。
+  - 新·247 生成C的闭包清理块`if ($$exc) goto $$cleanup;`可能跳过局部量初始化
+    （52二.10"可以按后者处理"，仍未修）。
+  - 新·249 三个及以上通配来源的歧义报文只点名两个（用户答复"暂时不需要"）。
+  - 新·249 同一类不能实现同一泛型接口的两个"仅返回类型不同"的实例（重载规则）。
+  - 新·249 `__get_parent_class`对未解析的**点分**父类名报`Unexpected character .`
+    （预存在）；`__get_interface`已归一为`$`后按类型解析；两者口径可统一。
+  - 新·249 运行库`viola$threads$currentThreadId`不在`.vla`声明面（检查提示类）。
+  - 新·249 `-DVIOLA_FLOAT_INT_CONVERT_CHECK=0`时成员转换的写回守卫仍生成
+    （助手退化为纯C转换、守卫恒真，只增加代码体积）。
+  - 新·249 模块级**单条**长左结合表达式链的编译代价超线性（24项>90s、32项>120s；
+    与async无关）；250未重测，留给0.2。
+  - 新·250 traceback计数器优化未实施（二.9"确认"）。
+  - 新·252 泛型参数遮蔽导入名时，作值使用的报错文本显示内部限定名
+    （`Type name 'helper.Foo' ...`）而不是用户写的`Foo`（预存在，见252.txt五·195）。
+  - 新·252 闭包写外层局部量的报错位置：部分形状指向闭包定义处而不是赋值处
+    （252.txt五·190的次要记录）。
+  - 新·252 模块级前向调用的静态判据会拒绝永不执行的分支里的调用
+    （`if (false) { late(); }`，252.txt五·196的保守性记录）。
+  - 新·254·A（二.3）闭包前向调用数据流仍未覆盖：函数值存入对象成员/数组后
+    经`obj.f(...)`/`fs[i](...)`调用、经导入模块/方法回调（见二·4）。
+  - 新·254·B（二.6）cpart里的字段映射与用户原始C声明的交互（见二·2）。
+  - 新·254·C（二.13）返回槽位的"路径敏感"填充检查未做（见二·3）。
+  - 新·254·D（二·5）动态克隆的`$clone`加入ClassTypeInfo后的ABI/初始化器
+    同步要求（见二·5）。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1.【中·记录·外部C契约】实例字段C名改为`<源码名>$f`后，编译器生成布局的类
+    （含用户`wrapper class`）的结构体字段名不再是源码名。cpart块内的
+    `_this->Foo`由`#define Foo Foo$f`衔接；但**用户若用`import cpart`提供
+    自己的头文件抢先定义结构体**（或外部C直接访问字段），字段名必须写成
+    `Foo$f`。cpart类、运行库手写布局类（string/slice/Function/异常族/file/
+    _Request/Stat/StatVFS）保持原名（三.1）。是否：
+    (a) 维持并写入手册"外部C访问实例字段须写C名（`Foo$f`）"；
+    (b) 0.2再考虑给外部C提供字段名宏。
+    现状：未写手册；探针macro-field与module_alias通过。
+    ↑按照(a)(b)处理。
+
+ 2.【低·口径】cpart内的字段映射是**按名字的文本替换**：只要某个源码名是
+    编译器生成布局类的字段名，该cpart块内所有同名记号都会被`#define`改写
+    （包括用户手写的C局部变量声明、结构体字段声明）。已知的Viola局部量/
+    形参/返回值槽位会占用该名字、阻止字段映射（本轮修复macroNameCpart）。
+    用户手写C里与类字段同名的其它标识符无法识别。确认该取舍？
+    ↑确认。
+
+ 3.【低·口径】返回槽位"函数返回时未填充全部返回值应当报错"：现有实现是
+    **编译期、路径不敏感**的（`_check_return_stmts`/`_check_implicit_return`：
+    体内任何语句赋值过即算；某分支未走不报）。严格路径分析会拒绝
+    `if (ok) { r = X(); }`（返回零值/NULL 是有意设计，模板runtime_check/
+    method_value/stat_test/io大量使用）。本轮按"沿用现有检查、不新增预填/
+    运行期标志"落实；是否需要0.2引入可选的严格检查？
+    ↑是。
+
+ 4.【中·记录】前向调用数据流本轮仍未覆盖的形状：函数值存入对象成员/数组后
+    取出来调用、经导入模块/方法回调。导入回调若要覆盖只能**过近似**（把
+    传进去的函数值当作在模块初始化期被调用），会把"注册回调、稍后调用"的
+    库用法误判为前向调用（探针b09会由PASS变拒绝）。是否0.2再考虑，或只对
+    "导入的是泛型/高阶函数"做定向过近似？
+    ↑0.2再考虑。
+
+ 5.【低·记录】`ClassTypeInfo`新增末尾字段`$clone`：本轮同步了编译器生成的
+    位置初始化器、`vtable_init_text`与运行库`exception.c`的12处位置初始化
+    （异常族置NULL）。`check_runtime_decls.py`不检查`ClassTypeInfo`，今后
+    再加字段时容易漏改手写C。是否把它纳入检查（或改为指定初始化器）？
+    ↑可以纳入检查。
+
+ 6.【低·口径】动态克隆对wrapper/unsafe类的语义：克隆逐成员浅复制，对象成员
+    retain一次，unsafe成员不retain（与析构不释放同一口径）。wrapper类的
+    `__del__`若假定"某个对象成员一定由本对象拥有"，经更新式克隆后所有权
+    仍与普通副本一致。确认该口径？
+    ↑确认。
+
+ 7.【低·记录】枚举纳入预扫描的连带效果：`class Holder { public Color c; }
+    enum Color {...}`（枚举在类之后）现在能编译（成员类型解析到预登记枚举），
+    改前报`Type Color not found`。这是"判据与声明位置无关"的自然结果。
+    确认接受？
+    ↑确认。
+
+ 8.【低·测试】内置string参与async串行化后，异常改在**声明语句处**上报
+    （原先在首次使用的等待点）。s10_asyncwhere/s10c验证通过；模板
+    one_tuple/module_alias/concurrency等在本轮套件中复跑（见四）。若某段
+    既有代码依赖"先声明、后捕获"的时序，需要改写。确认该口径？
+    ↑确认。
+
+ 9.【低·记录】`ClassName.instantiation`在替换泛型实参时登记实例化请求
+    （三.5）。自嵌套泛型族的更深层会登记请求，但`get_all_to_instantiate_
+    symbols`沿用既有"未展开的壳不生成"过滤，`types_deep_0`通过；产物稳定性
+    依赖该过滤。确认无需在登记处提前排除壳？
+    ↑确认。
+
+10.【低·记录】`CStmt._collect_scope_vars`现在把函数形参/返回值槽位也纳入
+    cpart名字映射（原先只收DeclStmt）：撞C关键字/库函数名的形参在cpart里
+    也可按书写名引用（如形参`free`写`free`映射到`free$c`），本轮顺带修复。
+    确认该扩大口径？
+    ↑cpart内的代码应当保持原状嵌入，不需要改写。
+
+11.【补充】当前对象更新操作符的写法，花括号内的字段是用逗号分隔，还是用分号作为结尾？
+    无论是哪种写法，请在文档中写明。（前者是原设计，后者似乎更合理一些，目前不再考虑
+    修改实际写法。）
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **实例字段C名加`$f`**（253.txt二.1(a)/二.16的答复）：
+    编译器生成布局的类（含用户wrapper类与泛型实例）的字段C名为
+    `mangle_c_keyword(源码名) + "$f"`；导入名映射宏的宏名来自不含`$`的源码
+    标识符，永远匹配不到。运行库手写布局的类保持原名：编译器内置类
+    （string/slice/Function/_Request/Exception族/file）、
+    `_RUNTIME_FIXED_LAYOUT_CLASS_NAMES`里的Stat/StatVFS、cpart类。
+    cpart块内为新字段名发出`#define Foo Foo$f`（已有局部量/形参占用时不覆盖），
+    块末`#undef`；`SymbolTable.c_part_field_mapping`给出映射表。
+    `has_instance_property_name`（宏保护跳过名单）只统计保持原C名的字段；
+    诊断文本一律用源码名（顺带修复unsafe成员报错显示`seq$f`）。
+    结构体布局的**偏移不变**，只改字段名。
+
+ 2. **枚举纳入预扫描；类泛型参数接受限定名**（253.txt二.2/二.15的答复）：
+    `_pre_register_class_items`对ENUM条目也建枚举对象并登记成员表，正式趟
+    复用同一对象；`class G::<Color>`对后置枚举同样拒绝。
+    前端类声明的泛型参数位接受`IDENTIFIER (. IDENTIFIER)*`，点号链按导入
+    映射改写别名；后端按"该名字当前能解析到一个类型"的既有判据给出
+    `Class G cannot declare the concrete type argument helper.Color ...`。
+
+ 3. **对象更新式按运行期动态类型克隆**（253.txt二.8(b)的答复）：
+    `viola$dynamic$ClassTypeInfo`末尾新增`void *(*$clone)(void *src)`；
+    每个非cpart、非接口类在`outer_text`生成`static void *<类>$clone(void *)`
+    （按实际类calloc、置$refCount/$parent/$$vtable、逐成员浅复制；对象成员
+    retain、unsafe成员不retain、静态属性跳过），`vtable_init_text`把它写入
+    `$clone`。更新式的类/接口源改用`viola$lang$cloneObject(源)`（runtime.h
+    的static inline，按源对象$$vtable分派）；返回NULL（异常族等运行库类型）
+    时退回按静态类型复制。空更新`i => { }`同样走克隆（接口/基类不再截断）。
+    顺带修复静态副本原先复制静态属性（C编译不过）与retain unsafe成员（泄漏）。
+    运行库`exception.c`的12处位置初始化器补末尾NULL。
+
+ 4. **链式更新与裸链式写法**（253.txt二.10的答复）：
+    `UpdateExpr.set_returns`接受单目标，front_text末尾把结果临时量另持一次
+    交给目标；内层更新因此被物化、外层属性项只引用结果临时量，内层只求值
+    一次、中间副本正常释放。前端`_parse_update_arrow`消费连续的顶层`=>`，
+    `p => {...} => {...}`与`(p => {...}) => {...}`等价（按左结合逐段包装，
+    后一段的源是前一段的更新结果）。
+    更新式不修改源对象（语句位置亦然）。
+
+ 5. **跨模块泛型类实例化请求提前**（253.txt二.9的答复）：
+    `ClassName.instantiation`在替换出完全具体的类型实参后，向
+    `_GENERIC_CLS_INSTANCE_REQUESTS`登记请求并`_record_instance_request`
+    （与泛型函数的`get_generic_func_instance`同一口径）。定义模块的
+    refresh 不动点在写出阶段之前就能看到请求、生成实例定义；
+    探针p13b/p13c/p13f与增量测试的跨模块泛型类组通过。
+
+ 6. **fn体源顺序变量检查；前向调用数据流扩展**（253.txt二.12/二.3的答复）：
+    `FnBlockStmt.add_stmt`用独立状态表（`_source_check_inner`）按源顺序做与
+    `BlockStmt`相同的"already declared/already assigned"检查（if/elif/else
+    链作为一条语句只算一次写入；catch/finally子句跳过），报错位置指向冲突
+    语句；条件包装块的位置改取首条分支，使诊断指到if而不是下一句。
+    前向调用检查改为携带"变量名 -> 可调用定义"环境：实参位置绑定闭包/具名
+    函数值到形参（`apply(F)`里`fp(1)`）、方法值（`resolved_method_value`）、
+    模块级嵌套块里的闭包声明、被调函数体内的局部闭包、具名函数值变量
+    （`FP = late; FP(4)`）。闭包体继承调用方环境（捕获外层形参），具名函数/
+    方法只继承模块级闭包表。仍未覆盖：对象成员/数组元素里的函数值、导入
+    回调（见一·新·254·A/二·4）。
+
+ 7. **cpart按原样嵌入**（253.txt二.6的答复）：不按导入名做额外改写；既有
+    机制仅为Viola局部量/形参/返回值槽位与（本轮起的）实例字段发出名字宏。
+    函数定义外的`#undef`/`#define`导入名保护维持（三·1的字段名使字段访问
+    与宏状态无关）。
+
+ 8. **内置string参与async串行化**（253.txt二.11(a)的答复）：
+    `StringTypeName.mark_source_wrapper()`在构造处调用（原先只有`wrapper
+    class string`声明绑定到内置类的分支才补记，而典型程序不读lang.vla）。
+    `async string s = text.lower();`、字符串比较/拼接、`string.fromInt`、
+    任一实参是string的调用都就地同步执行，任务异常在语句处上报；
+    `mark_source_wrapper`的docstring同步更新。
+
+ 9. **返回槽位未填充的报错**（253.txt二.13的答复）：确认现有编译期检查
+    （显式return处与隐式返回处，路径不敏感）即为所需语义；不新增整元组
+    目标预填、不新增运行期written标志。整元组形状的未写成员仍是零值/NULL
+    （手册维持253的更正）。
+
+10. **头文件原型不写形参名、歧义枚举实参接受、原生函数值预填边界**：
+    按253.txt二.5/二.14/二.7的答复维持/记录，无代码改动。
+
+11. **cpart名字映射的优先级与范围**：`_collect_scope_vars`补收函数形参/
+    返回值槽位（撞关键字/库函数名的形参可按书写名引用）；局部量/形参占用的
+    书写名不被字段映射覆盖；`used_variables`排除本函数自身的形参/返回值
+    槽位（不把返回值槽位当闭包捕获量）。字段映射对块内所有同名C记号生效
+    （见二·2的记录）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+1. 整体套件：`python scratch_runner.py --suite --shard=i/8 --O0`
+   （VIOLA_RT_CACHE_TAG=M254suite，预热量 `runtime_test_project --O0`）
+   585个工程 = 73个模板族×8 + runtime_test_project。8分片结果：
+   72/75/67/79/61/78/79/73，**584 PASS / 1 FAIL**。唯一失败
+   `concurrency_hunt_6`在全负载下报`viola: grm handler boom`逃逸到顶层
+   （245/249/250/251/252/253轮记录的同族负载噪声）；该族单独复跑
+   （tag M254dev，见scratch_M254/concurrency_hunt_rerun.log）**8/8 PASS**，
+   最终口径为**585/585 通过**（1个已知负载噪声）。
+   分片日志 scratch_M254/shard{0..7}_r2.log。
+2. 负向：`python run_negative_test.py` → **249/249 PASS**（242条既有 +
+   本轮7条新增：neg_class_concrete_arg_enum_later、
+   neg_class_concrete_arg_qualified、neg_fn_duplicate_assign、
+   neg_module_forward_closure_param、neg_module_forward_closure_nested、
+   neg_module_forward_fnvalue_var、neg_module_forward_method_value）。
+   日志 scratch_M254/negative_r2.log。
+3. 单元：`python violac/unit_test/run_test.py` → **7/7 PASS**。
+4. 增量：`python run_incremental_test.py` → **PASS**（模块初始化跳过、
+   跨模块泛型函数、跨模块泛型类、元组类型、异步包装元组五组均 ok）。
+5. 运行库声明：`python build_tools/lib_tools/check_runtime_decls.py` →
+   **282条声明、0 error**；`native_async.c`与生成器输出逐字节一致。
+   运行库C文件告警：WSL gcc 15 `-std=gnu99 -Wall -Wextra -fsyntax-only`下
+   12个运行库C文件（含runtime.c/exception.c/native_async.c）均**0警告**。
+6. 定向探针（见五与各节）：p17_field_macro2、p13b/p13c/p13f、p10b/p10c、
+   p15a/p15b/p15c、s10_asyncwhere/s10c、s08b（预期拒绝）、c02/c03/c06/c07、
+   module_alias/object_update全部变体、types_deep全部变体、exc_update、
+   field_cpart、cpart_sq_field、chain_bare、fn_ok、fwd_nested、fwd_mv。
+7. WSL端到端（POSIX/glibc、gcc 15.2，scratch_M254/_evidence/wsl_e2e254.sh，
+   日志wsl_e2e.log，tag M254wsl）：**36 PASS + 6个PASS(negative) + 2个按预期
+   被拒**（合计44/44按预期）。6个check_negative是p20_enum_later、
+   d06_qualified_reject、i02_fnvalue_param_forward、f02_fnvalue_later_init、
+   fwd_nested、fwd_mv；另外脚本正例表里误列了两个**本就应拒绝**的探针
+   i01_closure_forward_indirect、i18_closure_forward_noarg（日志显示的正是
+   "Module-level initialization at line 10 calls function late, which is
+   declared later"）。WSL-RC=done。
+8. WSL+ASan/LSan（scratch_M254/_evidence/wsl_asan254.sh，gcc
+   `-fsanitize=address -fno-omit-frame-pointer -g`，
+   ASAN_OPTIONS=detect_leaks=1:exitcode=99，日志wsl_asan.log）：**9/9 CLEAN**
+   ——object_update_0、module_alias_0、p15c_plain_base、p15a_iface_update、
+   p10c_chain_sideeffect、p17_field_macro2、field_cpart、exc_update、
+   cpart_sq_field；动态克隆、链式更新、字段名映射/宏与cpart路径均未报
+   泄漏/越界/双重释放。
+9. 磁盘与进程：删除整体套件/探针/ WSL的构建输出与本轮运行库缓存
+   （test_compiled降到约13MB，C:盘空闲约23GB）；收尾时
+   `Get-Process zig,python`均为0（无孤儿进程）。保留`scratch_M254/`
+   （探针源码、_evidence下的WSL/ASan脚本与日志、分片日志、复跑日志）与
+   `scratch_M253/`、`scratch_M252/`（探针与WSL引用）备查。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索与覆盖测试发现的缺陷清单（编号沿用"254.x"）
+
+**已修**
+
+254.1【验证·中·A】字段名映射覆盖同名形参（本轮字段改名引入的回归）：
+    `sq macroNameCpart(int32 Counter)`（Counter为导入类名）的cpart里，
+    字段映射发出`#define Counter Counter$f`，把形参改写成不存在的成员名，
+    C报`use of undeclared identifier 'Counter$f'`（模板module_alias_0/3）。
+    修法：CStmt.c_part_name_mapping记录所有局部量/形参/返回值槽位的书写名
+    （occupied），字段映射不得覆盖。
+254.2【验证·中·A】cpart名字收集遗漏函数形参与返回值槽位（预存在）：
+    `_collect_scope_vars`只沿DeclStmt收集，形参/返回槽位不在映射表里，
+    撞C关键字或库函数名的形参在cpart里无法按书写名引用。修法：父级链走到
+    函数定义时补收`_args`/`_rets`。
+254.3【验证·低·A】unsafe成员写入报错显示C名`seq$f`/`n$f`（本轮字段改名
+    引入的回归）：负向用例neg_fn_unsafe_member_assign/class_member_assign
+    失败。修法：赋值目标登记`_member_source_name`，诊断优先用源码名。
+254.4【验证·低·B】对象更新式的静态复制会复制静态属性（预存在）：
+    `_copy_lines`对类逐成员复制时未跳过`prop.is_static`，含静态成员的类
+    生成`copy->STATIC = ...`，C编译不过。修法：跳过静态属性（克隆实现同样）。
+254.5【验证·低·C】对象更新式的静态复制retain unsafe成员（预存在）：
+    `_copy_lines`对unsafe成员也retain，而析构不释放，形成泄漏。修法：
+    `type_holds_object(...) and not prop.is_unsafe`（克隆与静态回退同口径）。
+254.9【验证·高·A】cpart的used_variables把本函数形参/返回值槽位算作
+    "读取外层变量"（本轮254.2引入的回归）：闭包体`cpart { *x = (local + n); }`
+    里x是闭包自己的返回值槽位，却被捕获分析当成外层变量，生成与形参同名的
+    捕获结构体成员与恢复语句`viola$lang$int32 x = $$captureStructPtr->x;`，
+    C报redefinition of 'x'（模板cpart_hunt_3的P节）。修法：CStmt登记
+    `_function_slot_vars`（本函数自身的形参/返回值槽位），used_variables
+    排除它们；名字映射仍包含（cpart里按源码名可写`*x`）。
+
+**未修（预存在，均已在二/一记录并保留探针）**
+
+254.6【低·B】函数值存入对象成员/数组后取出调用未纳入前向调用检查 → 二·4。
+254.7【低·C】经导入模块/方法回调的前向调用无法静态解析 → 二·4。
+254.8【低·A】cpart内用户手写C与类字段同名的标识符会被字段宏改写 → 二·2。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/symbol.py：`PropertyVariableName.c_self_name`与`ClassName`的
+  `_fixed_field_layout`/`mark_fixed_field_layout`（$f后缀与保持原名的类）、
+  内置类的fixed标记、`_RUNTIME_FIXED_LAYOUT_CLASS_NAMES`、
+  `c_part_field_mapping`（含`_invalidate_symbols_view`失效）、
+  `has_instance_property_name`只统计保持原名的字段；
+  `_pre_registered_enums`/`_read_enum_decl(pre_pass)`（枚举预扫描）；
+  `StringTypeName.mark_source_wrapper()`；`ClassName.instantiation`登记
+  泛型类实例化请求；`mark_source_wrapper`的docstring。
+- backend/statement.py：`CStmt._collect_scope_vars`补收形参/返回值槽位、
+  `_function_slot_vars`与`used_variables`排除、`c_part_name_mapping`的
+  occupied/字段映射、`_member_source_name`（诊断用源码名）；
+  `FnBlockStmt._check_source_variable_states`与条件包装块位置。
+- backend/expression.py：`UpdateExpr.set_returns`与front_text结果转移；
+  `_copy_lines`的动态克隆分派、静态回退跳过静态属性/不retain unsafe成员。
+- backend/definition.py：`ClassDef._clone_text`/`_clone_supported`/
+  `_clone_func_name`，`outer_text`与`vtable_init_text`的`$clone`。
+- backend/project.py：前向调用数据流的环境与辅助方法
+  （`_collect_closure_bindings`/`_callable_values_of`/
+  `_resolved_callable_targets`/`_bind_forward_env`/`body_env_for`）、
+  模块级语句间绑定的合并。
+- frontend/expression_parser.py：裸链式`=>`。
+- frontend/global_parser.py：类泛型参数位的点号链。
+- utils/file_marks.py：CACHE_VERSION → viola-0.1-alpha2-cache-57。
+
+运行库（viola_libs）
+- viola/runtime.h：`ClassTypeInfo.$clone`与`viola$lang$cloneObject`。
+- viola/lang/exception.c：12处类型信息位置初始化补`$clone=NULL`与说明。
+
+测试与文档
+- 模板：module_alias新增MacroFieldHolder与macro-field断言；
+  object_update新增经基类静态类型的克隆断言、链式更新断言。
+- 负向用例7条：neg_class_concrete_arg_enum_later、
+  neg_class_concrete_arg_qualified、neg_fn_duplicate_assign、
+  neg_module_forward_closure_param、neg_module_forward_closure_nested、
+  neg_module_forward_fnvalue_var、neg_module_forward_method_value。
+- manual_zh.md：字段C名的`$f`与cpart映射、对象更新经基类/接口的克隆、
+  链式更新与结合性、前向调用数据流扩展、fn体重复赋值检查。
+- 探针：violac/whole_test/scratch_M254/（main、_evidence、field_cpart、
+  chain_bare、fn_ok、fwd_nested、fwd_mv、exc_update、cpart_sq_field等，
+  不入库）。
+

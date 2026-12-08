@@ -1,0 +1,679 @@
+Viola 0.1 当前仍存在的开发疑问（第264条汇总）
+
+来源：263.txt（原文件保留，未作改动；其"↑"行给出的答复均已落实或评估——
+  二.1 "确认"（cpart 全部挂起后的两条边界）：无代码改动，维持，见三.1；
+  二.2 "确认"（容器字符串元素的单引号/转义口径）：无代码改动，维持；
+  二.3 "可以"（嵌套位置的空数组字面量按外层元素类型推断）：**本轮已实现**，
+        见三.2；随后扩展了"目标元素类型需要逐元素转换"的形状（D26）与括号
+        透明（D34），见五·D18/D26/D34；
+  二.4 "[].length()应当折叠为0。其他类似"：**本轮已实现**，见三.3；含嵌套
+        空字面量树`[[]].length()`→1、`[[], []].length()`→2、异步形式与
+        throw/枚举初值里的折叠（D20/D27/D28/D29）；
+  二.5 "可以补"（cpart_scope 模板手工 malloc 的实例补显式释放）：**本轮已
+        实现**，见三.4；WSL LSan 复核 32B direct leak 消失；
+  二.6 "此特性最早也要在0.2或之后实现"（`__str__` + `string.convertFrom(Any)`）：
+        无代码改动，记为未来项；
+  二.7 "除B10的写法应当允许之外，其余写法均应拒绝"（grammar_zh.md 附录B）：
+        **本轮已实现**，B5/B6/B7/B9/B12/B13/B14/B15/B17/B18/B19/B20/B24 全部
+        按拒绝处理，B10（数组字面量尾随逗号）改为允许，见三.5–三.10；
+  二.8 "确认"（按位优先级修正的不兼容改动）：无代码改动，维持；
+  二.9 "确认"（自由函数冲突可见性文案）：**本轮已改**为中性
+        "Declaration cannot be both ..."，见三.11；
+  二.10 "确认"（三处提前 optimize 的幂等口径）：确认；本轮新增的提前优化点
+        （throw 参数、枚举初值）同样按幂等实现，见三.14/三.15。
+  68 轮的观察项 T4（嵌套空字面量推断）、T5（[].length()）、T6（cpart_scope
+  泄漏）均在本轮随上述答复解决；T7（__str__）维持未来项；T8/T9 见二·5/二·6。
+汇总日期：2026-11-25（本地 master 提交：aaa8875；仅本地，未推送远程）。
+本轮改动清单见文末"附：本轮改动清单"；带语义决定的改动见"三"；
+本轮探索与覆盖测试发现的缺陷清单见"五"，代码注释中指向该清单的引用写作
+"开发疑问记录264五·D18"等。
+（264.txt 之外的探针目录 scratch_M264/ 均不入库：开发疑问记录/、
+violac/whole_test/scratch_*/ 都在 .gitignore 里。）
+
+────────────────────────────────────────────────────────────────────────────
+一、仍未解决的问题（承接 263.txt 一与本轮新记录）
+
+263.txt 一的条目中，本轮**状态有变化**的是：
+  - 68二.3 / 67一 T4 嵌套空字面量推断：**本轮已实现**（D18/D26/D34）。
+  - 68二.4 / T5 `[].length()`：**本轮已实现**（D20/D27）；其余依赖元素类型的
+    空字面量方法（append/insert/concat/下标等）仍要求上下文给出元素类型，
+    见二·2。
+  - 68二.5 / T6 cpart_scope 的 32B 泄漏：**本轮已在模板里补显式释放**。
+  - 68二.7 / B5–B24 的前端宽松处：**本轮已按"除B10外全部拒绝"处理**。
+  - 68二.9 自由函数可见性文案：**本轮已改**为"Declaration ..."。
+  - 本轮新记录（探索发现并已修）：D18 元组成员里的嵌套空字面量不下推；
+    D19 空字面量树的值相等；D20 异步`[].length()`；D21 fn体elif/else整条
+    丢弃（静默错值）；D22 `os.stat("\\?\UNC")`的st_mode；D23 os.vla/path.vla
+    陈旧注释；D24 stdlib_matrix差异11过时；D25 对象更新/ptr/object目标上的
+    未定型空字面量（C级垃圾）；D26 逐元素转换目标下的嵌套空字面量；
+    D27 空字面量树长度；D28 throw参数不折叠；D29 枚举初值不提前折叠；
+    D30 自由函数重载收到空字面量实参；D31 相邻字符串的raw前缀绕过；
+    D32 `from m import ;`；D33 数组-数组转换的推断；D34 括号透明覆盖；
+    D35 static属性初值绕过值适配；D36 枚举静态初值的括号/常量转换；
+    D37 括号/静态转换包住的数组/元组字面量的所有权转交丢失（ASan 发现）。
+    细节见五·D18..D37。
+  - 本轮新记录（观察/待定）：T10 `[[]].toString()`等嵌套空树渲染仍要求元素
+    类型（只折叠了length）；T11 `auto a = [];`/`auto a = [[1], []];`仍无上下文
+    报错；T12 B5的void判据只是"拼写"级（`using V = void; fn f(V x)`合法，
+    空元组参数`()`本身合法）；T13 `import cpart`的C原文不校验（
+    `<stdio.h>.`会把点带进#include）；T14 `1f`/`1u8x`按"数字+标识符"分词而非
+    词法错误；T15 `"a" r "b"`（r两侧有空白）解析错误——raw前缀必须紧贴引号；
+    T16 部分诊断仍显示内部写法`empty[]`/泛型方法值文案；T17 元组成员/解包位置
+    的数组逐元素转换仍是定向报错；T18 隐式枚举值紧跟"折叠后的非字面量"项仍
+    报"必须显式给出"；T19 非静态可初始化的枚举成员被前向读取时按源码顺序仍
+    读到零（文档口径）；T20 `cpart sq f() -> (void) { }`报"Statement is not
+    finished."。见二与五·O。
+
+其余条目原样保留（细节见 263.txt 一，及其转引的 67/66/65/64/63/62/61/60/59/
+58/57/56/55/249.txt 一）：
+  - 38一.1 viola.io.open 的 encoding 未生效（0.2）。
+  - 38一.2 线程退役对象不释放；等待有代做、停滞诊断与有界阻塞。
+  - 38一.5/38一.26 异步变量必须被取用，否则进程退出时挂起（不加诊断）。
+  - 38一.6 跨模块类登记表只增不减。
+  - 38一.7 "使用未赋值变量"检查路径不敏感（219.txt二.8"可以不做"）。
+  - 38一.8 编译器嵌套深度上限（写产物阶段 C 栈预算）。
+  - 38一.9 数组字面量/数组类型体积限制（手册已写明）。
+  - 38一.10 析构异常文本带句柄创建位置：搁置。
+  - 38一.11 unsafe 类局部变量永不析构（216.txt二.1"认可"）。
+  - 38一.12 函数类型外套括号的两种写法不支持（不兼容改动）。
+  - 38一.13 _heapwalk 统计 CRT 活堆字节不可用：测量备忘。
+  - 38一.15 type_is_fully_concrete(None) 返回 True（文档已说明）。
+  - 38一.16 尾递归析构体按 216 口径（suppress_body_jump_marks）。
+  - 38一.17 析构体重抛进入时那条异常时多持有一份引用。
+  - 38一.18 标准库 API 面清单：0.2。
+  - 38一.19 viola.stat 在 Windows 上组/其他权限位等于用户位。
+  - 38一.20 构造函数的隐式成员槽位清理范围未逐一构造用例。
+  - 38一.21 接口元素/ptr 元素的元组 toString：维持明确报错。
+  - 38一.24 锁"持有者存活但无取得时刻"的 mtime 兜底。
+  - 38一.25 异步捕获闭包 UAF 已修；"具名函数直接调用改按结构体传递需加持有"备忘。
+  - 38一.29 路径字符串仍按 WTF-8（toCharString），print/perror 已按 surrogateescape。
+  - 38一.30 math.min/max 相等（含 ±0）时返回第二个。
+  - 38一.32 viola_libs/ 曾在 227.txt 时段整目录消失（原因未定位；近几轮未再发生）。
+  - 38一.33/34/35 Windows reparse 三条与 cpart sq 提前 return 缺口。
+  - 38一.36 默认形参值在模块初始化期急切物化（232.txt二.2"暂不需要"改）。
+  - 38一.38 折叠期不可判定的浮点常量转换保持运行期助手。
+  - 38一.40 cpart 手写 C 转换不受检查。
+  - 38一.43 NUL 路径文本按 Windows CPython 的 embedded null character。
+  - 38一.47/41一.47 异步等待点剩余偏门形状未逐一枚举。
+  - 41一.44 fn 函数体内的子句体仍是按需执行的块。
+  - 41一.45 a[i] == v; 等运算符表达式语句被接受（238.txt二.4"不需要"警告）。
+  - 41二 NULL 数组的失败口径与 NULL 分隔符同空串口径：维持。
+  - 42一 主线程卡在不经过收敛点的长 cpart 调用时，工作线程资源请求仍等待。
+  - 新·243 具名元组的复合元素类型仍不可写（46二.7(b)"暂时不需要"）。
+  - 47一.30 函数值/方法值调用不补默认值（到 0.2）。
+  - 47一.42 差分电池缺口：真符号链接、POSIX 系统级逐项 CPython 对照、
+    os.scandir/walk/environ/cpu_count 等 0.2 面。
+  - 47一.43 函数值 $managed 覆盖不到"按关键字传的接口/具体类静态类型实参"。
+  - 47一.44 深度嵌套类型的编译代价超线性（深度 200 约 38s、400 约 197s，247
+    口径）；2MB 字符串字面量、约 1e4 项拼接、98KB 单个类未重测。
+  - 47二.8 viola_libs/viola/runtime.h 的 ClassTypeInfo.$flags 新增常量须同步置位。
+  - 新·246 isUnsafeManagedObject/function$isManaged 移入 runtime.h 后
+    check_runtime_decls.py 不再提示这两个名字。
+  - 新·246 实参物化范围：纯变量读也物化（51二.1"接受现状"）。
+  - 新·246 函数值/闭包调用实参物化按值自身类型声明临时量（51二.2"暂时不需要"）。
+  - 新·246 _struct_arg_temps 按表达式身份（id()）作键（51二.4"未来再改"）。
+  - 新·246 fn 体间接写 unsafe 成员仍允许（手册已写明）。
+  - 新·247 增量编译保守化（52三.17，未改）。
+  - 新·247 生成 C 的闭包清理块 `if ($$exc) goto $$cleanup;` 可能跳过局部量初始化
+    （52二.10"可以按后者处理"，仍未修）。
+  - 新·249 三个及以上通配来源的歧义报文只点名两个（用户答复"暂时不需要"）。
+  - 新·249 同一类不能实现同一泛型接口的两个"仅返回类型不同"的实例（重载规则）。
+  - 新·249 __get_parent_class 对未解析的点分父类名报 Unexpected character .
+    （预存在）；__get_interface 已归一为 $ 后按类型解析；两者口径可统一。
+  - 新·249 运行库 viola$threads$currentThreadId 不在 .vla 声明面（检查提示类）。
+  - 新·249 -DVIOLA_FLOAT_INT_CONVERT_CHECK=0 时成员转换的写回守卫仍生成。
+  - 新·249 模块级单条长左结合表达式链的编译代价超线性（24 项>90s、32 项>120s）；
+    250 未重测，留给 0.2。
+  - 新·250 traceback 计数器优化未实施（二.9"确认"）。
+  - 新·252 泛型参数遮蔽导入名时，作值使用的报错文本显示内部限定名（预存在）。
+  - 新·252 闭包写外层局部量的报错位置：部分形状指向闭包定义处而不是赋值处。
+  - 新·252 模块级前向调用的静态判据会拒绝永不执行的分支里的调用（保守性记录）。
+  - 新·254·A（59二.4）前向调用数据流仍未覆盖：函数值存入对象成员/数组后经
+    obj.f(...)/fs[i](...) 调用、经导入模块/方法回调（0.2）；另有 5 个相邻漏报形状。
+  - 新·254·B cpart 字段映射与用户原始 C 声明的交互：256 按接收者静态类型收窄、
+    257 确认口径（三.6），仍有"接收者类型不可知/被 C 局部量遮蔽"的边界（62二·3）。
+  - 新·254·C 返回槽位的"路径敏感"填充检查未做（0.2）。
+  - 新·255·B 前向调用数据流的 5 个漏报形状（D7-D11，未修，归 0.2）。
+  - 新·255·C `async string s = f();`（f 只返回 string）不在声明处串行化：维持现状。
+  - 新·255·D 跨模块泛型类用导入方模块定义的类型作类型实参（0.2 按(a)处理）。
+  - 新·255·F 对象更新块缺 } 且其后还有语句时仍报裸的 Unexpected EOF。
+  - 新·255·G functools.reduce 小 reduceSize 的时间复杂度（0.2 分块合并）。
+  - 新·255·H 标准库 API 面缺口（0.2 尽可能全部纳入；264 复核见本文件五·O8）。
+  - 新·256·B cpart 字段宏"接收者类型不可知/被 C 局部量遮蔽"边界：已知边界。
+  - 新·256·D 空元组解包：按 IndexError 处理（256 三.10）；确认。
+  - 新·258·A 线程所有权的残留口径：由"代为执行"回答，残余见 65 二·1..二·5。
+  - 新·258·B unsafe 成员赋值不 retain：维持（63 二·3 的答复(a)）。
+  - 新·258·C cpart 类/固定布局类不跟踪所有权：维持。
+  - 新·258·D 跨线程释放时析构体的方法调用：在所有者线程执行，所有者不可用
+    时就地执行（见 65 二·5）。
+  - 新·258·E 原始 C 与静态方法里的字段写入不受检查：维持。
+  - 新·259·B 接口变量重新赋值不归还旧值（预存在，见 65 五·259.7）。
+  - 新·259·C 抽象方法的空 C 体（预存在）。
+  - 新·260·F1 删除等待取活干默认关闭（确认，维持）。
+  - 新·262·P1/T1/T2/T3：**263 已修**（见 263.txt）。
+  - 新·263 T4/T5/T6：**本轮已修**（见上）。
+  - 新·263 T8/T9（引号口径/附录B宽松处）：**本轮已按二.7/二.2处理**，见三.5–三.10。
+  - 新·264 T10–T20（本文件一末尾的观察项）：未修/待定。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新需要答复的疑问
+
+ 1.【低·口径】**异步`[].length()`改按同步常量折叠**：68二.4要求空数组的
+    length 折叠为0。上一版实现只折叠同步调用（异步实参元组会把接收者`[]`
+    物化并尝试取其析构名，报"Element type not specified"）；本轮在
+    `CallOp.as_async` 里把"空字面量树的 length"按**同步**调用返回（与
+    `async uint64 n = 0;`同形），于是 `async uint64 n = [].length();`、
+    `async uint64 a = [[]].length();` 都编过且值为0/1。异步的
+    `[].toString()`/`[] == []` 同样折叠。手册已改为"异步调用按同步常量处理
+    并折叠"。确认这个口径（而不是保持报错）？
+    ↑确认。
+
+ 2.【低·口径】**空字面量折叠的覆盖范围**：`length`/`toString`/值相等之外
+    没有其它数组方法可折叠（append/insert/concat/下标依赖元素类型）；嵌套
+    空字面量树的 `toString`（`[[]].toString()`）仍要求元素类型，只有
+    `length` 折叠（`[[]]`→1）。是否维持"只折叠到 length 为止"（T10）？
+    ↑确认。
+
+ 3.【低·口径】**元素类型未知的空字面量赋给非数组目标**：本轮起
+    `ptr p; p = [];`、`object o = [];`、`public static ptr p = [];` 一律在
+    编译期报 `Element type not specified`（改前生成未定义C类型
+    `viola$lang$empty$$array`，C阶段才报错）。这是"没有上下文→编译错误"的
+    自然延伸；确认文案与时机？
+    ↑确认。
+
+ 4.【低·口径】**B5 的 void 判据是拼写级**：`fn f(void x)` 被拒，但
+    `using V = void; fn f(V x)` 仍然合法（别名解析成空元组类型，而`()`参数
+    本身是合法的）；`Pointer::<void>`/`Box::<void>` 仍按"Type ... not found"
+    拒绝而 `Pointer::<()>` 可用。是否把"void 不能作形参"提升为语义判据
+    （连别名/`()`一起拒），还是维持拼写级并在文档写明？
+    ↑可以提升为语义判据，但是作为泛型参数应当支持。
+
+ 5.【低·口径】**`import cpart` 的C原文不校验**：`import cpart <stdio.h>.;`
+    会把末尾的点带进 `#include`（C编译器只告警）。B18 的检查只覆盖普通
+    模块导入（`import a.;` 已拒）。是否在 0.2 对 cpart 原文做同样的尾随
+    标点检查，还是维持"C原文原样给出"？
+    ↑维持即可。
+
+ 6.【低·口径】**词法层的两个边界**：(a) `1f`、`1u8x` 按"数字+标识符"分词
+    （`1f` 是整数1与标识符f，随后由语法拒绝），不报词法错误——与手册
+    "`1_000`是`1`+标识符"同一口径；(b) 相邻字符串的 raw 前缀（`"a"r"b"`）
+    现在也报相邻错误，但 `"a" r "b"`（r两侧有空白）是解析错误——raw前缀
+    必须紧贴引号。确认这两条？
+    ↑确认。
+
+ 7.【低·语义】**自由函数重载解析改用类型对象**（D30）：`compiler_vm` 原先把
+    实参类型取 `.name` 再查符号表，空字面量的内部名`empty`查不到、数组/元组/
+    函数类型的C名也查不到；改为直接传 TypeName 对象后，`pick([])`（int32[]/
+    string[] 两个重载）报正常的 `Ambiguous call`，`pick2([])`（int32[]/int32）
+    选中 int32[]。副作用：**单实参字面量的"形参类型恰等于字面量类型"优先**
+    现在也作用于自由函数（原先只作用于方法，因为名字字符串丢了标记）。现有
+    套件与负向用例通过；确认这个对齐（与手册"与CPython行为更接近"一致）？
+    ↑确认。
+
+ 8.【低·文本】**内部写法`empty[]`**：无可匹配重载/方法歧义的报文里，空字面量
+    的实参类型仍显示成 `empty[]`（如 `No matching overload: pick(empty[])`）。
+    是否在 0.2 把显示层统一成 `[]`？
+    ↑可以。
+
+ 9.【低·未来项】**元组成员/解包位置的数组逐元素转换**：`(int64[][], int32) t =
+    ([[1], []], 5);`、`(int64[], int64) x = ...` 的元组成员数组转换、以及解包
+    目标处的数组转换仍是定向报错（各有既有文案）。0.2 是否像普通赋值那样
+    支持逐元素转换？
+    ↑可以。
+
+10.【低·未来项】**`auto` 的空字面量**：`auto a = [];`、`auto a = [[1], []];`
+    仍报错（auto没有上下文可推断元素类型）。是否 0.2 给一个定向文案
+    （"空数组字面量不能用于 auto，请写显式类型"）？
+    ↑可以。
+
+11.【低·观察】**枚举隐式值与非静态初值**：`enum E { A = ([] == [] ? 3 : 4); B; }`
+    的隐式 B 仍报"必须显式给出"（前端在解析期只认字面量/简单项，折叠在
+    后端）；`enum EA { B = (as int32)EA.A + 1; A = (3); }` 的 A 现在是
+    静态初始化（带括号的字面量/整型转换都算），B 在 `__global__` 里求值并
+    读到 A=3→B=4；若 A 本身不可静态初始化（如函数调用），前向读取仍按
+    源码顺序读零（手册已写明）。确认这两个边界（前端隐式值、非静态前向读）？
+    ↑确认。
+
+12.【低·内部】**throw 参数与枚举初值的提前 optimize**（D28/D29）与 68二.10
+    的"三处提前 optimize"同一手法：`ThrowStmt.optimize` 优化抛出表达式、
+    `EnumDef.global_init_text` 读取前先 optimize（`EnumDef.finish` 也调一次
+    以防其他路径）。两处都是幂等的。确认内部口径（后续给 optimize 加非幂等
+    步骤时需重新审视，与 68二.10 同一约束）？
+    ↑确认。
+
+13.【低·观察】**`os.stat("\\?\UNC")`对齐**：264 的 CPython 差分只发现这一处
+    真实差异——Windows 命名空间伪根（`\\?\UNC`、`\\.\UNC`，句柄类型
+    FILE_TYPE_UNKNOWN）CPython 3.14.7 给 `st_mode=0`，本库原按"其余管道"
+    一律给 S_IFIFO；本轮按句柄类型拆分（FILE_TYPE_PIPE→S_IFIFO，
+    FILE_TYPE_UNKNOWN→0），逐形状实测与 CPython 一致。过长路径仍报
+    `Filename too long`（CPython 给 FileNotFoundError，属 212二.9 的有意偏离）。
+    确认该对齐与"过长路径维持偏离"？
+    ↑确认。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮已修改的语义决定
+
+ 1. **cpart 全部挂起的边界**（68二.1"确认"）：无代码改动；手册/grammar 维持
+    既有说明（cpart 里引用本模块C名须写完整名字；接收者写完整C名时字段宏
+    不发出）。
+ 2. **嵌套位置空数组字面量的元素类型推断**（68二.3"可以"）：`ArrayRef.
+    set_inferred_element_type` 把期望元素类型继续下推给嵌套的数组字面量
+    （含整棵空树），`merged_array_element_type` 对 EmptyArrayTypeName 求公共
+    类型时取非空一侧；`int32[][] a = [[1], []];`、`[[], []]`、`[[[1]], [[]],
+    []]`、字符串元素同形均可用。随后按探索结果扩展：
+    - 目标元素类型需要**逐元素转换**时（`int64[][] b = [[1], []];`、
+      `uint8[][]`、基类协变、对象更新项、实参/返回值/构造成员、`throw`/
+      枚举初值同形），先把**当前（源侧）元素类型**下推给嵌套空字面量使字面量
+      可渲染，再由既有逐元素转换复制（D26）；
+    - 括号透明：`([])`、`(([[1], []]))` 与不带括号同义，覆盖声明/赋值/实参/
+      返回值/对象更新/static属性/默认形参/数组-数组转换（D34）。
+ 3. **空字面量树的 length 折叠**（68二.4）：`[]`→0、`[[]]`→1、`[[], []]`→2……
+    外层长度与元素类型无关；同步、异步（按同步常量）、`throw`参数、枚举初值
+    里都生效。其余方法（append/insert/concat/下标）仍要求元素类型。
+ 4. **cpart_scope 模板显式释放**（68二.5"可以补"）：模板在 `sq main` 末尾
+    `cpart { if (paren_copy != impl_obj) free(paren_copy); free(impl_obj); }`；
+    cpart 类的 `$$vtable.$clone` 为 NULL，空更新沿用源对象，因此只有一次
+    free。WSL LSan 复核通过。
+ 5. **B5（void）收紧**：`void` 只能作为返回表的独立项；形参位置的`void`
+    （`fn f(void)`、`fn f(void x)`）报 `void cannot be used as a parameter
+    type.`；返回表混写报 `void must be the only item of a return type list
+    (write '-> (void)' or '-> ()' for no return values).`。判据是源码拼写
+    （见二·4）。
+ 6. **B6（this）收紧**：`this` 只能作为 `__new__` 的唯一返回项；形参表的
+    `this`、非构造函数返回表的 `this`（含混写/一元组）报
+    `this is only allowed as the constructor return type.`。
+ 7. **B7（构造/析构）收紧**：`sq __new__::<T>`/`__del__::<T>` 报
+    `Constructors and destructors cannot declare generic parameters. <名> of
+    class <类> can not be a generic method.`；`__del__` 的非空返回表报
+    `__del__ cannot declare return items: a destructor returns nothing
+    (write '-> ()').`；`fn __new__`/`fn __del__` 仍按普通方法、由后端报旧文案。
+ 8. **B9/B10/B12–B15/B17–B20/B24 收紧，B10 放开**：
+    - B9：表达式位置的闭包字面量一律报 `Please use auto type here.`（实参、
+      `(as T)`操作数、对象更新块的值一致；对象更新项的直接值另有旧文案）。
+    - B10：数组字面量允许尾随逗号（`[1, 2,]`、`[7,]`、嵌套/声明初始化器），
+      空元素/连续逗号、`a[0,]`仍拒绝。
+    - B12：声明位置的空泛型表/尾随逗号报
+      `A generic parameter list cannot be empty or end with a comma.`
+    - B13：`_parse_type` 扫描后按第3节产生式复核整段切片，`int[3]`、
+      `int[int32]`、类型位置的 `Box::<>`等报 `Invalid type syntax: ...`。
+    - B14：整数后缀只允许 `u`/`i`/`u8..u64`/`i8..i64`（小写），其余报
+      `Invalid integer literal suffix: '<后缀>'`；cpart 体内 C 后缀放行。
+    - B15：未完成数字报 `Incomplete numeric literal: '<文本>'`；无空白相邻的
+      字符串（含混合引号与 raw 前缀形态）报 `Adjacent string literals must
+      be separated by whitespace`；未收尾字符串报 `Unterminated ...`；
+      cpart 体内原样 C 放行。
+    - B17：位置实参跟在关键字实参之后报 `Positional argument follows keyword
+      argument: all positional arguments must come before the keyword
+      arguments.`
+    - B18：通配独占、导入表不许尾随逗号、模块名不许尾随点、空模块名/空导入表
+      各有定向报错（`from m import ;` 也拒）；`import cpart` 原文不校验。
+    - B19：接口上的 `impl`、接口实例属性、类多父类分别报定向错误；接口多继承
+      与类多接口保持合法。
+    - B20：自由函数上的 `static`/`wrapper`/`abstract` 报
+      `'<修饰符>' is not allowed on a free function (<说明>).`；`static cpart sq`
+      按C语义保留。
+    - B24：类成员任何 `auto` 形式报 `'auto' is only allowed for local
+      variables with an initializer (class members can not use 'auto').`
+ 9. **B18 的补充**：`from m import ;`（空导入表）报
+    `Expected an imported name after 'import'.`（D32）。
+10. **词法相邻字符串的 raw 前缀**：`"a"r"b"`、`r"a"r"b"` 同样报相邻
+    （r与引号紧邻即视为第二个字面量；`"a" r"b"` 合法；cpart 内 C 的相邻
+    字符串拼接不受影响）（D31）。
+11. **可见性文案**（68二.9"确认"）：`__get_modifier` 的三条冲突报文由
+    `Method cannot be both ...` 改为中心措辞 `Declaration cannot be both
+    public and private/protected ... at the same time.`（属性/函数/类/方法
+    共用同一实现，统一文案）。
+12. **fn 体 elif/else 分支变量的排序视角**（D21，探索发现）：`BlockStmt.
+    add_stmt` 对 elif/else 分支（互斥、不推进线性状态）补登记"读取的变量"与
+    "外层已声明、尚未赋值的写入"，使 fn 体依赖排序的根判据能看到分支里给
+    返回值槽位的赋值。修复前 `if(c){r=false;} else { if(c){...} else {r=true;} }`
+    在 fn 里把外层 else 整条丢弃、静默返回零值；sq 与既有回归模板不受影响。
+13. **重载解析使用类型对象**（D30）：`compiler_vm` 的直接具名调用把
+    `call.arg_types`（TypeName 对象）交给 `find_functions`；空字面量/数组/
+    元组/函数类型的实参因此能参与匹配，歧义/无匹配报文也正常。单实参字面量
+    的"形参类型恰等于字面量类型"优先随之作用于自由函数（二·7）。
+14. **throw 参数参与常量折叠**（D28）：`ThrowStmt.optimize` 增加对
+    `_to_throw_expr` 的优化；`throw ValueError([] == [] ? "x" : "y")`、
+    `[].length()`、`[].toString()`等折叠在 throw 里与普通表达式一致。
+15. **枚举初值提前折叠**（D29）：`EnumDef.global_init_text` 读取前调用
+    `optimize()`（`EnumDef.finish` 也调一次），`global_init_text` 由
+    `Definition.add_def`在定义完成时急切读取，早于 `Project.optimize`；
+    空数组折叠/长度折叠因此对枚举初值生效。同时扩展枚举的"可静态初始化"
+    文本（D36）：括号透明、常量条件三元取折叠分支、整型基本类型之间的
+    `(as T)` 转换都写成 C 静态初始化器，保证前向读者不读到零；算术等其余
+    表达式仍按源码顺序在 `__global__` 求值（手册口径）。
+16. **对象更新项/static 属性初值的值适配**（D25/D35）：`convert_array_argument`
+    对任何数组目标都先按目标元素类型推断字面量（含括号透明），非数组目标上
+    元素类型未知的空字面量报 `Element type not specified`；
+    `SourceFile.add_static_prop` 与变量声明/赋值同一入口做推断+适配。
+17. **数组-数组转换的推断**（D33）：`CastStmt` 的数组-数组分支先调用
+    `infer_array_literal_element_type`（含嵌套空字面量与括号），再按
+    协变/不变规则检查。
+18. **空字面量树的值相等**（D19）：`[[], []] == [[], []]`按形状折叠为 true、
+    `[[], []] != [[]]`为 true、`[] == [[], []]`为 false；一侧为空树、另一侧
+    为具体数组时按另一侧元素类型推断；括号透明。原只折叠顶层`[]`。
+19. **`os.stat` 命名空间伪根的 st_mode**（D22）：句柄类型 FILE_TYPE_PIPE →
+    S_IFIFO，FILE_TYPE_UNKNOWN → 0（CPython 3.14.7 口径）；把文件当目录的
+    非尾随形状维持 FileNotFoundError 的 CPython 对齐，陈旧注释已同步（D23）。
+20. **stdlib_matrix 差异11 复核**（D24）：`(T)->()` 的 `sq` 回调已可解析，
+    变体6/7 的 `forEach` void 重载写成运行时断言（`FT_VOID_CALLS == 3`）。
+21. **测试面**：新增负向用例 34 个（B5–B24 各形状、空字面量 ptr/object 赋值、
+    相邻字符串 raw 前缀、空 from 导入表等），`neg_empty_array_method` 改为
+    `[].append(1)`（`[].length()`已折叠）；`template/arrays` 增加嵌套推断/
+    逐元素转换/尾随逗号/空树相等/空树长度断言；`template/regression` 增加
+    fn 体嵌套 else 的 D21 回归；`template/cpart_scope` 显式释放；
+    `template/stdlib_matrix` 的 void 回调断言。
+22. **括号与静态转换对所有权透明**（D37，ASan 发现）：数组/元组字面量、数组/
+    元组转换表达式把临时变量所有权交给接收槽位；`([[]])`、`(as int32[][])
+    ([[1], []])` 这类括号/静态转换包住的写法原先按"槽位retain + 临时量由
+    语句释放"处理，而字面量临时量不在释放集合里，每处泄漏一个对象。修复：
+    `BracketsOp.transfers_ownership/transferred_temp` 委托内层，静态
+    （非动态）`CastOp` 同样委托，元组成员归还助手括号透明。
+23. **CACHE_VERSION → viola-0.1-alpha2-cache-67**（前端接受/拒绝、生成 C 文本、
+    运行库 os.c 均有改动）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果
+
+1. 单元：`python violac/unit_test/run_test.py` → 8/8 PASS（共358条：
+   test_lexer 87、test_expression_parser 72、test_global_parser 105、
+   test_compiler_vm 76、test_cache_lock 7、test_class_type_info_layout 5、
+   test_debug_invariants 2、test_platform_conformance 4）。
+2. 声明一致性：check_runtime_decls.py 通过（282 条声明、native_async 新鲜、
+   ClassTypeInfo 布局）。
+3. 负向：**312/312 PASS**（最终代码，含 D37 的复跑；新增 neg_* 共 34 个，
+   见三.21）。
+4. 增量：PASS（含跨模块数组 toString、异步包装元组、元组相等各路径）。
+5. 探针（Windows zig cc）：probe_len / probe_nested / probe_empty2 /
+   probe_len2 / probe_async_empty / probe_async_len2 / probe_async_tree /
+   probe_fix264 / probe_fix2 / probe_fix3 全部 PASS。probe_fix3 覆盖：
+   括号化的空字面量（声明/嵌套/调用/对象更新/static/转换/元组/长度）、
+   int64/uint8 逐元素转换、`[[]].length()`、枚举前向静态初始化
+   （`(as int32)E.A`、折叠三元）、`throw` 内折叠。
+6. 定点拒绝探针：ptr/object 赋值空字面量、static ptr、`[]` 作 ptr 实参、
+   `"a"r"b"`、`from m import ;`、既有 B5–B24 形状均得到预期定向报错；
+   全程无 Python 回溯/InternalCompilerException。
+7. WSL gcc 15.2 e2e（`scratch_M264/wsl_e2e264.sh`，tag wsl264）：
+   首轮探针 probe_fix2/probe_fix264/probe_empty2/probe_nested/probe_len2/
+   probe_async_empty/probe_async_len2/probe_async_tree **8/8 PASS**
+   （probe_stat264 是 Windows 专用路径探针，`\\?\UNC` 在 Linux 上不存在，
+   按预期排除）；最终代码上的第二轮（17 个模板族 0 号 +
+   runtime_test_project + probe_fix2/probe_fix3）**20/20 PASS**：
+   arrays_0、regression_0、equality_0、functions_values_0、generics_0、
+   types_deep_0、keywords_0、imports_0、cpart_scope_0、literals_0、
+   strings_0、operators_0、destructors_0、overloading_0、enums_0、
+   stdlib_matrix_6、exceptions_0、runtime_test_project。
+8. WSL ASan/LSan（detect_leaks=1）：probe_fix2、probe_empty2、
+   probe_async_tree、template_projects/cpart_scope_0 全部 ASAN-CLEAN；
+   cpart_scope 的 32B direct leak 不再出现；探测的嵌套空字面量读写/更新/
+   异步/跨模块路径无泄漏或越界。最终代码上补跑：
+   probe_fix3 最初报 484B/15 分配（括号化的数组字面量与静态转换包住的
+   字面量丢失所有权转交，见 D37），修复后 **ASAN-CLEAN**；arrays_0 干净；
+   regression_0 报 3168B/10 分配——分配栈全部是 threads.c 的
+   createThread/addWorker/stackA/stackB，属既有的"退役线程对象不释放"
+   （38一.2）记录，与本轮改动无关。
+9. 差分（CPython 3.14.7）：约 4097 条断言、15 个探针工程，4096 条一致或属
+   已记录的有意偏离；唯一真实差异 `os.stat("\\?\UNC")` 的 st_mode 已修
+   （D22）。覆盖 strings/os.path/math/functools/stat/exception/threads/
+   io/os 文件系统/Windows 设备与命名空间路径/NULL 语义。标准库 API 缺口与
+   上轮相同（encoding、scandir/walk、file 对象方法、部分 string/math 函数、
+   无序列化模块），见五·O8。
+10. 整体套件（617 工程 = 616 template_projects + runtime_test_project；
+    8 分片，tag M264suite，--O0，日志 scratch_M264/suite/shard0..7.log）：
+    8 分片 **74/80/70/83/65/85/86/74（合计 617），614 PASS / 3 FAIL**；
+    3 个 FAIL 全是 `concurrency_hunt_7/1/5` 的已知满载抖动
+    （`grm handler boom`，第670行），套件结束后单独复跑 **3/3 PASS**——
+    有效口径 **617/617 PASS**。套件总耗时约 1 小时 40 分（22:25→00:05 前后，
+    同期并行跑完 312 条负向用例）。说明：套件结束后 ASan 又发现 D37（括号/
+    静态转换包住的字面量所有权，见五·D37）并修复；该形状不出现在任何模板中
+    （已 grep 全部 template/viola_libs：仅有标量转换与元组字面量成员），
+    受影响的模板族 arrays_0/equality_0/tuple_args_0/one_tuple_0/destructors_0
+    在最终代码上复跑 **5/5 PASS**；负向套件在最终代码上复跑
+    **312/312 PASS**（见四·3 的最终口径）。
+11. 审查（对抗探索代理两轮）发现并修复 D18–D36；修复后代理复跑相关
+    探针与 14+11 个模板族全部 PASS，生成C在 zig cc -Wall -Wextra -O2 下无
+    告警，无 Python 回溯。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮探索与覆盖测试发现的缺陷清单（编号"264.x"与 D/O）
+
+**已修（编译器/运行库）**
+ D18【中·本轮新特性收尾】元组成员里的嵌套空字面量不下推：
+    `(int32[][], int32[][]) t = ([[1], []], [[], [2]]);` 的元组类型与目标
+    完全一致，`TupleRef.set_inferred_member_types` 在"成员类型相同"处早退，
+    内层`[]`未被推断，渲染报"Element type not specified"。修复：新增
+    `_push_down_member_types`（同类型时也把期望成员类型下推，整型幂等）；
+    `convert_array_argument` 在元组类型相同时同样调用一次。
+ D19【中·本轮新特性收尾】空字面量树的值相等：
+    `int32[][] a = [[], []]; a == [[], []];`、`[[], []] == [[], []]`、
+    `[[], []] != [[]]`、`[] == [[], []]` 等原先报"Element type not specified"
+    或生成对未定义空数组类型的比较。修复：`_infer_empty_array_operands`
+    识别整棵空字面量树并按另一侧推断；`BinaryMathOp.optimize` 对两侧都是
+    空树时按形状折叠（同形状相等、不同形状不等）；`validate` 相应放行。
+ D20【中·本轮新特性收尾】`async uint64 n = [].length();` 报
+    "Element type not specified"：异步实参元组把接收者`[]`物化并生成析构
+    调用，空数组类型取不到析构名。修复：`CallOp.as_async` 对"空字面量树的
+    length"按同步调用返回（随后由 D27 折叠为常量），与`async uint64 n = 0;`
+    同形；异步`[].toString()`/`[] == []` 同样按常量折叠。
+ D21【高·静默错值，探索发现】fn 体 elif/else 分支整条被丢弃：
+    `fn f(bool c)->(bool r){ if(c){r=false;} else { if(c){_=1;} else {r=true;} } }`
+    在 c=false 时返回 false（应为 true），生成的C里外层 else 只剩跳转。
+    根因：`BlockStmt.add_stmt` 对 elif/else 分支在 `_validate_conditional_mode`
+    后直接 return，包装块（FnBlockStmt 的 cond buffer）没有从 else 分支
+    收集 `new_variables`，fn 依赖排序不把它当根。修复：
+    `_merge_exclusive_branch_variables` 为互斥分支补登记输入变量与外层
+    已声明未赋值变量的写入（不推进线性状态）；sq 行为不变；回归模板已加
+    断言。
+ D22【低·CPython对齐，差分发现】`os.stat("\\?\UNC")` / `"\\.\UNC"`：
+    CPython 3.14.7 给 `st_mode=0`（句柄 FILE_TYPE_UNKNOWN），本库原按
+    "其余管道"一律给 S_IFIFO。修复：os.c 的回退分支按句柄类型拆分
+    （FILE_TYPE_PIPE→S_IFIFO、FILE_TYPE_UNKNOWN→0）；`\\.\pipe`、
+    `\\.\pipe\`、`nul`/`CON`、`\\.\C:`、PhysicalDrive0 等逐形状与 CPython
+    一致。
+ D23【低·文档】os.vla/path.vla 关于"把文件当目录用"的注释仍写"两种形状
+    都报 Not a directory"：实测非尾随的 `file/sub` 与 CPython 一致报
+    FileNotFoundError（尾随分隔符才报 NotADirectoryError），过长路径的
+    偏离是有意的。已按 255 轮手册口径同步注释。
+ D24【低·文档/测试】stdlib_matrix 的"差异11"（void 函数类型不可用）过时：
+    具名 `sq` 回调的 `forEach` void 重载现在可解析并执行。模板改为在
+    变体6/7 写运行时断言（`FT_VOID_CALLS == 3`），注释同步。
+ D25【高·C级垃圾，探索发现】对象更新项/ptr/object 目标上的未定型空字面量：
+    `C a = c => { .n = []; };`、`ptr p; p = [];`、`object o = [];` 原先
+    生成未定义的 `viola$lang$empty$$array`（C阶段 use of undeclared
+    identifier）。修复：`convert_array_argument` 对数组目标统一推断字面量
+    （对象更新项因此可用），对非数组目标上的元素类型未知空字面量报
+    `Element type not specified`；`convert_array_value` 对非数组目标不再
+    短路，赋值/声明同样覆盖。
+ D26【中·本特性推广，探索发现】需要逐元素转换时嵌套空字面量仍未知：
+    `int64[][] b = [[1], []];`、`uint8[][] c = [[1], []];`、基类协变数组、
+    `throw`/枚举初值/实参/返回值等目标元素类型与源不同，外层不能整体改写，
+    `set_inferred_element_type` 直接返回，内层`[]`未定型。修复：拒绝整体
+    改写时先把**当前（源侧）元素类型**下推给嵌套字面量，使源字面量可渲染，
+    再由既有 ArrayConvertExpr 逐元素转换；`CastStmt` 的数组-数组分支先推断。
+ D27【中·本轮答复】`[[]].length()` / `[[], []].length()` 不折叠：
+    原折叠只认接收者类型恰为 EmptyArrayTypeName；嵌套空树的类型是
+    `ArrayTypeName(EmptyArrayTypeName)`，方法解析先失败。修复：
+    `_empty_tree_array_length` 对"空字面量树"给出外层长度（0/1/2…），
+    同步/异步/括号透明均覆盖。
+ D28【中·C级垃圾，探索发现】throw 参数不折叠：`ThrowStmt.optimize` 只优化
+    finally 体，`throw ValueError([] == [] ? "x" : "y")` 生成未定义的空数组
+    类型。修复：优化 `_to_throw_expr`（幂等）。
+ D29【中·C级垃圾，探索发现】枚举初值不提前折叠：`EnumDef.global_init_text`
+    由 add_def 急切读取，早于 Project.optimize；枚举没有 FINISH 命令，
+    finish 里的优化不会执行。修复：读取前调用 `optimize()`（finish 也调
+    一次防御），使空数组/长度/相等折叠对枚举初值生效。
+ D30【中·合法程序编不过，探索发现】自由函数重载收到空字面量实参：
+    `pick([])`（int32[]/string[]）报 `Type empty not found`；
+    `compiler_vm` 把实参类型取 `.name` 再查符号表。修复：直接把
+    `call.arg_types`（TypeName 对象）交给 `find_functions`（它两者都接受）；
+    唯一可行的数组重载可选中，多候选给出标准 `Ambiguous call`。单实参
+    字面量优先随之作用于自由函数（二·7）。
+ D31【低·非法程序被接受，探索发现】相邻字符串的 raw 前缀绕过：
+    `"a"r"b"`、`r"a"r"b"`、`"""a"""r"b"` 未被相邻检查拦住（检查只看紧随
+    字符是不是引号）。修复：字符为小写`r`且下一字符是引号时同样报相邻
+    （位置指向引号）；`"a" r"b"`（有空白）仍合法，cpart 内 C 拼接放行。
+ D32【低·非法程序被接受，探索发现】`from m import ;` 空导入表被接受：
+    修复为 `Expected an imported name after 'import'.`
+ D33【中·本轮新特性收尾】数组-数组转换不推断字面量：
+    `(as int32[][]) [[1], []]` 的内层`[]`未定型。修复：CastStmt 的
+    数组-数组分支先调用 `infer_array_literal_element_type`（括号透明）再
+    做协变/不变检查。
+ D34【高·本轮修复的覆盖漏洞，复审发现】括号透明未覆盖新机制：
+    `([])`、`(([[1], []]))` 等在声明/赋值/实参/返回值/对象更新/static/
+    默认参数/转换/元组成员/长度接收者上生成 C 级垃圾或误报
+    `Element type not specified`。修复：`_is_untyped_empty_array`、
+    `_empty_tree_array_length`、`convert_array_argument`、
+    `infer_array_literal_element_type`、`convert_array_value`、
+    ArrayRef/TupleRef 的推断与下推、CallOp.set_func 两条实参适配、
+    `_infer_empty_array_operands` 全部先剥 BracketsOp。
+ D35【高·C级垃圾，复审发现】static 属性初值绕过值适配：
+    `public static ptr p = [];`（含 interface/unsafe/泛型/`Pointer::<T>`）生成
+    未定义空数组类型。修复：`__call_add_static_prop` 与变量声明/赋值同一
+    入口（先推断、再 convert_array_value）。
+ D36【中·静默错值，复审发现】枚举静态初值的包裹形状：
+    带括号的字面量、常量条件三元、`(as 整型)`转换此前不写成 C 静态初始化器，
+    前向读者（更早的默认参数/模块初值/类静态/其它枚举项）读到零
+    （`enum E { B = (as int32)E.A + 1; A = (3); }` → B 曾为1）。修复：
+    `_enum_constant_text_of` 括号透明、三元取 `_folded` 分支、整型基本类型
+    之间的静态 CastOp 生成 `(<类型>)(<值>)` 静态初始化文本；算术等非静态
+    成员仍按源码顺序在 `__global__` 求值（手册口径）。
+ D37【中·内存泄漏，ASan 发现】括号/静态转换包住的数组/元组字面量丢失
+    所有权转交：`int32[][] b = ([[]]);`、`int32[][] d = (as int32[][])
+    ([[1], []]);`、`(int32[], int32) t = (([]), 1);` 等，字面量的临时变量
+    本应把所有权交给接收槽位（不 retain、不释放临时量），但 BracketsOp/
+    静态 CastOp 用的是基类默认 `transfers_ownership=False`，槽位按
+    "retain + 临时量由语句释放"处理，而字面量临时量不在任何释放集合里
+    ——每个形状泄漏一个数组/元组对象（probe_fix3 实测 484B/15个分配）。
+    修复：BracketsOp 的 `transfers_ownership`/`transferred_temp` 委托内层；
+    静态（非动态）CastOp 同样委托；元组成员归还助手
+    `_constructed_member_release_text` 对括号透明。修复后 probe_fix3
+    ASAN-CLEAN，相关模板族（arrays/equality/tuple_args/one_tuple/
+    destructors）复跑 PASS。
+
+**观察/记录（不修/待定）**
+ O1【低】`[[]].toString()`、`[[], []].toString()` 仍要求元素类型（本轮只
+    折叠 length；T10）。
+ O2【低】`auto a = [];`、`auto a = [[1], []];` 无上下文报错（T11）。
+ O3【低】B5 的 void 判据是拼写级：`using V = void; fn f(V x)` 合法；
+    `Pointer::<void>`/`Box::<void>` 被拒而 `Pointer::<()>` 可用（T12）。
+ O4【低】`import cpart ...` 的C原文不校验（`<stdio.h>.` 只由C编译器告警）；
+    导入模块路径里的注释（`import m/*c*/.mod;`）也被接受（T13）。
+ O5【低】`1f`、`1u8x` 是"数字+标识符"而非词法错误；`"a" r "b"`（r两侧
+    空白）是解析错误（raw前缀必须紧贴引号）（T14/T15）。
+ O6【低】部分诊断仍显示内部写法：无可匹配重载/方法歧义里的 `empty[]`；
+    `auto f = [].length;` 的"generic"文案；`[].toString` 方法值的
+    "Unknown attribute"（T16）。
+ O7【低】元组成员/解包位置的数组逐元素转换仍是定向报错；`(as int64[][])
+    [[1], []]`按"数组转换必须不变"拒绝（基本类型元素）——设计口径（T17）。
+ O8【低·复核】标准库 API 面缺口（与 68 相同）：os.replace/scandir/walk/
+    environ/getpid/cpu_count/utime(ns)/relpath/path.splitdrive；io.file 没有
+    seek/tell/truncate/flush/close/readline/readlines/writelines，encoding
+    参数无效；string 缺 capitalize/title/center/casefold/encode/decode/
+    format/partition/translate/removeprefix 与 start/end 参数；math 缺
+    copysign/isclose/fsum/isqrt/cbrt/exp2/expm1/nextafter/ulp 等；无序列化模块。
+ O9【低】隐式枚举值紧跟折叠后的非字面量项仍报"必须显式给出"（前端解析期
+    限制）；非静态可初始化的枚举成员被前向读取时仍按源码顺序读零（文档口径）
+    （T18/T19）。
+ O10【低】`cpart sq f() -> (void) { }`（空C体）报 "Statement is not finished."，
+    而 `cpart { }`、`fn f() -> () { }`、`cpart sq ... { ; }`可用（T20）。
+ O11【低】fn 声明为 `-> ()` 作回调时整条函数体被丢弃（仅"调用语句被丢弃"
+    有告警）；`fn` 的按需执行语义如此，但告警覆盖不足（差分代理记录）。
+ O12【低·有意偏离】Windows 过长路径报 `Filename too long`（CPython 3.14.7
+    给 FileNotFoundError，212二.9 的口径）；命名空间伪根本轮已对齐。
+ O13【低】真符号链接/开发模式不可用（WinError 1314），symlink 的
+    islink/readlink/realpath 仍未在 Windows 实测；junction（含悬挂）已覆盖。
+ O14【低】NTFS 新建文件的 atime 会被外部扫描器在数秒内更新，初始 atime
+    对照不可测；用 utime 设定值后已逐值验证。
+
+────────────────────────────────────────────────────────────────────────────
+附：本轮改动清单
+
+编译器（violac/src）
+- backend/expression.py：
+    嵌套空字面量推断（merged_array_element_type 的空类型分支、
+    set_inferred_element_type 的下推与"拒绝改写时按源侧定型"、
+    is_empty_literal_tree、_push_current_element_type_into_nested_literals）；
+    空字面量树相等（_strip_brackets_operand、_empty_literal_tree_shape、
+    _both_empty_literal_trees、_infer_empty_array_operands、
+    BinaryMathOp.optimize/validate）；
+    空字面量树长度（_empty_tree_array_length、CallOp.optimize/as_async）；
+    值适配（_is_untyped_empty_array、convert_array_argument 的推断与
+    非数组目标报错、ArrayRef/TupleRef 成员的括号透明）；
+    重载实参保持 TypeName（CallOp.set_func 两条实参适配的括号透明、
+    compiler_vm 侧见下）；
+    所有权透明（BracketsOp.transfers_ownership/transferred_temp、
+    _constructed_member_release_text 的括号透明，D37）。
+- backend/statement.py：
+    convert_array_value 的非数组目标分支与括号透明；
+    infer_array_literal_element_type 的括号透明；
+    Array-array 转换推断（CastStmt）；
+    CastOp.transfers_ownership/transferred_temp 对静态转换透明（D37）；
+    FnBlockStmt/BlockStmt 的 _merge_exclusive_branch_variables（D21）；
+    ThrowStmt.optimize 优化抛出表达式（D28）。
+- backend/definition.py：
+    EnumDef.global_init_text 读取前 optimize、finish 调 optimize（D29）；
+    _enum_constant_text_of 的括号/常量三元/整型静态转换（D36）。
+- backend/compiler_vm.py：
+    find_functions 传 TypeName 对象（D30）；
+    add_static_prop 的值适配（D35）。
+- backend/symbol.py：
+    EmptyArrayTypeName.convertible_to 先判数组目标（`[].length()`可达方法
+    查找，D20 的前置）；可见性冲突文案改为 Declaration（二.9）。
+- frontend/lexer.py：B14 后缀白名单、B15 未完成数字/相邻字符串/raw前缀
+    相邻、cpart 放行（三.5–三.10）。
+- frontend/expression_parser.py：B9/B10/B17（三.5–三.10）。
+- frontend/global_parser.py：B5/B6/B7/B12/B13/B18/B19/B20/B24、空 from
+    导入表、类型切片复核（三.5–三.10）。
+- utils/file_marks.py：CACHE_VERSION → viola-0.1-alpha2-cache-67。
+
+运行库（viola_libs）
+- viola/os.c：statFromHandle 对 FILE_TYPE_UNKNOWN 给 st_mode=0、
+  FILE_TYPE_PIPE 给 S_IFIFO（D22）。
+- viola/os.vla、viola/os/path.vla：同步"把文件当目录用"的注释口径（D23）。
+
+手册与语法文档
+- manual_zh.md：void 只作返回表独立项；数组字面量尾随逗号；嵌套空字面量
+  推断（含逐元素转换、括号、对象更新/static/throw/枚举）；[].length()/
+  [[]].length() 折叠与异步/throw/枚举口径；空字面量赋给 ptr/object 的
+  编译错误；值相等对空字面量树的形状折叠；关键字实参顺序；导入行的收紧；
+  cpart_scope 显式释放；第264轮口径变更；等等。
+- grammar_zh.md：逗号规则（数组字面量尾随逗号）、1.3 后缀白名单、
+  1.4 未完成指数、1.5 相邻字符串/raw前缀、基本表达式去掉闭包字面量、
+  导入项表、自由函数修饰符、类/接口头部、void/this、泛型形参表、类型语法
+  复核；附录 B5/B6/B7/B9/B10/B12–B15/B17–B20/B24 状态更新，新增 B5 别名
+  边界、B18 空导入表/cpart 原文、B15 raw 前缀说明。
+
+测试与模板
+- negative_tests：新增 34 个用例（B 系列拒绝、ptr/object 空字面量、
+  raw 前缀相邻、空 from 导入表等）；neg_empty_array_method 改 `[].append(1)`。
+- template/arrays：嵌套空字面量推断/逐元素转换/尾随逗号/空树相等/空树长度
+  断言。
+- template/regression：fn 体嵌套 else 的 D21 回归。
+- template/cpart_scope：显式 free（D22 之外的三.4）。
+- template/stdlib_matrix：差异11 复核与 void 重载断言。
+- unit_test：test_lexer +26、test_expression_parser +13、
+  test_global_parser +31 等（三.21）。
+
+探针与证据（不入库）
+- violac/whole_test/scratch_M264/（probe_*、main_reject/、agExpl264A/
+  两轮对抗探针、agStd264/ 差分、agRt264/ ASan、wsl_e2e/asan 脚本与日志）。
+
+提交
+- 本轮提交：aaa8875（仅本地 master，未推送远程）：
+  提交信息"落实开发疑问记录263.txt（第264条汇总）的全部答复，并修复本轮
+  探索与审查发现的缺陷"。
+
+────────────────────────────────────────────────────────────────────────────
+补记：整体套件结果（见四·10）
+
+617 工程的 8 分片（tag M264suite，--O0）明细：
+  shard0 74：73 PASS + FAIL concurrency_hunt_7（grm handler boom，满载抖动）
+  shard1 80：80 PASS
+  shard2 70：70 PASS
+  shard3 83：83 PASS
+  shard4 65：65 PASS
+  shard5 85：85 PASS
+  shard6 86：85 PASS + FAIL concurrency_hunt_5（同上）
+  shard7 74：73 PASS + FAIL concurrency_hunt_1（同上）
+复跑：concurrency_hunt_7/1/5 单独 **3/3 PASS**（tag M264suite），
+有效口径 **617/617 PASS**。无其他 FAIL。

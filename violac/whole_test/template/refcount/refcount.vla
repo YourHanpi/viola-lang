@@ -5,7 +5,7 @@ from viola.os import exit;
 // Viola Reference Counting Test Template
 // 覆盖引用计数的retain/release配对：别名、成员存储、返回值、
 // 重新赋值、数组元素、容器方法、以及大量分配后内存是否回收
-// （见开发疑问记录190）。
+// （见.ai_changes/0.1/190）。
 
 // 断言：条件不成立时打印并以致非零退出码结束（供测试脚本判定）
 sq check(bool condition, string label) -> () {
@@ -55,7 +55,7 @@ sq nameOf(${CLASS_NAME} x) -> (string result) {
 }
 
 // 析构时向日志追加一个字符的wrapper类：用于观察对象是否被释放
-// （元组持有对象成员、未使用变量的尽早释放，见开发疑问记录192）
+// （元组持有对象成员、未使用变量的尽早释放，见.ai_changes/0.1/192）
 wrapper class ReleaseTicker {
     unsafe uint32 marker;
 
@@ -69,7 +69,7 @@ wrapper class ReleaseTicker {
     }
 }
 
-// 216轮口径（见开发疑问记录216二.11）：析构里不再书写del(super)——非unsafe成员
+// 216轮口径（见.ai_changes/0.1/216二.11）：析构里不再书写del(super)——非unsafe成员
 // （含对象成员）的释放与对象回收由编译器在用户__del__体之后自动完成。
 // 下面这对类把这一点变成可观测的断言：外层对象的用户体写"x"，其对象成员的析构写
 // "y"，故日志恰好是"xy"才说明"用户体跑完 + 编译器尾部释放了成员"，顺序也一并断言。
@@ -114,7 +114,7 @@ fn tickerValue(ReleaseTicker t) -> (int result) {
 
 // 构造函数中赋常量值的成员：常量折叠不得删除该赋值语句
 // （原先`this.seed = 123;`被折叠掉，构造出的对象成员保持未初始化，
-// 见开发疑问记录193）
+// 见.ai_changes/0.1/193）
 class ConstHolder {
     public int seed;
 
@@ -187,7 +187,7 @@ sq chain(${CLASS_NAME} x, int depth) -> (int result) {
 }
 
 // 异步调用的实参元组持有对象实参：调用方的局部变量在等待之前已无使用而释放，
-// 任务期间对象必须保持有效（未持有则会读到已释放的对象，见开发疑问记录191、192）
+// 任务期间对象必须保持有效（未持有则会读到已释放的对象，见.ai_changes/0.1/191、192）
 sq asyncArgLifetime(int rounds, int round) -> (int result) {
     if (round >= rounds) {
         result = 0;
@@ -201,7 +201,7 @@ sq asyncArgLifetime(int rounds, int round) -> (int result) {
 }
 
 // 返回元组持有被返回的对象：等待之后由调用方槽位接手，元组的释放不得
-// 使返回值失效（见开发疑问记录192）
+// 使返回值失效（见.ai_changes/0.1/192）
 sq asyncReturnLifetime(int rounds, int round) -> (int result) {
     if (round >= rounds) {
         result = 0;
@@ -215,7 +215,7 @@ sq asyncReturnLifetime(int rounds, int round) -> (int result) {
 
 // 括号中的条件表达式后接二元运算：括号之后的运算不得被丢弃
 // （括号是表达式的首个记号时，条件扫描曾把括号内的`?`当作顶层`?`，
-// 使`+ 4`之后的部分不产生任何命令而被静默丢弃，见开发疑问记录193）
+// 使`+ 4`之后的部分不产生任何命令而被静默丢弃，见.ai_changes/0.1/193）
 sq ternaryArithmetic(int seed) -> (int result) {
     int[] nums = [7, 8, 9];
     int sum1 = (seed >= 0 ? 2 : 3) + 4;
@@ -230,7 +230,7 @@ sq ternaryArithmetic(int seed) -> (int result) {
 
 // 异步调用的实参元组/返回元组持有的对象：任务结束后必须释放
 // （包装体原先对实参/返回元组成员计数却不释放，对象因此永不回收，
-// 见开发疑问记录193）
+// 见.ai_changes/0.1/193）
 sq asyncArgTickRelease(int rounds, int round) -> (int result) {
     if (round >= rounds) {
         result = 0;
@@ -255,7 +255,7 @@ sq asyncReturnTickRelease(int rounds, int round) -> (int result) {
     result = asyncReturnTickRelease(rounds, next) - bad;
 }
 
-// 嵌套块内声明后从未被读取的对象：应在声明处之后立即释放（见开发疑问记录192）
+// 嵌套块内声明后从未被读取的对象：应在声明处之后立即释放（见.ai_changes/0.1/192）
 sq unusedNestedRelease(int rounds, int round) -> (int result) {
     if (round >= rounds) {
         result = round;
@@ -287,7 +287,7 @@ sq asyncUnusedRelease(int rounds, int round) -> (int result) {
 // 提前退出（return/throw）路径上同样要释放"异步声明且从未被读取"的变量：
 // 其值由退出路径的等待写入，释放语句须插在退出路径的等待之后
 // （原先只插在正常路径的块末尾，退出路径上的对象随函数退出而泄漏，
-// 见开发疑问记录193第2条的答复、194）
+// 见.ai_changes/0.1/193第2条的答复、194）
 class TickerError extends Exception {
     string note;
 
@@ -334,7 +334,7 @@ sq throwPathRelease(int rounds, int round) -> (int result) {
 // 元组持有的那次引用），使这段文本不依赖变量的类型。原先按变量的类型决定
 // 是否计数，而泛型函数体内的这段文本在实例化之前生成（类型还是泛型参数），
 // 一律按"非对象"处理：对象在取回后被返回元组的析构释放，随后的读取与存储
-// 作用在已释放的内存上（实测堆破坏，见开发疑问记录194）
+// 作用在已释放的内存上（实测堆破坏，见.ai_changes/0.1/194）
 fn stringIdentity::<T>(T x) -> (T result) {
     result = x;
 }
@@ -352,7 +352,7 @@ sq genericAsyncObject(int rounds, int round) -> (int result) {
 
 // 泛型函数体内的异步调用返回数组：实参元组的C类型名同样要按实例化后的
 // 类型名生成（原先残留占位类型名T$$array，生成的C代码引用不存在的类型，
-// 见开发疑问记录193第4条、194）
+// 见.ai_changes/0.1/193第4条、194）
 fn pickArray::<T>(T[] src) -> (T[] result) {
     T[] local = src;
     result = local;
@@ -372,7 +372,7 @@ sq genericAsyncArray(int rounds, int round) -> (int result) {
 }
 
 // 异步多返回值取回：目标为本函数的返回值槽位（C层为指针形参，取回须解引用，
-// 原先生成的代码把成员写到指针形参自身，gcc按类型不符报错，见开发疑问记录194）
+// 原先生成的代码把成员写到指针形参自身，gcc按类型不符报错，见.ai_changes/0.1/194）
 fn twoStrings() -> (string a, string b) {
     a = "${STRING_D}";
     b = "${STRING_E}";
@@ -383,7 +383,7 @@ fn unpackToReturn() -> (string p, string q) {
 }
 
 // 经auto声明的闭包：推断出真实类型后须替换变量的类型对象，否则调用点按
-// 函数类型解析时读不到参数/返回类型（原先报AttributeError，见开发疑问记录194）
+// 函数类型解析时读不到参数/返回类型（原先报AttributeError，见.ai_changes/0.1/194）
 fn closureAuto(int seed) -> (int result) {
     auto bump = sq(int v) -> (int r) {
         r = v + seed;
@@ -392,7 +392,7 @@ fn closureAuto(int seed) -> (int result) {
 }
 
 // 泛型函数体内的闭包：捕获结构体的定义与成员转换文本须按实例化后的类型生成，
-// 否则捕获泛型类型的形参时残留占位类型名（见开发疑问记录194）
+// 否则捕获泛型类型的形参时残留占位类型名（见.ai_changes/0.1/194）
 fn captureInGeneric::<T>(T[] src) -> (size_t result) {
     auto sizeOf = sq() -> (size_t r) {
         r = src.length();
@@ -401,7 +401,7 @@ fn captureInGeneric::<T>(T[] src) -> (size_t result) {
 }
 
 // 闭包捕获函数体内的局部变量：捕获变量的声明不得被常量折叠删除（闭包体是
-// 独立语句块，不经由外层块的常量表读取，见开发疑问记录195）
+// 独立语句块，不经由外层块的常量表读取，见.ai_changes/0.1/195）
 sq closureCaptureLocal(int seed) -> (int result) {
     int local = 5;
     auto grab = sq() -> (int r) {
@@ -411,7 +411,7 @@ sq closureCaptureLocal(int seed) -> (int result) {
 }
 
 // 闭包捕获对象局部变量：捕获时必须retain（闭包比局部变量活得久），
-// 闭包释放时释放捕获结构体与其中的对象成员（见开发疑问记录195）
+// 闭包释放时释放捕获结构体与其中的对象成员（见.ai_changes/0.1/195）
 sq closureCaptureObject(int times, int round) -> (int result) {
     if (round >= times) {
         result = 0;
@@ -429,7 +429,7 @@ sq closureCaptureObject(int times, int round) -> (int result) {
 
 // 泛型函数体内的异步调用取回对象：目标变量的类型是泛型参数，其"是否对象"的
 // 判定与释放文本须一并推迟到实例化之后（原先不生成释放语句，对象从不析构，
-// 见开发疑问记录195）
+// 见.ai_changes/0.1/195）
 fn sameAs::<T>(T x) -> (T result) {
     result = x;
 }
@@ -522,15 +522,15 @@ sq main() -> () {
     check(unusedOk == 30 && asyncUnusedOk == 30 && ticks.length() >= 60,
           "unused objects released early");
 
-    // 12. 括号中的条件表达式后接二元运算（见开发疑问记录193）
+    // 12. 括号中的条件表达式后接二元运算（见.ai_changes/0.1/193）
     int ternaryOk = ternaryArithmetic(${WEIGHT_A});
     check(ternaryOk == 5, "parenthesized ternary followed by an operator");
 
-    // 13. 构造函数中的常量成员赋值必须真正写入（见开发疑问记录193）
+    // 13. 构造函数中的常量成员赋值必须真正写入（见.ai_changes/0.1/193）
     ConstHolder holder = ConstHolder();
     check(holder.seed == 123, "constant member assignment in constructor");
 
-    // 14. 异步实参/返回元组持有的对象在任务结束后释放（见开发疑问记录193）
+    // 14. 异步实参/返回元组持有的对象在任务结束后释放（见.ai_changes/0.1/193）
     int tickArgOk = asyncArgTickRelease(30, 0);
     int tickRetOk = asyncReturnTickRelease(30, 0);
     file tickLog2 = open("refcount_ticker.log", "r", "utf-8");
@@ -539,7 +539,7 @@ sq main() -> () {
           "objects held by async tuples released");
 
     // 15. 提前退出（return/throw）路径上释放异步声明且从未被读取的对象
-    // （见开发疑问记录194）
+    // （见.ai_changes/0.1/194）
     file tickTruncate3 = open("refcount_ticker.log", "w", "utf-8");
     write(tickTruncate3, "");
     int exitOk = exitPathRelease(30, 0);
@@ -549,24 +549,24 @@ sq main() -> () {
     check(exitOk == 0 && throwOk == 30 && ticks3.length() >= 60,
           "unused async objects released on exit paths");
 
-    // 16. 泛型函数体内的异步调用返回对象/数组（见开发疑问记录194）
+    // 16. 泛型函数体内的异步调用返回对象/数组（见.ai_changes/0.1/194）
     int genObjOk = genericAsyncObject(30, 0);
     check(genObjOk == 30, "generic async call returning an object");
     int genArrOk = genericAsyncArray(30, 0);
     check(genArrOk == 30, "generic async call returning an array");
 
-    // 17. 异步多返回值取回到函数返回值槽位（见开发疑问记录194）
+    // 17. 异步多返回值取回到函数返回值槽位（见.ai_changes/0.1/194）
     string retP, string retQ = unpackToReturn();
     check(retP == "${STRING_D}" && retQ == "${STRING_E}",
           "async multi-return into return slots");
 
-    // 18. 经auto声明的闭包变量（见开发疑问记录194）
+    // 18. 经auto声明的闭包变量（见.ai_changes/0.1/194）
     int closureOk = closureAuto(${WEIGHT_A});
     check(closureOk == ${WEIGHT_A} + 1, "closure declared with auto");
     size_t captureOk = captureInGeneric::<string>(["${STRING_A}", "${STRING_B}", "${STRING_F}"]);
     check(captureOk == 3, "closure capturing a generic parameter");
 
-    // 19. 闭包捕获函数体内的局部变量（见开发疑问记录195）
+    // 19. 闭包捕获函数体内的局部变量（见.ai_changes/0.1/195）
     int closureLocalOk = closureCaptureLocal(${WEIGHT_A});
     check(closureLocalOk == ${WEIGHT_A} + 5, "closure capturing a function-local variable");
     file tickTruncate4 = open("refcount_ticker.log", "w", "utf-8");
@@ -578,7 +578,7 @@ sq main() -> () {
           "closure keeps its captured object alive and releases it");
 
     // 20. 泛型函数体内的异步调用返回对象：释放代码按实例化后的类型生成
-    // （见开发疑问记录195）
+    // （见.ai_changes/0.1/195）
     file tickTruncate5 = open("refcount_ticker.log", "w", "utf-8");
     write(tickTruncate5, "");
     int genericTickOk = genericAsyncTickRelease(30, 0);
@@ -589,7 +589,7 @@ sq main() -> () {
           "generic async call returning an object releases it");
 
     // 21. 析构尾部自动释放非unsafe成员（含对象成员）、回收对象，源头不再写del(super)
-    //     （见开发疑问记录216二.11）；日志"xy"＝用户体先写x、编译器尾部再释放内层对象
+    //     （见.ai_changes/0.1/216二.11）；日志"xy"＝用户体先写x、编译器尾部再释放内层对象
     file dtorTruncate = open("refcount_dtor216.log", "w", "utf-8");
     write(dtorTruncate, "");
     {
