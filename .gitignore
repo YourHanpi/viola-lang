@@ -13,6 +13,7 @@ violac/whole_test/template_projects
 *.bin
 *.exe
 *.log
+*.pdb
 *.vlacmd
 *.vlacmd0
 *.vlaexpr
