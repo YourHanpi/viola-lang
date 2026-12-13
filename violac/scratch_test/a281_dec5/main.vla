@@ -1,0 +1,29 @@
+import viola.io;
+
+using IntFn = (int32) -> (int32);
+
+sq makeCounter(IntFn f, int32 factor) -> (IntFn result) {
+    auto w = sq(int32 x) -> (int32 r) {
+        r = f(x * factor);
+    };
+    result = w;
+}
+
+@makeCounter(3)
+sq tripled(int32 x) -> (int32 r) {
+    r = x + 1;
+}
+
+@makeCounter(1)
+sq rec(int32 n) -> (int32 r) {
+    if (n <= 0) {
+        r = 0;
+    } else {
+        r = rec(n - 1) + n;
+    }
+}
+
+sq main() -> () {
+    viola.io.print(tripled(2).toString() + "\n");
+    viola.io.print(rec(4).toString() + "\n");
+}

@@ -487,7 +487,7 @@ class TestParseSingleExpr(unittest.TestCase):
         self.assertTrue(any("BIT_AND_OP" in cmd for cmd in result))
 
     def test_parse_single_expr_bitwise_precedence(self):
-        """`&` > `^` > `|`（与手册/C 一致，见.ai_changes/0.1/263五·D10）。
+        """`&` > `^` > `|`（与手册/C 一致，见开发疑问记录263五·D10）。
 
         外层运算符先于内层生成（见_parse_bin_math_op），故外层命令在结果列表
         里的位置更靠前。逐一核对三种组合的两种书写顺序。
@@ -760,7 +760,7 @@ class TestParseType(unittest.TestCase):
         self.assertIsNotNone(result)
 
     def test_parse_empty_tuple_type(self):
-        """空元组类型`()`可解析（见.ai_changes/0.1/266二.3/二.5）。"""
+        """空元组类型`()`可解析（见开发疑问记录266二.3/二.5）。"""
         tokens = [
             _make_punct_token("(", "L_BRACKET", 1),
             _make_punct_token(")", "R_BRACKET", 2),
@@ -836,7 +836,7 @@ class TestParseArgList(unittest.TestCase):
 
 
 class TestArrayLiteralTrailingComma(unittest.TestCase):
-    """数组字面量的尾随逗号（.ai_changes/0.1/68二.7/B10）。
+    """数组字面量的尾随逗号（开发疑问记录68二.7/B10）。
 
     只有数组字面量`[1, 2,]`接受尾随逗号；空列表`[,]`、连续逗号`[1,,2]`与
     `[1,2,,]`仍是编译错误；索引列表`a[i,]`保持原行为（拒绝）。
@@ -953,7 +953,7 @@ class TestArrayLiteralTrailingComma(unittest.TestCase):
 
 
 class TestKeywordArgumentOrder(unittest.TestCase):
-    """位置实参不得跟在关键字实参之后（.ai_changes/0.1/68二.7/B17）。"""
+    """位置实参不得跟在关键字实参之后（开发疑问记录68二.7/B17）。"""
 
     def setUp(self):
         self.parser = ExprParser("/test/workspace")
@@ -1085,8 +1085,11 @@ class TestKeywordArgumentOrder(unittest.TestCase):
         self.assertEqual(self.parser._error_count, 0)
 
 
-class TestClosureLiteralOperandRejected(unittest.TestCase):
-    """表达式位置的闭包字面量一律拒绝（.ai_changes/0.1/68二.7/B9）。"""
+class TestClosureLiteralOperandAccepted(unittest.TestCase):
+    """表达式位置的闭包字面量已放开（282.txt三.4(a)的答复）：任意操作数位置
+    可用，展开为与`auto 名 = sq(...) {...};`同一套匿名DEF机制；残缺形状仍按
+    语法错误报出（报文不再是"Please use auto type here."——那句话保留给语句层
+    的非auto闭包声明，见_parse_closure_stmt）。"""
 
     def setUp(self):
         self.parser = ExprParser("/test/workspace")
@@ -1099,27 +1102,34 @@ class TestClosureLiteralOperandRejected(unittest.TestCase):
     def _error_message(self):
         return self.parser._logger.error.call_args[0][0]
 
-    def _assert_rejected(self, tokens):
+    def _assert_accepted_closure(self, tokens):
         command = self._parse(tokens)
-        self.assertIsNone(command)
-        self.assertEqual(self.parser._error_count, 1)
-        self.assertIn("Please use auto type here.", self._error_message())
+        self.assertIsNotNone(command)
+        self.assertEqual(self.parser._error_count, 0)
+        self.assertIn("MAKE EXPR CLOSURE", command)
+        self.assertIn("CALL SET_DEF", command)
 
-    def test_closure_as_call_argument_rejected(self):
-        """`g(sq() -> () { })`形状的操作数闭包被拒绝。"""
+    def test_closure_as_call_argument_accepted(self):
+        """`g(sq() -> () { })`的实参位置闭包按匿名DEF展开。"""
         for keyword, keyword_type in (("sq", "SQ"), ("fn", "FN")):
             with self.subTest(keyword=keyword):
-                self._assert_rejected([
+                self._assert_accepted_closure([
                     _make_id_token("g", 1),
                     _make_punct_token("(", "L_BRACKET", 2),
                     _make_token(keyword, [keyword_type], 3),
                     _make_punct_token("(", "L_BRACKET", 3 + len(keyword)),
                     _make_punct_token(")", "R_BRACKET", 4 + len(keyword)),
+                    _make_punct_token("->", "ARROW", 5 + len(keyword)),
+                    _make_punct_token("(", "L_BRACKET", 6 + len(keyword)),
+                    _make_punct_token(")", "R_BRACKET", 7 + len(keyword)),
+                    _make_punct_token("{", "L_CURLY_BRACKET", 8 + len(keyword)),
+                    _make_punct_token("}", "R_CURLY_BRACKET", 9 + len(keyword)),
+                    _make_punct_token(")", "R_BRACKET", 10 + len(keyword)),
                 ])
 
-    def test_closure_as_cast_operand_rejected(self):
-        """`(as int32)sq() -> ...`的转换操作数位置同样拒绝。"""
-        self._assert_rejected([
+    def test_closure_as_cast_operand_accepted(self):
+        """`(as int32)sq() -> () { }`的转换操作数位置同样可用（可否转换由后端判）。"""
+        self._assert_accepted_closure([
             _make_punct_token("(", "L_BRACKET", 1),
             _make_token("as", ["AS"], 2),
             _make_id_token("int32", 5),
@@ -1127,11 +1137,17 @@ class TestClosureLiteralOperandRejected(unittest.TestCase):
             _make_token("sq", ["SQ"], 11),
             _make_punct_token("(", "L_BRACKET", 13),
             _make_punct_token(")", "R_BRACKET", 14),
+            _make_punct_token("->", "ARROW", 16),
+            _make_punct_token("(", "L_BRACKET", 18),
+            _make_punct_token(")", "R_BRACKET", 19),
+            _make_punct_token("{", "L_CURLY_BRACKET", 21),
+            _make_punct_token("}", "R_CURLY_BRACKET", 22),
         ])
 
-    def test_closure_inside_object_update_value_rejected(self):
-        """对象更新块的值里嵌套的闭包字面量（花括号内绕过语句扫描器）也被拒绝。"""
-        self._assert_rejected([
+    def test_closure_inside_object_update_value_accepted(self):
+        """对象更新块的值里嵌套的闭包字面量同样展开（282轮放开，不再有
+        "花括号内绕过语句扫描器"的口径）。"""
+        self._assert_accepted_closure([
             _make_id_token("a", 1),
             _make_token("=>", ["UPDATE"], 3),
             _make_punct_token("{", "L_CURLY_BRACKET", 6),
@@ -1144,7 +1160,28 @@ class TestClosureLiteralOperandRejected(unittest.TestCase):
             _make_token("sq", ["SQ"], 16),
             _make_punct_token("(", "L_BRACKET", 18),
             _make_punct_token(")", "R_BRACKET", 19),
+            _make_punct_token("->", "ARROW", 21),
+            _make_punct_token("(", "L_BRACKET", 23),
+            _make_punct_token(")", "R_BRACKET", 24),
+            _make_punct_token("{", "L_CURLY_BRACKET", 26),
+            _make_punct_token("}", "R_CURLY_BRACKET", 27),
+            _make_punct_token(")", "R_BRACKET", 28),
+            _make_punct_token(";", "SEMICOLON", 30),
+            _make_punct_token("}", "R_CURLY_BRACKET", 32),
         ])
+
+    def test_truncated_closure_still_rejected_as_syntax_error(self):
+        """残缺的闭包字面量（`g(sq()`）按语法错误报出（缺`->`），不再报
+        "Please use auto type here."。"""
+        self._parse([
+            _make_id_token("g", 1),
+            _make_punct_token("(", "L_BRACKET", 2),
+            _make_token("sq", ["SQ"], 3),
+            _make_punct_token("(", "L_BRACKET", 5),
+            _make_punct_token(")", "R_BRACKET", 6),
+        ])
+        self.assertEqual(self.parser._error_count, 1)
+        self.assertNotIn("Please use auto type here.", self._error_message())
 
 
 if __name__ == "__main__":

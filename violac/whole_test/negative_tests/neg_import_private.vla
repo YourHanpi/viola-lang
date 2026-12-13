@@ -1,0 +1,5 @@
+private import viola.io;
+
+sq main() -> () {
+    viola.io.print("never\n");
+}

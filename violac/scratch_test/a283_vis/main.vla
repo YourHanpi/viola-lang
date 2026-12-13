@@ -1,0 +1,6 @@
+public import viola.io;
+from viola.lang.function protected import Function;
+
+sq main() -> () {
+    viola.io.print("ok\n");
+}

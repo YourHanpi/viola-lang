@@ -10,8 +10,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(
     os.path.dirname(__file__), "..", "..", "..", "violac", "src")))
 
 from backend import symbol  # noqa: E402
-.diff
-.diff
 
 
 class TestModuleRecordReplay(unittest.TestCase):
@@ -93,6 +91,11 @@ class TestModuleRecordReplay(unittest.TestCase):
             self.assertIn(pair_type.name, tuple_ne_methods)
 
     def test_matching_generic_function_and_class_requests_replay(self):
+        """重放把记录里的F/C请求解析后登记进两个实例化请求表（282.txt三.8的
+        答复"考虑改写该测试"：改按现行后端口径——重放登记
+        _GENERIC_FUNC/CLS_INSTANCE_REQUESTS，不再有"按模块缓存路径登记
+        _MODULE_RECORDS"的中间层，跨模块外部请求描述符的查询函数也未在本
+        分支落地，相应断言随旧口径一并移除）。"""
         with tempfile.TemporaryDirectory() as workspace:
             src_path, record_path = self._write_record(workspace, [])
             table = symbol.SymbolTable(src_path, workspace)
@@ -115,51 +118,18 @@ class TestModuleRecordReplay(unittest.TestCase):
                     "viola$lang$int32|viola$lang$string\n")
 
             generic_requests = {}
-            module_records = {}
-            module_cache_path = os.path.splitext(record_path)[0]
             class_requests = {}
-            module_records = {}
-            module_cache_path = os.path.splitext(record_path)[0]
             with patch.object(symbol.SymbolTable, "read_from", return_value=table), \
                     patch.object(symbol, "_GENERIC_FUNC_INSTANCE_REQUESTS", generic_requests), \
-                    patch.object(symbol, "_GENERIC_CLS_INSTANCE_REQUESTS", class_requests), \
-                    patch.object(symbol, "_MODULE_RECORDS", module_records):
+                    patch.object(symbol, "_GENERIC_CLS_INSTANCE_REQUESTS", class_requests):
                 self.assertTrue(symbol.replay_module_record(record_path, src_path, "unused"))
 
             self.assertEqual(
                 {(symbol.INT32,)}, generic_requests[generic_function.name])
-            self.assertEqual(
-                class_requests[generic_class.name],
-                module_records[module_cache_path].cls_requests[generic_class.name])
-            with patch.object(symbol, "_MODULE_RECORDS", module_records):
-                external = symbol._external_generic_class_request_descriptors(
-                    generic_class.name, os.path.join(workspace, "defining-module-cache"))
-                local = symbol._external_generic_class_request_descriptors(
-                    generic_class.name, module_cache_path)
-            self.assertEqual({
-                (symbol.type_descriptor(symbol.INT32),),
-                tuple(symbol.type_descriptor(item) for item in
-                      (method_marker, symbol.INT32, symbol.StringTypeName)),
-            }, external)
-            self.assertEqual(set(), local)
             self.assertEqual({
                 (symbol.INT32,),
                 (method_marker, symbol.INT32, symbol.StringTypeName),
             }, class_requests[generic_class.name])
-            self.assertEqual(
-                class_requests[generic_class.name],
-                module_records[module_cache_path].cls_requests[generic_class.name])
-            with patch.object(symbol, "_MODULE_RECORDS", module_records):
-                external = symbol._external_generic_class_request_descriptors(
-                    generic_class.name, os.path.join(workspace, "defining-module-cache"))
-                local = symbol._external_generic_class_request_descriptors(
-                    generic_class.name, module_cache_path)
-            self.assertEqual({
-                (symbol.type_descriptor(symbol.INT32),),
-                tuple(symbol.type_descriptor(item) for item in
-                      (method_marker, symbol.INT32, symbol.StringTypeName)),
-            }, external)
-            self.assertEqual(set(), local)
 
     def test_structurally_valid_but_unmatched_generic_requests_force_recompile(self):
         with tempfile.TemporaryDirectory() as workspace:

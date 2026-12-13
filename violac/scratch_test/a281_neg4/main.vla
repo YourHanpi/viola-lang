@@ -1,0 +1,7 @@
+import viola.io;
+
+@wrap
+
+sq main() -> () {
+    viola.io.print("hi\n");
+}

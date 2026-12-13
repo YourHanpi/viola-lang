@@ -1,0 +1,9 @@
+import viola.io;
+
+fn choose::<T>(T a) -> (T r) {
+    r = a;
+}
+
+sq main() -> () {
+    viola.io.print(choose::<int32>(41).toString() + "\n");
+}

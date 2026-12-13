@@ -1,0 +1,39 @@
+import viola.io;
+
+using IntFn = (int32) -> (int32);
+
+sq apply2(int32 v, IntFn f) -> (int32 result) {
+    result = f(v);
+}
+
+// 1) 闭包字面量作赋值右值（B9放开；装饰器体的目标写法）
+auto stored = sq(int32 x) -> (int32 r) {
+    r = x + 1;
+};
+
+IntFn kept = sq(int32 x) -> (int32 r) {
+    r = x * 2;
+};
+
+IntFn slot;
+slot = sq(int32 x) -> (int32 r) {
+    r = x - 3;
+};
+
+sq main() -> () {
+    viola.io.print(apply2(41, stored).toString() + "\n");
+    viola.io.print(apply2(21, kept).toString() + "\n");
+    viola.io.print(apply2(10, slot).toString() + "\n");
+    // 3) 闭包字面量作调用实参
+    viola.io.print(apply2(7, sq(int32 x) -> (int32 r) {
+        r = x * 10;
+    }).toString() + "\n");
+    // 5) 嵌套：闭包体内的auto闭包声明与返回闭包
+    auto maker = sq(int32 n) -> (IntFn result) {
+        auto inner = sq(int32 x) -> (int32 r) {
+            r = x + n;
+        };
+        result = inner;
+    };
+    viola.io.print(apply2(100, maker(5)).toString() + "\n");
+}

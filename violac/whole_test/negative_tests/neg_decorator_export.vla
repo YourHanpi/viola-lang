@@ -1,0 +1,14 @@
+// export与@的组合（281.txt二.5的裁定：暂不支持、定向报错；导出的应是"装饰后的
+// 函数值变量"，待导出机制扩展后再放开——0.3前完成）。
+// 期望报错：A decorated function can not be exported
+export
+@wrap
+fn noisy(int32 a) -> (int32 r) {
+    r = a * 2;
+}
+
+sq wrap((int32) -> (int32) f) -> ((int32) -> (int32) result) {
+    result = f;
+}
+
+sq main() -> () { }

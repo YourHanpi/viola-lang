@@ -1,0 +1,86 @@
+// 0.2装饰器端到端回归（第281轮，281.txt二）。
+// 覆盖：@名字与@名字(实参...)（含关键字实参）、叠加@a @b的从内到外顺序、
+// 被装饰fn的按需裁剪（装饰前发生）、被装饰sq的全保留、体内递归走装饰后的
+// 名字。期望值由runner按project_id随机化。
+from viola.io import *;
+import viola.os;
+
+sq check(bool condition, string label) -> () {
+    if (condition) {
+        print("ok " + label + "\n");
+    } else {
+        print("FAILED " + label + "\n");
+        viola.os.exit(1);
+    }
+}
+
+using IntFn = (int32) -> (int32);
+
+// 装饰器1：包一层"先乘后调"的外壳（带一个位置实参）
+sq scaledBy(IntFn target, int32 factor) -> (IntFn result) {
+    auto wrapped = sq(int32 x) -> (int32 r) {
+        r = target(x * factor);
+    };
+    result = wrapped;
+}
+
+// 装饰器2：包一层"先加后调"的外壳（位置实参 + 关键字实参）
+sq offsetBy(IntFn target, int32 add, int32 mod) -> (IntFn result) {
+    auto wrapped = sq(int32 x) -> (int32 r) {
+        r = target(x + add) % mod;
+    };
+    result = wrapped;
+}
+
+// 装饰器3：恒等装饰器（不叠加任何行为）
+sq keep(IntFn target) -> (IntFn result) {
+    result = target;
+}
+
+// 基础函数：单参恒等
+fn base(int32 x) -> (int32 r) {
+    r = x;
+}
+
+// 叠加：@scaledBy @offsetBy base → base(offsetBy(base))（从内到外）
+@scaledBy(4)
+@offsetBy(6, mod = 86)
+fn chained(int32 x) -> (int32 r) {
+    r = x;
+}
+
+// 被装饰的fn：体内与返回值无关的纯计算先被裁剪、再被装饰（值不受影响）
+@keep
+fn trimmed(int32 x) -> (int32 r) {
+    int32 unused = x * 87;
+    r = x + 11;
+}
+
+// 被装饰的sq：语句全保留
+@keep
+sq counted(int32 x) -> (int32 r) {
+    int32 t = x * 2;
+    r = t + 5;
+}
+
+// 递归走装饰后的名字：体内的rec解析到装饰后的函数值变量，每次自递归都经
+// 函数值结构体分派（与CPython"递归也走装饰后的名字"一致；经会改写实参的
+// 装饰器递归会像CPython一样不终止，故本用例用恒等装饰器）
+@keep
+sq rec(int32 n) -> (int32 r) {
+    if (n <= 0) {
+        r = 0;
+    } else {
+        r = rec(n - 1) + 7;
+    }
+}
+
+sq main() -> () {
+    // chained(x)：CPython口径`@scaledBy @offsetBy`→scaledBy(offsetBy(base))，
+    // 调用链为 base((x*F1)+A1)%M1（M1选得足够大，链上不取模）
+    check(chained(3) == 3 * 4 + 6, "stacked decorators apply inside out");
+    check(trimmed(33) == 33 + 11, "decorated fn keeps its return value");
+    check(counted(27) == 27 * 2 + 5, "decorated sq keeps every statement");
+    check(rec(12) == 12 * 7, "recursion dispatches to the decorated name");
+    print("decorator scratch done\n");
+}

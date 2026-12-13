@@ -20,8 +20,9 @@ concurrency, and high performance.
 
 Current version: **0.2.0** (see `violac/.version`). Everything planned for
 0.1 has been implemented and audited; 0.2 is in progress (brace literals for
-dicts/sets, short lambdas, and generic specialization have landed — see
-[versions_dev_plan_zh.md](versions_dev_plan_zh.md)).
+dicts/sets, short lambdas, generic specialization, decorators with generic
+names and closure literals in any operand position, and import visibility
+have landed — see [versions_dev_plan_zh.md](versions_dev_plan_zh.md)).
 
 | Document | Description |
 |---|---|
@@ -29,6 +30,7 @@ dicts/sets, short lambdas, and generic specialization have landed — see
 | [grammar_zh.md](grammar_zh.md) | Full lexer and grammar productions (EBNF, Chinese) |
 | [versions_dev_plan_zh.md](versions_dev_plan_zh.md) | Version plan for 0.1 / 0.2 (Chinese) |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
+| `.ai_changes/` | Per-round development log: fixes, user rulings, test results (not tracked; organized by version: `0.1/`, `0.2/`; latest is `0.2/282.txt`) |
 
 [简体中文](README_zh.md)
 
@@ -185,8 +187,8 @@ project under `violac/whole_test/template/`.
 ├── CHANGELOG.md                   Release notes
 ├── LICENSE                        GPLv3 license text
 ├── note.md                        Development environment notes (not tracked)
-├── .ai_changes/                   Per-round development log (not tracked)
-├── violac/                        The compiler
+├── .ai_changes/                    Per-round development log (not tracked)
+├── violac/                         The compiler
 │   ├── .version                   Compiler version (0.2.0)
 │   └── src/
 │       ├── main.py                CLI entry (compile/build/run/version)
@@ -225,13 +227,17 @@ Suggestions and pull requests are welcome. Before submitting changes:
    `run_negative_test.py` and `unit_test/run_test.py`; changes that touch
    code generation (frontend syntax, backend semantics/codegen, runtime)
    need the full `run_full_test.py` on both WSL/GCC and Windows/zig.
-3. **Put new tests in the right place**: behavior probes in
+3. **Record questions, requirements, design problems, and spec conflicts in
+   `.ai_changes/`**: one file per round (numbered `N.txt`, organized by
+   version directory), containing that round's fixes, the user's rulings,
+   open items, and test results. Historical records are never edited.
+4. **Put new tests in the right place**: behavior probes in
    `violac/scratch_test/`; negative cases in
    `violac/whole_test/negative_tests/` (start the file with
    `// 期望报错：` stating the expected error text); trackable regression
    templates in `violac/whole_test/template/` (with a runner, 8 variants
    per family); unit tests in `violac/unit_test/src/`.
-4. Before submitting: `git diff --check` (trailing whitespace), and
+5. Before submitting: `git diff --check` (trailing whitespace), and
    `py_compile` every changed Python file; sources are UTF-8 + LF.
 
 # License

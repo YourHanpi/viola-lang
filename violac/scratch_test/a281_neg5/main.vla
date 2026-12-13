@@ -1,0 +1,19 @@
+import viola.io;
+
+using IntFn = (int32) -> (int32);
+
+sq wrap(IntFn f, int32 factor) -> (IntFn result) {
+    auto w = sq(int32 x) -> (int32 r) {
+        r = f(x * factor);
+    };
+    result = w;
+}
+
+@wrap(x = )
+sq noisy(int32 a) -> (int32 r) {
+    r = a * 2;
+}
+
+sq main() -> () {
+    viola.io.print(noisy(2).toString() + "\n");
+}

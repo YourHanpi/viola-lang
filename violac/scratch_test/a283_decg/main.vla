@@ -1,0 +1,18 @@
+import viola.io;
+
+using IntFn = (int32) -> (int32);
+
+fn scale::<T>(IntFn target, T factor) -> (IntFn result) {
+    result = sq(int32 x) -> (int32 r) {
+        r = target(x) * factor;
+    };
+}
+
+@scale::<int32>(3)
+fn trip(int32 x) -> (int32 r) {
+    r = x;
+}
+
+sq main() -> () {
+    viola.io.print(trip(4).toString() + "\n");
+}

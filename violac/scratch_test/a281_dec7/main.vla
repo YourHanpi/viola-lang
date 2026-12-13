@@ -1,0 +1,44 @@
+import viola.io;
+
+using IntFn = (int32) -> (int32);
+
+sq doubler(IntFn f) -> (IntFn result) {
+    auto w = sq(int32 x) -> (int32 r) {
+        r = f(x * 2);
+    };
+    result = w;
+}
+
+sq adder(IntFn f, int32 delta) -> (IntFn result) {
+    auto w = sq(int32 x) -> (int32 r) {
+        r = f(x + delta);
+    };
+    result = w;
+}
+
+sq adder2(IntFn f, int32 delta, int32 mod) -> (IntFn result) {
+    auto w = sq(int32 x) -> (int32 r) {
+        r = f(x + delta) % mod;
+    };
+    result = w;
+}
+
+fn base(int32 x) -> (int32 r) {
+    r = x;
+}
+
+@doubler()
+@adder(0)
+sq calc(int32 x) -> (int32 r) {
+    r = x;
+}
+
+@adder2(10, mod = 2)
+sq calc2(int32 x) -> (int32 r) {
+    r = x + 1;
+}
+
+sq main() -> () {
+    viola.io.print(calc(3).toString() + "\n");
+    viola.io.print(calc2(3).toString() + "\n");
+}

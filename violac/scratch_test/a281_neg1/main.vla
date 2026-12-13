@@ -1,0 +1,14 @@
+import viola.io;
+
+sq wrap(IntFn f) -> (IntFn result) {
+    result = f;
+}
+
+@wrap
+fn gen::<T>(T x) -> (T r) {
+    r = x;
+}
+
+sq main() -> () {
+    viola.io.print(gen::<int32>(1).toString() + "\n");
+}

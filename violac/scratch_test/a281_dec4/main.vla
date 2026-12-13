@@ -1,0 +1,23 @@
+import viola.io;
+
+using BinOp = (int32, int32) -> (int32);
+
+fn target(int32 a, int32 b) -> (int32 result) {
+    result = a + b;
+}
+
+sq wrap(BinOp f) -> (BinOp result) {
+    auto w = sq(int32 a, int32 b) -> (int32 r) {
+        r = f(a, b);
+    };
+    result = w;
+}
+
+@wrap
+fn add(int32 a, int32 b) -> (int32 result) {
+    result = a + b;
+}
+
+sq main() -> () {
+    viola.io.print(add(1, 2).toString() + "\n");
+}
