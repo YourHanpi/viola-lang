@@ -1,0 +1,11 @@
+import viola.io;
+import cat;
+
+// 点名导入的类外重载符号（0.2，283.txt四.5）：`from ext import Cat.describe;`
+// 只导入describe这一个扩展（legsPlus不导入，调用它应当报"方法不存在"）
+from ext import Cat.describe;
+
+sq main() -> () {
+    cat.Cat c = cat.Cat(4);
+    viola.io.print(c.describe() + "\n");
+}

@@ -1,0 +1,15 @@
+// 装饰器实参表中"位置实参跟在关键字实参之后"（281轮实现；与调用实参表同一
+// 口径，见expression_parser._parse_arg_list与68.txt二.7/B17）。
+// 期望报错：Positional argument follows keyword argument
+using IntFn = (int32) -> (int32);
+
+sq make(IntFn f, int32 a, int32 b) -> (IntFn result) {
+    result = f;
+}
+
+@make(1, k = 2, 3)
+fn noisy(int32 x) -> (int32 r) {
+    r = x;
+}
+
+sq main() -> () { }

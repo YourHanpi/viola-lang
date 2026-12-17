@@ -1,0 +1,8 @@
+// 类外重载符号与类自身方法同签名（0.2，283.txt四.5；用户指示"同名类外
+// 符号重载应当在编译期检查导入时报错"）：扩展与类自带的定义争同一方法表
+// 身份——扩展条目读入时在此报出。
+// 期望报错：Extension method OwnCat.speak...conflicts with an existing definition
+import ext_helpers.own;
+from ext_helpers.ext_own import OwnCat.speak;
+
+sq main() -> () { }

@@ -1,0 +1,6 @@
+import cat_clash;
+
+// 与cat_clash.Cat自身方法describe()同签名的扩展：两个可见定义争同一身份
+sq cat_clash.Cat.describe() -> (string r) {
+    r = "extension describe";
+}

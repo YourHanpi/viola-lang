@@ -1,0 +1,18 @@
+import viola.io;
+import cat;
+
+// 同名不同签名的扩展是合法重载（0.2，283.txt四.5裁定）：wag()与
+// wag(int32)是两个不同的方法表键，都进Cat的方法表
+sq cat.Cat.wag() -> (string result) {
+    result = "wag(" + _this.legs.toString() + ")";
+}
+
+sq cat.Cat.wag(int32 times) -> (string result) {
+    result = "wag" + times.toString() + "x(" + _this.legs.toString() + ")";
+}
+
+sq main() -> () {
+    cat.Cat c = cat.Cat(4);
+    viola.io.print(c.wag() + "\n");
+    viola.io.print(c.wag(3) + "\n");
+}

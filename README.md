@@ -20,7 +20,9 @@ concurrency, and high performance.
 
 Current version: **0.2.0** (see `violac/.version`). Everything planned for
 0.1 has been implemented and audited; 0.2 is in progress (brace literals for
-dicts/sets, short lambdas, and generic specialization have landed — see
+dicts/sets, short lambdas, generic specialization, decorators with generic
+names and closure literals in any operand position, import visibility, and
+out-of-class method definitions (extension methods) have landed — see
 [versions_dev_plan_zh.md](versions_dev_plan_zh.md)).
 
 | Document | Description |
@@ -29,6 +31,7 @@ dicts/sets, short lambdas, and generic specialization have landed — see
 | [grammar_zh.md](grammar_zh.md) | Full lexer and grammar productions (EBNF, Chinese) |
 | [versions_dev_plan_zh.md](versions_dev_plan_zh.md) | Version plan for 0.1 / 0.2 (Chinese) |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
+| `.ai_changes/` | Per-round development log: fixes, user rulings, test results (not tracked; organized by version: `0.1/`, `0.2/`; latest is `0.2/284.txt`) |
 
 [简体中文](README_zh.md)
 
@@ -183,10 +186,10 @@ project under `violac/whole_test/template/`.
 ├── versions_dev_plan_zh.md        Version plan (0.1 done; 0.2 in progress)
 ├── viola_lib_dev_plan_zh.md       Runtime internals design (threads/GRM)
 ├── CHANGELOG.md                   Release notes
-├── LICENSE                        GPLv3 license text
 ├── note.md                        Development environment notes (not tracked)
-├── .ai_changes/                   Per-round development log (not tracked)
-├── violac/                        The compiler
+├── .ai_changes/                    Per-round development log (not tracked)
+├── violac/                         The compiler
+│   ├── LICENSE                     GPLv3 license text
 │   ├── .version                   Compiler version (0.2.0)
 │   └── src/
 │       ├── main.py                CLI entry (compile/build/run/version)
@@ -204,6 +207,7 @@ project under `violac/whole_test/template/`.
 │           ├── runtime_test_project/  Runtime test project
 │           └── run_*.py           Full/negative/incremental test entry points
 ├── viola_libs/                    Runtime and standard library (C + .vla decls)
+│   ├── LICENSE                     LGPLv3 license text
 │   ├── viola/                     runtime.c/threads.c/string.c/... and
 │   │                              io.vla/math.vla/os.vla/util/*.vla etc.
 │   └── build/                     Runtime object cache (generated, not tracked)
@@ -225,20 +229,25 @@ Suggestions and pull requests are welcome. Before submitting changes:
    `run_negative_test.py` and `unit_test/run_test.py`; changes that touch
    code generation (frontend syntax, backend semantics/codegen, runtime)
    need the full `run_full_test.py` on both WSL/GCC and Windows/zig.
-3. **Put new tests in the right place**: behavior probes in
+3. **Record questions, requirements, design problems, and spec conflicts in
+   `.ai_changes/`**: one file per round (numbered `N.txt`, organized by
+   version directory), containing that round's fixes, the user's rulings,
+   open items, and test results. Historical records are never edited.
+4. **Put new tests in the right place**: behavior probes in
    `violac/scratch_test/`; negative cases in
    `violac/whole_test/negative_tests/` (start the file with
    `// 期望报错：` stating the expected error text); trackable regression
    templates in `violac/whole_test/template/` (with a runner, 8 variants
    per family); unit tests in `violac/unit_test/src/`.
-4. Before submitting: `git diff --check` (trailing whitespace), and
+5. Before submitting: `git diff --check` (trailing whitespace), and
    `py_compile` every changed Python file; sources are UTF-8 + LF.
 
 # License
 
-This project is licensed under the
-**[GNU General Public License v3.0 (GPLv3)](LICENSE)**: you may use, modify,
-and redistribute it under the terms of that license; it comes with no
-warranty. The full text is in [LICENSE](LICENSE) and at
-<https://www.gnu.org/licenses/gpl-3.0.html>. Contributions (e.g. pull
-requests) are understood to be licensed under the same GPLv3 terms.
+The compiler of this project is licensed under the
+**[GNU General Public License v3.0 (GPLv3)](violac/LICENSE)**, 
+and the standard library is licensed under the **[GNU Lesser General Public License v3.0 (LGPLv3)](viola_libs/LICENSE)**: 
+you may use, modify, and redistribute it under the terms of that license; it comes with no
+warranty. The full text is in [violac/LICENSE](violac/LICENSE) and [viola_libs/LICENSE](viola_libs/LICENSE).
+See also: <https://www.gnu.org/licenses/gpl-3.0.html> and <https://www.gnu.org/licenses/lgpl-3.0.html>. Contributions (e.g. pull
+requests) are understood to be licensed under the same GPLv3 or LGPLv3 terms.

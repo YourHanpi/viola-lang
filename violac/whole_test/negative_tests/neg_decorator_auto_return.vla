@@ -1,0 +1,14 @@
+// 装饰的函数返回表写auto（281轮实现）：装饰结果是按源码签名声明的函数值变量，
+// auto槽推断不出声明类型，故拒绝（闭包体内的auto返回槽不受影响——那只用于
+// 独立的auto闭包声明）。
+// 期望报错：'auto' is not allowed in the return list of a decorated function
+sq wrap((int32) -> (int32) f) -> ((int32) -> (int32) result) {
+    result = f;
+}
+
+@wrap
+fn noisy(int32 a) -> (auto r) {
+    r = a * 2;
+}
+
+sq main() -> () { }

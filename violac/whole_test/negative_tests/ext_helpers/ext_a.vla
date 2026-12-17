@@ -1,0 +1,8 @@
+import ext_helpers.cat;
+
+// 类外重载符号冲突用例的扩展来源A（0.2，283.txt四.5）：与ext_b对同一类
+// 给出**同名同签名**的扩展。导入方同时导入两者时按"两个可见定义争同一
+// 身份"在导入期报错（见neg_extension_conflict）。
+sq ext_helpers.cat.Cat.wag() -> (string r) {
+    r = "a";
+}

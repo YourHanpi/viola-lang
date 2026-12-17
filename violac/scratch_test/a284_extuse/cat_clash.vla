@@ -1,0 +1,13 @@
+import viola.io;
+
+class Cat {
+    public int32 legs;
+
+    public sq __new__(int32 n) -> (this) {
+        this.legs = n;
+    }
+
+    public fn describe() -> (string r) {
+        r = "own describe";
+    }
+}

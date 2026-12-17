@@ -1,0 +1,24 @@
+import viola.io;
+
+// 0.2计划"装饰器"条目的示例（versions_dev_plan_zh.md）的可用写法：装饰器本身是
+// fn；闭包字面量经auto声明语句落地后再赋给返回槽（附录B9的既有口径）。
+fn decorator((int32, int32) -> (int32, int32) target) -> ((int32, int32) -> (int32, int32) result) {
+    auto wrapped = sq(int32 arg1, int32 arg2) -> (int32 ret1, int32 ret2) {
+        viola.io.print("Calling decorator...\n");
+        ret1, ret2 = *target(arg1, arg2);
+        viola.io.print("Decorator called.\n");
+    };
+    result = wrapped;
+}
+
+@decorator
+fn divmod(int32 a, int32 b) -> (int32 divResult, int32 modResult) {
+    divResult = a / b;
+    modResult = a % b;
+}
+
+sq main() -> () {
+    int32 q, int32 r;
+    q, r = *divmod(47, 5);
+    viola.io.print(q.toString() + " " + r.toString() + "\n");
+}

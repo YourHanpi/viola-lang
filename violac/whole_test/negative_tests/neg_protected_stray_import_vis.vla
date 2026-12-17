@@ -1,0 +1,4 @@
+protected
+sq main() -> () {
+    viola.io.print("never\n");
+}

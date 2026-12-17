@@ -1,0 +1,21 @@
+import viola.io;
+
+using IntFn = (int32) -> (int32);
+
+sq wrap(IntFn f) -> (IntFn result) {
+    auto w = sq(int32 x) -> (int32 r) {
+        r = f(x);
+    };
+    result = w;
+}
+
+auto ff = fn(int32 a) -> (int32 r) {
+    viola.io.print("this side effect must be dropped\n");
+    r = a * 2;
+};
+
+IntFn wrapped = wrap(ff);
+
+sq main() -> () {
+    viola.io.print(wrapped(21).toString() + "\n");
+}

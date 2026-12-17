@@ -1,0 +1,14 @@
+// 装饰的函数声明泛型参数（281.txt二；实现见global_parser._parse_decorated_func）：
+// 被装饰的函数编译为匿名闭包，闭包没有自己的泛型参数表，泛型实参无从落到
+// 装饰结果的变量类型上，故前端定向拒绝。
+// 期望报错：A decorated function can not declare generic parameters
+sq wrap((int32) -> (int32) f) -> ((int32) -> (int32) result) {
+    result = f;
+}
+
+@wrap
+fn gen::<T>(T x) -> (T r) {
+    r = x;
+}
+
+sq main() -> () { }

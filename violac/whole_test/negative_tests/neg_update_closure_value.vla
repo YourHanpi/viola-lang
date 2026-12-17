@@ -1,6 +1,7 @@
-// 对象更新项的值不能是闭包字面量（见.ai_changes/0.1/256五·D256-4）：闭包只能用
-// `auto name = sq/fn(...) -> (...) { ... };` 的声明语句引入。
-// 期望报错：can not be a closure literal
+// 对象更新项的值可以是闭包字面量（282.txt三.4(a)的放开：闭包在任意操作数
+// 位置可用，更新项的值按普通赋值语义检查）；本用例保留负向覆盖——把函数值
+// 写进非函数类型的成员槽位按类型不符拒绝（与普通赋值同一口径）。
+// 期望报错：(int32) -> (int32) cannot be assigned to int32
 class P {
     public int32 x;
     public sq __new__() -> (this) { this.x = 1; }

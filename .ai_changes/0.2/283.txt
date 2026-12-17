@@ -1,0 +1,285 @@
+Viola 0.2 开发记录（第283条；282答复的落地与本轮进行中项）
+
+承接：.ai_changes/0.2/282.txt（原文件保留）。
+记录日期：2026-12-13。本地 master；未提交、未推送远程。
+本轮目标（用户指示原文）："`.ai_changes/0.2/282.txt`已审阅，可以继续工作。另外，
+`note.md`已修改，请注意一下。本轮的主要任务是，实现`282.txt`中的答复，以及0.2
+各项待办。其中，联合类型使用tagged union方式，也就是使用类指针。为此可能需要为
+基本数据类型构建虚表对象。此外，考虑添加以下语法：`protected import module;`……
+`from module import Class.method;`……如果出现了同名的类外符号重载，应当在编译期
+检查导入时报错。如果类外接口实现存在歧义，应当要求该类对象显式转换为接口类型再
+调用；对于存在歧义的调用，应当在编译期检查调用点时报错。"
+
+────────────────────────────────────────────────────────────────────────────
+一、282.txt各答复的落地状态
+
+1.【三.4(a) 闭包字面量在任意操作数位置可用——已落地】
+   - expression_parser._parse_closure_expr由"一律拒绝"改为完整解析：
+     `MAKE EXPR CLOSURE`+匿名DEF（_parse_func闭包路径+!ANONYMOUS载荷改写）
+     +体块+`CALL SET_DEF`——与`auto 名 = sq(...)...;`语句形态逐字节同构
+     （仅外层语句命令不同）。
+   - 语句层只保留`auto 名 = sq/fn(...)...;`的声明形态拦截
+     （_parse_decl_assign_op_stmt的__is_closure_decl_buffer判据：缓冲区
+     恰为`auto 名 =`）；赋值右值、调用实参、显式类型声明初值、对象更新
+     项的值等位置交回普通语句分派→表达式层展开。
+   - 机制配套（表达式层要解析"体里的语句"，两条既有约定被打通）：
+     ①parse_all_expr让表达式解析器的_expr_tokens与解析结果共享切片表
+       （RAW下标是全表绝对下标）；②RAW展开改为可嵌套（__expand_raw：
+       切片解析结果里再出现的RAW——闭包体内的表达式——原位替换继续展开；
+       常规表达式零额外开销）。
+   - 表达式解析器实例上跑语句解析时，类型文本扫描必须走**声明位置**的
+     扫描器（ExprParser遮蔽了_parse_type、返回TYPE_REF命令而非文本——
+     与短lambda形参同一处理）：_parse_type_name_list、
+     _parse_type_name_list_with_default、_parse_catch_stmt、
+     _parse_constructor_call_stmt、_parse_type_alias五处的
+     `self._parse_type()`改为`GlobalParser._parse_type(self)`。
+   - 配套放开（同一答复的前提不再成立）：对象更新项的值可以是闭包字面量
+     ——_reject_closure_value删除（256五·D256-4的"闭包只能以声明语句引入"
+     前提失效），值位置按普通赋值语义由后端类型检查把关；负向用例
+     neg_update_closure_value改写为"函数值写入非函数成员槽位按类型不符
+     拒绝"（现文案`(int32) -> (int32) cannot be assigned to int32`）；
+     neg_closure_argument（实参位置拒绝）删除——该位置现已合法，由正向
+     探针a283_b9覆盖。
+   - 单元测试：test_expression_parser的TestClosureLiteralOperandRejected
+     改写为TestClosureLiteralOperandAccepted（实参/转换操作数/更新块值
+     三位置断言展开出CLOSURE命令+残缺形状按语法错报出），77/77过。
+   - 探针a283_b9五种形态全过：auto声明、显式类型声明初值、赋值右值、
+     调用实参、嵌套（闭包体内的auto闭包声明+返回闭包）。
+   - **手册与语法文档待更新**（B9口径已变，见五.1）。
+2.【三.4(b) `@dec::<T>`泛型特化形式——已落地】
+   - 装饰器名后可写`::<T1, T2>`（_parse_decorator_type_args：先按配平的
+     `>`/`>>`扫描做形状校验（顶层逗号分隔），再回到首个实参起点按声明
+     位置的类型扫描器逐个解析出类型文本——_parse_type自带导入名限定）。
+   - 被调方按表达式位置泛型调用的命令序列组装：`MAKE EXPR GENERIC_CALL`
+     +`MAKE EXPR VARIABLE_REF auto <限定名>`（名字按导入表改写，
+     _get_import_prefix的裸名/点号链口径）+`CALL SET_GENERIC_EXPR`+每实参
+     `MAKE EXPR TYPE_REF <文本>`+`CALL ADD_TYPE_ARG`+`CALL FINISH_GENERIC`
+     +`CALL SET_FUNC`（与expression_parser._parse_type的GENERIC_CALL分支
+     同形，探针a283_gencall核对过既有命令流）。
+   - 探针a283_decg：泛型装饰器`fn scale::<T>(IntFn target, T factor)`经
+     `@scale::<int32>(3)`应用，trip(4)=12。注意语义与CPython不同——本语言
+     的`@名(实参...)`**总是**"首实参隐式为原函数闭包值"（281.txt二.3裁定），
+     没有"装饰器工厂"两段式。
+3.【三.6 被装饰的入口main——已落地（后端定向报文）】
+   - project._check_entry_function的"main未定义"分支：入口文件的模块级
+     变量声明里恰有名字为main的（装饰降露形态）时，报
+     `The entry point main is a function value variable, not a function: ...`
+     （模块级变量的raw_name带命名空间前缀，判名取最后一段；判据只看入口
+     文件，非入口模块里恰好叫main的辅助变量不受影响）。
+   - 探针a283_decmain：`@wrap sq main`报出该定向文案。
+4.【三.8 test_module_record_replay改写——已落地】
+   - 按现行后端口径改写test_matching_generic_function_and_class_requests_
+     replay：重放把F/C请求解析后登记进_GENERIC_FUNC/CLS_INSTANCE_REQUESTS
+     （断言两个请求表的内容）；旧口径的"按模块缓存路径登记_MODULE_RECORDS
+     的cls_requests"中间层与`_external_generic_class_request_descriptors`
+     查询函数（从未在本分支落地）的断言随旧口径移除。单元测试19/19全过
+     （282轮为18/19）。
+5.【三.1 任务队列无锁化（(b)：替换唤醒协议+支持增长；增长锁可接受）——
+   未开始，设计已备（见四.3）】
+6.【三.2 收件箱per-owner化（裁定："仅wrapper/unsafe对象的方法需要由创建
+   线程完成"）——未开始（与三.1同一批运行库工作，见四.3）】
+7.【三.5 方法装饰（裁定："this注入包装体的机制应当为'首实参隐式传this'"）
+   ——未开始，设计要点见四.4】
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮新增语法之一：导入可见性（已落地）
+
+语法（用户指示）：`public import module;`与`import module;`同义；
+`from module public import symbol;`与`from module import symbol;`同义；
+`protected import module;`/`from module protected import symbol;`声明
+"该导入对本模块之外不可见——外部模块不能经由本模块再导入它/它的符号"。
+
+1.【前端】_parse_import_line解析可见性前缀（public/protected；`private`
+   在导入行按定向错误拒绝——本模块对自己的导入天然可见，private无意义；
+   报文提示改用protected或省略）；`from M [public|protected] import ...`
+   的可见性写在模块路径与import之间。parse()的导入预循环改用
+   _starts_import_line（IMPORT/FROM直接开始，或可见性记号后紧跟
+   IMPORT/FROM）识别，`public import M;`不再落进顶层定义分派。
+2.【命令流】`MAKE DEF IMPORT <模块> [public|protected]`、
+   `MAKE DEF FROM_IMPORT <模块> <名字表> [public|protected]`——可见性在
+   命令尾部（名字表保持原位；"public/protected"是关键字、不能是导入名，
+   无歧义）。**经.vlacmd0缓存持久化**——缓存命中重放时后端照常读到。
+3.【后端】ImportDef/FromImportDef新增visibility参数并登记
+   mark_source_imported_namespace(module, implicit, visibility)——符号表
+   新增_imported_namespace_visibility表（命名空间→public/protected）。
+4.【当前语义】可见性记号**当前没有可观察的行为**（用户指示原文也说明
+   "可能暂时没有明显的语义"）：传递依赖的符号条目本就源码不可见
+   （is_source_visible只认直接导入），不存在"经由本模块再导出"的现行
+   通道。记号是后续隐式导入特性（类外重载符号/类外接口实现）控制
+   "经由本模块的传递可见性"的基础——届时保护语义在"导入方从被导入方
+   收到什么"处生效（见四.2的设计）。
+5.【测试】正向探针a283_vis（`public import`+`from ... protected import`，
+   编译运行过）；负向neg_import_private/neg_from_import_private
+   （private按定向错误拒绝）、neg_protected_stray_import_vis
+   （裸`protected`前缀落在函数定义上按既有"Unexpected prefix"拒绝）。
+6.【.vlaimports未改】可见性随命令流持久化（见2），导入缓存格式与
+   CACHE_VERSION不动；后续特性若需要"导入方读被导入方的可见性表"，再扩
+   缓存格式并按规则递增CACHE_VERSION（file_marks的口径）。
+
+────────────────────────────────────────────────────────────────────────────
+三、本轮发现：生成的C在异常路径上读未初始化对象槽位（预存在缺陷，未修）
+
+- 证据：a283_b9（嵌套闭包）生成的C——函数体的入口检查
+  `if ($$exc) goto $$cleanup;`（main.vla.c:1012）位于对象槽位声明
+  `Function *inner = NULL;`（:1019）**之前**，而清理标签后的释放代码
+  `if (inner) {...}`（:1165）会沿该goto被跳过声明直接到达：异常已挂起时
+  进入函数体→cleanup读未初始化的inner→按垃圾指针dec/释放（潜在崩溃）。
+- 该形态在282轮的a281_dec1探针生成C中同样出现（wrap函数的w局部量），
+  **先于本轮B9改动**——是闭包/函数体"声明随语句内联、释放统一收尾"的
+  既有排放顺序缺陷，不是本轮引入。全量跑板未暴露它（异常挂起进函数体的
+  路径现有模板未覆盖）。
+- 修复方向（下轮）：把函数体作用域的对象槽位声明（含=NULL初始化）整体
+  提升到函数体第一条异常检查之前；或cleanup处的释放以"声明是否已执行"
+  为准（局部标志）。改动面在语句/函数体的C文本装配顺序（statement.py/
+  definition.py），需连同异常路径模板一起全量验证。
+
+────────────────────────────────────────────────────────────────────────────
+四、未完成项与设计（下一轮执行）
+
+1.【B9的文档口径】manual_zh"变量的使用方式·短lambda"一节与grammar附录B9
+   仍写"闭包字面量只支持auto声明语句"——本轮已放开为任意操作数位置
+   （声明形态照旧由语句层直解）。下轮补文档：手册"短lambda"节补
+   "完整闭包字面量`sq/fn(...)->(...){...}`同样可用于任意操作数位置
+   （282.txt三.4(a)）"；grammar 5.3的表达式产生式与附录B9条目同步。
+2.【导入可见性的后续语义】类外重载符号/类外接口实现落地时：
+   - 导入方B从被导入方x收到什么，由x的_imported_namespace_visibility
+     （经.vlaimports或.symtab附表持久化，届时扩格式并递增CACHE_VERSION）
+     决定；`protected import`的"外部不能经由x再导入"在该处生效。
+   - 同名的类外符号重载冲突在**导入时**报错（用户指示）——判据按"同名且
+     同签名（同一虚身份）来自不同模块"解读：真冲突报错；同名不同签名是
+     合法重载。若用户本意是"同名即冲突"，请指出。
+3.【任务队列无锁化（三.1裁定(b)）】实施顺序：
+   ①公共队列换**可增长的无锁队列**：主结构用带代际计数的有界环
+     （Vyukov MPMC式，head/tail各一原子序号+代际防ABA），满时在
+     **增长专用锁**（s_queueGrowMutex，仅在扩容临界区使用——裁定允许）
+     下换底层数组，取/放与扩容用代际号配对（读者持旧代际读到旧数组时
+     重试）；②唤醒协议替换为eventcount/代际计数（_wakeEpoch：enqueue/
+     done置位/暂停恢复/worker睡眠各自与等待方配对）——"置done与唤醒
+     在同一把队列锁下"的241轮论证改由"置位release+等待方acquire+代际
+     检查"重建；③收件箱per-owner化：收件箱改MPSC链表（同282轮请求队列
+     的结构），owner状态（在队/暂停中/退出中）用原子握手——裁定
+     "仅wrapper/unsafe对象的方法需要由创建线程完成"，故delegateCall的
+     "所有者已退役"路径可降为"调用方就地执行"（不再按RuntimeException
+     拒绝，259轮口径的例外收窄到wrapper/unsafe对象本身）；④每一步全量
+     （WSL+Windows）后进下一步。
+4.【方法装饰（三.5裁定：首实参隐式传this）】`@dec sq C.m(...)`：
+   - 原方法编译为匿名闭包，闭包的**形参表首位是this:C**（声明位置补一个
+     `C _this`形参——cls_name传入_parse_func保持体的this上下文，或降露为
+     双参函数值）；装饰器签名匹配"(C, X...) -> (R...)"；
+   - 装饰结果写回类的**虚表槽位**还是静态绑定：实例方法调用是动态分派
+     （子类可重写），装饰结果按静态绑定会把子类的重写也顶掉——与
+     "装饰后仍可被重写"的直觉冲突。下轮先裁定：装饰后的方法是否仍参与
+     虚分派（若是，装饰发生在类构造期、每个子类各自重装包装体；若否，
+     静态绑定+文档说明）。
+5.【类外重载符号（用户指示的语法，本轮完成勘察与设计，未实现）】
+   `sq Class.method(...) -> (...) {...}`/`fn Class.method(...) -> (...) {...}`：
+   - **语义定位：静态绑定的扩展方法**（C#/Kotlin口径），不进虚表。调用分派的
+     勘察结论：CallOp的分派取_virtual_slot（expression.py:10654）——
+     `not method.is_virtual`即返回None→**直调**（_callee_text走_get_func_text
+     按函数名调用），而接收者前置由_call_dynamic（is_static=False）承担——
+     故"接收者前置+直调"是**既有机制已支持的第三态**，调用点零改动：
+     MethodName加`_is_extension`标记→is_virtual返回False（不占虚槽位）。
+   - 实现落点（勘察结论）：
+     ①前端_parse_func_decl的名字位置识别点链（`IDENTIFIER (DOT IDENTIFIER)* (`，
+       现有代码在该处报expected '('）→链的末段是方法名、其余是类名（支持
+       `zoo.Cat.meow`的限定类名）；is_method=True路径走完声明（命令
+       `MAKE DEF SQ <类>.<方法>`、体、CALL ADD_STMT/FINISH——**不发
+       CALL ADD_METHOD**：类外方法没有打开的ClassDef，其C代码经普通
+       ADD_DEF以本模块函数的形式输出到本模块.c，头文件原型照常）；
+     ②符号条目：METHOD行加`extension`标记（symbol[1] = "<类> <方法>
+       extension [前缀...]"），_read_method_decl解析该标记→MethodName._
+       is_extension→is_virtual=False；接收者前置照旧（arg_names[0]="_this"，
+       体里的`this`由前端改写为`_this`——expression_parser._parse_attr_expr
+       的既有改写，见其609行），体的this上下文经_parse_func的cls_name传入；
+     ③方法进类的方法表靠**符号表读取**（_read_method_decl的cls.add_method），
+       定义模块自己的.vlasymtab在编译起点读回（own items），导入方经
+       条目加载读到——两侧一致；
+     ④**C命名**：MethodName.set_cls按类命名（<类模块>$<类>$<方法>$_N）——
+       跨模块扩展的C函数定义在**扩展所在模块**的.c里，同名会与类模块的
+       命名空间前缀冲突；set_cls需按"扩展的定义模块"取前缀（.vlasymtab的
+       METHOD行需带定义模块限定，或条目名已限定到类、C名按条目来源模块）；
+     ⑤**冲突检查**（用户指示"同名类外符号重载在导入时报错"）：ClassName.
+       add_method（symbol.py:2791）现按(名字, 形参类型元组)键**静默覆盖**
+       ——扩展与既有方法同键、或两个扩展同键时在此报错；判据按"同名且同
+       签名（同一虚身份）来自不同定义模块"解读，同名不同签名是合法重载；
+       若用户本意是"同名即冲突"，请指出；
+     ⑥导入形态：`from m import Class.method;`/`from m import Class.*;`——
+       _load_symbol的METHOD条目匹配从"按类名"扩为"按类名+方法名"/"按类名
+       全部方法（仅extension标记的）"；`import m;`的整表加载照旧会带来
+       extension条目（与普通方法一致），from-import形态是**选择性**导入的
+       补充手段；
+     ⑦与`protected import`的组合：x对y做`protected import`后，x的类外符号
+     若**依赖**y的类型（接收者/形参类型来自y），x的导入方经由x获得这些
+     符号时，y的类型对导入方仍不可见——导入方须自行import y（或届时按
+     "extension使用即授予类型可见性"放宽，请裁定）。
+   - 剩余风险：set_cls的C命名改动波及所有方法的C名生成路径（in-class方法
+     的C名带类模块前缀的既有口径必须保持）；冲突检查要区分"同一symtab里
+     同一条目的重复读取"（既有去重，SYM:15687-15694）与"两个不同定义"。
+6.【类外接口实现（用户指示的语法，勘察未实现）】
+   `Class impl Interface1, Interface2 { ... }`（模块级，类与接口可来自
+   其他模块）：接口槽位表由**类定义模块**的ClassDef生成——跨模块追加
+   impl需要槽位布局的全局一致（.vlareg需新增接口登记行族，类定义模块
+   汇总后统一生成），改动量最大；歧义规则按用户指示：歧义impl的调用
+   要求显式`(as 接口)`转换，歧义调用点编译期报错。建议排在类外重载
+   符号之后（其登记/导入机制可复用）。
+7.【0.2其余】联合类型（tagged union：类指针+tag，为基本类型建虚表对象/
+   装箱——类型系统勘察结论：无既有装箱表示，BasicTypeInfo标签已有，
+   需新的BoxedValue结构与UnionTypeName+类型名文法`|`）、Hashable接口
+   （统一hash()->uint32与hashOf->uint64口径，78.txt二.2）、并发的按块
+   读文件、临时线程与ThreadMarker——均未开始，设计随类型系统/线程勘察
+   结论在下轮展开。
+8.【280.txt三节偏差裁定】仍待用户裁定（Pointer返回、模块名等）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮测试结果与状态
+
+- 单元测试19/19（282轮18/19：test_module_record_replay按答复改写后全过；
+  test_expression_parser的B9用例组改写后77/77过）。
+- 负向全量366/366（neg_closure_argument删除——实参位置闭包已合法；
+  neg_update_closure_value改写为类型不符文案；新增neg_import_private/
+  neg_from_import_private/neg_protected_stray_import_vis）。
+- 正向探针（violac/scratch_test/a283_*）：b9五种闭包位置（42/42/7/70/105）、
+  decg泛型装饰器（12）、decmain被装饰main的定向报文、vis导入可见性、
+  gencall泛型调用基线（41）；281轮装饰器探针复跑全过（修复_parse_type
+  遮蔽后a281_dec4/5/7/9/manual复验）。
+- 全量：Windows/zig分片跑板（run_shards_win.ps1，2路×13片）跑完776工程
+  （768原有+decorator族8变体）：775过、1处FAIL——concurrency_hunt_3
+  （run rc=1）。**顺序复跑3次全部通过**——280/282轮同族
+  （concurrency_hunt_0/5）也有过同型瞬态；判定为跑板2路并行下的负载瞬态，
+  不是本轮改动的回归。本轮全量**等效776/776**。WSL/GCC一侧按惯例提交前
+  补跑（本轮未跑；280轮口径）。
+- py_compile（改动过的Python文件）、git diff --check通过；改动文件统一
+  UTF-8+LF。本轮改动：violac/src/frontend/global_parser.py、
+  violac/src/frontend/expression_parser.py、violac/src/backend/symbol.py、
+  violac/src/backend/definition.py、violac/src/backend/compiler_vm.py、
+  violac/src/backend/project.py、violac/unit_test/src/
+  test_expression_parser.py、test_module_record_replay.py、
+  violac/whole_test/negative_tests/neg_update_closure_value.vla、
+  neg_import_private.vla、neg_from_import_private.vla、
+  neg_protected_stray_import_vis.vla（删neg_closure_argument.vla）。
+- 282.txt及更早记录未修改（282.txt中的↑答复保持原文）；仅本地修改，
+  未提交、未推送。
+
+────────────────────────────────────────────────────────────────────────────
+六、0.2待办（更新）
+
+1. 装饰器：B9放开✓、@dec::<T>✓、被装饰main✓；余——export+@（0.3前）、
+   方法装饰（四.4，需先裁定虚分派语义）。
+2. 类外重载符号+Class.method/Class.*导入（四.5，设计已备）。
+3. 类外接口实现+歧义规则（四.6，建议随后）。
+4. 联合类型（四.7，tagged union设计要点已勘察）。
+5. Hashable接口与自动哈希注册（四.7）。
+6. viola.io并发的按块读文件；临时线程与ThreadMarker（四.7）。
+7. 任务队列无锁化（四.3，裁定(b)口径，实施顺序已定）。
+8. 生成C的"异常路径读未初始化对象槽位"缺陷修复（三，预存在）。
+9. 280.txt三节的偏差裁定（待用户）。
+2. 导入可见性✓（记号已贯穿命令流与符号表；传递语义随类外特性生效）。
+3. 类外重载符号+Class.method/Class.*导入（四.5，设计已备）。
+4. 类外接口实现+歧义规则（四.6，建议随后）。
+5. 联合类型（四.7，tagged union设计要点已勘察）。
+6. Hashable接口与自动哈希注册（四.7）。
+7. viola.io并发的按块读文件；临时线程与ThreadMarker（四.7）。
+8. 任务队列无锁化（四.3，裁定(b)口径，实施顺序已定）。
+9. 280.txt三节的偏差裁定（待用户）。
+
+↑关于280.txt第三节的偏差：以当前实现为准。

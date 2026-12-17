@@ -1,0 +1,8 @@
+import viola.io;
+import zo;
+from zo import Zebra.*;
+
+sq main() -> () {
+    Zebra z = Zebra(7);
+    viola.io.print(z.paint() + "\n");
+}

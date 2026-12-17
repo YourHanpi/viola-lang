@@ -1,0 +1,17 @@
+import viola.io;
+import cat;
+
+// `this`在扩展方法体里可用（前端改写为_this，见283.txt四.5②）
+sq cat.Cat.describe() -> (string result) {
+    result = "Cat with " + this.legs.toString() + " legs";
+}
+
+fn cat.Cat.legsPlus(int32 more) -> (int32 result) {
+    result = this.legs + more;
+}
+
+sq main() -> () {
+    cat.Cat c = cat.Cat(4);
+    viola.io.print(c.describe() + "\n");
+    viola.io.print(c.legsPlus(3).toString() + "\n");
+}

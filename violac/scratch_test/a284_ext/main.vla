@@ -1,0 +1,18 @@
+import viola.io;
+import cat;
+
+// 类外重载符号（0.2，283.txt四.5）：为cat模块的Cat定义扩展方法。
+// 类按源码书写形式引用（模块限定名cat.Cat）
+sq cat.Cat.describe() -> (string result) {
+    result = "Cat with " + _this.legs.toString() + " legs";
+}
+
+fn cat.Cat.legsPlus(int32 more) -> (int32 result) {
+    result = _this.legs + more;
+}
+
+sq main() -> () {
+    cat.Cat c = cat.Cat(4);
+    viola.io.print(c.describe() + "\n");
+    viola.io.print(c.legsPlus(3).toString() + "\n");
+}

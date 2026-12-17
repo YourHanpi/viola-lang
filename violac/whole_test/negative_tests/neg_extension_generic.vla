@@ -1,0 +1,12 @@
+// 类外重载符号不能声明泛型参数（0.2，283.txt四.5）：扩展与类的方法表/
+// 虚身份和实例化的交互留待后续，先按不支持拒绝。
+// 期望报错：can not declare generic parameters
+class NegExtGen {
+    public int32 v;
+
+    public sq __new__() -> (this) { }
+}
+
+sq NegExtGen.meow::<T>() -> (T r) { }
+
+sq main() -> () { }

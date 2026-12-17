@@ -1,0 +1,13 @@
+import viola.io;
+import cat;
+
+// 跨模块使用扩展（0.2，283.txt四.5）：ext模块为Cat定义的类外重载符号经
+// `from ext import Cat.*;`导入（只导入类外符号，不含Cat自身方法；ext模块
+// 本身不导入——扩展原型的宏守卫必须由FROM_IMPORT的导入宏点亮）
+from ext import Cat.*;
+
+sq main() -> () {
+    cat.Cat c = cat.Cat(4);
+    viola.io.print(c.describe() + "\n");
+    viola.io.print(c.legsPlus(3).toString() + "\n");
+}

@@ -1,0 +1,10 @@
+import viola.io;
+
+sq wrap(() -> () f) -> (() -> () result) {
+    result = f;
+}
+
+@wrap
+sq main() -> () {
+    viola.io.print("never runs\n");
+}

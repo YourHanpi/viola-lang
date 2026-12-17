@@ -1,0 +1,16 @@
+import viola.io;
+import cat;
+
+// `类.*`与普通名字混用：`Class.*`不是模块级通配（B18的独占规则针对裸`*`），
+// 它是"该类全部类外符号"的具名选择导入，可与其它导入项并列
+from ext import Cat.*, dogHelper;
+
+sq dogHelper() -> (string r) {
+    r = "dog";
+}
+
+sq main() -> () {
+    cat.Cat c = cat.Cat(4);
+    viola.io.print(c.describe() + "\n");
+    viola.io.print(dogHelper() + "\n");
+}

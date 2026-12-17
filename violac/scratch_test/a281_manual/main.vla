@@ -1,0 +1,20 @@
+from viola.io import *;
+
+using BinOp = (int32, int32) -> (int32);
+
+sq logging(BinOp target, string label) -> (BinOp result) {
+    // 闭包字面量可直接作为赋值右值（0.2起，任意操作数位置可用）
+    result = sq(int32 a, int32 b) -> (int32 r) {
+        print("[" + label + "] called\n");
+        r = target(a, b);
+    };
+}
+
+@logging("sum")
+fn add(int32 a, int32 b) -> (int32 r) {
+    r = a + b;
+}
+
+sq main() -> () {
+    print(add(1, 2).toString() + "\n");   // 先打印[sum] called，再打印3
+}

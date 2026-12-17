@@ -1,0 +1,6 @@
+import cat;
+
+// 裸类名的扩展定义：import cat;后Cat以裸名可见（bareuse探针证实类型位置可用）
+sq Cat.describe() -> (string result) {
+    result = "bare " + _this.legs.toString();
+}

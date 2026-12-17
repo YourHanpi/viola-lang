@@ -14,8 +14,10 @@ Viola 是一个以内存安全、高并发简化和高性能为设计目标的�
 - 内建 `async` 并发：`async` 前缀把调用投递到线程池，读取结果处自动等待。
 
 当前版本 **0.2.0**（见 `violac/.version`）：0.1 的全部计划内容已完成并通过
-审计，正在进行 0.2 的开发（已落地字典/集合花括号字面量、短 lambda、泛型特化
-等，详见 [versions_dev_plan_zh.md](versions_dev_plan_zh.md)）。
+审计，正在进行 0.2 的开发（已落地字典/集合花括号字面量、短 lambda、泛型特化、
+装饰器（含`@dec::<T>`与闭包字面量任意操作数位置）、导入可见性、类外重载
+符号（扩展方法）等，详见
+[versions_dev_plan_zh.md](versions_dev_plan_zh.md)）。
 
 | 文档 | 说明 |
 |---|---|
@@ -23,6 +25,7 @@ Viola 是一个以内存安全、高并发简化和高性能为设计目标的�
 | [grammar_zh.md](grammar_zh.md) | 完整词法与语法产生式（EBNF） |
 | [versions_dev_plan_zh.md](versions_dev_plan_zh.md) | 版本迭代计划（0.1 / 0.2） |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更摘要 |
+| `.ai_changes/` | 每轮开发的修复、裁定与测试记录（不入库；按版本分目录：`0.1/`与`0.2/`，最新为 `0.2/284.txt`） |
 
 [English](README.md)
 
@@ -165,11 +168,11 @@ sq main() -> () {
 ├── versions_dev_plan_zh.md        版本迭代计划（0.1 已完成；0.2 进行中）
 ├── viola_lib_dev_plan_zh.md       运行库内部设计（线程调度/资源管理器）
 ├── CHANGELOG.md                   版本变更摘要
-├── LICENSE                        GPLv3 许可证全文
-├── note.md                        开发环境备忘（不入库）
-├── .ai_changes/                   每轮开发的修复、裁定与测试记录（不入库）
-├── violac/                        编译器
-│   ├── .version                   编译器版本号（0.2.0）
+├── note.md                          开发环境备忘（不入库）
+├── .ai_changes/                     每轮开发的修复、裁定与测试记录（不入库）
+├── violac/                          编译器
+│   ├── LICENSE                      GPLv3 许可证全文
+│   ├── .version                     编译器版本号（0.2.0）
 │   └── src/
 │       ├── main.py                命令入口（compile/build/run/version）
 │       ├── frontend/              词法与语法分析（递归下降，产生命令流）
@@ -186,6 +189,7 @@ sq main() -> () {
 │           ├── runtime_test_project/  运行库综合测试工程
 │           └── run_*.py           全量/负向/增量测试入口
 ├── viola_libs/                    运行库与标准库（C 实现 + .vla 声明）
+│   ├── LICENSE                      LGPLv3 许可证全文
 │   ├── viola/                     runtime.c/threads.c/string.c/... 与
 │   │                              io.vla/math.vla/os.vla/util/*.vla 等
 │   └── build/                     运行库对象缓存（构建时生成，不入库）
@@ -205,17 +209,20 @@ sq main() -> () {
    `run_negative_test.py` 与 `unit_test/run_test.py`；改动会生成代码的路径
    （前端语法、后端语义/代码生成、运行库）需要跑全量
    `run_full_test.py`（WSL/GCC 与 Windows/zig 两侧）。
-3. **新增测试**放入对应目录：行为探针放 `violac/scratch_test/`、负向用例放
+3. **把疑问、需求、设计问题与描述冲突写入 `.ai_changes/`**：每轮一份
+   （按版本分目录续编`N.txt`），包含本轮修复、用户裁定原文、剩余未决项与
+   测试结果。历史记录保持原文不改。
+4. **新增测试**放入对应目录：行为探针放 `violac/scratch_test/`、负向用例放
    `violac/whole_test/negative_tests/`（文件头以 `// 期望报错：` 给出期望
    文本）、可入库的回归模板放 `violac/whole_test/template/`（附 runner，
    每族 8 变体）、单元测试放 `violac/unit_test/src/`。
-4. 提交前自查：`git diff --check`（行尾空白）、改动过的 Python 文件可过
+5. 提交前自查：`git diff --check`（行尾空白）、改动过的 Python 文件可过
    `py_compile`；源码统一 UTF-8 + LF。
 
 # 许可证
 
-本项目以 **[GNU 通用公共许可证第 3 版（GPLv3）](LICENSE)** 发布：
+Viola编译器以 **[GNU 通用公共许可证第 3 版（GPLv3）](violac/LICENSE)** 发布，其标准库以 **[GNU Lesser 通用公共许可证第 3 版（LGPLv3）](viola_libs/LICENSE)** 发布：
 你可以在遵守该许可证的前提下自由地使用、修改与再分发本项目；
-不提供任何担保。许可证全文见 [LICENSE](LICENSE)，
-亦见 <https://www.gnu.org/licenses/gpl-3.0.html>。
-以 PR 等形式贡献的代码即视为同意以同一许可证（GPLv3）发布。
+不提供任何担保。编译器的许可证全文见 [violac/LICENSE](violac/LICENSE)，标准库的许可证全文见 [viola_libs/LICENSE](viola_libs/LICENSE)，
+亦见 <https://www.gnu.org/licenses/gpl-3.0.html> 与 <https://www.gnu.org/licenses/lgpl-3.0.html>。
+以 PR 等形式贡献的代码即视为同意以同一许可证发布。

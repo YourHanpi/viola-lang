@@ -1,0 +1,184 @@
+Viola 0.2 开发记录（第284条；类外重载符号的落地）
+
+承接：.ai_changes/0.2/283.txt（原文件保留；283.txt末尾的↑行"关于280.txt第三
+节的偏差：以当前实现为准"为本轮起效的既定裁定）。
+记录日期：2026-12-14（完成于12-15）。本地 master；本轮收尾已提交本地
+（2bcf930，含281–284轮的累计改动），**未推送远程**。
+本轮目标（承接283.txt六的0.2待办排序）：实现类外重载符号（四.5）及其导入
+形态`from m import Class.method;`/`from m import Class.*;`。
+
+────────────────────────────────────────────────────────────────────────────
+一、类外重载符号（四.5）——已落地
+
+1.【定义与调用（283轮已备，本轮端到端打通）】
+   - 前端`_parse_func_decl`名字位置识别点链（`sq Cat.meow(`、
+     `sq zoo.Cat.meow(`形状）：链的末段是方法名、其余是类名；验证三边界
+     （类可见/拒`__new__`·`__del__`/拒泛型形参表）；`_parse_func`的
+     extension分支拒`= cpart sq`绑定与无体`;`声明。符号条目改写为
+     METHOD行：`<类> <方法> extension [前缀...]`，类名按**定义模块的
+     书写形式**（本模块类裸名、导入类写限定名——用户源码里类必须按可
+     引用形式书写，283轮口径不变）。
+   - 后端`_read_method_decl`解析extension标记→MethodName(is_extension,
+     defining_namespace)：is_virtual=False→调用走既有"接收者前置+直调"
+     第三态（`CallOp._virtual_slot`对非虚方法返回None），调用点零改动；
+     C名前缀取定义模块（跨模块扩展的C函数定义在扩展所在模块的.c里）；
+     `ClassName.add_method`的冲突检查（同名且同签名来自不同定义→报错，
+     同名不同签名是合法重载）。
+   - VM：`__make_def_sq`/`__make_def_fn`对extension方法设置
+     `_current_class`（体里的成员赋值目标生成需要）。
+
+2.【本轮修复：扩展原型的头文件输出】（283轮遗留的编译期报错
+   `call to undeclared function 'main$Cat$describe$_0$_0'`）
+   - 原型其实一直在输出（SqDef.header的既有路径），真正的缺口是**导入宏
+     名含点号**：类外重载符号的DEF名是点链（`cat.Cat.describe`），而
+     `SqDef.__init__`按`模块名$DEF名`拼导入宏名——`_VIOLA_IMPORT_main$
+     cat.Cat.describe`里的`.`使C预处理报
+     `token is not a valid binary operator in a preprocessor subexpression`。
+   - 修复：SqDef.__init__对extension方法的导入宏名把点替换为`$`
+     （`_VIOLA_IMPORT_main$cat$Cat$describe`）；仅导入宏名，符号键与
+     C名不受影响。类内方法的DEF名同为点链，但其原型由类的头文件给出
+     （ClassDef.header），导入名保持旧口径（改它会影响既有宏名拼写）。
+
+3.【本轮新增：点名导入形态】`from m import Class.method;`/`Class.*;`
+   - **词法/语法**：`_parse_from_import`的导入项接受`IDENTIFIER
+     (DOT (IDENTIFIER|MUL))*`（只有类外符号有这两形态，普通类/函数仍是
+     裸名）；点后不是名字也不是`*`时不消费，交由既有路径报错
+     （`from m import a.;`的尾随点文案不变）。`from m import Cat.*;`与
+     通配独占规则（B18）的互斥检查照常生效。
+   - **匹配**（_load_symbol）：METHOD条目只匹配带`extension`标记的
+     （`Class.*`导入的是类外符号，不含类的自身方法——后者由类自身的
+     导入带入）；条目行是"<类> <方法> extension [修饰符...]"，类名按
+     **定义模块的书写形式**记录，与导入方的书写形式按四路比对：
+     ①逐字一致（同模块扩展的裸名条目对裸写、或导入方也写了定义模块的
+     限定形式）；②条目类名是裸名而导入方写了"被导入模块命名空间.类名"；
+     ③导入方裸写、`_imports`映射命中（from...import来的类，含as别名）；
+     ④导入方裸写、**模块导入裸名表**命中（`import m;`来的类——新表
+     `_module_import_bare`，见下）。导入方写了别的限定形式不匹配（类的
+     书写形式编码其所属模块）。
+   - **具体名替换**：命中的条目按定义模块书写形式记下具体名
+     （`cat.Cat.describe`），主循环结束后把to_load里的通配/裸写名替换为
+     具体名（`Cat.*`→`cat.Cat.describe cat.Cat.legsPlus`）；FROM_IMPORT
+     命令因此延后到_load_symbol之后生成（名字表用替换后的名字）。
+   - **导入宏与原型守卫逐字一致**：FromImportDef.header对def_name同样把
+     点替换为`$`（`_VIOLA_IMPORT_ext$cat$Cat$describe`），与扩展原型的
+     守卫（SqDef._import_name的同一替换）逐字一致——改前`Cat.*`产生
+     `_VIOLA_IMPORT_ext$Cat.*`（宏名含`.`/`*`，既无效也无法点亮守卫，
+     探针a284_extuse初版经`import ext;`的`__module__`守卫误通过）。
+   - **选择性导入语义**：`from ext import Cat.describe;`只导入describe——
+     调用未导入的legsPlus按`Method not found: cat.Cat.legsPlus(int32)`报出
+     （与from-import未知名字的既有口径一致：使用点报错；`Class.*`对
+     "该模块没有该类的扩展"同样静默不导入，调用点报方法不存在）。
+
+4.【本轮新增：模块导入的类裸名表】`_module_import_bare`（裸类名→
+   [完整限定名...]）
+   - 动机：`import cat;`后裸名`Cat`在**类型位置**可用（后端按可见命名
+     空间搜索解析，探针a284_extuse/bareuse证实），但`_imports`里只登记
+     "别名.符号"的限定写法——点名导入的类名匹配在前端侧没有同一解析。
+   - 登记：`_load_symbol_type_list`对to_load=None（普通模块导入）的CLASS
+     条目把裸名登记进表（kv_list[0]改写为"别名.符号"前先取裸名）；重复
+     导入同一模块先导入者胜出（既有continue覆盖）；表随每次解析清空
+     （解析器实例在线程池中复用，与_wildcard_imports同一口径）。
+   - 一个裸名可对应多个模块的同名类（各自append）：记录条目的类名命中
+     其一即匹配；多模块同名类的扩展都加载，与后端"按接收者类型分派"的
+     语义一致（未导入的模块不在表里，不会误拉入其扩展）。
+
+5.【本轮修复：点链前瞻接受泛型形状】`sq Cat.meow::<T>(...)`：
+   - 点链前瞻原以`(`为唯一链尾收尾记号——`::<`（GENERIC_START，词法层
+     一个记号）落在else分支断链，整个声明被当成模块级函数
+     `Cat.meow`、与同名类相撞报出无关的"cannot share a name"。前瞻把
+     GENERIC_START也当链尾收尾记号（形状识别在先），泛型边界的定向报错
+     （extension分支的"can not declare generic parameters"）随后给出。
+
+6.【导入路径的读侧一致性（既有设计，本轮验证）】
+   - 定义模块自身读：方法名裸写→限定过程补本模块命名空间
+     （`describe`→`cat.describe`）；导入方读：方法名已被限定为
+     `ext.describe`——两者得到相同符号键`cat.Cat.ext.describe`（定义
+     模块=ext）；重复读取靠既有键去重跳过，不同定义靠add_method冲突
+     检查报错。同模块扩展（类与扩展同模块）的键为`cat.Cat.cat.describe`，
+     与之互不混淆。
+
+────────────────────────────────────────────────────────────────────────────
+二、本轮疑问与发现
+
+1. 【已知行为（非缺陷，记录口径）】
+   - `from m import Class.*;`在m没有该类的任何扩展时静默不导入——调用点
+     按"Method not found"报出。要不要在导入处报"m没有Class的类外符号"
+     属于报错时机口味问题，暂按使用点口径（与from-import未知名字一致）。
+   - 扩展的类名按定义模块书写形式：同一类经不同模块路径导入时（如
+     `import cat;`与`import helper.cat;`拼写不同），导入方的裸名匹配按
+     自己实际导入的路径命中；导入方写定义模块没用过的限定拼法则不匹配
+     （调用点报方法不存在）。手册行文需说明"类按你在本模块引用它的
+     形式书写"。
+   - 283.txt四.5⑦（protected import与依赖y类型的类外符号组合）仍是
+     待办，本轮未动。
+2. 【调试遗留清理】排查原型缺失时在源码里加过的临时调试写文件（dbg2/
+   dbg3/dbg_trace/dbg_ls）已全部移除；`grep scratch_test|dbg`于
+   violac/src为零命中。中途一次负向全量51/366的假失败即为残留调试写
+   文件在工作目录不可写时崩编译所致，已随清理消失。
+
+────────────────────────────────────────────────────────────────────────────
+三、0.2待办（更新）
+
+1. 装饰器：B9放开✓、@dec::<T>✓、被装饰main✓；余——export+@（0.3前）、
+   方法装饰（283.txt三.4，需先裁定虚分派语义）。
+2. 类外重载符号+Class.method/Class.*导入✓（本轮）。
+3. 类外接口实现+歧义规则（四.6，建议随后；登记/导入机制可复用本轮的
+   extension条目与裸名表）。
+4. 联合类型（四.7，tagged union设计要点已勘察）。
+5. Hashable接口与自动哈希注册（四.7）。
+6. viola.io并发的按块读文件；临时线程与ThreadMarker（四.7）。
+7. 任务队列无锁化（四.3，裁定(b)口径，实施顺序已定）。
+8. 生成C的"异常路径读未初始化对象槽位"缺陷修复（283.txt三，预存在）。
+9. 类外符号的手册与语法文档更新（grammar_zh的产生式与manual_zh的
+   类外重载符号节——本轮未写，随类外接口实现一起补）。
+
+────────────────────────────────────────────────────────────────────────────
+四、本轮测试结果与状态
+
+- 单元测试19/19。
+- 负向全量376/376（369+本轮新增7：neg_extension_conflict、
+  neg_extension_clash_own、neg_extension_lifetime、neg_extension_generic、
+  neg_extension_native_binding、neg_extension_bodyless、
+  neg_extension_unknown_class；助手模块ext_helpers/{cat,ext_a,ext_b,
+  own,ext_own}.vla在negative_tests子目录，不作为顶层用例运行）。
+- 正向探针（violac/scratch_test）：a284_ext（类外定义+调用，输出
+  "Cat with 4 legs"/"7"；main_this证实扩展体里写`this`可用——前端改写
+  为_this；overload同名不同签名合法重载：wag()与wag(int32)各自命中；
+  generic_ext证实`::<T>`形状的定向报错）、a284_extuse（跨模块
+  from-import：Cat.*与Cat.describe两形态、未导入方法按Method not found
+  拒绝、bareuse裸名类型位置、main_zo同模块扩展（条目类名裸名）的
+  `类.*`导入、main_mixed`类.*`与普通名字混用合法——`类.*`不是模块级
+  通配，B18独占规则只针对裸`*`；cat_clash族=扩展对类自身同签名方法的
+  导入期冲突）。
+- 全量矩阵：Windows/zig分片跑板（run_shards_win.ps1，2路×13片）776工程：
+  775过、2处FAIL——concurrency_hunt_6与concurrency_hunt_7（排查时复跑的
+  相邻工程）。**两个工程顺序复跑均通过**——280/282/283轮同族
+  （concurrency_hunt_0/5/6）的同型瞬态（跑板2路并行下的负载瞬态）；
+  本轮全量**等效776/776**。
+- WSL/GCC分片跑板（run_shards_wsl280.sh，重新生成+3路并行）：**等效
+  776/776**——25片全过、第0片`arg_owner_0`FAIL(gcc)系本轮排查时误发的
+  单工程复测与跑板同目录并发所致（280轮脚本无互斥），顺序复跑PASS。
+- 跑板环境修复（机器配置，非编译器改动）：`/etc/wsl.conf`的
+  `[user] default=cluadeCode`拼写错误（实际用户为claudeCode）使所有WSL
+  会话启动失败（`getpwnam(cluadeCode) failed`），改回`claudeCode`后
+  WSL/GCC跑板恢复；`run_shards_wsl.sh`（278轮版）无重新生成步骤，WSL
+  端按平台标记快速失败（`FAIL(template-platform)`），改用280轮版
+  `run_shards_wsl280.sh`（先`generate_test.py 8`再分片）。当前
+  template_projects为**linux侧生成**（280轮惯例：谁最后跑谁负责重新
+  生成对应平台，下一次Windows跑板前需先在Windows侧生成）。
+
+────────────────────────────────────────────────────────────────────────────
+五、本轮改动文件
+
+- violac/src/frontend/global_parser.py：_load_symbol的METHOD匹配扩展与
+  具体名替换、_module_import_bare新表及其清空、_load_symbol_type_list的
+  裸名登记、_parse_from_import的导入项点链解析与命令延后、_parse_func_
+  decl点链前瞻接受GENERIC_START。
+- violac/src/backend/definition.py：SqDef.__init__的extension导入宏名
+  点号替换、FromImportDef.header的def_name点号替换。
+- violac/whole_test/negative_tests/：本轮新增7个负向用例与ext_helpers
+  助手模块。
+- violac/scratch_test/：a284_ext、a284_extuse探针（含bareuse/overload/
+  generic_ext/cat_clash族）与调试辅助脚本（lexdbg284/parse284/
+  trace284/parsedump284/dbghdr284.py，可再生，不入提交）。
+- .ai_changes/0.2/284.txt：本文件。283.txt及更早记录未修改。
