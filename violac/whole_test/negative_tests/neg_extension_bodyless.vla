@@ -1,0 +1,12 @@
+// 类外重载符号必须带函数体（0.2，283.txt四.5）：无体`;`声明是"实现由
+// 运行库提供"的原生方法原型，扩展没有这种第二实现来源。
+// 期望报错：must have a body
+class NegExtBody {
+    public int32 v;
+
+    public sq __new__() -> (this) { }
+}
+
+sq NegExtBody.meow() -> (int32 r);
+
+sq main() -> () { }

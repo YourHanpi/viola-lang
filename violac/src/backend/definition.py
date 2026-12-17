@@ -702,7 +702,14 @@ class SqDef(Definition):
         self._front_body_texts: list[str] = []
         self._namespace: list[NamespaceName] = namespace
         module_name: str = "$".join(map(lambda x: x.name, self._namespace))
-        self._import_name: str = module_name + "$" + name
+        # 导入宏名不能含点号（C预处理宏名字符集没有`.`）：类外重载符号的DEF名
+        # 是点链（`cat.Cat.describe`，0.2见283.txt四.5）——其中的点替换为`$`
+        # （仅导入宏名；符号键与C名不受影响）。类内方法的DEF名同为点链，但其
+        # 原型由类的头文件给出（ClassDef.header），此处的导入名保持旧口径
+        # （改它会影响既有宏名的拼写）
+        self._import_name: str = module_name + "$" + \
+            (name.replace(".", "$") if self._method_decl is not None and
+             getattr(self._method_decl, "is_extension", False) else name)
         self._import_all: str = module_name + "$__all__"
         self._import_module: str = module_name + "$__module__"
         # 泛型函数实例的导入宏名（模板的源码名，见_import_condition）：非实例为None
@@ -5768,8 +5775,14 @@ class FromImportDef(Definition):
     @property
     def header(self) -> str:
         include_path: str = self._module_path.replace(os.sep, "/")
+        # 导入宏名不能含点号（C预处理宏名字符集没有`.`）：类外重载符号的点名
+        # 导入（0.2，283.txt四.5）的名字是点链（`cat.Cat.describe`，前端已把
+        # 通配/裸写替换为具体写名，见_load_symbol）——其中的点替换为`$`，与
+        # 扩展原型守卫（SqDef._import_name的同一替换）逐字一致。普通导入名
+        # 不含点号，替换是恒等变换
         result: list[str] = [
-            *[f"#define _VIOLA_IMPORT_{self._namespace}${def_name} 1" for def_name in self._def_name],
+            *[f"#define _VIOLA_IMPORT_{self._namespace}${def_name.replace('.', '$')} 1"
+              for def_name in self._def_name],
             f"#include \"{include_path}.vla.h\""
         ]
         return "\n".join(result)

@@ -2797,6 +2797,26 @@ class ClassName(TypeName):
         if name not in self._method_overload_times:
             self._method_overload_times[name] = 0
         method = method.set_cls(self, self._method_overload_times[name])
+        # 类外重载符号的冲突检查（0.2，283.txt四.5；用户指示"同名类外符号重载
+        # 应当在编译期检查导入时报错"）：方法表按（名字，形参类型元组）键登记，
+        # 同键即同签名——扩展与既有定义（类的自身方法或另一模块的扩展）同键时
+        # 是"两个可见定义争同一身份"，在此报出（读条目即导入期，报错位置取
+        # 后到的那个声明）。同名不同签名是合法重载（键不同，不进此分支）。
+        # 同一条目的重复读取在_read_method_decl的符号键去重处先行跳过，
+        # 不会到达这里（见开发疑问记录261五·D5的既有去重口径）。
+        existing: Optional["MethodName"] = self._methods.get((name, tuple(method.type.args)))
+        if existing is not None and (getattr(method, "is_extension", False) or
+                                     getattr(existing, "is_extension", False)):
+            new_kind: str = "extension" if getattr(method, "is_extension", False) else "definition"
+            old_kind: str = "extension" if getattr(existing, "is_extension", False) else "definition"
+            new_origin: str = getattr(method, "_defining_namespace", None) or \
+                ".".join(n.name for n in self.namespace)
+            raise CompilerException(
+                f"Extension method {self.self_name}.{name} ({new_kind} defined in module "
+                f"{new_origin}) conflicts with an existing {old_kind} ({existing.name}) with "
+                f"the same signature: both are visible in this module, so a call could not "
+                f"tell which one to use. Change a signature or remove one of them.",
+                method.src_info)
         if method.is_generic:
             # 泛型方法：以空元组登记（调用点按方法名+自身泛型参数个数查找，见
             # find_generic_method），并记下模板身份——模板方法自身即模板；泛型类
@@ -8206,7 +8226,9 @@ class MethodName(PropertyVariableName):
                  is_static: bool, arg_names: list[str], ret_names: list[str], modifier: Modifier, export: bool,
                  is_native: bool = False, is_final: bool = False,
                  own_generic_args: Optional[list[str]] = None,
-                 is_c_part_body: bool = False) -> None:
+                 is_c_part_body: bool = False,
+                 is_extension: bool = False,
+                 defining_namespace: Optional[str] = None) -> None:
         """
         创建方法名称。
         src_info: 源代码信息。
@@ -8224,6 +8246,11 @@ class MethodName(PropertyVariableName):
         own_generic_args: 方法自身声明的泛型参数（不含所在泛型类的泛型参数）；
             缺省时按函数类型中的泛型参数推断。
         is_c_part_body: 方法体是否为C代码（`cpart sq`，见FunctionName.is_c_part_body）。
+        is_extension: 是否为**类外重载符号**（扩展方法，0.2见283.txt四.5）：
+            不占虚表槽位（is_virtual恒False）、调用为"接收者前置+直调"；其C名
+            前缀取**定义模块**的命名空间（C函数定义在扩展所在模块的.c里）。
+        defining_namespace: 扩展的定义模块（点分形式，仅is_extension时有意义）；
+            缺省时按读侧的自身命名空间给出（由_read_method_decl负责）。
         """
         cls_generic_args: list[str] = cls.generic_args_str if cls.generic_args_str is not None else []
         t_generic_args: list[str] = t.generic_args_str if t.generic_args_str is not None else []
@@ -8274,12 +8301,25 @@ class MethodName(PropertyVariableName):
         function_name: FunctionName = FunctionName(src_info, [], name, t, arg_names,
                                                    ret_names, export, True, is_native,
                                                    is_c_part_body=is_c_part_body)
-        super().__init__(src_info, cls.as_namespace(), function_name.name, t, modifier, is_static)
+        if is_extension:
+            # 扩展方法的C名前缀取**定义模块**（C函数定义在扩展所在模块的.c里，
+            # 按类模块取名会与类自身方法撞名）；命名空间=定义模块+类名
+            extension_ns: str = defining_namespace if defining_namespace is not None \
+                else cls.namespace[0].name if len(cls.namespace) == 1 else ""
+            method_namespace: list[NamespaceName] = \
+                [NamespaceName(part) for part in extension_ns.split(".") if part != ""] + \
+                [NamespaceName(cls.self_name)]
+            super().__init__(src_info, method_namespace, function_name.name, t, modifier, is_static)
+        else:
+            super().__init__(src_info, cls.as_namespace(), function_name.name, t, modifier, is_static)
         self._cls: ClassName = cls
         self._is_abstract: bool = is_abstract
         self._modifier: Modifier = modifier
         self._method_name: str = name
         self._is_final: bool = is_final
+        # 类外重载符号标记与其定义模块（set_cls重建时随方法名传播，见set_cls）
+        self.is_extension: bool = is_extension
+        self._defining_namespace: Optional[str] = defining_namespace if is_extension else None
         self._function_name: FunctionName = function_name
         self._function_name._kw_type = SymbolType.METHOD
         self._kw_type = SymbolType.METHOD
@@ -8577,6 +8617,10 @@ class MethodName(PropertyVariableName):
         """
         if self._is_static or self.is_native or self.is_generic:
             return False
+        if getattr(self, "is_extension", False):
+            # 类外重载符号（0.2，283.txt四.5）：不进所属类的虚函数表（虚表由
+            # 类定义模块生成，扩展无法参与布局），调用为"接收者前置+直调"
+            return False
         if self._generic_template is not None:
             # 泛型方法的实例：占不占槽位取决于实例化时机，若参与则槽位布局会
             # 随实例化顺序（乃至编译趟数）变化，跨模块的子类便无法对齐
@@ -8617,7 +8661,10 @@ class MethodName(PropertyVariableName):
             own_generic_args=self._own_generic_args,
             # "体是C代码"随方法名一起保留（见开发疑问记录231二.6）：`cpart sq`方法
             # 经本方法重建后若不带走该标记，调用点会误判"由被调方归还旧值"
-            is_c_part_body=self._function_name.is_c_part_body)
+            is_c_part_body=self._function_name.is_c_part_body,
+            # 类外重载符号标记与定义模块随方法名一起传播（0.2，见MethodName.__init__）
+            is_extension=self.is_extension,
+            defining_namespace=self._defining_namespace)
         # 带默认值的形参随方法名一起保留：本方法新建了MethodName（其内部是新的
         # FunctionName），不复制会使带默认值的方法在后续查找中取不到默认值
         # （运行时按形参名查找失败并报"Parameter 'x' is not a default parameter"，
@@ -15569,6 +15616,24 @@ class SymbolTable:
         generic_args: list[str] = item[1].split(" ")
         cls_name: str = item_name[0]
         method_name: str = item_name[1]
+        # 类外重载符号（0.2，283.txt四.5）：`extension`标记 + 方法名带**定义
+        # 模块**限定。定义模块的两种来路：条目经导入限定（方法名已补定义模块
+        # 前缀，`x.meow`）；定义模块自己的符号表（方法名裸写，定义模块即本表
+        # 的命名空间）。符号键与C名都按定义模块区分——同一条目的重复读取
+        # （同键同签名）在下方既有去重处跳过，两个不同定义的同签名扩展则在
+        # ClassName.add_method处报冲突（见其说明）
+        is_extension: bool = "extension" in item_name[2:]
+        extension_defining_ns: Optional[str] = None
+        symbol_key_method: str = method_name
+        if is_extension:
+            if "." in method_name:
+                extension_defining_ns, _, bare_written = method_name.rpartition(".")
+            else:
+                extension_defining_ns = ".".join(n.name for n in self._namespace)
+                bare_written = method_name
+            # 符号键的方法段带定义模块限定：定义模块自身的读取与导入方的读取
+            # 由此得到同一个键（自身读时本表命名空间即定义模块）
+            symbol_key_method = f"{extension_defining_ns}.{bare_written}"
         if (cls_name, None) not in self:
             raise CompilerException(f"Class {cls_name} not found.", self._src_info)
         # 解析条目自己的主体（这条方法属于哪个类）不是源码级引用（见compiler_name_probe）
@@ -15694,9 +15759,9 @@ class SymbolTable:
                         self.add(existing, key, args)
                     _restore_method_generic_args()
                     return
-        if f"{cls.name}.{method_name}" not in self._func_overload_times:
-            self._func_overload_times[f"{cls.name}.{method_name}"] = 0
-        symbol_key: str = f"{self.clean_namespace(cls.raw_name)}.{method_name}"
+        if f"{cls.name}.{symbol_key_method}" not in self._func_overload_times:
+            self._func_overload_times[f"{cls.name}.{symbol_key_method}"] = 0
+        symbol_key: str = f"{self.clean_namespace(cls.raw_name)}.{symbol_key_method}"
         if (symbol_key, tuple(args)) in self.symbols:
             existing = self.symbols[symbol_key, tuple(args)]
             if isinstance(existing, MethodName) and existing.cls.name == cls.name and \
@@ -15710,27 +15775,31 @@ class SymbolTable:
         # ClassName.add_method（set_cls）统一追加一次；若此处再追加一次会得到
         # 双重后缀（如__new__$_0$_0），与运行库的__new__$_0不符导致链接失败。
         # 非原生方法沿用原有的“前置序号”命名（与set_cls的序号共同构成名称）。
-        method_self_name: str = method_name if is_native else \
-            f"{method_name}$_{self._func_overload_times[f'{cls.name}.{method_name}']}"
+        # 类外重载符号（extension）的C名自名段取**裸方法名**（定义模块限定在
+        # MethodName的命名空间里，见其is_extension分支）
+        method_self_name: str = bare_method_name if is_native else \
+            f"{bare_method_name}$_{self._func_overload_times[f'{cls.name}.{symbol_key_method}']}"
         method = MethodName(
             self._src_info, cls, method_self_name,
             func_type, is_abstract, is_static, item_args[1::2] if len(item_args) > 1 else [],
             item_returns[1::2] if len(item_returns) > 1 else [], modifier, export, is_native, is_final,
             # 方法体是C代码（`cpart sq`，前端记的`cbody`标记，见开发疑问记录231二.6）
-            is_c_part_body="cbody" in item_name[2:]
+            is_c_part_body="cbody" in item_name[2:],
+            is_extension=is_extension,
+            defining_namespace=extension_defining_ns
         )
         # "default"标记编译器补的默认构造函数（前端在符号类型表中写出，见
         # global_parser的默认构造分支）：子类的用户构造函数对这样的父类可以
         # 自动调用其构造（见_auto_super_call与开发疑问记录202一.3）
         method.is_default_ctor = "default" in item_name[2:]
-        self._func_overload_times[f"{cls.name}.{method_name}"] += 1
+        self._func_overload_times[f"{cls.name}.{symbol_key_method}"] += 1
         method.set_default_params(item_default_args)
         import sys as _s
         for k, v in method.default_params.items():
             if v is not None:
                 self.add(v, k, None)
         self.add(method, symbol_key, args)
-        cls.add_method(method_name, method)
+        cls.add_method(bare_method_name, method)
         # 方法条目在CLASS条目之后才逐个读入（_read_class_decl的类体循环只处理
         # 属性；见_read_item的METHOD分派）：接口抽象方法的副本与实现者自己的
         # 声明在此刻才同时出现在方法表里，故去重放在每次登记之后

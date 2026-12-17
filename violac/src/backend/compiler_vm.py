@@ -1430,6 +1430,11 @@ class CompilerVM:
             arg_types, decl
         )
         fn_def.is_anonymous_closure = is_anonymous
+        if fn_def._method_decl is not None and \
+                getattr(fn_def._method_decl, "is_extension", False):
+            # 类外重载符号（fn形态）：方法体的所属类上下文（见__make_def_sq的同名分支）
+            self._current_class = fn_def._method_decl.cls
+            self._symbol_table.current_cls = fn_def._method_decl.cls
         return fn_def
 
     def __make_def_sq(self, cmd: list[str]) -> definition.SqDef:
@@ -1451,6 +1456,14 @@ class CompilerVM:
             arg_types, decl
         )
         sq_def.is_anonymous_closure = is_anonymous
+        if sq_def._method_decl is not None and \
+                getattr(sq_def._method_decl, "is_extension", False):
+            # 类外重载符号（0.2，283.txt四.5）：方法体里的`this.成员 = 值;`需要
+            # 所属类上下文（AssignStmt的成员赋值目标生成与检查按_current_class
+            # 判定）——扩展没有打开的ClassDef，这里按扩展方法的所属类补上，
+            # 方法完成（__pop到模块级）时由既有逻辑清空
+            self._current_class = sq_def._method_decl.cls
+            self._symbol_table.current_cls = sq_def._method_decl.cls
         return sq_def
 
     def __make_anonymous_decl(self, cmd: list[str]) -> tuple[symbol.FunctionName, list[str]]:

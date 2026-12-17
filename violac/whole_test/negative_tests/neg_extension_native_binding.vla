@@ -1,0 +1,12 @@
+// 类外重载符号不接`= cpart sq`原生绑定（0.2，283.txt四.5）：扩展的实现
+// 就是本函数体，没有"绑定到既有C函数"的形态。
+// 期望报错：can not use a native binding
+class NegExtBind {
+    public int32 v;
+
+    public sq __new__() -> (this) { }
+}
+
+sq NegExtBind.meow() -> (int32 r) = cpart sq "ext_meow";
+
+sq main() -> () { }

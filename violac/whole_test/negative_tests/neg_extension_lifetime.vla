@@ -1,0 +1,13 @@
+// 生命周期方法不是扩展目标（0.2，283.txt四.5）：构造/析构由类定义承担，
+// 类外定义`__new__`/`__del__`没有合理的调用语义（编译器无法在类外安放
+// 构造/析构的自动调用点）。
+// 期望报错：__new__ can not be defined out of class
+class NegExtLife {
+    public int32 v;
+
+    public sq __new__() -> (this) { }
+}
+
+sq NegExtLife.__new__(int32 n) -> (this) { }
+
+sq main() -> () { }

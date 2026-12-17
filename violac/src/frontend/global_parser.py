@@ -451,6 +451,15 @@ class GlobalParser:
         # 才报（开发疑问记录53二.12的答复）；同一来源（重复导入同一模块）
         # 不算歧义。两个导入在导入处都不产生诊断（二.2的答复：先导入者优先）。
         self._wildcard_imports: dict[str, tuple[str, str]] = {}
+        # `import 模块;`引入的类**裸名** -> [类的完整限定名...]（0.2，283.txt
+        # 四.5）：普通模块导入只在_imports里登记"别名.符号"的限定写法（裸名
+        # 的解析由后端按可见命名空间搜索完成，见bareuse探针），而类外重载符号
+        # 的**点名导入**（`from m import Class.method;`/`Class.*;`）要把导入方
+        # 写的裸类名对应到记录条目里的限定类名——本表是前端侧的同一解析。
+        # 一个裸名可对应多个模块的同名类（各自append，逐条比对：记录条目的
+        # 类名命中其一即匹配，多模块同名类的扩展都加载，与后端"按接收者类型
+        # 分派"的语义一致）
+        self._module_import_bare: dict[str, list[str]] = {}
         self._import_module_paths: list[str] = []
         # 由import引入的符号裸名集合（写入符号类型表时需过滤，避免
         # 把导入符号误当作本模块自身导出的符号）
@@ -485,6 +494,10 @@ class GlobalParser:
         # 值在构造函数里不可用"一节）。本标记在_parse_func进入构造函数体时置位，
         # _add_parsing_slice据此在**源码位置**报出定向错误
         self._in_constructor: bool = False
+        # 当前解析的函数声明是否为**类外重载符号**（`sq Cat.meow(...)`，0.2，
+        # 见283.txt四.5）：_parse_func_decl的名字位置识别、_parse_func收尾
+        # 改写符号条目（METHOD+extension标记、不发CALL ADD_METHOD）
+        self._extension_method: bool = False
         # 类成员表（见开发疑问记录225二.3）：类名 -> {成员名: (是否静态, 是否方法)}。
         # "类名.成员 = 值;"的报错据此分流为"静态成员只读"与"实例成员请用this.成员"，
         # 而不是对两种成员给同一句文案。只登记本文件里定义的类：被导入的类其成员
@@ -534,6 +547,8 @@ class GlobalParser:
         # 通配导入的裸名来源表必须随本次解析清空：解析器实例在线程池中复用，
         # 残留的上一文件记录会让本文件第二个通配导入误判为"不同来源的歧义"
         self._wildcard_imports.clear()
+        # 同理：模块导入的类裸名表也按文件清空（解析器实例复用）
+        self._module_import_bare.clear()
         self._import_module_paths.clear()
         self._imported_names.clear()
         self._loaded_entries.clear()
@@ -1322,6 +1337,11 @@ class GlobalParser:
         if to_load is None:
             return self._qualify_symbol_entries(text_list, namespace)
         load_all: bool = "*" in to_load
+        # 点名导入的类外重载符号（`Class.method`/`Class.*`）命中的具体写名：
+        # to_load下标 -> [定义模块书写形式的具体名...]。主循环结束后把通配/
+        # 裸写的导入名替换为具体名——FROM_IMPORT的导入宏按具体名给出，与
+        # 各扩展原型的导入守卫一致（见_load_symbol返回前的统一替换）
+        dotted_rewrites: dict[int, list[str]] = {}
         current_line: int = 0
         total_lines: int = len(text_list)
         to_load_locations: list[int] = []
@@ -1345,6 +1365,63 @@ class GlobalParser:
             if head_type in ["BASE", "FUNC", "FUNCTION", "METHOD"]:
                 entry_name = line.split(" ", 1)[0]
                 matched = matched or entry_name in to_load
+                if head_type == "METHOD" and not matched:
+                    # 类外重载符号的**点名导入**（0.2，283.txt四.5；用户指示
+                    # `from module import Class.method;`与`from module import
+                    # Class.*;`）：条目行是"<类> <方法> extension [修饰符...]"
+                    # ——只匹配extension条目（`Class.*`导入的是类外符号，不含
+                    # 类的自身方法，后者由类自身的导入带入）。类名按**定义模块
+                    # 的书写形式**记录（本模块类裸名、导入类限定名），而导入方
+                    # 写的是自己看到的类名——裸名经导入映射补上限定后比对
+                    # （`Cat.describe`对`cat.Cat describe`条目），条目类名是
+                    # 裸名时按被导入模块命名空间补限定比对（`cat.Cat.describe`
+                    # 对`Cat describe`条目）
+                    name_line: list[str] = line.split(" ")
+                    if len(name_line) > 2 and "extension" in name_line[2:]:
+                        entry_cls: str = name_line[0]
+                        entry_method: str = name_line[1]
+                        for wanted_index, wanted in enumerate(to_load):
+                            if "." not in wanted:
+                                continue
+                            written_cls: str
+                            written_method: str
+                            written_cls, _, written_method = wanted.rpartition(".")
+                            if written_method != "*" and written_method != entry_method:
+                                # `Class.*`对任意方法名命中；点名形式必须同方法名
+                                continue
+                            if entry_cls == written_cls:
+                                # 条目类名与书写形式逐字一致（同模块扩展的裸名、
+                                # 或导入方也写了定义模块的限定形式）
+                                pass
+                            elif "." not in entry_cls and \
+                                    namespace + "." + entry_cls == written_cls:
+                                # 条目类名是定义模块的裸名，导入方写了限定形式
+                                pass
+                            elif "." in written_cls:
+                                # 导入方写了别的限定形式：不匹配（类的书写形式
+                                # 编码其所属模块，乱写会在后端解析不到）
+                                continue
+                            else:
+                                # 导入方裸写类名：经导入映射（from...import来的
+                                # 类）或模块导入裸名表（`import m;`来的类）补
+                                # 限定后比对
+                                mapped_cls: Optional[str] = self._imports.get(written_cls)
+                                if mapped_cls is not None:
+                                    if entry_cls != mapped_cls:
+                                        continue
+                                else:
+                                    bare_candidates: Optional[list[str]] = \
+                                        self._module_import_bare.get(written_cls)
+                                    if bare_candidates is None or entry_cls not in bare_candidates:
+                                        continue
+                            matched = True
+                            # 通配的`Class.*`命中多个条目：具体写名（定义模块
+                            # 的书写形式）逐条收集，主循环结束后统一替换
+                            # （直接改写会吞掉后续同类的匹配）。同一名字表里
+                            # 点名与通配并存时（`Cat.describe, Cat.*`）继续
+                            # 扫描其余项，两者都要替换成具体名
+                            concrete: str = f"{entry_cls}.{entry_method}"
+                            dotted_rewrites.setdefault(wanted_index, []).append(concrete)
             elif head_type in ["CLASS", "ENUM", "TYPE_ALIAS"]:
                 entry_name = line.split("%", 1)[0]
                 matched = matched or entry_name in to_load
@@ -1369,6 +1446,13 @@ class GlobalParser:
                 to_load_locations.append(head_line)
             while current_line < total_lines and text_list[current_line].strip() != "---":
                 current_line += 1
+        # 把点名导入里命中的类外重载符号名替换为具体写名（定义模块的书写形式，
+        # 如`Cat.*`->`cat.Cat.describe cat.Cat.legsPlus`）：FROM_IMPORT定义按
+        # 这些名字生成导入宏（`_VIOLA_IMPORT_模块$cat$Cat$describe`），与各扩展
+        # 原型的导入守卫（SqDef._import_name）逐字一致。没命中的名字保持原样
+        # ——扩展不存在时方法条目不会被加载，调用点按"类没有这个方法"报出
+        for rewrite_index in sorted(dotted_rewrites):
+            to_load[rewrite_index:rewrite_index + 1] = dotted_rewrites[rewrite_index]
         # 收集模块自身定义的类型名（用于条目中的类型限定）
         module_type_names: set[str] = set()
         _, symbol_types_path, _, _ = file_path
@@ -1609,6 +1693,14 @@ class GlobalParser:
                 # 未限定的名称属于被导入模块自身，加上其命名空间限定；
                 # 已含点号的名称是该模块导入的其他模块符号，保持原限定
                 name_parts[0] = namespace + "." + name_parts[0]
+            # 类外重载符号（0.2，extension标记）：方法名同样补上定义模块
+            # （=被导入模块）限定——读侧据此区分"同一扩展经不同导入路径
+            # 重复读入"（同键跳过）与"两个不同定义模块的同签名扩展"
+            # （ClassName.add_method报冲突）。类名不动：它按自己的来源模块
+            # 限定（本模块类由上一行补、导入类已带点保持）
+            if head == "METHOD" and len(name_parts) > 1 and "extension" in name_parts[2:] \
+                    and "." not in name_parts[1]:
+                name_parts[1] = namespace + "." + name_parts[1]
             result[0] = " ".join(name_parts)
             # 参数行与返回行中的类型名（%分隔的偶数位）
             for i in range(1, len(result)):
@@ -1778,8 +1870,7 @@ class GlobalParser:
         file_path = self._find_import(namespace)
         if file_path is None:
             return
-        _, symbol_types_path, parsing_lock_path, token_path = file_path
-        # 在解析锁内读取符号类型表：写侧在持锁状态下写出该文件，
+        _, symbol_types_path, parsing_lock_path, token_path = file_path        # 在解析锁内读取符号类型表：写侧在持锁状态下写出该文件，
         # 未持锁读取可能读到写了一半的内容（见_cache_read_lock与开发疑问记录128）
         texts: list[str] = []
         with self._cache_read_lock(parsing_lock_path[:-len(PARSING_LOCK_POSTFIX)]):
@@ -1815,6 +1906,10 @@ class GlobalParser:
                 continue
             type_args: list[str] = kv_list[2:]
             if to_load is None or "*" in to_load or kv_list[0] in to_load:
+                # 本模块自身类型的裸名（kv_list[0]在下方被改写为"别名.符号"的
+                # 限定形式，先取出来）：普通模块导入把它登记进裸名表，供类外
+                # 重载符号点名导入的类名匹配使用（见_module_import_bare）
+                entry_bare: str = kv_list[0]
                 original_name: str = kv_list[0]
                 if to_load is None:
                     original_name = namespace + "." + original_name
@@ -1866,6 +1961,15 @@ class GlobalParser:
                     self._imported_names.add(name)
                     if len(type_args) > 0:
                         self._parser_generic_table.add(name, type_args)
+                if to_load is None and kv_list[1] == "CLASS":
+                    # `import 模块;`把模块的类裸名登记进裸名表（重复导入同一
+                    # 模块时先导入者胜出——上面的continue会跳过整块，故此处
+                    # 只需防同一表内的重复追加）
+                    qualified_bare: str = namespace + "." + entry_bare
+                    bare_members: list[str] = self._module_import_bare.setdefault(
+                        entry_bare.rsplit(".", 1)[-1], [])
+                    if qualified_bare not in bare_members:
+                        bare_members.append(qualified_bare)
                 # as别名：登记为指向同一原始符号的导入名，使用处（类型位置与
                 # 表达式位置）经导入映射改写为原符号（见开发疑问记录164）
                 if to_load is not None and alias_map is not None:
@@ -4194,9 +4298,35 @@ class GlobalParser:
                 return None
             elif self._match_type("IDENTIFIER"):
                 imported_name: str = self._get_current().text
+                # 类外重载符号的点名导入（0.2，283.txt四.5）：`Class.method`与
+                # `Class.*`（IDENTIFIER DOT IDENTIFIER / IDENTIFIER DOT MUL）——
+                # 只有类外符号有这两形态（普通类/函数仍是裸名）。点链中类的
+                # 段与`.`一并消费，名字表里记完整形态
+                self._next()
+                while self._match_type("DOT"):
+                    # 前瞻点后的记号（从点本身之后开始；`_next`会跳过空白，故
+                    # 点后紧邻的记号没有空白间隔问题）
+                    pos: int = self._current + 1
+                    while pos < self._tokens_num and \
+                            self._tokens[pos].type[0] in ("_BLANK", "_COMMENT"):
+                        pos += 1
+                    if pos >= self._tokens_num or \
+                            ("IDENTIFIER" not in self._tokens[pos].type and
+                             "MUL" not in self._tokens[pos].type):
+                        # 点后不是名字也不是`*`：不消费，交由既有路径报错
+                        # （如`from m import a.;`的尾随点，见__skip_import_line_after_error）
+                        break
+                    self._next()   # 消费`.`
+                    if self._match_type("MUL"):
+                        imported_name += ".*"
+                    elif self._match_type("IDENTIFIER"):
+                        imported_name += "." + self._get_current().text
+                    else:
+                        self._raise_unexpected_token()
+                        return None
+                    self._next()
                 import_symbols.append(imported_name)
                 expect_comma = True
-                self._next()
                 if self._match_type("AS"):
                     self._next()
                     if not self._match_type("IDENTIFIER"):
@@ -4232,13 +4362,16 @@ class GlobalParser:
         self._load_symbol_type_list(module_path, module_path, import_symbols, alias_map)
         if len(self._tasks) > 0:
             return None
+        # 先加载符号条目（_load_symbol会把点名导入的类外重载符号名替换为具体
+        # 写名，见_load_symbol），再生成FROM_IMPORT命令——命令里的名字表必须
+        # 是替换后的（每个具体扩展名对应一条导入宏，与原型守卫一致）
+        symbol = self._load_symbol(module_path, import_symbols)
+        if symbol is None:
+            return None
         command_line: str = f"MAKE DEF FROM_IMPORT {module_path} " + " ".join(import_symbols)
         if visibility is not None:
             command_line += " " + visibility
         command: list[str] = [command_line, "CALL ADD_DEF"]
-        symbol = self._load_symbol(module_path, import_symbols)
-        if symbol is None:
-            return None
         self._next()
         return command, symbol
 
@@ -4262,6 +4395,20 @@ class GlobalParser:
             command, symbol = decl_result
         else:
             return None
+        if self._extension_method:
+            # 类外重载符号：不接`= cpart sq`绑定与无体`;`声明（扩展的实现就是
+            # 本函数体），也不发CALL ADD_METHOD——C代码经普通ADD_DEF输出到
+            # 本模块、头文件原型照常；调用分派为"接收者前置+直调"
+            # （MethodName的extension标记使is_virtual=False，见_read_method_decl）
+            if self._match_type("ASSIGN"):
+                self._raise("An out-of-class method definition can not use a native binding "
+                            "('= cpart sq ...'): write the body in Viola.")
+                return None
+            if self._match_type("SEMICOLON"):
+                self._raise(f"An out-of-class method definition must have a body: "
+                            f"{symbol[1].split(' ')[0]} is defined outside the class, so there "
+                            f"is no other implementation to bind to (write '{{ ... }}').")
+                return None
         if self._match_type("ASSIGN"):
             # 原生函数绑定（见开发疑问记录213二.4）：`= cpart sq <C名>;`表示
             # 本函数的实现是运行库里的那个C函数（C名即"函数体"），取代原先的
@@ -4338,6 +4485,7 @@ class GlobalParser:
             return None
         # 记录的开始位置取`fn`/`sq`记号自身（见_record_head）
         record_start: tuple[int, int, int, int] = self._get_current().src_info.location_tuple
+        self._extension_method = False
         self._next()
         if is_closure:
             # 闭包为匿名函数，无函数名
@@ -4354,7 +4502,80 @@ class GlobalParser:
                 self._raise_unexpected_token(expected="a function name")
                 return None
             func_name = self._get_current().text
+            # 类外重载符号前瞻（不消费记号）：`sq Cat.meow(`、`sq zoo.Cat.meow(`
+            # 形状（标识符点链后紧跟`(`）→ 链的末段是方法名、其余是类名
+            # （支持导入类的限定写法）。见283.txt四.5
+            peek_pos: int = self._current
+            name_segments: list[str] = []
+            expect_segment: bool = True
+            chain_ends_at_paren: bool = False
+            while peek_pos < self._tokens_num:
+                token_type: str = self._tokens[peek_pos].type[0]
+                if token_type in ("_BLANK", "_COMMENT"):
+                    peek_pos += 1
+                    continue
+                if expect_segment:
+                    if "IDENTIFIER" not in token_type:
+                        break
+                    name_segments.append(self._tokens[peek_pos].text)
+                    expect_segment = False
+                    peek_pos += 1
+                elif "DOT" in token_type:
+                    expect_segment = True
+                    peek_pos += 1
+                elif "L_BRACKET" in token_type or "GENERIC_START" in token_type:
+                    # 链的收尾记号：`(`直接开始形参表；`<`开始泛型形参表
+                    # （`sq Cat.meow<T>(...)`——扩展不能声明泛型参数，但形状
+                    # 识别必须在先，否则点链被当成模块级函数名、与同名类相撞
+                    # 报出无关的"cannot share a name"）
+                    chain_ends_at_paren = True
+                    break
+                else:
+                    break
+            if len(name_segments) > 1 and chain_ends_at_paren and not expect_segment:
+                # 类外重载符号：cls_name=类名（点链除末段）、func_name=末段；
+                # is_method路径照常（命令`MAKE DEF SQ <类>.<方法>`、方法语义），
+                # 但本定义不走CALL ADD_METHOD（没有打开的ClassDef）——符号条目
+                # 由下方改写为METHOD+extension标记，C代码经普通ADD_DEF输出到
+                # 本模块（见_parse_func的extension分支）
+                cls_name = ".".join(name_segments[:-1])
+                func_name = name_segments[-1]
+                self._extension_method = True
+                # 类名按书写形式解析出符号条目里要写的形式：本模块自己的类保持
+                # 裸名（导入限定过程会补本模块命名空间）、导入的类写**限定名**
+                # （限定过程见点号保持原样）、显式写限定名的原样保留
+                if "." not in cls_name:
+                    imported: Optional[str] = self._imports.get(cls_name)
+                    entry_cls: str = imported if imported is not None else cls_name
+                else:
+                    entry_cls = cls_name
+                # 类必须可见且是类类型：裸名查符号类型表（本模块CLASS或导入的
+                # CLASS都在其中）；限定写法由后端的条目读取校验
+                first_segment_pos: int = self._current
+                while first_segment_pos < self._tokens_num and \
+                        self._tokens[first_segment_pos].type[0] in ("_BLANK", "_COMMENT"):
+                    first_segment_pos += 1
+                self._extension_cls_info: SourceInfo = self._tokens[first_segment_pos].src_info.copy()
+                if "." not in cls_name and \
+                        self._symbol_types.get(entry_cls, ("", []))[0] != "CLASS":
+                    self._src_info.set_loc(*self._extension_cls_info.location_tuple)
+                    self._src_info.set_text(self._extension_cls_info.src_text)
+                    self._raise(f"Class {cls_name} is not defined: an out-of-class method "
+                                f"definition requires the class to be visible in this module "
+                                f"(define it here or import its module first).")
+                    return None
+                cls_name = entry_cls
+            else:
+                self._extension_method = False
         is_method = cls_name != ""
+        if self._extension_method:
+            # 类外重载符号的边界：生命周期方法不是扩展目标（构造/析构由类定义
+            # 承担）；泛型参数表暂不支持（类的方法表/虚身份与实例化的交互
+            # 留待后续，见283.txt四.5）
+            if func_name in ("__new__", "__del__"):
+                self._raise(f"{func_name} can not be defined out of class: constructors and "
+                            f"destructors belong to the class definition of {cls_name}.")
+                return None
         if not is_closure and not is_method:
             # 模块级本地函数覆盖同名的导入绑定（见开发疑问记录53二.2的答复）：
             # 在解析泛型形参之前登记，导入时留下的泛型表不会残留在本函数名下
@@ -4376,11 +4597,25 @@ class GlobalParser:
         symbol: list[str] = ["FUNCTION", " ".join([func_name] + prefixes)]
         if not without_name:
             self._next()
+            if self._extension_method:
+                # 类外重载符号的名字是点链（Cat.meow / zoo.Cat.meow）：整体消费
+                # 到链的末段标识符（游标此后停在`(`上，与普通声明一致）
+                while self._match_type("DOT"):
+                    self._next()
+                    if not self._match_type("IDENTIFIER"):
+                        self._raise_unexpected_token(expected="a name segment")
+                        return None
+                    self._next()
         # 闭包没有自己的泛型参数表（其形参类型仍受外层类/函数的泛型参数遮蔽，
         # 见下方_decl_generic_names），故先给出空表
         generic_names: list[str] = []
         if not is_closure:
             if self._match_type("GENERIC_START"):
+                if self._extension_method:
+                    self._raise("An out-of-class method definition can not declare generic "
+                                f"parameters: {cls_name}.{func_name} is defined outside the "
+                                "class body, and generic extensions are not supported yet.")
+                    return None
                 if func_type in ("CONSTRUCTOR", "DESTRUCTOR"):
                     # B7：构造函数与析构函数不能声明类型参数（手册"泛型"；
                     # 开发疑问记录264二.7）。它们由编译器自动调用，调用点无法给出
@@ -4507,6 +4742,16 @@ class GlobalParser:
         # 记录头补上本声明的位置（读侧据此设置报错位置，见_record_head与开发疑问记录
         # 209一.4(f)）：结束位置取声明解析完时的当前位置（与_set_loc_command给
         # SET_INFO的结束位置同源）
+        if self._extension_method:
+            # 类外重载符号：条目改写为METHOD行，方法名带`extension`标记
+            # （读侧据此建MethodName的扩展标记，见_read_method_decl）。条目的
+            # 类名按解析形式（本模块类裸名/导入类限定名），方法名保持裸写——
+            # 导入限定过程对extension条目会把方法名补上定义模块限定（见
+            # _qualify_symbol_entry），读侧据此区分不同定义模块的扩展
+            symbol[0] = _record_head("METHOD", record_start, self._src_info.location_tuple)
+            symbol[1] = f"{cls_name} {func_name} extension" + \
+                        ("" if len(prefixes) == 0 else " " + " ".join(prefixes))
+            return command, symbol
         symbol[0] = _record_head("FUNCTION", record_start, self._src_info.location_tuple)
         return command, symbol
 

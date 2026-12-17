@@ -1,0 +1,7 @@
+﻿import viola.io;
+import cat;
+
+sq main() -> () {
+    Cat c = Cat(4);
+    viola.io.print(c.legs.toString() + "\n");
+}

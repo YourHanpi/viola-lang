@@ -1,0 +1,7 @@
+import ext_helpers.cat;
+
+// 类外重载符号冲突用例的扩展来源B：与ext_a同签名（同名不同签名的合法
+// 重载不在此列，见positive探针a284_extuse）。
+sq ext_helpers.cat.Cat.wag() -> (string r) {
+    r = "b";
+}

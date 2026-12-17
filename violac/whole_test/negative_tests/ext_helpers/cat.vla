@@ -1,0 +1,11 @@
+from viola.io import *;
+
+// 类外重载符号负向用例的助手模块（不以.vla顶层用例运行：位于子目录，
+// run_negative_test只遍历negative_tests顶层）。
+class Cat {
+    public int32 legs;
+
+    public sq __new__(int32 n) -> (this) {
+        this.legs = n;
+    }
+}

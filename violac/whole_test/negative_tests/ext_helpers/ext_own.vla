@@ -1,0 +1,7 @@
+import ext_helpers.own;
+
+// 与ext_helpers.own.OwnCat自身方法speak()**同签名**的扩展：与类自带的
+// 定义争同一方法表身份（见neg_extension_clash_own）。
+sq ext_helpers.own.OwnCat.speak() -> (string r) {
+    r = "extension";
+}

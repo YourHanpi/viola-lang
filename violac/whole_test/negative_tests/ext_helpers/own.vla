@@ -1,0 +1,14 @@
+from viola.io import *;
+
+// 扩展与类自身方法冲突用例的类模块：OwnCat自带speak()。
+class OwnCat {
+    public int32 legs;
+
+    public sq __new__(int32 n) -> (this) {
+        this.legs = n;
+    }
+
+    public fn speak() -> (string r) {
+        r = "own";
+    }
+}

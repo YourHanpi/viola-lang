@@ -1,0 +1,14 @@
+import viola.io;
+
+// 扩展与类同模块（类条目裸名、扩展条目类名同为裸名）
+class Zebra {
+    public int32 stripes;
+
+    public sq __new__(int32 n) -> (this) {
+        this.stripes = n;
+    }
+}
+
+sq Zebra.paint() -> (string r) {
+    r = "painted " + this.stripes.toString();
+}

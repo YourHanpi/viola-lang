@@ -1,0 +1,8 @@
+// 类外重载符号要求类在本模块可见（0.2，283.txt四.5）：接收者类型必须能
+// 解析，定义模块之外先导入类所在的模块。
+// 期望报错：Class NegExtMissing is not defined
+sq NegExtMissing.meow() -> (int32 r) {
+    r = 1;
+}
+
+sq main() -> () { }

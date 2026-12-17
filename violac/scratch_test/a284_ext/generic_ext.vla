@@ -1,0 +1,9 @@
+class NegExtGen {
+    public int32 v;
+
+    public sq __new__() -> (this) { }
+}
+
+sq NegExtGen.meow::<T>() -> (T r) { }
+
+sq main() -> () { }

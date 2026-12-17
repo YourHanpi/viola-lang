@@ -1,0 +1,10 @@
+import viola.io;
+import cat;
+
+// 点名导入只带来describe：调用未导入的legsPlus应报"方法不存在"
+from ext import Cat.describe;
+
+sq main() -> () {
+    cat.Cat c = cat.Cat(4);
+    viola.io.print(c.legsPlus(3).toString() + "\n");
+}

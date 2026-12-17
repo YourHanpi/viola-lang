@@ -1,0 +1,10 @@
+// 类外重载符号的导入期冲突检查（0.2，283.txt四.5；用户指示"同名类外符号
+// 重载应当在编译期检查导入时报错"）：两个模块对同一类给出**同名同签名**
+// 的扩展、都导入本模块时，两个可见定义争同一身份——在第二个条目读入时
+// 报出（同名不同签名是合法重载，不在此列）。
+// 期望报错：Extension method Cat.wag...conflicts with an existing extension
+import ext_helpers.cat;
+from ext_helpers.ext_a import Cat.wag;
+from ext_helpers.ext_b import Cat.wag;
+
+sq main() -> () { }
